@@ -34,7 +34,7 @@ services:
 
   garage:
     # Pinned: this is the one place the version is written (tests read it from here).
-    image: dxflrs/garage:v2.5.0
+    image: dxflrs/garage:v2.6.0
     restart: unless-stopped
     command: ["/garage", "server", "--single-node", "--default-bucket"]
     environment:
