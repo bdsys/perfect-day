@@ -261,6 +261,19 @@ Do not rely on any rule count or limit written down here. Read what the free pla
   ```
 
   - Result: ______________________
+- [ ] **Invitations: make an RSVP and remove it.** From off the home network, on a published test invitation (not a real party), then clean up:
+
+  ```bash
+  curl -s -X POST -H 'Content-Type: application/json' \
+    -d '{"name":"Test guest","answer":"yes","adults":1,"children":0,"food_note":"no nuts, peanut allergy"}' \
+    'https://perfectday-api.andrewlass.com/v1/public/<token>/rsvps'
+  # Expect: 201 with the guest's secret in the JSON.
+  curl -s -o /dev/null -w '%{http_code}\n' -X DELETE -H 'X-Rsvp-Secret: <secret>' \
+    'https://perfectday-api.andrewlass.com/v1/public/<token>/rsvp'
+  # Expect: 204. Then open the invitation as its owner: "Test guest" must be gone.
+  ```
+
+  - Result: ______________________
 - [ ] Response headers, from a machine off the home network (use a real link):
 
   ```bash
@@ -268,6 +281,15 @@ Do not rely on any rule count or limit written down here. Read what the free pla
   # Expect: Cache-Control: no-store; X-Robots-Tag with noindex; Referrer-Policy: no-referrer;
   # cf-cache-status BYPASS or DYNAMIC (not HIT)
   ```
+
+### Added for invitations (RSVP)
+
+Invitation pages use the same `/p/{token}` and `/v1/public/{token}/...` paths and the same methods (`GET`, `POST`, `DELETE`). Two request shapes are new. Same per-IP limits as above: 60 reads a minute, and 20 RSVP writes an hour per route (create, change, delete each counted on its own).
+
+- [ ] **A POST with free text passes.** `POST /v1/public/<token>/rsvps` carries JSON up to about 1 KB: `{name, answer, adults, children, food_note}`. The food note is free text, so check that no managed rule blocks a body like `{"food_note":"no nuts, peanut allergy"}`.
+  - Result: ______________________
+- [ ] **A custom request header passes.** `GET`, `POST` and `DELETE` on `/v1/public/<token>/rsvp` carry `X-Rsvp-Secret`. Confirm no rule strips or blocks it.
+  - Result: ______________________
 
 ### Known items to weigh
 
