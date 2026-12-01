@@ -114,6 +114,14 @@ describe('PartyPage', () => {
     expect(await screen.findByText('RSVPs are closed.')).toBeInTheDocument()
   })
 
+  it('a manager sees no "coming" text when every answer is No', async () => {
+    setup(party({ coming: 0, rsvps: [rsvp({ answer: 'no', adults: 0, children: 0, food_note: '' })] }))
+    render(<PartyPage />)
+    await screen.findByRole('table')
+    expect(screen.queryByText(/coming/)).not.toBeInTheDocument()
+    expect(screen.getByText('Yes: 0 · Maybe: 0 · No: 1')).toBeInTheDocument()
+  })
+
   it('manager removes an answer after confirming, then reloads', async () => {
     jest.spyOn(window, 'confirm').mockReturnValue(true)
     setup(party())
@@ -228,21 +236,43 @@ describe('PartyPage', () => {
     }))
   })
 
-  it('No gifts sends no list; Neither detaches', async () => {
+  it('an attached list that was unpublished still shows, selected, and says so', async () => {
+    setup(party({ status: 'draft', link: null, wish_list: { id: 'wl2', title: 'Draft list' } }))
+    render(<PartyPage />)
+    const picker = await screen.findByLabelText('Gifts')
+    expect(picker).toHaveValue('wl2')
+    expect(within(picker).getByRole('option', { name: "Draft list (not published, so guests don't see it)" })).toBeInTheDocument()
+  })
+
+  it('saving other details leaves the gifts out; changing the gifts sends them', async () => {
+    setup(party({ status: 'draft', link: null, wish_list: { id: 'wl2', title: 'Draft list' } }))
+    ;(api.parties.update as jest.Mock).mockResolvedValue(party({ status: 'draft', link: null, wish_list: { id: 'wl2', title: 'Draft list' } }))
+    render(<PartyPage />)
+    fireEvent.change(await screen.findByLabelText('Starts'), { target: { value: '15:00' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    await waitFor(() => expect(api.parties.update).toHaveBeenCalledTimes(1))
+    const body = (api.parties.update as jest.Mock).mock.calls[0][1]
+    expect(body.start_time).toBe('15:00')
+    expect(body).not.toHaveProperty('wish_list_id')
+    expect(body).not.toHaveProperty('no_gifts')
+    fireEvent.change(screen.getByLabelText('Gifts'), { target: { value: 'wl1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    await waitFor(() => expect(api.parties.update).toHaveBeenCalledTimes(2))
+    expect((api.parties.update as jest.Mock).mock.calls[1][1]).toEqual(
+      expect.objectContaining({ wish_list_id: 'wl1', no_gifts: false }),
+    )
+  })
+
+  it('Neither detaches a No gifts choice', async () => {
     setup(party({ status: 'draft', link: null, no_gifts: true }))
     ;(api.parties.update as jest.Mock).mockResolvedValue(party({ status: 'draft', link: null }))
     render(<PartyPage />)
     const picker = await screen.findByLabelText('Gifts')
     expect(picker).toHaveValue('none')
-    fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
-    await waitFor(() => expect(api.parties.update).toHaveBeenCalled())
-    expect((api.parties.update as jest.Mock).mock.calls[0][1]).toEqual(
-      expect.objectContaining({ wish_list_id: null, no_gifts: true }),
-    )
     fireEvent.change(picker, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
-    await waitFor(() => expect(api.parties.update).toHaveBeenCalledTimes(2))
-    expect((api.parties.update as jest.Mock).mock.calls[1][1]).toEqual(
+    await waitFor(() => expect(api.parties.update).toHaveBeenCalledTimes(1))
+    expect((api.parties.update as jest.Mock).mock.calls[0][1]).toEqual(
       expect.objectContaining({ wish_list_id: null, no_gifts: false }),
     )
   })

@@ -31,7 +31,10 @@ export function partyToForm(p: Party): PartyFormValue {
   }
 }
 
-/** The API body for the form. With `gifts` false the gift fields are left out (the create form has no picker). */
+/**
+ * The API body for the form. With `gifts` false the gift fields are left out: the create form has
+ * no picker, and an unchanged choice is never re-sent (the API re-checks a list on every send).
+ */
 export function formToBody(v: PartyFormValue, gifts: boolean): PartyFields & { title: string; party_date: string; start_time: string } {
   const body = {
     title: v.title.trim(),
@@ -56,11 +59,19 @@ interface Props {
   onChange: (v: PartyFormValue) => void
   /** The diary's wish lists. Only published ones are offered; omit to hide the picker. */
   wishLists?: WishListSummary[]
+  /** The list the party has now. If it was unpublished since, it is still shown, and says so. */
+  attached?: { id: string; title: string } | null
 }
 
-export default function PartyFormFields({ value, onChange, wishLists }: Props) {
+export default function PartyFormFields({ value, onChange, wishLists, attached }: Props) {
   const set = (k: keyof PartyFormValue) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     onChange({ ...value, [k]: e.target.value })
+  const options = (wishLists ?? [])
+    .filter((l) => l.status === 'published')
+    .map((l) => ({ id: l.id, label: l.title }))
+  if (attached && !options.some((o) => o.id === attached.id)) {
+    options.push({ id: attached.id, label: `${attached.title} (not published, so guests don't see it)` })
+  }
   return (
     <>
       <label>
@@ -97,11 +108,9 @@ export default function PartyFormFields({ value, onChange, wishLists }: Props) {
           <select value={value.gift} onChange={set('gift')}>
             <option value="">Neither</option>
             <option value="none">No gifts, please</option>
-            {wishLists
-              .filter((l) => l.status === 'published')
-              .map((l) => (
-                <option key={l.id} value={l.id}>{l.title}</option>
-              ))}
+            {options.map((o) => (
+              <option key={o.id} value={o.id}>{o.label}</option>
+            ))}
           </select>
         </label>
       )}

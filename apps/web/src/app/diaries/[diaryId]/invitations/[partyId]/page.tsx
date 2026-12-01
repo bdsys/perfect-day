@@ -119,7 +119,7 @@ export default function InvitationPage() {
 
   const saveDetails = (ev: React.FormEvent) => {
     ev.preventDefault()
-    return change(() => api.parties.update(partyId, formToBody(form, true)))
+    return change(() => api.parties.update(partyId, formToBody(form, !!party && form.gift !== partyToForm(party).gift)))
   }
 
   const cancelParty = () => {
@@ -249,7 +249,7 @@ export default function InvitationPage() {
                 )}
 
                 <form onSubmit={saveDetails} aria-label="Invitation details" style={{ marginBottom: '1.5rem' }}>
-                  <PartyFormFields value={form} onChange={setForm} wishLists={wishLists} />
+                  <PartyFormFields value={form} onChange={setForm} wishLists={wishLists} attached={party.wish_list} />
                   <button type="submit" className="btn btn-primary" disabled={busy || readOnly || !partyFormReady(form)}>
                     Save details
                   </button>
@@ -261,7 +261,7 @@ export default function InvitationPage() {
                     <p>No answers yet.</p>
                   ) : (
                     <>
-                      <p>{`${party.coming} coming`}</p>
+                      {party.coming > 0 && <p>{`${party.coming} coming`}</p>}
                       <p>{`Yes: ${count('yes')} · Maybe: ${count('maybe')} · No: ${count('no')}`}</p>
                       <table>
                         <thead>
