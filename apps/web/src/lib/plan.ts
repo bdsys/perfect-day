@@ -50,6 +50,11 @@ export function partyLimitNote(resetsOn?: string): string {
     : 'Free plan: 1 invitation a month.'
 }
 
+/** The most photo requests the plan keeps open at once. */
+export function photoRequestLimitNote(n: number): string {
+  return `Your plan keeps ${n} photo request${n === 1 ? '' : 's'} open at a time. Turn one off, or wait for one to end.`
+}
+
 export const EDITOR_LIMIT_NOTE = 'Editors are on the Family plan.'
 
 export const PHOTO_LIMIT_NOTE = 'Free plan: 1 photo per entry.'
@@ -89,6 +94,8 @@ export function limitMessage(
       return readOnlyBanner(planName)
     case 'backfill':
       return BACKFILL_LIMIT_NOTE
+    case 'photo_request':
+      return photoRequestLimitNote(typeof details.limit === 'number' ? details.limit : 1)
     case 'party':
       return partyLimitNote(typeof details.resets_on === 'string' ? details.resets_on : plan?.resets_on)
     default:

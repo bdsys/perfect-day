@@ -7,6 +7,7 @@ import { api, type Diary, type MyPlan } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { googleStatusMessage } from '@/lib/googleStatus'
 import AppHeader from '@/components/AppHeader'
+import GuestPhotosBanner from '@/components/GuestPhotosBanner'
 import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
 import { diaryLimitNote, formatResetDate, peopleCounter } from '@/lib/plan'
@@ -122,7 +123,9 @@ export default function DiariesPage() {
         ) : (
           <div>
             {diaries.map((d) => (
-              <Link key={d.id} href={`/diaries/${d.id}`} style={{ display: 'block', marginBottom: '0.75rem', color: 'inherit', textDecoration: 'none' }}>
+              <div key={d.id} style={{ marginBottom: '0.75rem' }}>
+              {d.guest_photos && <GuestPhotosBanner diaryId={d.id} waiting={d.guest_photos} />}
+              <Link href={`/diaries/${d.id}`} style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}>
                 <div className="card" style={{ cursor: 'pointer', transition: 'border-color 0.15s' }}>
                   <div style={{ fontWeight: 600, fontSize: '1rem' }}>{d.name}</div>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
@@ -140,6 +143,7 @@ export default function DiariesPage() {
                   )}
                 </div>
               </Link>
+              </div>
             ))}
             {ownsNone && (
               <p style={{ marginTop: '1.5rem', color: 'var(--text-muted)' }}>

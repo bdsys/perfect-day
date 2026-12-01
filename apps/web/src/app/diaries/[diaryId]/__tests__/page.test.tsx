@@ -659,3 +659,49 @@ describe('DiaryDetailPage wish lists', () => {
     expect(screen.queryByText('Coming up')).not.toBeInTheDocument()
   })
 })
+
+describe('diary page: guest photos', () => {
+  const GP = { waiting: 2, first_delete_after: '2027-01-03' }
+  const asRole = (role: string, extra: object = {}) =>
+    (api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role, owner_name: 'Me', ...extra })
+
+  it('diary_page_shows_links_for_managers_only', async () => {
+    asRole('editor')
+    const { unmount } = render(<DiaryDetailPage />)
+    expect(await screen.findByRole('link', { name: 'Ask for photos' })).toHaveAttribute('href', '/diaries/diary-1/photo-requests')
+    expect(screen.getByRole('link', { name: 'Photos from guests' })).toHaveAttribute('href', '/diaries/diary-1/guest-photos')
+    unmount()
+    asRole('viewer')
+    render(<DiaryDetailPage />)
+    await screen.findByRole('link', { name: 'Invitations' })
+    expect(screen.queryByRole('link', { name: 'Ask for photos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Photos from guests/ })).not.toBeInTheDocument()
+  })
+
+  it('count_shows_only_when_waiting', async () => {
+    asRole('owner', { guest_photos: GP })
+    const { unmount } = render(<DiaryDetailPage />)
+    expect(await screen.findByRole('link', { name: 'Photos from guests (2)' })).toBeInTheDocument()
+    unmount()
+    asRole('owner', { guest_photos: null })
+    render(<DiaryDetailPage />)
+    expect(await screen.findByRole('link', { name: 'Photos from guests' })).toBeInTheDocument()
+  })
+
+  it('waiting_banner_on_diary_page_and_list', async () => {
+    asRole('owner', { guest_photos: GP })
+    const { unmount } = render(<DiaryDetailPage />)
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('2 photos from guests are waiting. The first is deleted Sun 3 Jan.')
+    expect(within(status).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/diaries/diary-1/guest-photos')
+    unmount()
+    asRole('owner', { guest_photos: { waiting: 1, first_delete_after: '2027-01-03' } })
+    const second = render(<DiaryDetailPage />)
+    expect(await screen.findByRole('status')).toHaveTextContent('1 photo from guests is waiting. The first is deleted Sun 3 Jan.')
+    second.unmount()
+    asRole('owner', { guest_photos: null })
+    render(<DiaryDetailPage />)
+    await screen.findByRole('link', { name: 'Invitations' })
+    expect(screen.queryByText(/from guests (is|are) waiting/)).not.toBeInTheDocument()
+  })
+})

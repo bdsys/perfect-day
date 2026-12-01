@@ -66,6 +66,15 @@ describe('limitMessage', () => {
     expect(limitMessage('tier_limit')).toBeNull()
   })
 
+  it('plan_limit_note for photo requests', () => {
+    expect(limitMessage(tl({ source: 'photo_request', limit: 1 }))).toBe(
+      'Your plan keeps 1 photo request open at a time. Turn one off, or wait for one to end.',
+    )
+    expect(limitMessage(tl({ source: 'photo_request', limit: 5 }))).toBe(
+      'Your plan keeps 5 photo requests open at a time. Turn one off, or wait for one to end.',
+    )
+  })
+
   it('maps every source', () => {
     expect(limitMessage(tl({ source: 'ai_draft', resets_on: '2026-12-01' }))).toBe(
       'No AI drafts left this month. Resets Dec 1.',

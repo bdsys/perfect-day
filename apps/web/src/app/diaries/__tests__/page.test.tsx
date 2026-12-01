@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import DiariesPage from '../page'
 import { api, type MyPlan } from '@/lib/api'
 
@@ -156,5 +156,23 @@ describe('DiariesPage sharing', () => {
     expect(screen.queryByText(/Create your first one/)).not.toBeInTheDocument()
     expect(screen.getByText(/Want a diary of your own\?/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Create one' })).toHaveAttribute('href', '/diaries/new')
+  })
+})
+
+describe('DiariesPage: guest photos banner', () => {
+  const d = (over: object) => ({
+    id: 'd1', name: 'Emma diary', role: 'owner', timezone: 'UTC', scan_interval_minutes: 60, owner_name: 'Me', ...over,
+  })
+
+  it('waiting_banner_on_diary_page_and_list', async () => {
+    ;(api.diaries.list as jest.Mock).mockResolvedValue([
+      d({ guest_photos: { waiting: 2, first_delete_after: '2027-01-03' } }),
+      d({ id: 'd2', name: 'Sam diary', guest_photos: null }),
+    ])
+    render(<DiariesPage />)
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('2 photos from guests are waiting. The first is deleted Sun 3 Jan.')
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(within(status).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/diaries/d1/guest-photos')
   })
 })

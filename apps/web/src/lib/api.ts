@@ -338,6 +338,37 @@ export interface Diary {
   people?: PeopleCount | null
   /** Members only */
   deletion_notice?: DeletionNotice | null
+  /** Owner and editors only; null when no photo from a guest is waiting. */
+  guest_photos?: GuestPhotosWaiting | null
+}
+
+export interface GuestPhotosWaiting {
+  waiting: number
+  /** YYYY-MM-DD: when the oldest waiting photo is deleted. */
+  first_delete_after: string
+}
+
+/** One "Ask for photos" link. */
+export interface PhotoRequest {
+  id: string
+  /** YYYY-MM-DD */
+  day: string
+  expires_at: string
+  link: { token: string; path: string }
+}
+
+/** A photo a guest sent, waiting for the parent. */
+export interface GuestPhoto {
+  id: string
+  sender_name: string
+  source_kind: 'party' | 'photo_request'
+  /** The invitation's title; null once the invitation is deleted. */
+  source_title: string | null
+  source_day: string | null
+  taken_at: string | null
+  suggested_date: string
+  created_at: string
+  delete_after: string
 }
 
 /** A place from the city search (GET /v1/geocode). */
@@ -688,6 +719,8 @@ export interface Party {
   link: WishListLink | null
   /** The owner's name as people with the link see it. */
   shared_by: string | null
+  /** Managers only: photos from guests waiting for review. */
+  guest_photo_count?: number | null
 }
 
 export type PartyFields = {
@@ -858,6 +891,33 @@ export const api = {
     },
     async comingUp(diaryId: string): Promise<{ wish_lists: WishListSummary[]; parties: PartySummary[] }> {
       return apiFetch(`/v1/diaries/${diaryId}/coming-up`)
+    },
+  },
+
+  photoRequests: {
+    async list(diaryId: string): Promise<PhotoRequest[]> {
+      return apiFetch(`/v1/diaries/${diaryId}/photo-requests`)
+    },
+    async create(diaryId: string, day: string): Promise<PhotoRequest> {
+      return apiFetch(`/v1/diaries/${diaryId}/photo-requests`, { method: 'POST', body: JSON.stringify({ day }) })
+    },
+    async remove(id: string): Promise<void> {
+      return apiFetch(`/v1/photo-requests/${id}`, { method: 'DELETE' })
+    },
+  },
+
+  guestPhotos: {
+    async list(diaryId: string): Promise<{ photos: GuestPhoto[]; processing: number }> {
+      return apiFetch(`/v1/diaries/${diaryId}/guest-photos`)
+    },
+    /** The decrypted picture, fetched with the sign-in header: an <img> can't send it. */
+    image: (id: string, kind: 'thumb' | 'full' = 'thumb'): Promise<Blob> =>
+      apiFetchBlob(`/v1/guest-photos/${id}/image?kind=${kind}`),
+    async add(id: string, target: { entry_id: string } | { entry_date: string }): Promise<{ entry_id: string; photo_id: string }> {
+      return apiFetch(`/v1/guest-photos/${id}/add`, { method: 'POST', body: JSON.stringify(target) })
+    },
+    async remove(id: string): Promise<void> {
+      return apiFetch(`/v1/guest-photos/${id}`, { method: 'DELETE' })
     },
   },
 

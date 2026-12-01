@@ -420,4 +420,17 @@ describe('PartyPage', () => {
     await waitFor(() => expect(screen.getByLabelText('Place (optional)')).toHaveValue('Saved hall'))
   })
 
+  it('links to the guest photos when some are waiting', async () => {
+    setup(party({ guest_photo_count: 3 }))
+    render(<PartyPage />)
+    const a = await screen.findByRole('link', { name: '3 photos from guests' })
+    expect(a).toHaveAttribute('href', '/diaries/diary-1/guest-photos')
+  })
+
+  it('has no guest photos link when none are waiting', async () => {
+    setup(party({ guest_photo_count: 0 }))
+    render(<PartyPage />)
+    await screen.findByText('Answers')
+    expect(screen.queryByRole('link', { name: /from guests/ })).not.toBeInTheDocument()
+  })
 })
