@@ -588,6 +588,9 @@ class GuestPhoto(TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("photos.id", ondelete="SET NULL")
     )
     added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Decodes started. A decode that kills its worker (out of memory) never reports, so
+    # the sweep gives up on a stuck row after MAX_DECODE_ATTEMPTS instead of retrying.
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
     __table_args__ = (
         CheckConstraint(

@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.security import hash_token
-from app.models import Diary, Party, PartyRsvp, User, WishList
+from app.models import Diary, GuestPhoto, GuestPhotoSender, Party, PartyRsvp, User, WishList
 from app.services.ai_drafts import _owner_timezone, usage_period
 from app.services.public_links import active_link, link_expired, link_token
 from app.services.sharing import person_name
@@ -108,6 +108,8 @@ class PartyOut(BaseModel):
     # Managers only: every answer, and the link.
     rsvps: list[RsvpOut] | None = None
     link: LinkOut | None = None
+    # Managers only: guest photos from this invitation still waiting for review.
+    guest_photo_count: int | None = None
     # The owner's name as guests see it ("Shared by ..."). Every member gets it, so a
     # viewer's RSVP form can say who sees the food note.
     shared_by: str | None = None
@@ -245,7 +247,16 @@ async def party_out(
 ) -> PartyOut:
     link = None
     rsvps = None
+    guest_photo_count = None
     if manager:
+        guest_photo_count = (
+            await db.execute(
+                select(func.count())
+                .select_from(GuestPhoto)
+                .join(GuestPhotoSender, GuestPhotoSender.id == GuestPhoto.sender_id)
+                .where(GuestPhotoSender.party_id == party.id, GuestPhoto.status == "ready")
+            )
+        ).scalar_one()
         row = await active_link(db, kind="party", target_id=party.id)
         if row is not None:
             token = link_token(row)
@@ -278,6 +289,7 @@ async def party_out(
         my_rsvp=rsvp_out(mine) if mine is not None else None,
         rsvps=rsvps,
         link=link,
+        guest_photo_count=guest_photo_count,
         shared_by=await shared_by_name(db, party.diary_id),
     )
 

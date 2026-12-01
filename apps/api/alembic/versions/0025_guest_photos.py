@@ -100,6 +100,7 @@ def upgrade() -> None:
         sa.Column("taken_at", sa.DateTime(timezone=True), nullable=True),
         _uuid_fk("photo_id", "photos.id", "SET NULL", True),
         sa.Column("added_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("attempts", sa.Integer(), nullable=False, server_default="0"),
         *_ts(),
         sa.CheckConstraint(
             "status IN ('processing','ready','failed','added')", name="ck_guest_photos_status"

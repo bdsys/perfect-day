@@ -15,6 +15,7 @@ from app.core.auth import deletion_state, get_current_user
 from app.core.database import get_db
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
 from app.services.diary_slugs import unique_slug
+from app.services.guest_photos import GuestPhotosWaitingOut, waiting_for_diaries
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import effective_role, people_counts, person_name
@@ -117,6 +118,8 @@ class DiaryOut(_DiaryFields):
     owner_name: str
     people: PeopleOut | None = None  # owner only
     deletion_notice: DeletionNoticeOut | None = None  # members only
+    # Photos from guests waiting for review: owner and editors, and only when some are.
+    guest_photos: GuestPhotosWaitingOut | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -217,6 +220,15 @@ async def _diaries_out(
         if recipient_ids
         else {}
     )
+    roles = roles or {}
+    managed = [
+        d
+        for d in diaries
+        if d.owner_user_id == user.id
+        or effective_role(roles.get(d.id, "viewer"), owners[d.owner_user_id].subscription_tier)
+        == "editor"
+    ]
+    waiting = await waiting_for_diaries(db, managed)
     result = []
     for d in diaries:
         owner = owners[d.owner_user_id]
@@ -232,7 +244,7 @@ async def _diaries_out(
                 )
             )
         else:
-            role = effective_role((roles or {}).get(d.id, "viewer"), owner.subscription_tier)
+            role = effective_role(roles.get(d.id, "viewer"), owner.subscription_tier)
             result.append(
                 _diary_out(
                     d,
@@ -244,6 +256,8 @@ async def _diaries_out(
                     else None,
                 )
             )
+    for out in result:
+        out.guest_photos = waiting.get(out.id)
     return result
 
 

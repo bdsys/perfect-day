@@ -18,13 +18,15 @@ import asyncio
 import math
 import secrets
 import uuid
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import structlog
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from pydantic import BaseModel
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.photo_crypto import (
@@ -39,9 +41,20 @@ from app.core.photo_crypto import (
     wrap_dek,
 )
 from app.core.security import hash_token
-from app.models import Diary, GuestPhoto, GuestPhotoSender, Party, PhotoRequest
+from app.models import (
+    Diary,
+    Entry,
+    EntryPhoto,
+    GuestPhoto,
+    GuestPhotoSender,
+    Party,
+    Photo,
+    PhotoRequest,
+    User,
+)
 from app.services.parties import MAX_NAME_LENGTH
-from app.services.photo_ingest import UnsupportedPhoto
+from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
+from app.services.photo_limits import ensure_photo_room
 from app.services.photos import (
     ALLOWED_MIME,
     delete_object,
@@ -67,6 +80,11 @@ MAX_PER_SENDER = 20
 MAX_PER_LINK = 200
 MAX_PENDING_PER_DIARY = 500
 PENDING_STATUSES = ("processing", "ready")
+
+# Review.
+DELETE_AFTER_DAYS = 30
+STUCK_AFTER = timedelta(minutes=15)
+MAX_DECODE_ATTEMPTS = 3
 
 # Which decoder may open each sniffed type. Pinning it means the pixel check below sees
 # the format the bytes really are, and no other plugin gets a go at a stranger's file.
@@ -411,3 +429,297 @@ async def discard_upload(gp: GuestPhoto) -> None:
     """Delete an upload whose row was never committed (the commit failed)."""
     if gp.upload_s3_key:
         await asyncio.get_running_loop().run_in_executor(None, _delete_quietly, gp.upload_s3_key)
+
+
+# ---------------------------------------------------------------------------
+# The review queue
+# ---------------------------------------------------------------------------
+
+
+class GuestPhotoOut(BaseModel):
+    id: uuid.UUID
+    sender_name: str
+    source_kind: Literal["party", "photo_request"]
+    source_title: str | None  # the party's title; None once it is deleted
+    source_day: date | None  # the day a photo request asked for
+    taken_at: datetime | None
+    suggested_date: date
+    created_at: datetime
+    delete_after: date
+
+
+class GuestPhotoQueueOut(BaseModel):
+    photos: list[GuestPhotoOut]
+    processing: int  # sent and being prepared; not yet in `photos`
+
+
+class GuestPhotosWaitingOut(BaseModel):
+    waiting: int
+    first_delete_after: date
+
+
+def delete_after(created_at: datetime, diary_tz: str) -> date:
+    """The local day an unreviewed photo goes: its upload's local date plus 30."""
+    return created_at.astimezone(ZoneInfo(diary_tz)).date() + timedelta(days=DELETE_AFTER_DAYS)
+
+
+def guest_photo_out(
+    gp: GuestPhoto,
+    diary: Diary,
+    sender: GuestPhotoSender,
+    party: Party | None = None,
+    request: PhotoRequest | None = None,
+) -> GuestPhotoOut:
+    tz = ZoneInfo(diary.timezone)
+    if gp.taken_at is not None:
+        suggested = gp.taken_at.astimezone(tz).date()
+    elif party is not None:
+        suggested = party.party_date
+    elif request is not None:
+        suggested = request.day
+    else:
+        suggested = gp.created_at.astimezone(tz).date()
+    return GuestPhotoOut(
+        id=gp.id,
+        sender_name=sender.name,
+        source_kind=sender.source_kind,  # type: ignore[arg-type]
+        source_title=party.title if party is not None else None,
+        source_day=request.day if request is not None else None,
+        taken_at=gp.taken_at,
+        suggested_date=suggested,
+        created_at=gp.created_at,
+        delete_after=delete_after(gp.created_at, diary.timezone),
+    )
+
+
+async def review_queue(db: AsyncSession, diary: Diary) -> GuestPhotoQueueOut:
+    """The diary's ready photos, newest first, and how many are still being prepared."""
+    rows = await db.execute(
+        select(GuestPhoto, GuestPhotoSender, Party, PhotoRequest)
+        .join(GuestPhotoSender, GuestPhotoSender.id == GuestPhoto.sender_id)
+        .outerjoin(Party, Party.id == GuestPhotoSender.party_id)
+        .outerjoin(PhotoRequest, PhotoRequest.id == GuestPhotoSender.photo_request_id)
+        .where(GuestPhoto.diary_id == diary.id, GuestPhoto.status == "ready")
+        .order_by(GuestPhoto.created_at.desc(), GuestPhoto.id)
+    )
+    processing = (
+        await db.execute(
+            select(func.count())
+            .select_from(GuestPhoto)
+            .where(GuestPhoto.diary_id == diary.id, GuestPhoto.status == "processing")
+        )
+    ).scalar_one()
+    return GuestPhotoQueueOut(
+        photos=[guest_photo_out(gp, diary, s, p, r) for gp, s, p, r in rows.all()],
+        processing=processing,
+    )
+
+
+async def waiting_for_diaries(
+    db: AsyncSession, diaries: list[Diary]
+) -> dict[uuid.UUID, GuestPhotosWaitingOut]:
+    """The banner data for *diaries*, from one grouped query. Diaries with no ready
+    photo are left out. The caller passes only diaries whose manager is asking."""
+    if not diaries:
+        return {}
+    rows = await db.execute(
+        select(GuestPhoto.diary_id, func.count(), func.min(GuestPhoto.created_at))
+        .where(GuestPhoto.diary_id.in_([d.id for d in diaries]), GuestPhoto.status == "ready")
+        .group_by(GuestPhoto.diary_id)
+    )
+    by_id = {d.id: d for d in diaries}
+    return {
+        diary_id: GuestPhotosWaitingOut(
+            waiting=count, first_delete_after=delete_after(oldest, by_id[diary_id].timezone)
+        )
+        for diary_id, count, oldest in rows.all()
+    }
+
+
+# ---------------------------------------------------------------------------
+# Adding to a diary, deleting
+# ---------------------------------------------------------------------------
+
+
+async def add_to_entry(
+    db: AsyncSession,
+    gp: GuestPhoto,
+    diary: Diary,
+    *,
+    entry_id: uuid.UUID | None,
+    entry_date: date | None,
+) -> tuple[Entry, Photo]:
+    """Make the waiting photo a normal diary photo of one entry, then delete its copy.
+
+    Exactly one of *entry_id* (an entry of this diary) and *entry_date* (a new manual
+    draft entry) is given. The photo row is locked first; the owner's plan decides
+    whether the entry has room, and is checked before anything is stored. This commits
+    (the objects may only go once the diary photo is saved), and the caller queues the
+    location refresh for a new entry afterwards.
+
+    A storage error while deleting the copy is logged, not raised: the row is already
+    `added` and keeps its keys, and the 30-day sweep deletes whatever it names.
+    """
+    if (entry_id is None) == (entry_date is None):
+        raise ValueError("add_to_entry needs exactly one of entry_id or entry_date")
+    locked = (
+        await db.execute(
+            select(GuestPhoto)
+            .where(GuestPhoto.id == gp.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if locked is None or locked.status != "ready":
+        raise HTTPException(status_code=409, detail="not_ready")
+    gp = locked
+    owner = await db.get(User, diary.owner_user_id)
+    assert owner is not None
+
+    if entry_id is not None:
+        entry = (
+            await db.execute(
+                select(Entry).where(
+                    Entry.id == entry_id, Entry.diary_id == diary.id, Entry.deleted_at.is_(None)
+                )
+            )
+        ).scalar_one_or_none()
+        if entry is None:
+            raise HTTPException(status_code=404, detail="not_found")
+    else:
+        entry = Entry(
+            diary_id=diary.id,
+            entry_date=entry_date,
+            body_source="llm",  # nothing a person wrote yet, as for a blank manual entry
+            status="draft",
+            created_by="manual",
+        )
+        db.add(entry)
+        await db.flush()
+    # The plan is the owner's, whoever adds. Before the photo is stored.
+    await ensure_photo_room(db, entry.id, owner)
+
+    loop = asyncio.get_running_loop()
+    try:
+        data = await loop.run_in_executor(None, load_guest_image, gp, "full")
+    except LookupError:
+        raise HTTPException(status_code=409, detail="not_ready") from None
+    try:
+        photo = await ingest_photo(
+            db, owner=owner, data=data, source="guest", taken_at_fallback=gp.taken_at
+        )
+    except UnsupportedPhoto:
+        raise HTTPException(status_code=422, detail="unsupported_photo") from None
+    del data
+    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, position=None))
+    gp.status = "added"
+    gp.photo_id = photo.id
+    gp.added_at = datetime.now(tz=UTC)
+    await db.commit()
+
+    try:
+        await loop.run_in_executor(None, delete_guest_objects, gp)
+    except Exception as exc:  # noqa: BLE001
+        # The keys stay on the row, so the 30-day sweep finds the objects.
+        log.warning("guest_photo_add_cleanup_failed", error_class=type(exc).__name__)
+        return entry, photo
+    gp.upload_s3_key = gp.s3_key = gp.thumbnail_s3_key = None
+    await db.commit()
+    return entry, photo
+
+
+async def delete_photo(db: AsyncSession, gp: GuestPhoto) -> None:
+    """Delete the objects, then the row. A storage error is raised and the row stays,
+    so the delete can be tried again. Does not commit."""
+    await asyncio.get_running_loop().run_in_executor(None, delete_guest_objects, gp)
+    await db.execute(delete(GuestPhoto).where(GuestPhoto.id == gp.id))
+
+
+# ---------------------------------------------------------------------------
+# The sweep
+# ---------------------------------------------------------------------------
+
+
+async def sweep(db: AsyncSession, now: datetime | None = None) -> dict[str, int]:
+    """Housekeeping, run every ten minutes:
+
+    1. Re-queue `processing` rows older than 15 minutes (a lost task, a killed worker),
+       unless they have already started MAX_DECODE_ATTEMPTS decodes: a picture that
+       keeps killing its worker is marked `failed` and its upload deleted.
+    2. Delete every photo older than 30 days, whatever its status: objects first, then
+       the row. A storage error leaves that row for the next run.
+    3. Delete senders with no photos left that are over 30 days old.
+
+    Commits after each row it changes, so a failure part-way keeps the work done.
+    """
+    from app.workers.guest_photos import queue_guest_photo
+
+    now = now or datetime.now(tz=UTC)
+    loop = asyncio.get_running_loop()
+    requeued = expired = 0
+
+    stuck = (
+        await db.execute(
+            select(GuestPhoto.id, GuestPhoto.attempts).where(
+                GuestPhoto.status == "processing", GuestPhoto.created_at < now - STUCK_AFTER
+            )
+        )
+    ).all()
+    for gid, attempts in stuck:
+        if attempts < MAX_DECODE_ATTEMPTS:
+            queue_guest_photo(gid)
+            requeued += 1
+            continue
+        gp = (
+            await db.execute(select(GuestPhoto).where(GuestPhoto.id == gid).with_for_update())
+        ).scalar_one_or_none()
+        if gp is None or gp.status != "processing":
+            continue
+        try:
+            await loop.run_in_executor(None, delete_guest_objects, gp)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("guest_photo_giveup_cleanup_failed", error_class=type(exc).__name__)
+            await db.rollback()
+            continue
+        gp.upload_s3_key = None
+        gp.status = "failed"
+        await db.commit()
+        log.info("guest_photo_gave_up", guest_photo_id=str(gid), attempts=attempts)
+
+    old = (
+        (
+            await db.execute(
+                select(GuestPhoto.id).where(
+                    GuestPhoto.created_at < now - timedelta(days=DELETE_AFTER_DAYS)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for gid in old:
+        gp = (
+            await db.execute(select(GuestPhoto).where(GuestPhoto.id == gid).with_for_update())
+        ).scalar_one_or_none()
+        if gp is None:
+            continue
+        try:
+            await delete_photo(db, gp)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("guest_photo_expire_failed", error_class=type(exc).__name__)
+            await db.rollback()
+            continue
+        await db.commit()
+        expired += 1
+
+    senders = await db.execute(
+        delete(GuestPhotoSender)
+        .where(
+            GuestPhotoSender.created_at < now - timedelta(days=DELETE_AFTER_DAYS),
+            ~select(GuestPhoto.id).where(GuestPhoto.sender_id == GuestPhotoSender.id).exists(),
+        )
+        .returning(GuestPhotoSender.id)
+    )
+    removed = len(senders.all())
+    await db.commit()
+    return {"requeued": requeued, "expired": expired, "senders": removed}

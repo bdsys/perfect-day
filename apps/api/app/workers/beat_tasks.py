@@ -328,3 +328,17 @@ async def _clear_old_food_notes() -> None:
     async with db_session() as db:
         cleared = await clear_old_food_notes(db)
     log.info("clear_old_food_notes", count=cleared)
+
+
+@celery_app.task(name="app.workers.beat_tasks.sweep_guest_photos")
+def sweep_guest_photos() -> None:
+    run_sync(_sweep_guest_photos())
+
+
+async def _sweep_guest_photos() -> None:
+    from app.services.guest_photos import sweep
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        done = await sweep(db)
+    log.info("sweep_guest_photos", **done)

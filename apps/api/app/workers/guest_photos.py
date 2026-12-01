@@ -18,7 +18,7 @@ from datetime import datetime
 import structlog
 from botocore.exceptions import ClientError
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.services.guest_photos import (
     delete_guest_objects,
@@ -101,6 +101,18 @@ async def _load(guest_photo_id: uuid.UUID):
         ).scalar_one_or_none()
 
 
+async def _count_attempt(guest_photo_id: uuid.UUID) -> None:
+    from app.models import GuestPhoto
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        await db.execute(
+            update(GuestPhoto)
+            .where(GuestPhoto.id == guest_photo_id)
+            .values(attempts=GuestPhoto.attempts + 1)
+        )
+
+
 async def _mark_failed(guest_photo_id: uuid.UUID) -> None:
     from app.models import GuestPhoto
     from app.workers.utils import db_session
@@ -175,6 +187,9 @@ async def process_guest_photo_now(guest_photo_id: uuid.UUID) -> None:
         raise ReencodeBusy
     loop = asyncio.get_running_loop()
     try:
+        # Counted before the decode: one that kills this worker never reports back, and
+        # the sweep gives up on the photo after MAX_DECODE_ATTEMPTS of them.
+        await _count_attempt(guest_photo_id)
         try:
             jpeg, thumb, taken_at = await loop.run_in_executor(None, _decode, gp)
         except _Unusable:

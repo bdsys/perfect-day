@@ -64,6 +64,7 @@ def create_app() -> FastAPI:
         diaries,
         entries,
         geocode,
+        guest_photos,
         integrations,
         parties,
         photo_imports,
@@ -85,6 +86,7 @@ def create_app() -> FastAPI:
     app.include_router(wish_lists.router, prefix="/v1")
     app.include_router(parties.router, prefix="/v1")
     app.include_router(photo_requests.router, prefix="/v1")
+    app.include_router(guest_photos.router, prefix="/v1")
     app.include_router(public.router, prefix="/v1")
     app.include_router(entries.router, prefix="/v1")
     app.include_router(calendar_events.router, prefix="/v1")
