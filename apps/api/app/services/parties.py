@@ -6,23 +6,25 @@ Functions here do not commit; routers do.
 
 from __future__ import annotations
 
+import secrets
 import uuid
-from datetime import UTC, date, datetime, time
-from typing import Annotated
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.security import hash_token
 from app.models import Diary, Party, PartyRsvp, User, WishList
 from app.services.ai_drafts import _owner_timezone, usage_period
 from app.services.public_links import active_link, link_token
 from app.services.sharing import person_name
 from app.services.tier import limits_for, tier_limit_error
-from app.services.wish_lists import LinkOut, Note, Title, shared_by_name
+from app.services.wish_lists import COMING_UP_DAYS, LinkOut, Note, Title, shared_by_name
 
 MAX_RSVPS = 100
 FOOD_NOTE_DAYS = 30
@@ -53,6 +55,21 @@ class PartyPatch(BaseModel):
     rsvp_by: date | None = None
     wish_list_id: uuid.UUID | None = None
     no_gifts: bool | None = None
+
+
+MAX_FOOD_NOTE = 500
+MAX_PEOPLE = 20
+
+
+class RsvpIn(BaseModel):
+    """An answer. Rules that need their own error code are checked in `check_rsvp`."""
+
+    answer: Literal["yes", "no", "maybe"]
+    adults: int = 0
+    children: int = 0
+    food_note: str | None = None
+    # Optional here; the public route requires it (no account behind a guest answer).
+    name: str | None = None
 
 
 class RsvpOut(BaseModel):
@@ -253,3 +270,142 @@ async def party_out(
         link=link,
         shared_by=await shared_by_name(db, party.diary_id),
     )
+
+
+def check_rsvp(body: RsvpIn, *, need_name: bool) -> tuple[str | None, str | None]:
+    """Validate an answer. Returns the cleaned (name, food_note); 422 on a broken rule."""
+    for n in (body.adults, body.children):
+        if not 0 <= n <= MAX_PEOPLE:
+            raise HTTPException(status_code=422, detail="invalid_rsvp")
+    if body.answer == "yes" and body.adults + body.children < 1:
+        raise HTTPException(status_code=422, detail="invalid_rsvp")
+    food = (body.food_note or "").strip() or None
+    if food is not None and len(food) > MAX_FOOD_NOTE:
+        raise HTTPException(status_code=422, detail="invalid_rsvp")
+    name = None
+    if body.name is not None or need_name:
+        name = (body.name or "").strip()
+        if not 1 <= len(name) <= MAX_NAME_LENGTH:
+            raise HTTPException(status_code=422, detail="invalid_name")
+    return name, food
+
+
+async def upsert_rsvp(
+    db: AsyncSession,
+    party: Party,
+    diary: Diary,
+    body: RsvpIn,
+    *,
+    user: User | None = None,
+    secret: str | None = None,
+    now: datetime | None = None,
+) -> tuple[PartyRsvp, str | None]:
+    """Create or change an answer. Returns the row and, for a new guest answer, its secret.
+
+    The party row is locked before counting, so two answers cannot both take the
+    last of the MAX_RSVPS places. Does not commit.
+    """
+    name, food = check_rsvp(body, need_name=user is None and secret is None)
+    locked = await load_party(db, party.id, lock=True)
+    if not rsvp_open(locked, diary.timezone, now):
+        raise HTTPException(status_code=409, detail="rsvp_closed")
+    existing: PartyRsvp | None = None
+    if user is not None:
+        existing = next((r for r in locked.rsvps if r.user_id == user.id), None)
+    elif secret is not None:
+        digest = hash_token(secret)
+        existing = next((r for r in locked.rsvps if r.secret_hash == digest), None)
+        if existing is None:
+            raise HTTPException(status_code=404, detail="rsvp_not_found")
+    new_secret: str | None = None
+    if existing is None:
+        if len(locked.rsvps) >= MAX_RSVPS:
+            raise HTTPException(status_code=409, detail="party_full")
+        existing = PartyRsvp(party_id=locked.id)
+        if user is not None:
+            existing.user_id = user.id
+        else:
+            new_secret = secrets.token_urlsafe(24)
+            existing.secret_hash = hash_token(new_secret)
+            existing.name = name
+        db.add(existing)
+    elif user is None and name is not None:
+        existing.name = name
+    existing.answer = body.answer
+    existing.adults = body.adults
+    existing.children = body.children
+    existing.food_note = food
+    await db.flush()
+    return existing, new_secret
+
+
+async def delete_rsvp(
+    db: AsyncSession,
+    party: Party,
+    *,
+    user: User | None = None,
+    secret: str | None = None,
+    rsvp_id: uuid.UUID | None = None,
+) -> None:
+    """Delete an answer: any one by `rsvp_id` (the router checks the caller manages the
+    party), else the caller's own by user or secret. 404 `rsvp_not_found` otherwise."""
+    stmt = delete(PartyRsvp).where(PartyRsvp.party_id == party.id)
+    if rsvp_id is not None:
+        stmt = stmt.where(PartyRsvp.id == rsvp_id)
+    elif user is not None:
+        stmt = stmt.where(PartyRsvp.user_id == user.id)
+    elif secret is not None:
+        stmt = stmt.where(PartyRsvp.secret_hash == hash_token(secret))
+    else:
+        raise HTTPException(status_code=404, detail="rsvp_not_found")
+    deleted = (await db.execute(stmt.returning(PartyRsvp.id))).first()
+    if deleted is None:
+        raise HTTPException(status_code=404, detail="rsvp_not_found")
+
+
+async def coming_up_parties(
+    db: AsyncSession, diary: Diary, now: datetime | None = None
+) -> list[Party]:
+    """Published parties dated today..today+42 days in the diary's timezone, cancelled
+    ones included, soonest first."""
+    now = now or datetime.now(tz=UTC)
+    today = now.astimezone(ZoneInfo(diary.timezone)).date()
+    rows = await db.execute(
+        select(Party)
+        .where(
+            Party.diary_id == diary.id,
+            Party.status == "published",
+            Party.party_date >= today,
+            Party.party_date <= today + timedelta(days=COMING_UP_DAYS),
+        )
+        .order_by(Party.party_date, Party.start_time, Party.created_at)
+    )
+    return list(rows.scalars())
+
+
+async def clear_old_food_notes(db: AsyncSession, now: datetime | None = None) -> int:
+    """Set food notes to NULL once the diary's local date is past party_date + 30 days.
+
+    Names and headcounts stay. Returns the rows changed. Does not commit.
+    """
+    now = now or datetime.now(tz=UTC)
+    # A diary's local date is at most one day ahead of UTC, so anything it could have
+    # expired is older than this; the exact test is per diary below.
+    cutoff = now.astimezone(UTC).date() - timedelta(days=FOOD_NOTE_DAYS - 1)
+    rows = (
+        await db.execute(
+            select(PartyRsvp.id, Party.party_date, Diary.timezone)
+            .join(Party, Party.id == PartyRsvp.party_id)
+            .join(Diary, Diary.id == Party.diary_id)
+            .where(PartyRsvp.food_note.is_not(None), Party.party_date < cutoff)
+        )
+    ).all()
+    due = [
+        rid
+        for rid, party_date, tz in rows
+        if now.astimezone(ZoneInfo(tz)).date() > party_date + timedelta(days=FOOD_NOTE_DAYS)
+    ]
+    if not due:
+        return 0
+    result = await db.execute(update(PartyRsvp).where(PartyRsvp.id.in_(due)).values(food_note=None))
+    return result.rowcount  # type: ignore[attr-defined]

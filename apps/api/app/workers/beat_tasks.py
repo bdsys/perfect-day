@@ -247,19 +247,23 @@ async def create_missing_display_copies(limit: int = 20) -> int:
     made = 0
     async with db_session() as db:
         photos = (
-            await db.execute(
-                select(Photo)
-                .where(
-                    Photo.mime_type.in_(["image/heic", "image/heif"]),
-                    Photo.display_s3_key.is_(None),
-                    Photo.finalized_at.is_not(None),
-                    Photo.deleted_at.is_(None),
-                    Photo.dek_ciphertext.is_not(None),
+            (
+                await db.execute(
+                    select(Photo)
+                    .where(
+                        Photo.mime_type.in_(["image/heic", "image/heif"]),
+                        Photo.display_s3_key.is_(None),
+                        Photo.finalized_at.is_not(None),
+                        Photo.deleted_at.is_(None),
+                        Photo.dek_ciphertext.is_not(None),
+                    )
+                    .order_by(Photo.display_attempted_at.asc().nulls_first(), Photo.created_at)
+                    .limit(limit)
                 )
-                .order_by(Photo.display_attempted_at.asc().nulls_first(), Photo.created_at)
-                .limit(limit)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for photo in photos:
             # Stamped on every attempt so a failing photo goes behind untried ones.
             photo.display_attempted_at = func.now()
@@ -310,3 +314,17 @@ async def create_missing_display_copies(limit: int = 20) -> int:
                 log.warning("display_copy_failed", photo_id=str(photo.id))
     log.info("create_missing_display_copies", made=made)
     return made
+
+
+@celery_app.task(name="app.workers.beat_tasks.clear_old_food_notes")
+def clear_old_food_notes() -> None:
+    run_sync(_clear_old_food_notes())
+
+
+async def _clear_old_food_notes() -> None:
+    from app.services.parties import clear_old_food_notes
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        cleared = await clear_old_food_notes(db)
+    log.info("clear_old_food_notes", count=cleared)

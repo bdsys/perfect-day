@@ -12,18 +12,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.models import Diary, Party, PublicLink, User
+from app.models import Diary, Party, PartyRsvp, PublicLink, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.parties import (
     PartyCreate,
     PartyOut,
     PartyPatch,
     PartySummaryOut,
+    RsvpIn,
     check_attachable,
     check_times,
+    delete_rsvp,
     ensure_party_allowed,
     load_party,
     party_out,
+    upsert_rsvp,
 )
 from app.services.public_links import create_link, ensure_owner_display_name, revoke_links
 from app.services.read_only import ensure_diary_writable
@@ -295,3 +298,51 @@ async def link_new(
     out = await party_out(db, party, diary, caller=user, manager=True)
     await db.commit()
     return out
+
+
+@router.post("/parties/{party_id}/rsvp", response_model=PartyOut)
+async def post_rsvp(
+    party_id: uuid.UUID,
+    body: RsvpIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PartyOut:
+    """Any member answers once; answering again changes it. Allowed on read-only diaries."""
+    party, diary, role = await _open_party(db, party_id, user)
+    if party.status != "published":
+        raise HTTPException(status_code=409, detail="party_not_published")
+    await upsert_rsvp(db, party, diary, body, user=user)
+    fresh = await load_party(db, party.id)
+    out = await party_out(db, fresh, diary, caller=user, manager=role != "viewer")
+    await db.commit()
+    return out
+
+
+@router.delete("/parties/{party_id}/rsvp", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_my_rsvp(
+    party_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    party, _, _ = await _open_party(db, party_id, user)
+    await delete_rsvp(db, party, user=user)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/party-rsvps/{rsvp_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_rsvp(
+    rsvp_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """The parent (or an editor) removes any answer. Allowed on read-only diaries."""
+    party_id = (
+        await db.execute(select(PartyRsvp.party_id).where(PartyRsvp.id == rsvp_id))
+    ).scalar_one_or_none()
+    if party_id is None:
+        raise HTTPException(status_code=404, detail="rsvp_not_found")
+    party, _, _ = await _manage_party(db, party_id, user, writable=False)
+    await delete_rsvp(db, party, rsvp_id=rsvp_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

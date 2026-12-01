@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -14,6 +15,7 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import PublicLink, User, WishList, WishListClaim, WishListItem
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services.parties import PartySummaryOut, coming_up_parties
 from app.services.public_links import create_link, ensure_owner_display_name, revoke_links
 from app.services.read_only import ensure_diary_writable
 from app.services.wish_lists import (
@@ -36,6 +38,11 @@ from app.services.wish_lists import (
 )
 
 router = APIRouter(tags=["wish-lists"])
+
+
+class ComingUpOut(BaseModel):
+    wish_lists: list[WishListSummaryOut]
+    parties: list[PartySummaryOut]
 
 
 def _require_manager(role: str | None) -> None:
@@ -403,17 +410,18 @@ async def get_coming_up(
     diary_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> dict[str, list[WishListSummaryOut]]:
+) -> ComingUpOut:
     diary, _ = await _get_diary_or_404(diary_id, user, db)
     lists = await coming_up(db, diary)
+    parties = await coming_up_parties(db, diary)
     rows = await db.execute(
         select(WishListItem.wish_list_id, func.count())
         .where(WishListItem.wish_list_id.in_([w.id for w in lists]))
         .group_by(WishListItem.wish_list_id)
     )
     counts: dict[uuid.UUID, int] = {row[0]: row[1] for row in rows.all()}
-    return {
-        "wish_lists": [
+    return ComingUpOut(
+        wish_lists=[
             WishListSummaryOut(
                 id=w.id,
                 diary_id=w.diary_id,
@@ -423,5 +431,17 @@ async def get_coming_up(
                 item_count=counts.get(w.id, 0),
             )
             for w in lists
-        ]
-    }
+        ],
+        parties=[
+            PartySummaryOut(
+                id=p.id,
+                diary_id=p.diary_id,
+                title=p.title,
+                party_date=p.party_date,
+                start_time=p.start_time,
+                status=p.status,
+                cancelled=p.cancelled_at is not None,
+            )
+            for p in parties
+        ],
+    )
