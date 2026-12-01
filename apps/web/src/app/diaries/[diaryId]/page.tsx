@@ -483,6 +483,7 @@ export default function DiaryDetailPage() {
               <Link href={`/diaries/${diaryId}/sharing`} className="btn btn-secondary">Share</Link>
             )}
             <Link href={`/diaries/${diaryId}/wish-lists`} className="btn btn-secondary">Wish lists</Link>
+            <Link href={`/diaries/${diaryId}/invitations`} className="btn btn-secondary">Invitations</Link>
             {isMember && (
               <button type="button" className="btn btn-secondary" onClick={handleLeaveDiary} disabled={leaving}>
                 {leaving ? 'Leaving…' : 'Leave diary'}

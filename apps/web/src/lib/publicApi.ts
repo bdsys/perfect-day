@@ -22,7 +22,25 @@ export interface PublicWishListData {
   items: PublicItem[]
 }
 
-export type PublicPage = { kind: 'wish_list'; wish_list: PublicWishListData }
+export interface PublicPartyData {
+  title: string
+  party_date: string
+  start_time: string
+  end_time: string | null
+  place: string | null
+  note: string | null
+  rsvp_by: string | null
+  no_gifts: boolean
+  cancelled: boolean
+  rsvp_open: boolean
+  shared_by: string | null
+  coming: number | null
+  wish_list: PublicWishListData | null
+}
+
+export type PublicPage =
+  | { kind: 'wish_list'; wish_list: PublicWishListData }
+  | { kind: 'party'; party: PublicPartyData }
 
 /** The API is busy (429), failing (5xx) or out of reach: the link may still be fine. */
 export const UNAVAILABLE = 'unavailable'

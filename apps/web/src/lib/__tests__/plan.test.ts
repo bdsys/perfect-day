@@ -83,6 +83,12 @@ describe('limitMessage', () => {
       readOnlyBanner('Plus'),
     )
     expect(limitMessage(tl({ source: 'backfill' }))).toBe(BACKFILL_LIMIT_NOTE)
+    expect(limitMessage(tl({ source: 'party', resets_on: '2026-12-01' }))).toBe(
+      'Free plan: 1 invitation a month. You can make another on Dec 1.',
+    )
+    expect(limitMessage(tl({ source: 'party' }), { plan_name: 'Free', resets_on: '2027-01-01' })).toBe(
+      'Free plan: 1 invitation a month. You can make another on Jan 1.',
+    )
     expect(limitMessage(tl({ source: 'something_new' }))).toBe("Your plan doesn't include this.")
     expect(limitMessage(new ApiError(403, 'tier_limit', 'tier_limit'))).toBe("Your plan doesn't include this.")
   })

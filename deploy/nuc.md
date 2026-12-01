@@ -475,6 +475,19 @@ Wish-list pages are link-only: `GET /p/{token}` on `perfectday.andrewlass.com` a
 
   - Result: ______________________
   - "Test guest" gone from the list (undone or released): ______________________
+- [ ] **Invitations: an RSVP with free text passes.** The RSVP `POST` body is JSON up to about 1 KB (`{name, answer, adults, children, food_note}`), and the change and delete calls carry an `X-Rsvp-Secret` header. Confirm the policy's IPS and antivirus do not block a body like `{"food_note":"no nuts, peanut allergy"}`. From off the home network, on a published test invitation, then clean up after:
+
+  ```bash
+  curl -s -X POST -H 'Content-Type: application/json' \
+    -d '{"name":"Test guest","answer":"yes","adults":1,"children":0,"food_note":"no nuts, peanut allergy"}' \
+    'https://perfectday-api.andrewlass.com/v1/public/<token>/rsvps'
+  # Expect: 201 with the secret in the JSON.
+  curl -s -o /dev/null -w '%{http_code}\n' -X DELETE -H 'X-Rsvp-Secret: <secret>' \
+    'https://perfectday-api.andrewlass.com/v1/public/<token>/rsvp'
+  # Expect: 204. A FortiGate block usually shows as a reset connection, a 403 with a Fortinet page, or a 5xx from the firewall.
+  ```
+
+  - Result: ______________________
 - [ ] **The `GET` of `/p/<token>` passes** in a phone browser, with the page's script and fonts loading.
   - Result: ______________________
 - [ ] **The Security Fabric logs.** Check `Log & Report > Forward Traffic` and the UTM logs for the two tests above: were they allowed, and did IPS or antivirus log a signature?

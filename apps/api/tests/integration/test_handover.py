@@ -989,3 +989,44 @@ async def test_handover_keeps_wish_lists(client, db_session):
     assert str(kept.diary_id) == did
     _, diary = await resolve_link(db_session, token)
     assert diary.owner_user_id == m.id
+
+
+@pytest.mark.asyncio
+async def test_handover_keeps_parties(client, db_session):
+    from app.services.public_links import resolve_link
+    from app.workers.hard_delete import hard_delete_user
+
+    owner, did = await _owner_with_diary(client, "t7pt@example.com")
+    await _add_member(client, owner, did, "t7pt-m@example.com")
+    from app.core.database import get_session_factory
+
+    async with get_session_factory()() as s:
+        await s.execute(
+            update(User).where(User.email == "t7pt@example.com").values(display_name="Mum")
+        )
+        await s.commit()
+    party = (
+        await client.post(
+            f"/v1/diaries/{did}/parties",
+            json={"title": "T", "party_date": "2026-12-14", "start_time": "10:00:00"},
+            headers=owner,
+        )
+    ).json()
+    r = await client.post(f"/v1/parties/{party['id']}/publish", headers=owner)
+    assert r.status_code == 200, r.text
+    token = r.json()["link"]["token"]
+    m = await _user(db_session, "t7pt-m@example.com")
+
+    await _delete_account(client, owner, {did: m.id})
+    owner_id = await _make_due(db_session, "t7pt@example.com")
+    await hard_delete_user(owner_id)
+
+    db_session.expire_all()
+    from app.models import Party
+
+    kept = (
+        await db_session.execute(select(Party).where(Party.id == uuid.UUID(party["id"])))
+    ).scalar_one()
+    assert str(kept.diary_id) == did
+    _, diary = await resolve_link(db_session, token)
+    assert diary.owner_user_id == m.id

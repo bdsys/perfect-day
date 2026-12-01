@@ -38,3 +38,9 @@ export function formatListDate(isoDate: string): string {
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
   return `${get('weekday')} ${get('day')} ${get('month')}`
 }
+
+/** "14:00:00" or "14:00" as "2:00 pm". */
+export function formatClockTime(t: string): string {
+  const [h, m] = t.split(':').map(Number)
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
+}

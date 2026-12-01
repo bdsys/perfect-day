@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, parseApiError } from '@/lib/api'
 import { formatListDate } from '@/lib/date'
-import type { PublicItem, PublicWishListData } from '@/lib/publicApi'
+import type { PublicItem, PublicPage, PublicWishListData } from '@/lib/publicApi'
 import { claimCountText } from '@/components/WishListItemRow'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
@@ -58,9 +58,12 @@ const isInactive = (e: unknown) =>
 export default function PublicWishList({
   token,
   initial,
+  embedded = false,
 }: {
   token: string
   initial: PublicWishListData | null
+  /** Inside an invitation: a section with its own heading, not the page's main. */
+  embedded?: boolean
 }) {
   const [list, setList] = useState<PublicWishListData | null>(initial)
   const [dead, setDead] = useState(initial === null)
@@ -79,7 +82,8 @@ export default function PublicWishList({
   const reload = useCallback(async () => {
     const res = await fetch(base, { cache: 'no-store' })
     if (!res.ok) throw await parseApiError(res)
-    setList((await res.json()).wish_list)
+    const page: PublicPage = await res.json()
+    setList(page.kind === 'party' ? page.party.wish_list : page.wish_list)
   }, [base])
 
   function forget(itemId: string) {
@@ -150,6 +154,7 @@ export default function PublicWishList({
     })
   }
 
+  if (embedded && (dead || !list)) return null
   if (dead || !list) {
     return (
       <main className="container" style={{ padding: '2rem 1rem' }}>
@@ -158,11 +163,22 @@ export default function PublicWishList({
     )
   }
 
+  const Wrap = embedded ? 'section' : 'main'
   return (
-    <main className="container" style={{ padding: '2rem 1rem', maxWidth: 640 }}>
-      <h1>{list.title}</h1>
-      <p>{formatListDate(list.list_date)}</p>
-      {list.shared_by && <p>Shared by {list.shared_by}</p>}
+    <Wrap
+      {...(embedded
+        ? { 'aria-label': 'Wish list' }
+        : { className: 'container', style: { padding: '2rem 1rem', maxWidth: 640 } })}
+    >
+      {embedded ? (
+        <h2>Wish list</h2>
+      ) : (
+        <>
+          <h1>{list.title}</h1>
+          <p>{formatListDate(list.list_date)}</p>
+          {list.shared_by && <p>Shared by {list.shared_by}</p>}
+        </>
+      )}
       {list.pasted_list_url && (
         <p>
           <a href={list.pasted_list_url} target="_blank" rel="noopener noreferrer">
@@ -233,6 +249,6 @@ export default function PublicWishList({
       {error && !list.items.some((i) => i.id === error.itemId) && (
         <p role="alert" className="error-message">{error.text}</p>
       )}
-    </main>
+    </Wrap>
   )
 }

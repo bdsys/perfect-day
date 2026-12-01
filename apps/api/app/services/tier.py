@@ -9,7 +9,7 @@ from typing import Any, Literal
 from fastapi import HTTPException
 
 LimitSource = Literal[
-    "diary", "ai_draft", "photo", "diary_read_only", "backfill", "people", "editor"
+    "diary", "ai_draft", "photo", "diary_read_only", "backfill", "people", "editor", "party"
 ]
 
 
@@ -22,6 +22,7 @@ class PlanLimits:
     scan_past_days: int | None  # how far back a scan or rule apply may look; None = unlimited
     people_per_diary: int | None  # members plus pending invites, per diary; None = unlimited
     editors: bool  # may the owner give someone the editor role
+    parties_per_month: int | None  # invitations made per month; None = unlimited
 
 
 # Ordered cheapest first: required_tier() returns the first plan that fits.
@@ -34,6 +35,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         scan_past_days=90,
         people_per_diary=3,
         editors=False,
+        parties_per_month=1,
     ),
     "plus": PlanLimits(
         diaries=2,
@@ -43,6 +45,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         scan_past_days=None,
         people_per_diary=10,
         editors=False,
+        parties_per_month=None,
     ),
     "family": PlanLimits(
         diaries=4,
@@ -52,6 +55,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         scan_past_days=None,
         people_per_diary=None,
         editors=True,
+        parties_per_month=None,
     ),
 }
 
@@ -76,6 +80,8 @@ def _limit_for_source(limits: PlanLimits, source: LimitSource) -> int | None:
         return limits.people_per_diary
     if source == "editor":
         return None if limits.editors else 0
+    if source == "party":
+        return limits.parties_per_month
     return limits.photos_per_entry
 
 

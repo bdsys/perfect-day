@@ -1,0 +1,211 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import PublicInvitation from '../[token]/PublicInvitation'
+import type { PublicPartyData } from '@/lib/publicApi'
+
+const wishList = {
+  title: "Emma's list",
+  list_date: '2026-03-14',
+  pasted_list_url: null,
+  shared_by: 'Sam',
+  items: [{ id: 'i1', name: 'Lego set', url: null, note: null, many: false, taken: false, claim_count: 0 }],
+}
+
+const party: PublicPartyData = {
+  title: "Emma's party",
+  party_date: '2026-03-14',
+  start_time: '14:00:00',
+  end_time: '16:30:00',
+  place: '12 Oak Street',
+  note: 'Bring a swimsuit',
+  rsvp_by: '2026-03-10',
+  no_gifts: false,
+  cancelled: false,
+  rsvp_open: true,
+  shared_by: 'Sam',
+  coming: 12,
+  wish_list: wishList,
+}
+
+function jsonRes(status: number, body: unknown) {
+  return { status, ok: status < 400, json: async () => body }
+}
+
+const mine = { name: 'Dana', answer: 'yes', adults: 2, children: 1, food_note: 'nuts' }
+
+beforeEach(() => {
+  localStorage.clear()
+  window.history.replaceState(null, '', '/p/tok')
+  global.fetch = jest.fn() as unknown as typeof fetch
+})
+
+describe('PublicInvitation', () => {
+  it('shows details, count and the attached list', () => {
+    render(<PublicInvitation token="tok" initial={party} />)
+    expect(screen.getByRole('heading', { level: 1, name: /You're invited/ })).toBeInTheDocument()
+    expect(screen.getByText("Emma's party")).toBeInTheDocument()
+    expect(screen.getByText('Sat 14 Mar')).toBeInTheDocument()
+    expect(screen.getByText(/2:00 pm.*4:30 pm/)).toBeInTheDocument()
+    expect(screen.getByText('12 Oak Street')).toBeInTheDocument()
+    expect(screen.getByText('Bring a swimsuit')).toBeInTheDocument()
+    expect(screen.getByText('RSVP by Tue 10 Mar')).toBeInTheDocument()
+    expect(screen.getByText('12 coming')).toBeInTheDocument()
+    expect(screen.queryByText('No gifts, please')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Wish list' })).toBeInTheDocument()
+    expect(screen.getByText('Lego set')).toBeInTheDocument()
+    expect(screen.getByRole('form', { name: 'Your answer' })).toBeInTheDocument()
+    // The place is plain text, never a link.
+    expect(screen.getByText('12 Oak Street').closest('a')).toBeNull()
+  })
+
+  it('shows "1 coming" and nothing for 0', () => {
+    const { unmount } = render(<PublicInvitation token="tok" initial={{ ...party, coming: 1 }} />)
+    expect(screen.getByText('1 coming')).toBeInTheDocument()
+    unmount()
+    render(<PublicInvitation token="tok" initial={{ ...party, coming: 0 }} />)
+    expect(screen.queryByText(/coming/)).not.toBeInTheDocument()
+  })
+
+  it('no gifts shows "No gifts, please"', () => {
+    render(<PublicInvitation token="tok" initial={{ ...party, no_gifts: true, wish_list: null }} />)
+    expect(screen.getByText('No gifts, please')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Wish list' })).not.toBeInTheDocument()
+  })
+
+  it('cancelled shows only title, date and "This party is cancelled"', () => {
+    render(
+      <PublicInvitation
+        token="tok"
+        initial={{ ...party, cancelled: true, rsvp_open: false, place: null, note: null, wish_list: null, coming: null }}
+      />,
+    )
+    expect(screen.getByText("Emma's party")).toBeInTheDocument()
+    expect(screen.getByText('Sat 14 Mar')).toBeInTheDocument()
+    expect(screen.getByText('This party is cancelled')).toBeInTheDocument()
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+    expect(screen.queryByText(/coming/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/RSVP by/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/pm/)).not.toBeInTheDocument()
+  })
+
+  it('reads #rsvp, remembers it, clears the address bar', async () => {
+    window.history.replaceState(null, '', '/p/tok#rsvp=SECRET1')
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, mine))
+    render(<PublicInvitation token="tok" initial={party} />)
+    expect(await screen.findByText('Your answer')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('pd-rsvps')!)).toEqual({ tok: 'SECRET1' })
+    expect(window.location.hash).toBe('')
+    expect(window.location.pathname).toBe('/p/tok')
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(url).toMatch(/\/v1\/public\/tok\/rsvp$/)
+    expect(url).not.toContain('SECRET1')
+    expect(init.headers['X-Rsvp-Secret']).toBe('SECRET1')
+    expect(screen.getByRole('button', { name: 'Delete my answer' })).toBeInTheDocument()
+  })
+
+  it('after RSVP shows the private link with Copy', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(201, { rsvp_id: 'r1', secret: 'S3CRET' }))
+    const writeText = jest.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    render(<PublicInvitation token="tok" initial={party} />)
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Dana' } })
+    fireEvent.click(screen.getByLabelText('Yes'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    expect(await screen.findByText('Keep this link to change or delete your answer:')).toBeInTheDocument()
+    expect(screen.getByText("Don't share it: it opens your answer.")).toBeInTheDocument()
+    const link = `${window.location.origin}/p/tok#rsvp=S3CRET`
+    expect(screen.getByText(link)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(writeText).toHaveBeenCalledWith(link)
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(url).toMatch(/\/v1\/public\/tok\/rsvps$/)
+    expect(JSON.parse(init.body)).toMatchObject({ name: 'Dana', answer: 'yes' })
+    expect(JSON.parse(localStorage.getItem('pd-rsvps')!)).toEqual({ tok: 'S3CRET' })
+  })
+
+  it('forgets a secret the parent removed', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'OLD' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(404, { detail: 'rsvp_not_found' }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('pd-rsvps')!)).toEqual({}))
+    expect(screen.getByRole('form', { name: 'Your answer' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete my answer' })).not.toBeInTheDocument()
+  })
+
+  it.each([500, 429])('a failed lookup (%s) never shows the new-answer form or creates a second RSVP', async (status) => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'KEEP' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(status, { detail: 'oops' }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    expect(await screen.findByText("We couldn't load your answer. Please try again in a minute.")).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Your answer' })).not.toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('pd-rsvps')!)).toEqual({ tok: 'KEEP' })
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, mine))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: 'Delete my answer' })).toBeInTheDocument()
+    const calls = (global.fetch as jest.Mock).mock.calls
+    expect(calls.filter((c) => c[1]?.method === 'POST')).toHaveLength(0)
+    expect(calls.filter((c) => /\/rsvp$/.test(c[0]))).toHaveLength(2)
+  })
+
+  it('a change answered rsvp_not_found forgets the secret and shows the empty form', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S' }))
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonRes(200, mine))
+    render(<PublicInvitation token="tok" initial={party} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(404, { detail: 'rsvp_not_found' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That answer was already removed.')
+    expect(JSON.parse(localStorage.getItem('pd-rsvps')!)).toEqual({})
+    expect(screen.getByLabelText('Your name')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete my answer' })).not.toBeInTheDocument()
+  })
+
+  it('rsvp closed hides the form but keeps Delete', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, mine))
+    render(<PublicInvitation token="tok" initial={{ ...party, rsvp_open: false }} />)
+    const del = await screen.findByRole('button', { name: 'Delete my answer' })
+    expect(screen.queryByRole('form', { name: 'Your answer' })).not.toBeInTheDocument()
+    ;(global.fetch as jest.Mock).mockResolvedValue({ status: 204, ok: true, json: async () => ({}) })
+    fireEvent.click(del)
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('pd-rsvps')!)).toEqual({}))
+    const call = (global.fetch as jest.Mock).mock.calls.find((c) => c[1]?.method === 'DELETE')
+    expect(call[1].headers['X-Rsvp-Secret']).toBe('S')
+  })
+
+  it('rsvp closed with no answer says answers are closed, no form', () => {
+    render(<PublicInvitation token="tok" initial={{ ...party, rsvp_open: false }} />)
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+    expect(screen.getByText('Answers are closed for this party.')).toBeInTheDocument()
+  })
+
+  it('shows plain copy for a full party', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(409, { detail: 'party_full' }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Dana' } })
+    fireEvent.click(screen.getByLabelText('No'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This party has all the answers it can take.')
+  })
+  it('says adult and child in the singular, and children in the plural', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, { ...mine, adults: 1, children: 2 }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    expect(await screen.findByText(/Dana: Yes \(1 adult, 2 children\)/)).toBeInTheDocument()
+  })
+
+  it('says 2 adults and 1 child', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, { ...mine, adults: 2, children: 1 }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    expect(await screen.findByText(/Dana: Yes \(2 adults, 1 child\)/)).toBeInTheDocument()
+  })
+
+  it('a Maybe with nobody counted shows no counts', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, { ...mine, answer: 'maybe', adults: 0, children: 0 }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    const line = await screen.findByText(/Dana: Maybe/)
+    expect(line.textContent).not.toMatch(/\(0 adults|\(/)
+  })
+
+})

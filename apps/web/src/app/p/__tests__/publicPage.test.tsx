@@ -21,6 +21,11 @@ const list = {
     { id: 'i2', name: 'Books', url: null, note: null, many: true, taken: false, claim_count: 0 },
   ],
 }
+const partyData = {
+  title: "Emma's party", party_date: '2026-03-14', start_time: '14:00:00', end_time: null, place: null,
+  note: null, rsvp_by: null, no_gifts: false, cancelled: false, rsvp_open: true, shared_by: 'Sam',
+  coming: null, wish_list: null,
+}
 const data = { kind: 'wish_list', wish_list: list }
 const params = Promise.resolve({ token: 'tok' })
 
@@ -47,6 +52,22 @@ describe('metadata', () => {
     expect(m.openGraph).not.toHaveProperty('description')
     expect(m.openGraph).not.toHaveProperty('images')
     expect(mockFetchPublicPage).toHaveBeenCalledWith('tok', '203.0.113.9')
+  })
+
+  it('party preview title is "You\'re invited: Emma\'s party · Sat 14 Mar", no description', async () => {
+    mockFetchPublicPage.mockResolvedValue({ kind: 'party', party: partyData })
+    const m = await generateMetadata({ params })
+    expect(m.title).toBe("You're invited: Emma's party · Sat 14 Mar")
+    expect(m.openGraph).toEqual({ title: "You're invited: Emma's party · Sat 14 Mar" })
+    expect(m.description).toBeNull()
+    expect(m.referrer).toBe('no-referrer')
+  })
+
+  it('cancelled preview title starts "Cancelled: "', async () => {
+    mockFetchPublicPage.mockResolvedValue({ kind: 'party', party: { ...partyData, cancelled: true } })
+    const m = await generateMetadata({ params })
+    expect(m.title).toBe("Cancelled: Emma's party · Sat 14 Mar")
+    expect(m.description).toBeNull()
   })
 
   it('is just Perfect Day while the API is unavailable', async () => {
@@ -98,6 +119,14 @@ describe('the page', () => {
       expect(a).toHaveAttribute('target', '_blank')
       expect(a).toHaveAttribute('rel', 'noopener noreferrer')
     }
+  })
+})
+
+describe('the party page', () => {
+  it('renders the invitation for a party', async () => {
+    mockFetchPublicPage.mockResolvedValue({ kind: 'party', party: partyData })
+    render(await PublicPage({ params }))
+    expect(screen.getByRole('heading', { level: 1, name: /You're invited/ })).toBeInTheDocument()
   })
 })
 

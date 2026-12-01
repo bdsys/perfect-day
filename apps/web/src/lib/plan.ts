@@ -43,6 +43,13 @@ export function peopleLimitNote(planName: string | null, n: number): string {
   return `${planName ? `${planName} plan` : 'Your plan'}: ${n} ${n === 1 ? 'person' : 'people'} per diary.`
 }
 
+/** Free's one invitation a month, with the day the next one can be made when known. */
+export function partyLimitNote(resetsOn?: string): string {
+  return resetsOn
+    ? `Free plan: 1 invitation a month. You can make another on ${formatResetDate(resetsOn)}.`
+    : 'Free plan: 1 invitation a month.'
+}
+
 export const EDITOR_LIMIT_NOTE = 'Editors are on the Family plan.'
 
 export const PHOTO_LIMIT_NOTE = 'Free plan: 1 photo per entry.'
@@ -82,6 +89,8 @@ export function limitMessage(
       return readOnlyBanner(planName)
     case 'backfill':
       return BACKFILL_LIMIT_NOTE
+    case 'party':
+      return partyLimitNote(typeof details.resets_on === 'string' ? details.resets_on : plan?.resets_on)
     default:
       return "Your plan doesn't include this."
   }

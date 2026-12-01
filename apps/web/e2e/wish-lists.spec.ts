@@ -123,6 +123,7 @@ test.describe('Wish lists', () => {
     ).toBeVisible()
 
     // 5. Owner turns the link off; the visitor sees it is dead.
+    page.once('dialog', (d) => d.accept())
     await page.getByRole('button', { name: 'Turn link off' }).click()
     await expect(page.getByText('The link is off.')).toBeVisible({ timeout: 10_000 })
     await stranger.reload()

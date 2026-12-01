@@ -630,6 +630,79 @@ export interface WishList {
 export type WishListFields = { title?: string; list_date?: string; pasted_list_url?: string | null }
 export type WishListItemFields = { name?: string; url?: string | null; note?: string | null; many?: boolean }
 
+export type RsvpAnswer = 'yes' | 'no' | 'maybe'
+
+/** One guest's answer. Managers get all of them; everyone else only their own. */
+export interface Rsvp {
+  id: string
+  name: string
+  signed_in: boolean
+  answer: RsvpAnswer
+  adults: number
+  children: number
+  food_note: string
+  updated_at: string
+}
+
+/** What a signed-in member sends; `name` is only for the public page. */
+export interface RsvpIn {
+  answer: RsvpAnswer
+  adults: number
+  children: number
+  food_note: string
+  name?: string
+}
+
+export interface PartySummary {
+  id: string
+  diary_id: string
+  title: string
+  /** YYYY-MM-DD */
+  party_date: string
+  /** "HH:MM:SS" */
+  start_time: string
+  status: 'draft' | 'published'
+  cancelled: boolean
+}
+
+export interface Party {
+  id: string
+  diary_id: string
+  title: string
+  party_date: string
+  start_time: string
+  end_time: string | null
+  place: string | null
+  note: string | null
+  rsvp_by: string | null
+  no_gifts: boolean
+  status: 'draft' | 'published'
+  cancelled: boolean
+  rsvp_open: boolean
+  coming: number
+  wish_list: { id: string; title: string } | null
+  my_rsvp: Rsvp | null
+  /** Managers only. */
+  rsvps: Rsvp[] | null
+  /** Managers only, while the invitation is published and its link is on. */
+  link: WishListLink | null
+  /** The owner's name as people with the link see it. */
+  shared_by: string | null
+}
+
+export type PartyFields = {
+  title?: string
+  party_date?: string
+  /** "HH:MM" */
+  start_time?: string
+  end_time?: string | null
+  place?: string | null
+  note?: string | null
+  rsvp_by?: string | null
+  wish_list_id?: string | null
+  no_gifts?: boolean
+}
+
 export const api = {
   auth: {
     async register(email: string, password: string, displayName?: string): Promise<TokenPair> {
@@ -783,8 +856,55 @@ export const api = {
     async release(claimId: string): Promise<void> {
       return apiFetch(`/v1/wish-list-claims/${claimId}`, { method: 'DELETE' })
     },
-    async comingUp(diaryId: string): Promise<{ wish_lists: WishListSummary[] }> {
+    async comingUp(diaryId: string): Promise<{ wish_lists: WishListSummary[]; parties: PartySummary[] }> {
       return apiFetch(`/v1/diaries/${diaryId}/coming-up`)
+    },
+  },
+
+  parties: {
+    async list(diaryId: string): Promise<PartySummary[]> {
+      return apiFetch(`/v1/diaries/${diaryId}/parties`)
+    },
+    async create(diaryId: string, data: PartyFields & { title: string; party_date: string; start_time: string }): Promise<Party> {
+      return apiFetch(`/v1/diaries/${diaryId}/parties`, { method: 'POST', body: JSON.stringify(data) })
+    },
+    async get(id: string): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}`)
+    },
+    async update(id: string, data: PartyFields): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}`, { method: 'PATCH', body: JSON.stringify(data) })
+    },
+    async remove(id: string): Promise<void> {
+      return apiFetch(`/v1/parties/${id}`, { method: 'DELETE' })
+    },
+    async publish(id: string): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}/publish`, { method: 'POST' })
+    },
+    async unpublish(id: string): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}/unpublish`, { method: 'POST' })
+    },
+    async cancel(id: string): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}/cancel`, { method: 'POST' })
+    },
+    async uncancel(id: string): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}/uncancel`, { method: 'POST' })
+    },
+    async linkOff(id: string): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}/link/off`, { method: 'POST' })
+    },
+    async newLink(id: string): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}/link/new`, { method: 'POST' })
+    },
+    /** The signed-in member's answer: never send a name. */
+    async rsvp(id: string, data: RsvpIn): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}/rsvp`, { method: 'POST', body: JSON.stringify(data) })
+    },
+    async deleteMyRsvp(id: string): Promise<void> {
+      return apiFetch(`/v1/parties/${id}/rsvp`, { method: 'DELETE' })
+    },
+    /** A manager removes someone else's answer. */
+    async removeRsvp(rsvpId: string): Promise<void> {
+      return apiFetch(`/v1/party-rsvps/${rsvpId}`, { method: 'DELETE' })
     },
   },
 
