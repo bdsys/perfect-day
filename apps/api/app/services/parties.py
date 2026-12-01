@@ -21,7 +21,7 @@ from sqlalchemy.orm import selectinload
 from app.core.security import hash_token
 from app.models import Diary, Party, PartyRsvp, User, WishList
 from app.services.ai_drafts import _owner_timezone, usage_period
-from app.services.public_links import active_link, link_token
+from app.services.public_links import active_link, link_expired, link_token
 from app.services.sharing import person_name
 from app.services.tier import limits_for, tier_limit_error
 from app.services.wish_lists import COMING_UP_DAYS, LinkOut, Note, Title, shared_by_name
@@ -139,6 +139,16 @@ def rsvp_open(party: Party, diary_tz: str, now: datetime | None = None) -> bool:
         return False
     now = now or datetime.now(tz=UTC)
     return now.astimezone(ZoneInfo(diary_tz)).date() <= party.party_date
+
+
+def photos_open(party: Party, diary_tz: str, now: datetime | None = None) -> bool:
+    """Guests may send photos from the party's start, in the diary's timezone, until its
+    link expires. A draft or cancelled invitation takes none."""
+    if party.status != "published" or party.cancelled_at is not None:
+        return False
+    now = now or datetime.now(tz=UTC)
+    start = datetime.combine(party.party_date, party.start_time, tzinfo=ZoneInfo(diary_tz))
+    return now >= start and not link_expired(party.party_date, diary_tz, now)
 
 
 async def ensure_party_allowed(db: AsyncSession, diary: Diary, now: datetime | None = None) -> None:

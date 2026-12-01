@@ -81,6 +81,11 @@ def upgrade() -> None:
         ),
     )
 
+    op.create_index("ix_guest_photo_senders_party_id", "guest_photo_senders", ["party_id"])
+    op.create_index(
+        "ix_guest_photo_senders_photo_request_id", "guest_photo_senders", ["photo_request_id"]
+    )
+
     op.create_table(
         "guest_photos",
         sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),

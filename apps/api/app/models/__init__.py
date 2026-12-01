@@ -559,6 +559,9 @@ class GuestPhotoSender(Base):
         CheckConstraint(
             "party_id IS NULL OR photo_request_id IS NULL", name="ck_guest_photo_senders_one_source"
         ),
+        # Sender lookups by secret and the per-link photo count filter on these.
+        Index("ix_guest_photo_senders_party_id", "party_id"),
+        Index("ix_guest_photo_senders_photo_request_id", "photo_request_id"),
     )
 
 

@@ -30,6 +30,7 @@ PARTY_KEYS = {
     "no_gifts",
     "cancelled",
     "rsvp_open",
+    "photos_open",
     "shared_by",
     "coming",
     "wish_list",
@@ -350,6 +351,7 @@ async def test_party_link_live_on_plus_7_dead_on_plus_8_in_auckland(client, monk
             return frozen.astimezone(tz) if tz else frozen
 
     monkeypatch.setattr(public_links, "datetime", FrozenDatetime)
+    monkeypatch.setattr("app.routers.v1.public._now", lambda: frozen)  # the router's clock
     pid = uuid.UUID(party["id"])
     # Auckland date is 6 Dec: 29 Nov is +7 (live); 28 Nov is +8 (dead). A UTC reading
     # (5 Dec) would call 28 Nov +7 and keep it live.

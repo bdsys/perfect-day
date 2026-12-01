@@ -1,0 +1,348 @@
+"""Guest photos: pictures people with no account send through a party or photo-request link.
+
+They come from strangers onto a small shared home server, and they are usually of a
+child, so:
+- every picture is re-encoded to a plain JPEG with no metadata (no location, no camera);
+- a picture too big to decode safely is refused from its header, before any pixel is
+  unpacked (only one re-encode runs at a time, see `app.workers.guest_photos`);
+- every object is encrypted under its own data key, wrapped for the diary (not the
+  owner), so handing the diary over needs no re-wrap;
+- every path that refuses or deletes a photo removes its objects.
+
+Async functions here do not commit; routers do. Storage helpers are sync (boto3).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+import uuid
+from datetime import datetime
+from io import BytesIO
+from typing import Literal
+
+import structlog
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.photo_crypto import (
+    PURPOSE_FULL,
+    PURPOSE_THUMB,
+    PURPOSE_UPLOAD,
+    decrypt_stream,
+    encrypt_stream,
+    generate_dek,
+    unwrap_dek,
+    wrap_dek,
+)
+from app.core.security import hash_token
+from app.models import Diary, GuestPhoto, GuestPhotoSender, Party, PhotoRequest
+from app.services.parties import MAX_NAME_LENGTH
+from app.services.photo_ingest import UnsupportedPhoto
+from app.services.photos import (
+    ALLOWED_MIME,
+    delete_object,
+    detect_mime,
+    get_object_bytes,
+    parse_exif,
+    put_object_bytes,
+)
+
+log = structlog.get_logger()
+
+# Re-encoding.
+GUEST_LONGEST_EDGE = 4096
+GUEST_MAX_PIXELS_OTHER = 60_000_000
+GUEST_JPEG_QUALITY = 90
+
+# Caps.
+MAX_PER_SENDER = 20
+MAX_PER_LINK = 200
+MAX_PENDING_PER_DIARY = 500
+PENDING_STATUSES = ("processing", "ready")
+
+# Which decoder may open each sniffed type. Pinning it means the pixel check below sees
+# the format the bytes really are, and no other plugin gets a go at a stranger's file.
+_DECODERS: dict[str, tuple[str, ...]] = {
+    "image/jpeg": ("JPEG", "MPO"),
+    "image/png": ("PNG",),
+    "image/gif": ("GIF",),
+    "image/webp": ("WEBP",),
+    # The ftyp brands overlap (an AVIF may say mif1); both openers read only the header.
+    "image/heic": ("HEIF", "AVIF"),
+    "image/heif": ("HEIF", "AVIF"),
+    "image/avif": ("AVIF", "HEIF"),
+}
+
+ImageKind = Literal["full", "thumb"]
+
+
+# ---------------------------------------------------------------------------
+# Re-encoding (sync, pure)
+# ---------------------------------------------------------------------------
+
+
+def _has_alpha(img) -> bool:
+    return img.mode in ("RGBA", "LA", "PA", "RGBa", "La") or "transparency" in img.info
+
+
+def reencode_guest_photo(data: bytes) -> tuple[bytes, datetime | None]:
+    """An upright JPEG of *data*, at most GUEST_LONGEST_EDGE on its long side, with no
+    metadata at all, and the time the photo says it was taken.
+
+    Raises UnsupportedPhoto for anything that is not an allowed picture, a non-JPEG over
+    GUEST_MAX_PIXELS_OTHER (refused from its header, before any decode), and any decode
+    failure (truncated files and Pillow's own DecompressionBombError included).
+    """
+    mime = detect_mime(data[:32])
+    if mime not in ALLOWED_MIME:
+        raise UnsupportedPhoto(mime or "unknown")
+
+    import pillow_heif  # type: ignore[import-untyped]
+    from PIL import Image, ImageOps
+
+    pillow_heif.register_heif_opener()
+    try:
+        with Image.open(BytesIO(data), formats=list(_DECODERS[mime])) as img:
+            # Image.open has read only the header. JPEGs decode at a reduced scale (draft,
+            # below), so the cap is for every other format, checked before anything loads.
+            width, height = img.size
+            if img.format not in ("JPEG", "MPO") and width * height > GUEST_MAX_PIXELS_OTHER:
+                raise UnsupportedPhoto(mime)
+            # Read the time before anything is stripped. After the check on purpose: a
+            # PNG's EXIF can sit after its pixels, and reading it then decodes the image.
+            taken_at = parse_exif(data)["taken_at"]
+            if img.format in ("JPEG", "MPO"):
+                img.draft("RGB", (GUEST_LONGEST_EDGE, GUEST_LONGEST_EDGE))
+            img.load()  # a GIF or MPO stays on its first frame
+
+            # Shrink first, so the copies below are at most 16 MP however big the source
+            # was. The box is square, so shrinking before turning upright gives the same
+            # size. Palette and other modes are converted first: they would resize badly.
+            pic: Image.Image = img
+            if _has_alpha(pic):
+                if pic.mode != "RGBA":
+                    pic = pic.convert("RGBA")
+            elif pic.mode not in ("RGB", "L"):
+                pic = pic.convert("RGB")
+            pic.thumbnail((GUEST_LONGEST_EDGE, GUEST_LONGEST_EDGE), Image.Resampling.LANCZOS)
+            upright = ImageOps.exif_transpose(pic)
+            if upright.mode == "RGBA":
+                # Transparent areas become white rather than black.
+                rgb = Image.new("RGB", upright.size, (255, 255, 255))
+                rgb.paste(upright, mask=upright.getchannel("A"))
+            else:
+                rgb = upright if upright.mode == "RGB" else upright.convert("RGB")
+            rgb.info = {}  # nothing from the source rides along
+            out = BytesIO()
+            # No exif / icc_profile / xmp argument: the file carries no metadata.
+            rgb.save(out, format="JPEG", quality=GUEST_JPEG_QUALITY)
+            return out.getvalue(), taken_at
+    except UnsupportedPhoto:
+        raise
+    except Exception as exc:  # any decode failure, incl. Image.DecompressionBombError
+        raise UnsupportedPhoto(mime) from exc
+
+
+# ---------------------------------------------------------------------------
+# Storage (sync)
+# ---------------------------------------------------------------------------
+
+
+def guest_key(diary_id: uuid.UUID, guest_photo_id: uuid.UUID, part: str) -> str:
+    """`guest/{diary}/{id}_upload.enc`, `guest/{diary}/{id}.enc`, `guest/{diary}/{id}_thumb.enc`."""
+    suffix = {"upload": "_upload", "full": "", "thumb": "_thumb"}[part]
+    return f"guest/{diary_id}/{guest_photo_id}{suffix}.enc"
+
+
+def delete_guest_objects(gp: GuestPhoto) -> None:
+    """Delete every object of this guest photo: the ones the row names, and the three
+    keys its objects always have, so a run that stored an object and died before saving
+    its key leaves nothing behind. Deleting a missing object is not an error. Storage
+    errors are raised: the caller keeps the row when this fails, so it can try again."""
+    keys = {guest_key(gp.diary_id, gp.id, part) for part in ("upload", "full", "thumb")}
+    keys |= {k for k in (gp.upload_s3_key, gp.s3_key, gp.thumbnail_s3_key) if k}
+    for key in sorted(keys):
+        delete_object(key)
+
+
+def load_guest_image(gp: GuestPhoto, kind: ImageKind) -> bytes:
+    """The decrypted re-encoded JPEG (`full`) or its thumbnail. LookupError if the row
+    has no such object (still processing, failed, or already added to the diary)."""
+    key = gp.s3_key if kind == "full" else gp.thumbnail_s3_key
+    if not key:
+        raise LookupError(kind)
+    dek = unwrap_dek(gp.dek_ciphertext, gp.diary_id)
+    purpose = PURPOSE_FULL if kind == "full" else PURPOSE_THUMB
+    return decrypt_stream(get_object_bytes(key), dek, purpose)
+
+
+def load_upload(gp: GuestPhoto) -> bytes:
+    """The decrypted upload, exactly as the guest sent it."""
+    if not gp.upload_s3_key:
+        raise LookupError("upload")
+    dek = unwrap_dek(gp.dek_ciphertext, gp.diary_id)
+    return decrypt_stream(get_object_bytes(gp.upload_s3_key), dek, PURPOSE_UPLOAD)
+
+
+def store_outputs(gp: GuestPhoto, jpeg: bytes, thumb: bytes) -> tuple[str, str]:
+    """Encrypt and store the re-encoded image and thumbnail; returns (full_key, thumb_key).
+
+    The upload, the image and the thumbnail share the photo's data key; each is
+    encrypted under its own purpose, so no two share a subkey and nonce.
+    """
+    dek = unwrap_dek(gp.dek_ciphertext, gp.diary_id)
+    full_key = guest_key(gp.diary_id, gp.id, "full")
+    thumb_key = guest_key(gp.diary_id, gp.id, "thumb")
+    put_object_bytes(full_key, encrypt_stream(jpeg, dek, PURPOSE_FULL))
+    put_object_bytes(thumb_key, encrypt_stream(thumb, dek, PURPOSE_THUMB))
+    return full_key, thumb_key
+
+
+def _delete_quietly(key: str) -> None:
+    try:
+        delete_object(key)
+    except Exception as exc:  # noqa: BLE001
+        # Class only: the key names the diary. Diary hard delete scrubs the prefix.
+        log.warning("guest_photo_object_delete_failed", error_class=type(exc).__name__)
+
+
+# ---------------------------------------------------------------------------
+# Senders
+# ---------------------------------------------------------------------------
+
+
+def clean_name(name: str) -> str:
+    cleaned = (name or "").strip()
+    if not 1 <= len(cleaned) <= MAX_NAME_LENGTH:
+        raise HTTPException(status_code=422, detail="invalid_name")
+    return cleaned
+
+
+async def create_sender(
+    db: AsyncSession,
+    diary: Diary,
+    *,
+    party: Party | None,
+    request: PhotoRequest | None,
+    name: str,
+) -> tuple[GuestPhotoSender, str]:
+    """A new sender on one link. Returns the row and the raw secret (only its hash is
+    kept). The caller has checked the link is live and open. Does not commit."""
+    if (party is None) == (request is None):
+        raise ValueError("create_sender needs exactly one of party or request")
+    cleaned = clean_name(name)
+    secret = secrets.token_urlsafe(24)
+    sender = GuestPhotoSender(
+        diary_id=diary.id,
+        party_id=party.id if party is not None else None,
+        photo_request_id=request.id if request is not None else None,
+        source_kind="party" if party is not None else "photo_request",
+        name=cleaned,
+        secret_hash=hash_token(secret),
+    )
+    db.add(sender)
+    await db.flush()
+    return sender, secret
+
+
+def _not_found() -> HTTPException:
+    return HTTPException(status_code=404, detail="sender_not_found")
+
+
+async def own_sender(
+    db: AsyncSession,
+    *,
+    party_id: uuid.UUID | None = None,
+    request_id: uuid.UUID | None = None,
+    secret: str | None,
+) -> GuestPhotoSender:
+    """The sender whose secret this is, looked up only among this link's senders, so a
+    secret from another link finds nothing. 404 `sender_not_found` otherwise."""
+    if (party_id is None) == (request_id is None):
+        raise ValueError("own_sender needs exactly one of party_id or request_id")
+    if not secret:
+        raise _not_found()
+    q = select(GuestPhotoSender).where(GuestPhotoSender.secret_hash == hash_token(secret))
+    if party_id is not None:
+        q = q.where(GuestPhotoSender.party_id == party_id)
+    else:
+        q = q.where(GuestPhotoSender.photo_request_id == request_id)
+    sender = (await db.execute(q)).scalar_one_or_none()
+    if sender is None:
+        raise _not_found()
+    return sender
+
+
+# ---------------------------------------------------------------------------
+# Uploads
+# ---------------------------------------------------------------------------
+
+
+async def _count(db: AsyncSession, *where) -> int:
+    q = (
+        select(func.count())
+        .select_from(GuestPhoto)
+        .join(GuestPhotoSender, GuestPhotoSender.id == GuestPhoto.sender_id)
+    )
+    return (await db.execute(q.where(*where))).scalar_one()
+
+
+async def _check_caps(db: AsyncSession, diary: Diary, sender: GuestPhotoSender) -> None:
+    """409 when a cap is reached. The caller holds the diary row lock."""
+    if await _count(db, GuestPhoto.sender_id == sender.id) >= MAX_PER_SENDER:
+        raise HTTPException(status_code=409, detail="sender_full")
+    if sender.party_id is not None:
+        same_link = GuestPhotoSender.party_id == sender.party_id
+    else:
+        same_link = GuestPhotoSender.photo_request_id == sender.photo_request_id
+    if await _count(db, same_link) >= MAX_PER_LINK:
+        raise HTTPException(status_code=409, detail="link_full")
+    pending = await _count(
+        db, GuestPhoto.diary_id == diary.id, GuestPhoto.status.in_(PENDING_STATUSES)
+    )
+    if pending >= MAX_PENDING_PER_DIARY:
+        raise HTTPException(status_code=409, detail="diary_full")
+
+
+async def store_upload(
+    db: AsyncSession, diary: Diary, sender: GuestPhotoSender, data: bytes
+) -> GuestPhoto:
+    """Encrypt and store the upload, then take a place under the caps. Does not commit.
+
+    The object is stored before the diary row is locked (a slow store would otherwise
+    hold the lock), and deleted again if the caps refuse or anything else fails. The
+    caller has checked the type, the size and the link; the worker re-encodes later.
+    """
+    gp_id = uuid.uuid4()
+    dek = generate_dek()
+    key = guest_key(diary.id, gp_id, "upload")
+    blob = encrypt_stream(data, dek, PURPOSE_UPLOAD)
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, put_object_bytes, key, blob)
+    del blob
+    try:
+        # Two uploads must not both take the last place: count under the diary's lock.
+        await db.execute(select(Diary.id).where(Diary.id == diary.id).with_for_update())
+        await _check_caps(db, diary, sender)
+        gp = GuestPhoto(
+            id=gp_id,
+            diary_id=diary.id,
+            sender_id=sender.id,
+            status="processing",
+            upload_s3_key=key,
+            dek_ciphertext=wrap_dek(dek, diary.id),
+        )
+        db.add(gp)
+        await db.flush()
+    except BaseException:
+        await loop.run_in_executor(None, _delete_quietly, key)
+        raise
+    return gp
+
+
+async def discard_upload(gp: GuestPhoto) -> None:
+    """Delete an upload whose row was never committed (the commit failed)."""
+    if gp.upload_s3_key:
+        await asyncio.get_running_loop().run_in_executor(None, _delete_quietly, gp.upload_s3_key)

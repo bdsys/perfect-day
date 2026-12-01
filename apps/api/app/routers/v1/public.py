@@ -1,4 +1,5 @@
-"""Link-only public API: a wish list opened, claimed and unclaimed by anyone with the link.
+"""Link-only public API: wish lists, invitations and photo requests, used by anyone with
+the link. Guests claim gifts, answer invitations and send photos.
 
 These routes never authenticate: no `get_current_user`, no `request.state.user`. A
 bearer header changes nothing. Every dead link answers 404 `link_inactive`.
@@ -6,30 +7,62 @@ bearer header changes nothing. Every dead link answers 404 `link_inactive`.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from datetime import date, time
+from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import hash_token
-from app.middleware.rate_limit import PUBLIC_READ_LIMIT, PUBLIC_WRITE_LIMIT, public_limiter
-from app.models import Diary, Party, PartyRsvp, PublicLink, WishList
+from app.middleware.rate_limit import (
+    PUBLIC_READ_LIMIT,
+    PUBLIC_UPLOAD_LIMIT,
+    PUBLIC_WRITE_LIMIT,
+    public_limiter,
+)
+from app.models import (
+    Diary,
+    GuestPhoto,
+    GuestPhotoSender,
+    Party,
+    PartyRsvp,
+    PhotoRequest,
+    PublicLink,
+    WishList,
+)
+from app.routers.v1.photos import read_capped_body
+from app.services import guest_photos as guest
 from app.services.parties import (
     RsvpIn,
     coming_count,
     delete_rsvp,
     load_party,
+    photos_open,
     rsvp_open,
     upsert_rsvp,
 )
+from app.services.photo_requests import request_live
+from app.services.photos import ALLOWED_MIME, detect_mime
 from app.services.public_links import LINK_INACTIVE, link_expired, resolve_link
 from app.services.wish_lists import claim_item, load_list, shared_by_name, undo_claim
 
 router = APIRouter(prefix="/public", tags=["public"])
+
+# At most this many guest uploads held in memory per API process (each up to 50 MB).
+# Taken without waiting: when none is free the guest's page retries in a few seconds.
+GUEST_UPLOAD_SLOTS = asyncio.Semaphore(4)
+BUSY_RETRY_SECONDS = 5
+
+
+def _now() -> datetime:
+    """The clock for this router; tests replace it."""
+    return datetime.now(tz=UTC)
 
 
 class PublicItemOut(BaseModel):
@@ -61,6 +94,7 @@ class PublicPartyOut(BaseModel):
     no_gifts: bool
     cancelled: bool
     rsvp_open: bool
+    photos_open: bool
     shared_by: str | None
     coming: int | None
     wish_list: PublicWishListOut | None
@@ -76,7 +110,19 @@ class PublicPartyPage(BaseModel):
     party: PublicPartyOut
 
 
-PublicPageOut = Annotated[PublicWishListPage | PublicPartyPage, Field(discriminator="kind")]
+class PublicPhotoRequestOut(BaseModel):
+    day: date
+    shared_by: str | None
+
+
+class PublicPhotoRequestPage(BaseModel):
+    kind: Literal["photo_request"]
+    photo_request: PublicPhotoRequestOut
+
+
+PublicPageOut = Annotated[
+    PublicWishListPage | PublicPartyPage | PublicPhotoRequestPage, Field(discriminator="kind")
+]
 
 
 class PublicClaimIn(BaseModel):
@@ -100,6 +146,34 @@ class PublicRsvpCreated(BaseModel):
     secret: str
 
 
+class PublicSenderIn(BaseModel):
+    # A body-size bound only; create_sender enforces 1-60 characters after trimming.
+    name: str = Field(max_length=200)
+
+
+class PublicSenderCreated(BaseModel):
+    sender_id: uuid.UUID
+    secret: str
+
+
+class PublicGuestPhotoCreated(BaseModel):
+    id: uuid.UUID
+    status: Literal["processing"]
+
+
+class PublicGuestPhotoOut(BaseModel):
+    id: uuid.UUID
+    status: str
+    created_at: datetime
+
+
+class PublicSenderPhotosOut(BaseModel):
+    """A sender's own photos: nobody else's, and never the diary's."""
+
+    name: str
+    photos: list[PublicGuestPhotoOut]
+
+
 class PublicRsvpOut(BaseModel):
     """A guest's own answer: nobody else's, and never the secret or its hash."""
 
@@ -121,7 +195,7 @@ async def _party_for(db: AsyncSession, link: PublicLink, diary: Diary) -> Party:
         party = await load_party(db, link.target_id)
     except HTTPException:
         raise _inactive() from None
-    if party.status != "published" or link_expired(party.party_date, diary.timezone):
+    if party.status != "published" or link_expired(party.party_date, diary.timezone, _now()):
         raise _inactive()
     return party
 
@@ -132,7 +206,7 @@ async def _list_for(db: AsyncSession, link: PublicLink, diary: Diary) -> WishLis
             wl = await load_list(db, link.target_id)
         except HTTPException:
             raise _inactive() from None
-        if wl.status != "published" or link_expired(wl.list_date, diary.timezone):
+        if wl.status != "published" or link_expired(wl.list_date, diary.timezone, _now()):
             raise _inactive()
         return wl
     # A party token reaches only the party's attached, published list, and not once
@@ -153,6 +227,42 @@ async def _live_party(db: AsyncSession, token: str) -> tuple[Party, Diary]:
     """The party behind a token, or 404 `link_inactive` for any dead state."""
     link, diary = await resolve_link(db, token)
     return await _party_for(db, link, diary), diary
+
+
+async def _request_for(db: AsyncSession, link: PublicLink) -> PhotoRequest:
+    if link.kind != "photo_request":
+        raise _inactive()
+    req = (
+        await db.execute(select(PhotoRequest).where(PhotoRequest.id == link.target_id))
+    ).scalar_one_or_none()
+    if req is None or not request_live(req, _now()):
+        raise _inactive()
+    return req
+
+
+async def _live_target(
+    db: AsyncSession, token: str, *, uploading: bool = False
+) -> tuple[Party | PhotoRequest, Diary]:
+    """The party or photo request behind a token that takes photos.
+
+    404 `link_inactive` for any dead state (a wish list's token included). With
+    *uploading*, 409 `photos_closed` while a live party's photos are not open (before
+    its start, or once cancelled). The sender's own list, thumbnails and delete pass
+    uploading=False: they work as long as the link does.
+    """
+    link, diary = await resolve_link(db, token)
+    if link.kind == "photo_request":
+        return await _request_for(db, link), diary
+    party = await _party_for(db, link, diary)
+    if uploading and not photos_open(party, diary.timezone, _now()):
+        raise HTTPException(status_code=409, detail="photos_closed")
+    return party, diary
+
+
+def _link_ids(target: Party | PhotoRequest) -> dict[str, uuid.UUID | None]:
+    if isinstance(target, Party):
+        return {"party_id": target.id, "request_id": None}
+    return {"party_id": None, "request_id": target.id}
 
 
 async def _live_list(db: AsyncSession, token: str) -> tuple[WishList, Diary]:
@@ -190,12 +300,18 @@ def _public_list(wl: WishList, shared_by: str | None) -> PublicWishListOut:
 @public_limiter.limit(PUBLIC_READ_LIMIT)
 async def read_public_page(
     request: Request, token: str, db: AsyncSession = Depends(get_db, scope="function")
-) -> PublicWishListPage | PublicPartyPage:
+) -> PublicWishListPage | PublicPartyPage | PublicPhotoRequestPage:
     link, diary = await resolve_link(db, token)
     shared_by = await shared_by_name(db, diary.id)
     if link.kind == "wish_list":
         wl = await _list_for(db, link, diary)
         return PublicWishListPage(kind="wish_list", wish_list=_public_list(wl, shared_by))
+    if link.kind == "photo_request":
+        req = await _request_for(db, link)
+        return PublicPhotoRequestPage(
+            kind="photo_request",
+            photo_request=PublicPhotoRequestOut(day=req.day, shared_by=shared_by),
+        )
     party = await _party_for(db, link, diary)
     cancelled = party.cancelled_at is not None
     wish_list = None
@@ -218,7 +334,8 @@ async def read_public_page(
             rsvp_by=party.rsvp_by,
             no_gifts=party.no_gifts,
             cancelled=cancelled,
-            rsvp_open=rsvp_open(party, diary.timezone),
+            rsvp_open=rsvp_open(party, diary.timezone, _now()),
+            photos_open=photos_open(party, diary.timezone, _now()),
             shared_by=shared_by,
             coming=None if cancelled else coming_count(party),
             wish_list=wish_list,
@@ -338,5 +455,157 @@ async def public_rsvp_delete(
 ) -> Response:
     party, _ = await _live_party(db, token)
     await delete_rsvp(db, party, secret=x_rsvp_secret)
+    await db.commit()
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Guest photos: senders, uploads and each sender's own photos
+# ---------------------------------------------------------------------------
+
+
+@router.post("/{token}/photo-senders", response_model=PublicSenderCreated, status_code=201)
+@public_limiter.limit(PUBLIC_WRITE_LIMIT)
+async def public_photo_sender_create(
+    request: Request,
+    token: str,
+    body: PublicSenderIn,
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PublicSenderCreated:
+    target, diary = await _live_target(db, token, uploading=True)
+    sender, secret = await guest.create_sender(
+        db,
+        diary,
+        party=target if isinstance(target, Party) else None,
+        request=target if isinstance(target, PhotoRequest) else None,
+        name=body.name,
+    )
+    out = PublicSenderCreated(sender_id=sender.id, secret=secret)
+    await db.commit()
+    return out
+
+
+def _busy() -> HTTPException:
+    return HTTPException(
+        status_code=503, detail="busy", headers={"Retry-After": str(BUSY_RETRY_SECONDS)}
+    )
+
+
+@router.post("/{token}/photos", response_model=PublicGuestPhotoCreated, status_code=201)
+@public_limiter.limit(PUBLIC_UPLOAD_LIMIT)
+async def public_photo_upload(
+    request: Request,
+    token: str,
+    x_photo_secret: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PublicGuestPhotoCreated:
+    """Store a photo sent as the raw request body, for the worker to re-encode.
+
+    The handler takes no body parameter on purpose, as `photos.upload_photo`: a form
+    parameter makes the framework spool the whole body to disk, in plaintext, before
+    any check runs. Here the body is read in memory only up to MAX_BYTES, and only
+    while one of GUEST_UPLOAD_SLOTS is free.
+    """
+    from app.workers import guest_photos as worker
+
+    if GUEST_UPLOAD_SLOTS.locked():
+        raise _busy()
+    await GUEST_UPLOAD_SLOTS.acquire()
+    try:
+        data = await read_capped_body(request)
+        if detect_mime(data[:32]) not in ALLOWED_MIME:
+            raise HTTPException(status_code=415, detail="unsupported_mime")
+        target, diary = await _live_target(db, token, uploading=True)
+        sender = await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)
+        gp = await guest.store_upload(db, diary, sender, data)
+        del data
+        try:
+            await db.commit()
+        except BaseException:
+            await guest.discard_upload(gp)
+            raise
+    finally:
+        GUEST_UPLOAD_SLOTS.release()
+    worker.queue_guest_photo(gp.id)
+    return PublicGuestPhotoCreated(id=gp.id, status="processing")
+
+
+async def _sender_photo(
+    db: AsyncSession, sender: GuestPhotoSender, photo_id: uuid.UUID, *, lock: bool = False
+) -> GuestPhoto:
+    q = select(GuestPhoto).where(GuestPhoto.id == photo_id, GuestPhoto.sender_id == sender.id)
+    if lock:
+        q = q.with_for_update()
+    gp = (await db.execute(q)).scalar_one_or_none()
+    if gp is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    return gp
+
+
+@router.get("/{token}/photos", response_model=PublicSenderPhotosOut)
+@public_limiter.limit(PUBLIC_READ_LIMIT)
+async def public_photo_list(
+    request: Request,
+    token: str,
+    x_photo_secret: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PublicSenderPhotosOut:
+    target, _ = await _live_target(db, token)
+    sender = await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)
+    rows = (
+        (
+            await db.execute(
+                select(GuestPhoto)
+                .where(GuestPhoto.sender_id == sender.id)
+                .order_by(GuestPhoto.created_at.desc(), GuestPhoto.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return PublicSenderPhotosOut(
+        name=sender.name,
+        photos=[
+            PublicGuestPhotoOut(id=r.id, status=r.status, created_at=r.created_at) for r in rows
+        ],
+    )
+
+
+@router.get("/{token}/photos/{photo_id}/thumb")
+@public_limiter.limit(PUBLIC_READ_LIMIT)
+async def public_photo_thumb(
+    request: Request,
+    token: str,
+    photo_id: uuid.UUID,
+    x_photo_secret: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    target, _ = await _live_target(db, token)
+    sender = await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)
+    gp = await _sender_photo(db, sender, photo_id)
+    if gp.status not in ("ready", "added") or not gp.thumbnail_s3_key:
+        raise HTTPException(status_code=404, detail="not_found")
+    jpeg = await run_in_threadpool(guest.load_guest_image, gp, "thumb")
+    return Response(content=jpeg, media_type="image/jpeg")
+
+
+@router.delete("/{token}/photos/{photo_id}", status_code=204)
+@public_limiter.limit(PUBLIC_WRITE_LIMIT)
+async def public_photo_delete(
+    request: Request,
+    token: str,
+    photo_id: uuid.UUID,
+    x_photo_secret: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Delete one of the sender's own photos: its objects first, then the row. A photo
+    the parent has added to the diary is kept (409 `photo_kept`)."""
+    target, _ = await _live_target(db, token)
+    sender = await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)
+    gp = await _sender_photo(db, sender, photo_id, lock=True)
+    if gp.status == "added":
+        raise HTTPException(status_code=409, detail="photo_kept")
+    await run_in_threadpool(guest.delete_guest_objects, gp)
+    await db.delete(gp)
     await db.commit()
     return Response(status_code=204)

@@ -1,0 +1,247 @@
+"""Guest photos are re-encoded before anyone sees them: metadata stripped, size bounded.
+
+The pictures come from strangers with no account, onto a small shared home server, so
+two things matter most (Review Focus 1 and 2): nothing that says where or on what the
+photo was taken survives, and a picture built to exhaust memory is refused from its
+header, before any pixel is unpacked.
+"""
+
+from __future__ import annotations
+
+import struct
+import zlib
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+
+import pillow_heif
+import pytest
+from PIL import AvifImagePlugin, Image, ImageFile, WebPImagePlugin
+from pillow_heif import as_plugin, heif
+
+from app.services import guest_photos
+from app.services.guest_photos import reencode_guest_photo
+from app.services.photo_ingest import UnsupportedPhoto
+
+pillow_heif.register_heif_opener()
+
+
+def _exif(**tags) -> Image.Exif:
+    exif = Image.Exif()
+    if "orientation" in tags:
+        exif[0x0112] = tags["orientation"]
+    if tags.get("camera"):
+        exif[0x010F] = "TestMake"  # Make
+        exif[0x0110] = "TestModel"  # Model
+    if "taken" in tags:
+        ifd = exif.get_ifd(0x8769)
+        ifd[36867] = tags["taken"]  # DateTimeOriginal
+        if "offset" in tags:
+            ifd[36881] = tags["offset"]  # OffsetTimeOriginal
+    if tags.get("gps"):
+        gps = exif.get_ifd(0x8825)
+        gps[1], gps[2] = "S", (36.0, 50.0, 0.0)
+        gps[3], gps[4] = "E", (174.0, 45.0, 0.0)
+    return exif
+
+
+def _encode(img: Image.Image, fmt: str, **kw) -> bytes:
+    buf = BytesIO()
+    img.save(buf, format=fmt, **kw)
+    return buf.getvalue()
+
+
+def _open(jpeg: bytes) -> Image.Image:
+    out = Image.open(BytesIO(jpeg))
+    assert out.format == "JPEG"
+    return out
+
+
+XMP = (
+    b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF '
+    b'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description '
+    b'xmlns:exif="http://ns.adobe.com/exif/1.0/" exif:GPSLatitude="36,50S"/>'
+    b"</rdf:RDF></x:xmpmeta>"
+)
+
+
+def test_jpeg_gps_and_camera_stripped_taken_at_kept():
+    exif = _exif(camera=True, gps=True, taken="2026:11:28 14:05:00", offset="+13:00")
+    data = _encode(
+        Image.new("RGB", (64, 48), (200, 30, 30)),
+        "JPEG",
+        exif=exif.tobytes(),
+        icc_profile=b"not-really-a-profile" * 4,
+        xmp=XMP,
+    )
+    # The input really carries what must go.
+    src = Image.open(BytesIO(data))
+    assert src.getexif().get_ifd(0x8825) and "icc_profile" in src.info and "xmp" in src.info
+
+    jpeg, taken_at = reencode_guest_photo(data)
+
+    out = _open(jpeg)
+    assert not out.getexif()
+    assert "icc_profile" not in out.info
+    assert "xmp" not in out.info
+    for leak in (b"TestMake", b"TestModel", b"GPSLatitude", b"not-really-a-profile"):
+        assert leak not in jpeg
+    assert taken_at == datetime(2026, 11, 28, 14, 5, tzinfo=timezone(timedelta(hours=13)))
+
+
+def test_heic_with_xmp_and_gps_stripped():
+    exif = _exif(camera=True, gps=True)
+    data = _encode(Image.new("RGB", (32, 24), (10, 120, 200)), "HEIF", exif=exif.tobytes(), xmp=XMP)
+    assert "xmp" in Image.open(BytesIO(data)).info
+
+    jpeg, _ = reencode_guest_photo(data)
+
+    out = _open(jpeg)
+    assert not out.getexif()
+    assert "xmp" not in out.info
+    assert "icc_profile" not in out.info
+    assert b"GPSLatitude" not in jpeg and b"TestMake" not in jpeg
+
+
+def test_rotated_jpeg_is_upright():
+    data = _encode(Image.new("RGB", (200, 100)), "JPEG", exif=_exif(orientation=6).tobytes())
+    jpeg, taken_at = reencode_guest_photo(data)
+    out = _open(jpeg)
+    assert out.size == (100, 200)
+    assert not out.getexif()  # the orientation went with the rest: it is applied
+    assert taken_at is None
+
+
+def test_long_side_capped_at_4096():
+    data = _encode(Image.new("RGB", (6000, 3000), (40, 90, 160)), "JPEG")
+    jpeg, _ = reencode_guest_photo(data)
+    assert _open(jpeg).size == (4096, 2048)
+
+
+def test_png_with_alpha_flattened_white():
+    data = _encode(Image.new("RGBA", (16, 16), (0, 0, 0, 0)), "PNG")
+    jpeg, _ = reencode_guest_photo(data)
+    out = _open(jpeg).convert("RGB")
+    assert out.getpixel((0, 0)) == (255, 255, 255)
+    assert out.getpixel((8, 8)) == (255, 255, 255)
+
+
+def _png_header(width: int, height: int) -> bytes:
+    """A PNG that claims width x height but carries almost no data: a bomb's header."""
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        crc = zlib.crc32(kind + body) & 0xFFFFFFFF
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(b"\x00" * 1024))
+        + chunk(b"IEND", b"")
+    )
+
+
+@pytest.fixture
+def no_decode(monkeypatch):
+    """Arm it once the test's input exists: from then on any pixel decode fails the test.
+    Calls are recorded too, because code that catches every exception (parse_exif does)
+    would otherwise hide the failure."""
+    calls: list[str] = []
+
+    def guard(name):
+        def _load(self, *a, **k):
+            calls.append(name)
+            raise AssertionError(f"{name} decoded the picture")
+
+        return _load
+
+    def arm() -> list[str]:
+        for cls, name in (
+            (Image.Image, "Image.load"),
+            (ImageFile.ImageFile, "ImageFile.load"),
+            (WebPImagePlugin.WebPImageFile, "WebP.load"),
+            (AvifImagePlugin.AvifImageFile, "AVIF.load"),
+            (as_plugin._LibHeifImageFile, "HEIF.load"),
+            (heif.BaseImage, "libheif decode"),
+        ):
+            monkeypatch.setattr(cls, "load", guard(name))
+        return calls
+
+    return arm
+
+
+def test_png_over_60mp_refused_before_decode(no_decode):
+    assert Image.MAX_IMAGE_PIXELS == int(1024 * 1024 * 1024 // 4 // 3)  # Pillow's default
+    data = _png_header(8000, 8000)  # 64 MP: under Pillow's own bomb limit, over ours
+    calls = no_decode()
+    assert Image.open(BytesIO(data)).size == (8000, 8000)
+    with pytest.raises(UnsupportedPhoto):
+        reencode_guest_photo(data)
+    assert calls == []
+
+
+def test_png_decompression_bomb_refused(no_decode):
+    data = _png_header(30000, 30000)
+    calls = no_decode()
+    with pytest.raises(UnsupportedPhoto):
+        reencode_guest_photo(data)
+    assert calls == []
+
+
+def _small(fmt: str) -> bytes:
+    return _encode(Image.new("RGB", (64, 48), (90, 160, 40)), fmt)
+
+
+@pytest.mark.parametrize("fmt", ["HEIF", "WEBP", "AVIF"])
+def test_heic_webp_avif_size_read_without_decode(fmt, no_decode, monkeypatch):
+    """Each format's opener must report the size from the header alone (Review Focus 1).
+
+    The file is real and small; with the cap patched to 100 pixels it is "too big", so
+    reaching the check without any decode proves the check runs from the header.
+    """
+    data = _small(fmt)
+    monkeypatch.setattr(guest_photos, "GUEST_MAX_PIXELS_OTHER", 100)
+    calls = no_decode()
+    with pytest.raises(UnsupportedPhoto):
+        reencode_guest_photo(data)
+    assert calls == []
+
+
+@pytest.mark.parametrize("fmt", ["HEIF", "WEBP", "AVIF", "GIF"])
+def test_other_formats_reencode_to_jpeg(fmt):
+    """Control for the test above: under the cap, each format does decode and convert."""
+    jpeg, _ = reencode_guest_photo(_small(fmt))
+    out = _open(jpeg)
+    assert out.size == (64, 48)
+
+
+def test_not_an_image_refused():
+    with pytest.raises(UnsupportedPhoto):
+        reencode_guest_photo(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\n")
+
+
+def test_truncated_jpeg_refused():
+    data = _encode(Image.effect_noise((256, 256), 64).convert("RGB"), "JPEG")
+    with pytest.raises(UnsupportedPhoto):
+        reencode_guest_photo(data[: len(data) // 2])
+
+
+def test_sniffed_type_must_match_the_decoder():
+    """A JPEG's opening bytes on a PNG body is not decoded as anything."""
+    png = _encode(Image.new("RGB", (8, 8)), "PNG")
+    with pytest.raises(UnsupportedPhoto):
+        reencode_guest_photo(b"\xff\xd8\xff" + png[3:])
+
+
+def test_gif_first_frame_only():
+    red = Image.new("RGB", (20, 20), (255, 0, 0))
+    blue = Image.new("RGB", (20, 20), (0, 0, 255))
+    data = _encode(red, "GIF", save_all=True, append_images=[blue], duration=100, loop=0)
+    assert Image.open(BytesIO(data)).n_frames == 2
+
+    jpeg, _ = reencode_guest_photo(data)
+
+    out = _open(jpeg)
+    assert getattr(out, "n_frames", 1) == 1
+    r, g, b = out.convert("RGB").getpixel((10, 10))
+    assert r > 200 and g < 60 and b < 60

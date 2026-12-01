@@ -87,6 +87,12 @@ def test_upgrade_creates_guest_tables_and_downgrade_is_clean(scratch_db_url):
             "thumbnail_s3_key", "dek_ciphertext", "bytes", "taken_at", "photo_id",
             "added_at", "created_at", "updated_at",
         }  # fmt: skip
+        assert {i["name"] for i in insp.get_indexes("guest_photo_senders")} >= {
+            "ix_guest_photo_senders_party_id", "ix_guest_photo_senders_photo_request_id",
+        }  # fmt: skip
+        assert {i["name"] for i in insp.get_indexes("guest_photos")} >= {
+            "ix_guest_photos_diary_id_status", "ix_guest_photos_sender_id",
+        }  # fmt: skip
     finally:
         engine.dispose()
 

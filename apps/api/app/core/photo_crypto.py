@@ -44,6 +44,10 @@ PURPOSE_FULL = b"full"
 PURPOSE_THUMB = b"thumb"
 PURPOSE_DISPLAY = b"display"
 PURPOSE_AVATAR = b"avatar"
+# A guest photo's upload, kept only until it is re-encoded. It shares the photo's DEK
+# with the re-encoded image, so it needs its own subkey (chunk nonces depend only on the
+# chunk index): under PURPOSE_FULL the two would share a key and nonce (S-1).
+PURPOSE_UPLOAD = b"upload"
 HEADER_FORMAT = "!4sIIQ"  # magic(4s), chunk_count(I), chunk_size(I), plaintext_total(Q)
 
 _HEADER_SIZE = struct.calcsize(HEADER_FORMAT)

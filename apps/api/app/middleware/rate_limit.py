@@ -24,3 +24,5 @@ auth_limiter = Limiter(key_func=get_remote_address, default_limits=[get_settings
 public_limiter = Limiter(key_func=get_remote_address, key_style="endpoint")
 PUBLIC_READ_LIMIT = "60/minute"
 PUBLIC_WRITE_LIMIT = "20/hour"
+# Guest photo uploads (up to 50 MB each): per IP, counted apart from the other writes.
+PUBLIC_UPLOAD_LIMIT = "60/hour"
