@@ -290,7 +290,7 @@ export default function InvitationPage() {
               </>
             )}
 
-            {!manager && !party.cancelled && (
+            {published && !party.cancelled && (
               <section>
                 <h2>Your answer</h2>
                 {party.rsvp_open ? (

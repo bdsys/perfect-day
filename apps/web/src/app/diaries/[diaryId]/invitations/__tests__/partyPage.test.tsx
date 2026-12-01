@@ -83,7 +83,35 @@ describe('PartyPage', () => {
     expect(screen.getByText('Yes: 1 · Maybe: 1 · No: 1')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Unpublish' })).toBeInTheDocument()
     expect(screen.getByLabelText('Invitation link')).toHaveValue(`${window.location.origin}/p/t`)
-    expect(screen.queryByRole('button', { name: 'Save my answer' })).not.toBeInTheDocument()
+  })
+
+  it('a manager on a published, open party also gets their own form, sent without a name', async () => {
+    setup(party())
+    ;(api.parties.rsvp as jest.Mock).mockResolvedValue(party({ my_rsvp: rsvp({ id: 'mine', signed_in: true }) }))
+    render(<PartyPage />)
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    await waitFor(() =>
+      expect(api.parties.rsvp).toHaveBeenCalledWith('party-1', { answer: 'yes', adults: 1, children: 0, food_note: '' }),
+    )
+    expect((api.parties.rsvp as jest.Mock).mock.calls[0][1]).not.toHaveProperty('name')
+  })
+
+  it('a manager gets no answer form on a draft, a cancelled or a closed party', async () => {
+    setup(party({ status: 'draft', link: null }))
+    const { unmount } = render(<PartyPage />)
+    await screen.findByRole('button', { name: 'Publish' })
+    expect(screen.queryByRole('radio', { name: 'Yes' })).not.toBeInTheDocument()
+    unmount()
+    setup(party({ cancelled: true, rsvp_open: false }))
+    const second = render(<PartyPage />)
+    await screen.findByRole('button', { name: 'Undo cancel' })
+    expect(screen.queryByRole('radio', { name: 'Yes' })).not.toBeInTheDocument()
+    second.unmount()
+    setup(party({ rsvp_open: false }))
+    render(<PartyPage />)
+    expect(await screen.findByText('RSVPs are closed.')).toBeInTheDocument()
   })
 
   it('manager removes an answer after confirming, then reloads', async () => {
