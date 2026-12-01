@@ -204,6 +204,12 @@ The core goal is `design/00-vision.md`, point 3 and its exception, which already
   - **after** the commit it deletes the guest copy's objects and clears its keys.
 - **`DELETE /v1/guest-photos/{id}`** → 204. It deletes the objects, then the row.
 - **Counts:** `party_out` for managers gains `guest_photo_count` (waiting photos from that party's senders).
+- **The waiting banner** (Andrew, 2026-12-01: "Banner + 30 days"; nothing alerts the parent until notifications exist):
+  - `DiaryOut` (both `GET /v1/diaries` and `GET /v1/diaries/{id}`) gains `guest_photos: GuestPhotosWaitingOut | None`.
+  - Its shape is `{waiting: int, first_delete_after: date}`.
+  - It's set only for the owner and editors, and only when at least one photo is `ready`.
+  - `first_delete_after` is the oldest waiting photo's `delete_after`.
+  - Build it in one grouped query over the listed diaries, not one query per diary.
 
 **Worker and beat** (`app/workers/guest_photos.py`, added to `celery_app` `include`)
 - **`process_guest_photo(guest_photo_id: str)`:** reads the row; does nothing unless `status == 'processing'`. Then:
@@ -255,6 +261,10 @@ A sender sees only their own photos.
   - "Photos from guests", with "Photos from guests ({n})" on the diary page;
   - "Deleted {EEE d MMM} unless you add it";
   - "From a deleted invitation";
+  - **the waiting banner**, at the top of the diary page and on each diary's card in the diary list:
+    - the text: "{n} photo{s} from guests {is/are} waiting. The first is deleted {EEE d MMM}.";
+    - a "Review" link to "Photos from guests";
+    - it's shown when `diary.guest_photos` is set, so managers only;
   - "Asked for {EEE d MMM}";
   - buttons "Add to diary", "New entry on {EEE d MMM}" and "Delete";
   - delete confirm: "Delete this photo? It can't be brought back."
@@ -409,7 +419,7 @@ A sender sees only their own photos.
 
 **Files:**
 - Create: `apps/api/app/routers/v1/guest_photos.py`, `apps/api/tests/integration/test_guest_photo_review.py`
-- Modify: `apps/api/app/services/guest_photos.py`, `apps/api/app/workers/beat_tasks.py`, `apps/api/app/workers/celery_app.py` (beat entry `sweep-guest-photos`, `timedelta(minutes=10)`), `apps/api/app/services/parties.py` (`guest_photo_count` in the manager's `party_out`), `apps/api/app/routers/v1/__init__.py`
+- Modify: `apps/api/app/routers/v1/diaries.py` (`DiaryOut.guest_photos`), `apps/api/app/services/guest_photos.py`, `apps/api/app/workers/beat_tasks.py`, `apps/api/app/workers/celery_app.py` (beat entry `sweep-guest-photos`, `timedelta(minutes=10)`), `apps/api/app/services/parties.py` (`guest_photo_count` in the manager's `party_out`), `apps/api/app/routers/v1/__init__.py`
 
 **Interfaces:**
 - **Consumes:** Task 2's `load_guest_image` and `delete_guest_objects`, and the existing `ingest_photo`, `ensure_photo_room`, `ensure_diary_writable` and `queue_location_refresh`.
@@ -439,6 +449,10 @@ A sender sees only their own photos.
     - `test_deleting_party_keeps_waiting_photos` (call 6);
     - `test_turning_request_off_keeps_photos`.
   - **The invitation page:** `test_party_out_guest_photo_count_managers_only`.
+  - **The banner data:**
+    - `test_diary_out_guest_photos_waiting_managers_only`: a viewer gets `null`; the owner and an editor get `{waiting, first_delete_after}`, where `first_delete_after` is the oldest ready photo's upload date + 30 in the diary's timezone.
+    - `test_diary_out_guest_photos_null_when_none_ready`: only `processing`, `failed` and `added` photos present → `null`.
+    - `test_diary_list_guest_photos_one_query`: the count is built in a single grouped query, checked with SQLAlchemy's `before_cursor_execute` event.
 - [ ] **Step 2:** Run `pytest tests/integration/test_guest_photo_review.py -q`. Expected: FAIL.
 - [ ] **Step 3: Implement.** In `add_to_entry`:
   1. Lock the guest photo row `FOR UPDATE`.
@@ -483,7 +497,7 @@ A sender sees only their own photos.
 
 **Files:**
 - Create: `apps/web/src/app/diaries/[diaryId]/photo-requests/page.tsx`, `apps/web/src/app/diaries/[diaryId]/guest-photos/page.tsx`, `apps/web/src/components/GuestPhotoCard.tsx`, and tests under the matching `__tests__/` folders
-- Modify: `apps/web/src/lib/api.ts` (`api.photoRequests`, `api.guestPhotos`), `apps/web/src/lib/plan.ts` (`case 'photo_request'`), `apps/web/src/app/diaries/[diaryId]/page.tsx` (managers: "Ask for photos" and "Photos from guests ({n})"), `apps/web/src/app/diaries/[diaryId]/invitations/[partyId]/page.tsx` (a "{n} photos from guests" link when n > 0)
+- Modify: `apps/web/src/lib/api.ts` (`api.photoRequests`, `api.guestPhotos`), `apps/web/src/lib/plan.ts` (`case 'photo_request'`), `apps/web/src/app/diaries/[diaryId]/page.tsx` (managers: "Ask for photos", "Photos from guests ({n})" and the waiting banner), the diary list page that renders diary cards (the waiting banner on each card), `apps/web/src/app/diaries/[diaryId]/invitations/[partyId]/page.tsx` (a "{n} photos from guests" link when n > 0)
 
 **Interfaces:**
 - **Consumes:** Task 1's and Task 3's routes, and the existing `PublicLinkBox`, `DisplayNameForm`, `formatListDate` and the entries list (`from`/`to`).
@@ -493,6 +507,7 @@ A sender sees only their own photos.
   - **The diary page:**
     - `diary_page_shows_links_for_managers_only`;
     - `count_shows_only_when_waiting`.
+    - `waiting_banner_on_diary_page_and_list`: "2 photos from guests are waiting. The first is deleted Sat 3 Jan." ("1 photo … is waiting" for one), with a Review link; absent when `guest_photos` is null.
   - **"Ask for photos":**
     - `ask_for_photos_day_input_max_is_diary_today`;
     - `ask_for_photos_shows_link_box_and_works_until`;
