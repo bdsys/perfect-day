@@ -85,6 +85,8 @@ async def hard_delete_diary(diary_id: uuid.UUID) -> None:
         Event,
         Invitation,
         LLMGeneration,
+        Party,
+        PartyRsvp,
         Photo,
         PublicLink,
         ScanJob,
@@ -156,6 +158,9 @@ async def hard_delete_diary(diary_id: uuid.UUID) -> None:
             await db.execute(delete(Event).where(Event.entry_id.in_(entry_ids)))
             await db.execute(delete(Entry).where(Entry.diary_id == diary_id))
 
+        party_ids = select(Party.id).where(Party.diary_id == diary_id)
+        await db.execute(delete(PartyRsvp).where(PartyRsvp.party_id.in_(party_ids)))
+        await db.execute(delete(Party).where(Party.diary_id == diary_id))
         list_ids = select(WishList.id).where(WishList.diary_id == diary_id)
         item_ids = select(WishListItem.id).where(WishListItem.wish_list_id.in_(list_ids))
         await db.execute(delete(WishListClaim).where(WishListClaim.item_id.in_(item_ids)))

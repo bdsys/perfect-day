@@ -15,6 +15,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Numeric,
+    SmallInteger,
     String,
     Text,
     Time,
@@ -252,6 +253,9 @@ class Diary(TimestampMixin, SoftDeleteMixin, Base):
     wish_lists: Mapped[list[WishList]] = relationship(
         back_populates="diary", cascade="all, delete-orphan"
     )
+    parties: Mapped[list[Party]] = relationship(
+        back_populates="diary", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         UniqueConstraint("owner_user_id", "slug", name="uq_diaries_owner_slug"),
@@ -329,7 +333,7 @@ class PublicLink(TimestampMixin, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
-        CheckConstraint("kind IN ('wish_list')", name="ck_public_links_kind"),
+        CheckConstraint("kind IN ('wish_list','party')", name="ck_public_links_kind"),
         # One active link per target; also serves the active-link lookup.
         Index(
             "uq_public_links_active_target",
@@ -422,6 +426,85 @@ class WishListClaim(Base):
             postgresql_where=text("user_id IS NOT NULL"),
         ),
         Index("ix_wish_list_claims_item_id", "item_id"),
+    )
+
+
+class Party(TimestampMixin, Base):
+    """An invitation to a party (people see "Invitation"; "invitations" in the code
+    already means diary sharing)."""
+
+    __tablename__ = "parties"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    diary_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    party_date: Mapped[date] = mapped_column(Date, nullable=False)
+    start_time: Mapped[time] = mapped_column(Time, nullable=False)
+    end_time: Mapped[time | None] = mapped_column(Time)
+    place: Mapped[str | None] = mapped_column(String(300))
+    note: Mapped[str | None] = mapped_column(String(500))
+    rsvp_by: Mapped[date | None] = mapped_column(Date)
+    wish_list_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("wish_lists.id", ondelete="SET NULL")
+    )
+    no_gifts: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="draft")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    diary: Mapped[Diary] = relationship(back_populates="parties")
+    wish_list: Mapped[WishList | None] = relationship()
+    rsvps: Mapped[list[PartyRsvp]] = relationship(
+        back_populates="party", cascade="all, delete-orphan", order_by="PartyRsvp.created_at"
+    )
+
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','published')", name="ck_parties_status"),
+        CheckConstraint("NOT (no_gifts AND wish_list_id IS NOT NULL)", name="ck_parties_gifts"),
+        CheckConstraint("end_time IS NULL OR end_time > start_time", name="ck_parties_times"),
+        Index("ix_parties_diary_id", "diary_id"),
+    )
+
+
+class PartyRsvp(TimestampMixin, Base):
+    __tablename__ = "party_rsvps"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    party_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("parties.id", ondelete="CASCADE"), nullable=False
+    )
+    # CASCADE, not SET NULL: with SET NULL the "who" check blocked account deletion.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    name: Mapped[str | None] = mapped_column(String(60))
+    answer: Mapped[str] = mapped_column(String(5), nullable=False)
+    adults: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    children: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    food_note: Mapped[str | None] = mapped_column(String(500))
+    secret_hash: Mapped[str | None] = mapped_column(Text, unique=True)
+
+    party: Mapped[Party] = relationship(back_populates="rsvps")
+    user: Mapped[User | None] = relationship()
+
+    __table_args__ = (
+        CheckConstraint("answer IN ('yes','no','maybe')", name="ck_party_rsvps_answer"),
+        CheckConstraint("adults BETWEEN 0 AND 20", name="ck_party_rsvps_adults"),
+        CheckConstraint("children BETWEEN 0 AND 20", name="ck_party_rsvps_children"),
+        CheckConstraint("user_id IS NOT NULL OR name IS NOT NULL", name="ck_party_rsvps_who"),
+        Index(
+            "uq_party_rsvps_party_user",
+            "party_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("user_id IS NOT NULL"),
+        ),
+        Index("ix_party_rsvps_party_id", "party_id"),
     )
 
 

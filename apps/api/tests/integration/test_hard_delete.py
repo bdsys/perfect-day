@@ -173,6 +173,74 @@ class TestHardDeleteWishLists:
         ).scalar_one_or_none() is None
 
 
+class TestHardDeleteParties:
+    async def test_hard_delete_removes_parties_rsvps_and_links(self, client, db_session):
+        import uuid
+
+        from sqlalchemy import func
+
+        from app.models import Diary, Party, PartyRsvp, PublicLink, User
+        from app.workers.hard_delete import hard_delete_diary
+
+        token, _ = await _register(client, "hdpt@example.com")
+        auth = {"Authorization": f"Bearer {token}"}
+        diary = (
+            await client.post("/v1/diaries", json={"name": "D", "timezone": "UTC"}, headers=auth)
+        ).json()
+        did = uuid.UUID(diary["id"])
+        await db_session.execute(
+            User.__table__.update()
+            .where(User.email == "hdpt@example.com")
+            .values(display_name="Mum")
+        )
+        await db_session.commit()
+        wl = (
+            await client.post(
+                f"/v1/diaries/{diary['id']}/wish-lists",
+                json={"title": "T", "list_date": "2026-12-14"},
+                headers=auth,
+            )
+        ).json()
+        assert (
+            await client.post(f"/v1/wish-lists/{wl['id']}/publish", headers=auth)
+        ).status_code == 200
+        party = (
+            await client.post(
+                f"/v1/diaries/{diary['id']}/parties",
+                json={
+                    "title": "P",
+                    "party_date": "2026-12-14",
+                    "start_time": "10:00:00",
+                    "wish_list_id": wl["id"],
+                },
+                headers=auth,
+            )
+        ).json()
+        r = await client.post(f"/v1/parties/{party['id']}/publish", headers=auth)
+        assert r.status_code == 200, r.text
+        db_session.add(
+            PartyRsvp(party_id=uuid.UUID(party["id"]), name="Gran", answer="yes", adults=1)
+        )
+        await db_session.commit()
+
+        await client.delete(f"/v1/diaries/{diary['id']}", headers=auth)
+        await hard_delete_diary(did)
+
+        db_session.expire_all()
+        for model, col in (
+            (Party, Party.diary_id == did),
+            (PartyRsvp, PartyRsvp.party_id == uuid.UUID(party["id"])),
+            (PublicLink, PublicLink.diary_id == did),
+        ):
+            n = (
+                await db_session.execute(select(func.count()).select_from(model).where(col))
+            ).scalar_one()
+            assert n == 0, model.__name__
+        assert (
+            await db_session.execute(select(Diary).where(Diary.id == did))
+        ).scalar_one_or_none() is None
+
+
 class TestHardDeleteClaimer:
     async def test_deleting_a_claimer_removes_only_their_claim(self, client, db_session):
         import uuid

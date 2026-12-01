@@ -14,7 +14,7 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import PublicLink, User, WishList, WishListClaim, WishListItem
 from app.routers.v1.diaries import _get_diary_or_404
-from app.services.public_links import create_link, revoke_links
+from app.services.public_links import create_link, ensure_owner_display_name, revoke_links
 from app.services.read_only import ensure_diary_writable
 from app.services.wish_lists import (
     MAX_ITEMS,
@@ -276,16 +276,7 @@ async def publish_wish_list(
 ) -> WishListOut:
     wl, diary, role = await _manage_list(db, wish_list_id, user, lock=True)
     if wl.status != "published":
-        owner = (await db.execute(select(User).where(User.id == diary.owner_user_id))).scalar_one()
-        if not (owner.display_name or "").strip():
-            # The public page names who shared it, so the owner needs a name first.
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "display_name_required",
-                    "details": {"caller_is_owner": role is None},
-                },
-            )
+        await ensure_owner_display_name(db, diary, caller_is_owner=role is None)
         wl.status = "published"
         wl.published_at = datetime.now(tz=UTC)
         await create_link(db, diary_id=wl.diary_id, kind="wish_list", target_id=wl.id)

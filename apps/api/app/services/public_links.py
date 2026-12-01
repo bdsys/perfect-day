@@ -20,7 +20,7 @@ from app.core.auth import deletion_state
 from app.core.security import decrypt_secret, encrypt_secret, hash_token
 from app.models import Diary, PublicLink, User
 
-LinkKind = Literal["wish_list"]
+LinkKind = Literal["wish_list", "party"]
 LINK_INACTIVE = "link_inactive"
 LINK_GRACE_DAYS = 7
 
@@ -108,3 +108,21 @@ def link_expired(list_date: date, diary_tz: str, now: datetime | None = None) ->
     now = now or datetime.now(tz=UTC)
     local_today = now.astimezone(ZoneInfo(diary_tz)).date()
     return local_today > list_date + timedelta(days=LINK_GRACE_DAYS)
+
+
+async def ensure_owner_display_name(
+    db: AsyncSession, diary: Diary, *, caller_is_owner: bool
+) -> None:
+    """Raise 409 `display_name_required` unless the diary's owner has a display name.
+
+    A public page names who shared it, so publishing needs the name first.
+    """
+    owner = (await db.execute(select(User).where(User.id == diary.owner_user_id))).scalar_one()
+    if not (owner.display_name or "").strip():
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "display_name_required",
+                "details": {"caller_is_owner": caller_is_owner},
+            },
+        )
