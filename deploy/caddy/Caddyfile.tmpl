@@ -7,6 +7,8 @@
 		format filter {
 			request>uri regexp ^/(p|v1/public)/[^/?]+ /${1}/[redacted]
 			request>headers>Referer delete
+			request>headers>X-Rsvp-Secret delete
+			request>headers>X-Claim-Secret delete
 			wrap json
 		}
 	}
@@ -46,6 +48,8 @@
 		format filter {
 			request>uri regexp ^/(p|v1/public)/[^/?]+ /${1}/[redacted]
 			request>headers>Referer delete
+			request>headers>X-Rsvp-Secret delete
+			request>headers>X-Claim-Secret delete
 			wrap json
 		}
 	}

@@ -114,12 +114,20 @@ ask_path() { # ask_path <host> <path>
 }
 ask_path "${WEB}" "/p/SECRETTOKEN?x=1"
 ask_path "${API}" "/v1/public/SECRETTOKEN/claims"
+# Guest secrets ride in headers; the access log records request headers unless filtered.
+ask_secret() { # ask_secret <path> <header line>
+    curl -s --max-time 5 -o /dev/null -X DELETE -H "Host: ${API}" -H "$2" "http://127.0.0.1:${PORT}$1"
+}
+ask_secret "/v1/public/SECRETTOKEN/rsvp" "X-Rsvp-Secret: RSVPSECRETVALUE1"
+ask_secret "/v1/public/SECRETTOKEN/claims/abc" "X-Claim-Secret: CLAIMSECRETVALUE1"
 for _ in $(seq 1 25); do
     EDGE_LOG="$(docker logs "${NET}-edge" 2>&1)"
     case "${EDGE_LOG}" in *'/v1/public/[redacted]'*) break ;; esac
     sleep 0.2
 done
 check_absent "the access log never holds a public token" "SECRETTOKEN" "${EDGE_LOG}"
+check_absent "the access log never holds an RSVP secret header" "RSVPSECRETVALUE1" "${EDGE_LOG}"
+check_absent "the access log never holds a claim secret header" "CLAIMSECRETVALUE1" "${EDGE_LOG}"
 check "the log still holds /p/[redacted]" "yes" "$(case "${EDGE_LOG}" in *'/p/[redacted]'*) echo yes ;; *) echo no ;; esac)"
 check "and /v1/public/[redacted]" "yes" "$(case "${EDGE_LOG}" in *'/v1/public/[redacted]'*) echo yes ;; *) echo no ;; esac)"
 
@@ -127,10 +135,14 @@ echo "Public link tokens stay out of Caddy's error log (upstream down):"
 docker rm -f "${NET}-up" >/dev/null
 ask_path "${WEB}" "/p/SECRETTOKEN2?x=1"
 ask_path "${API}" "/v1/public/SECRETTOKEN2/x"
+ask_secret "/v1/public/SECRETTOKEN2/rsvp" "X-Rsvp-Secret: RSVPSECRETVALUE2"
+ask_secret "/v1/public/SECRETTOKEN2/claims/abc" "X-Claim-Secret: CLAIMSECRETVALUE2"
 sleep 1
 EDGE_LOG="$(docker logs "${NET}-edge" 2>&1)"
 check "the upstream errors were logged at all" "yes" "$(case "${EDGE_LOG}" in *'"level":"error"'*) echo yes ;; *) echo no ;; esac)"
 check_absent "an upstream error never holds a public token" "SECRETTOKEN2" "${EDGE_LOG}"
+check_absent "an upstream error never holds an RSVP secret header" "RSVPSECRETVALUE2" "${EDGE_LOG}"
+check_absent "an upstream error never holds a claim secret header" "CLAIMSECRETVALUE2" "${EDGE_LOG}"
 
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "All edge client-IP tests passed."; else echo "${FAILS} failed."; exit 1; fi

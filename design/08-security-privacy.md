@@ -168,13 +168,13 @@ Two kinds of token ride in a URL path. They get opposite rulings because they di
 
 A link-only token left in a log would be a working key for months, so none of the five places that record paths keeps it:
 
-- Caddy's access log rewrites `/p/{token}` and `/v1/public/{token}` to `.../[redacted]` (query string included) and drops the `Referer` header, in case a browser ignores `no-referrer`.
+- Caddy's access log rewrites `/p/{token}` and `/v1/public/{token}` to `.../[redacted]` (query string included) and drops the `Referer`, `X-Rsvp-Secret` and `X-Claim-Secret` headers (Caddy's access log would otherwise record request headers). The first is in case a browser ignores `no-referrer`; the other two carry a guest's secret. Both of Caddy's loggers, the access log and its own error logger, use this filter.
 - uvicorn's access log goes through `PublicTokenAccessFilter` (`apps/api/app/core/redact.py`).
 - `RequestIDMiddleware` binds the redacted path into every structlog line.
 - The unhandled-exception handler logs the redacted path.
 - slowapi's "ratelimit ... exceeded at endpoint" warning: the public limiter counts per route (`key_style="endpoint"`), so it names the view function, not the URL; the app-wide limiter still counts per URL, and `PublicTokenArgsFilter` on the `slowapi` logger redacts its path.
 
-A guest's RSVP secret is not in any of these places by design. It travels only in the URL fragment (`/p/{token}#rsvp=<secret>`, which a browser never sends to a server) and in the `X-Rsvp-Secret` header on `/v1/public/{token}/rsvp`. Neither is a path or a query string, so no log holds it. It is stored only as a SHA-256 hash.
+A guest's RSVP secret is kept out of all of them by design. It is in the URL fragment (`/p/{token}#rsvp=<secret>`), which a browser never sends to a server. It travels in the `X-Rsvp-Secret` header on `/v1/public/{token}/rsvp`, which Caddy deletes from both of its logs and which nothing in the API logs. A wish-list claim's `X-Claim-Secret` header is treated the same way. Neither is in a path or a query string. Each is stored only as a SHA-256 hash.
 
 `scripts/nuc/tests/edge-client-ip.test.sh`, `apps/api/tests/unit/test_redact.py` and `apps/api/tests/integration/test_public_rate_limit.py` check each place.
 
