@@ -140,3 +140,50 @@ async def test_public_writes_limited_per_ip_across_items_and_claims(limited_app)
             headers={"X-Claim-Secret": b_claim["secret"]},
         )
         assert r.status_code == 204, r.text
+
+
+async def _live_party(app) -> str:
+    from datetime import UTC, datetime, timedelta
+
+    from tests.integration.party_helpers import _new_party, _publish
+    from tests.integration.party_helpers import _token_of as party_token
+
+    async with _client(app, "203.0.113.251") as seed:
+        owner, did = await _owner(seed, "rl-p@example.com")
+        soon = (datetime.now(tz=UTC).date() + timedelta(days=3)).isoformat()
+        party = await _new_party(seed, owner, did, party_date=soon)
+        await _publish(seed, owner, party["id"])
+        return await party_token(seed, owner, party["id"])
+
+
+async def test_rsvp_write_limit_per_ip_per_route(limited_app):
+    """20 RSVP creates an hour per address; a second address still gets in."""
+    token = await _live_party(limited_app)
+    async with _client(limited_app, "198.51.100.5") as a, _client(limited_app, "198.51.100.6") as b:
+        for i in range(20):
+            r = await a.post(f"/v1/public/{token}/rsvps", json={"name": f"G{i}", "answer": "no"})
+            assert r.status_code == 201, r.text
+        r = await a.post(f"/v1/public/{token}/rsvps", json={"name": "Late", "answer": "no"})
+        assert r.status_code == 429
+        r = await b.post(f"/v1/public/{token}/rsvps", json={"name": "Jo", "answer": "no"})
+        assert r.status_code == 201, r.text
+
+
+async def test_rsvp_routes_log_no_token_or_secret(limited_app, caplog, monkeypatch):
+    monkeypatch.setattr(logging.getLogger("slowapi"), "disabled", False)
+    token = "SECRETTOKENrsvp"  # noqa: S105
+    secret = "SECRETRSVPabc"  # noqa: S105
+    async with _client(limited_app, "198.51.100.10") as a:
+        with caplog.at_level(logging.DEBUG, logger="slowapi"):
+            for _ in range(61):
+                r = await a.get(f"/v1/public/{token}/rsvp", headers={"X-Rsvp-Secret": secret})
+            assert r.status_code == 429
+            for _ in range(21):
+                r = await a.post(f"/v1/public/{token}/rsvps", json={"name": "x", "answer": "no"})
+            assert r.status_code == 429
+            r = await a.delete(f"/v1/public/{token}/rsvp", headers={"X-Rsvp-Secret": secret})
+    assert any(rec.name == "slowapi" for rec in caplog.records)
+    for needle in (token, secret):
+        assert needle not in caplog.text
+        for rec in caplog.records:
+            assert needle not in rec.getMessage()
