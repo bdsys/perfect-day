@@ -125,6 +125,12 @@ The core goal is `design/00-vision.md`, point 3 and its exception, which already
 - **GIFs:** first frame only (call 9).
 - **Errors:** any decode error, `Image.DecompressionBombError` included, raises `UnsupportedPhoto`.
 - **Thumbnail:** `generate_thumbnail(jpeg, "image/jpeg")` (512 px).
+- **The pixel check must not unpack the picture, for any format.** HEIC, WebP and AVIF go through pillow-heif or Pillow plugins. Their `Image.open` is believed to read only the header, but this hasn't been checked, so the Task 2 tests prove it per format (Review Focus 1).
+- **One re-encode at a time** across all workers (side-agent finding, 2026-12-01; tracker row 52's risk opened to strangers):
+  - `process_guest_photo` takes a Redis lock `guest-photo-reencode` (TTL 120 s) around the decode.
+  - If the lock is held, the task retries with `countdown=5`, up to `max_retries=None`. The 15-minute stuck sweep is the backstop.
+  - Worst case is one decode of at most 60 MP (about 240 MB as RGBA), never two at once on the NUC's two worker slots.
+- **At most 4 guest uploads held in memory per API process.** The upload route takes `GUEST_UPLOAD_SLOTS = asyncio.Semaphore(4)` without waiting, before reading the body. If no slot is free it answers 503 `busy` with `Retry-After: 5`, and the page retries that file after 5 seconds, up to 5 times. That bounds stranger upload bodies at about 200 MB per process.
 - **Constants:** `GUEST_LONGEST_EDGE = 4096`, `GUEST_MAX_PIXELS_OTHER = 60_000_000`, `GUEST_JPEG_QUALITY = 90`.
 
 **Caps and limits** (`services/guest_photos.py`)
@@ -268,6 +274,8 @@ A sender sees only their own photos.
 1. **A picture built to exhaust memory** (a decompression bomb, or a 30000×30000 PNG of a few hundred KB).
    - It must be refused before `load()`, and the worker must stay up.
    - Tested in Task 2 with a crafted PNG header over 60 MP, and `Image.MAX_IMAGE_PIXELS` left at Pillow's default.
+   - Also tested for small real HEIC, WebP and AVIF files, with `GUEST_MAX_PIXELS_OTHER` patched to 100: each is refused with `load()` never called.
+   - Also tested: two `process_guest_photo` runs never decode at the same time (the lock), and a 5th concurrent upload in one process gets 503 `busy`.
 2. **Location or camera data surviving.**
    - A JPEG with GPS, Make and Model, and a HEIC with XMP, must come out with an empty `getexif()` and no `xmp` or `icc_profile` in `info`.
    - The added `photos` row must have `lat`/`lon` NULL.
@@ -353,6 +361,7 @@ A sender sees only their own photos.
   - `test_long_side_capped_at_4096`: 6000×3000 → 4096×2048.
   - `test_png_with_alpha_flattened_white`: a transparent pixel comes out (255,255,255).
   - `test_png_over_60mp_refused_before_decode`: a PNG header claiming 8000×8000 → `UnsupportedPhoto`, with `Image.Image.load` patched to fail the test if called.
+  - `test_heic_webp_avif_size_read_without_decode` (parametrized): a small real file of each type, with `GUEST_MAX_PIXELS_OTHER` patched to 100 → `UnsupportedPhoto`, and the format's `load` patched to fail the test if called. If one format cannot be checked without decoding, stop and report: that format must then be refused for guests. That is a ruling for Andrew, not a silent change.
   - `test_not_an_image_refused`: `b"%PDF-1.7…"` → `UnsupportedPhoto`.
   - `test_truncated_jpeg_refused`.
   - `test_gif_first_frame_only`.
@@ -382,6 +391,9 @@ A sender sees only their own photos.
   - **The public page:**
     - `test_public_page_photo_request_shape`: `{kind: "photo_request", photo_request: {day, shared_by}}`, with no diary name.
     - `test_party_page_photos_open_flag`.
+  - **Memory bounds:**
+    - `test_reencode_lock_single_flight`: with the lock held, `process_guest_photo` retries and does not decode.
+    - `test_fifth_concurrent_upload_gets_busy_503`: four uploads hold a slot, and the fifth gets 503 `busy` with `Retry-After: 5`.
   - **Encryption:** `test_hand_over_needs_no_rewrap`: change `diary.owner_user_id` to another user; `load_guest_image` still decrypts.
 - [ ] **Step 3: Write the failing edge test.** In `scripts/nuc/tests/edge-client-ip.test.sh`, send `X-Photo-Secret: sentinel-photo-…` and assert the sentinel is absent from the access log, the same as the `X-Rsvp-Secret` check.
 - [ ] **Step 4:** Run `pytest tests/unit/test_guest_reencode.py tests/integration/test_public_guest_photos.py -q` and `make test-scripts`. Expected: FAIL.
@@ -453,6 +465,7 @@ A sender sees only their own photos.
   - `shows_private_link_with_copy_after_first_upload`: the text contains `#photos=`, plus "Don't share it: it opens the photos you sent."
   - `status_labels`: "Getting ready…", "We couldn't use this one.", "Kept" (no Delete button), and a Delete button on `ready`.
   - `maps_errors_to_copy`: every error in Global Constraints maps to its copy.
+  - `retries_busy_503_after_5s_up_to_5_times`: then shows "Too many photos are arriving right now. Please try again in a minute."
   - `closed_party_shows_before_start_note`.
   - `privacy_line_uses_name_without_pronoun`.
   - `PublicPhotoRequest_renders_heading_and_day`.
