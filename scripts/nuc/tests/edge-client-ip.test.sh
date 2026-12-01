@@ -120,11 +120,19 @@ ask_secret() { # ask_secret <path> <header line>
 }
 ask_secret "/v1/public/SECRETTOKEN/rsvp" "X-Rsvp-Secret: RSVPSECRETVALUE1"
 ask_secret "/v1/public/SECRETTOKEN/claims/abc" "X-Claim-Secret: CLAIMSECRETVALUE1"
-for _ in $(seq 1 25); do
-    EDGE_LOG="$(docker logs "${NET}-edge" 2>&1)"
-    case "${EDGE_LOG}" in *'/v1/public/[redacted]'*) break ;; esac
-    sleep 0.2
-done
+# Requests run one after another and Caddy logs each when it finishes, so once a final
+# sentinel request is in the log, every earlier request's line is there too. Waiting on it
+# (not on an earlier request's line) keeps the absence checks below from passing vacuously.
+wait_for_log() { # wait_for_log <marker>: sets EDGE_LOG once it holds the marker
+    for _ in $(seq 1 50); do
+        EDGE_LOG="$(docker logs "${NET}-edge" 2>&1)"
+        case "${EDGE_LOG}" in *"$1"*) return 0 ;; esac
+        sleep 0.2
+    done
+    echo "  FAIL the log never showed the sentinel $1"; FAILS=$((FAILS + 1))
+}
+ask_path "${API}" "/sentinel-phase-one-7f3a"
+wait_for_log "sentinel-phase-one-7f3a"
 check_absent "the access log never holds a public token" "SECRETTOKEN" "${EDGE_LOG}"
 check_absent "the access log never holds an RSVP secret header" "RSVPSECRETVALUE1" "${EDGE_LOG}"
 check_absent "the access log never holds a claim secret header" "CLAIMSECRETVALUE1" "${EDGE_LOG}"
@@ -137,8 +145,8 @@ ask_path "${WEB}" "/p/SECRETTOKEN2?x=1"
 ask_path "${API}" "/v1/public/SECRETTOKEN2/x"
 ask_secret "/v1/public/SECRETTOKEN2/rsvp" "X-Rsvp-Secret: RSVPSECRETVALUE2"
 ask_secret "/v1/public/SECRETTOKEN2/claims/abc" "X-Claim-Secret: CLAIMSECRETVALUE2"
-sleep 1
-EDGE_LOG="$(docker logs "${NET}-edge" 2>&1)"
+ask_path "${API}" "/sentinel-phase-two-9c1d"
+wait_for_log "sentinel-phase-two-9c1d"
 check "the upstream errors were logged at all" "yes" "$(case "${EDGE_LOG}" in *'"level":"error"'*) echo yes ;; *) echo no ;; esac)"
 check_absent "an upstream error never holds a public token" "SECRETTOKEN2" "${EDGE_LOG}"
 check_absent "an upstream error never holds an RSVP secret header" "RSVPSECRETVALUE2" "${EDGE_LOG}"
