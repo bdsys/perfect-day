@@ -3,6 +3,7 @@ import { headers } from 'next/headers'
 import { fetchPublicPage, UNAVAILABLE } from '@/lib/publicApi'
 import { formatListDate } from '@/lib/date'
 import PublicWishList from './PublicWishList'
+import PublicInvitation from './PublicInvitation'
 
 // Never cached: a claim must show up for the next visitor straight away.
 export const dynamic = 'force-dynamic'
@@ -19,10 +20,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { token } = await params
   const page = await fetchPublicPage(token, await visitorIp())
   // Chat apps fetch this from their own servers: title and date only, no image.
-  const title =
-    page && page !== UNAVAILABLE
-      ? `Wish list: ${page.wish_list.title} · ${formatListDate(page.wish_list.list_date)}`
-      : 'Perfect Day'
+  let title = 'Perfect Day'
+  if (page && page !== UNAVAILABLE) {
+    if (page.kind === 'party') {
+      const { party } = page
+      title = `${party.cancelled ? 'Cancelled' : "You're invited"}: ${party.title} · ${formatListDate(party.party_date)}`
+    } else {
+      title = `Wish list: ${page.wish_list.title} · ${formatListDate(page.wish_list.list_date)}`
+    }
+  }
   return {
     title,
     // null clears the root layout's description, so a preview shows title and date only.
@@ -44,5 +50,6 @@ export default async function PublicWishListPage({ params }: Props) {
       </main>
     )
   }
+  if (page?.kind === 'party') return <PublicInvitation token={token} initial={page.party} />
   return <PublicWishList token={token} initial={page?.wish_list ?? null} />
 }
