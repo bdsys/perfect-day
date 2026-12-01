@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import select, update
@@ -334,3 +334,27 @@ async def test_wish_list_token_still_works(client):
     r = await client.post(f"/v1/public/{token}/rsvps", json={"name": "S", "answer": "no"})
     assert r.status_code == 404 and _err(r) == "link_inactive"
     assert _set_display_name  # re-exported helper kept for symmetry
+
+
+async def test_party_link_live_on_plus_7_dead_on_plus_8_in_auckland(client, monkeypatch):
+    """At 22:00 UTC on 5 Dec it is already 6 Dec 11:00 in Auckland: the diary's date rules."""
+    from app.services import public_links
+
+    owner, did, party, token = await _live(client, "pp12-o@example.com")
+    await _sql(update(Diary).where(Diary.id == uuid.UUID(did)).values(timezone="Pacific/Auckland"))
+    frozen = datetime(2026, 12, 5, 22, 0, tzinfo=UTC)
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen.astimezone(tz) if tz else frozen
+
+    monkeypatch.setattr(public_links, "datetime", FrozenDatetime)
+    pid = uuid.UUID(party["id"])
+    # Auckland date is 6 Dec: 29 Nov is +7 (live); 28 Nov is +8 (dead). A UTC reading
+    # (5 Dec) would call 28 Nov +7 and keep it live.
+    await _sql(update(Party).where(Party.id == pid).values(party_date=date(2026, 11, 29)))
+    assert (await client.get(f"/v1/public/{token}")).status_code == 200
+    await _sql(update(Party).where(Party.id == pid).values(party_date=date(2026, 11, 28)))
+    r = await client.get(f"/v1/public/{token}")
+    assert r.status_code == 404 and _err(r) == "link_inactive"

@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.security import hash_token
 from app.middleware.rate_limit import PUBLIC_READ_LIMIT, PUBLIC_WRITE_LIMIT, public_limiter
-from app.models import Diary, Party, PublicLink, WishList
+from app.models import Diary, Party, PartyRsvp, PublicLink, WishList
 from app.services.parties import (
     RsvpIn,
     coming_count,
@@ -262,7 +262,7 @@ async def public_undo(
     return Response(status_code=204)
 
 
-def _own_rsvp(party: Party, secret: str | None):
+def _own_rsvp(party: Party, secret: str | None) -> PartyRsvp:
     """The guest's own answer by secret, or 404 `rsvp_not_found`. Looked up by hash within
     this party, so another party's secret finds nothing."""
     if secret:
@@ -273,7 +273,7 @@ def _own_rsvp(party: Party, secret: str | None):
     raise HTTPException(status_code=404, detail="rsvp_not_found")
 
 
-def _rsvp_out(r) -> PublicRsvpOut:
+def _rsvp_out(r: PartyRsvp) -> PublicRsvpOut:
     return PublicRsvpOut(
         name=r.name or "",
         answer=r.answer,
