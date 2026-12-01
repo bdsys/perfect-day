@@ -155,6 +155,11 @@ export default function WishListPage() {
 
   // Reload even when the call fails: the list may have changed under us (two people
   // claiming the same item), and the screen should show what is true now.
+  const unpublish = () => {
+    if (!confirm("People with the link won't be able to open it any more. Publishing again makes a new link you'll need to send again.")) return
+    return reloadAfter(() => api.wishLists.unpublish(listId))
+  }
+
   const reloadAfter = (call: () => Promise<unknown>) =>
     run(async () => {
       try {
@@ -213,7 +218,7 @@ export default function WishListPage() {
               <>
                 <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
                   {published ? (
-                    <button type="button" className="btn btn-secondary" onClick={() => reloadAfter(() => api.wishLists.unpublish(listId))} disabled={busy}>
+                    <button type="button" className="btn btn-secondary" onClick={unpublish} disabled={busy}>
                       Unpublish
                     </button>
                   ) : (

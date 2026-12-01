@@ -111,6 +111,7 @@ describe('PublicInvitation', () => {
     fireEvent.click(screen.getByLabelText('Yes'))
     fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
     expect(await screen.findByText('Keep this link to change or delete your answer:')).toBeInTheDocument()
+    expect(screen.getByText("Don't share it: it opens your answer.")).toBeInTheDocument()
     const link = `${window.location.origin}/p/tok#rsvp=S3CRET`
     expect(screen.getByText(link)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
@@ -185,4 +186,26 @@ describe('PublicInvitation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('This party has all the answers it can take.')
   })
+  it('says adult and child in the singular, and children in the plural', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, { ...mine, adults: 1, children: 2 }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    expect(await screen.findByText(/Dana: Yes \(1 adult, 2 children\)/)).toBeInTheDocument()
+  })
+
+  it('says 2 adults and 1 child', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, { ...mine, adults: 2, children: 1 }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    expect(await screen.findByText(/Dana: Yes \(2 adults, 1 child\)/)).toBeInTheDocument()
+  })
+
+  it('a Maybe with nobody counted shows no counts', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, { ...mine, answer: 'maybe', adults: 0, children: 0 }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    const line = await screen.findByText(/Dana: Maybe/)
+    expect(line.textContent).not.toMatch(/\(0 adults|\(/)
+  })
+
 })

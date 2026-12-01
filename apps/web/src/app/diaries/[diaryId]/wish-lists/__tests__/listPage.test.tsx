@@ -192,6 +192,7 @@ describe('WishListPage', () => {
       .mockResolvedValueOnce({ ...published, link: { token: 'n', path: '/p/n' } })
     ;(api.wishLists.linkOff as jest.Mock).mockResolvedValue(undefined)
     ;(api.wishLists.newLink as jest.Mock).mockResolvedValue(undefined)
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
     render(<WishListPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'Turn link off' }))
     expect(await screen.findByText(/The link is off/)).toBeInTheDocument()
@@ -352,4 +353,20 @@ describe('WishListPage', () => {
     expect(await screen.findByText('Failed to load the wish list')).toBeInTheDocument()
     expect(screen.queryByText('weird_code')).not.toBeInTheDocument()
   })
+  it('Unpublish asks first: declining sends nothing, accepting unpublishes', async () => {
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    const published = list({ status: 'published', link: { token: 'tok', path: '/p/tok' } })
+    setup(published)
+    ;(api.wishLists.unpublish as jest.Mock).mockResolvedValue(undefined)
+    render(<WishListPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Unpublish' }))
+    expect(confirmSpy).toHaveBeenCalledWith(
+      "People with the link won't be able to open it any more. Publishing again makes a new link you'll need to send again.",
+    )
+    expect(api.wishLists.unpublish).not.toHaveBeenCalled()
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Unpublish' }))
+    await waitFor(() => expect(api.wishLists.unpublish).toHaveBeenCalledWith('list-1'))
+  })
+
 })

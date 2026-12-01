@@ -68,10 +68,18 @@ export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, on
             <button type="button" className="btn btn-secondary" onClick={copy}>
               {copied ? 'Copied' : 'Copy link'}
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { setCopied(false); onLinkOff() }} disabled={busy}>
+            <button type="button" className="btn btn-secondary" onClick={() => {
+              if (!window.confirm("People with the link won't be able to open it any more. You can make a new link later, which you'll need to send again.")) return
+              setCopied(false)
+              onLinkOff()
+            }} disabled={busy}>
               Turn link off
             </button>
-            <button type="button" className="btn btn-secondary" onClick={() => { setCopied(false); onNewLink() }} disabled={busy || readOnly}>
+            <button type="button" className="btn btn-secondary" onClick={() => {
+              if (!window.confirm("The old link stops working. You'll need to send the new link again.")) return
+              setCopied(false)
+              onNewLink()
+            }} disabled={busy || readOnly}>
               Make a new link
             </button>
           </div>

@@ -348,4 +348,76 @@ describe('PartyPage', () => {
     render(<PartyPage />)
     expect(await screen.findByRole('alert')).toHaveTextContent("This invitation isn't available any more.")
   })
+  it('Unpublish asks first: declining sends nothing, accepting unpublishes', async () => {
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    setup(party())
+    ;(api.parties.unpublish as jest.Mock).mockResolvedValue(party({ status: 'draft', link: null }))
+    render(<PartyPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Unpublish' }))
+    expect(confirmSpy).toHaveBeenCalledWith(
+      "People with the link, and anyone who answered through it, won't be able to open it any more. Publishing again makes a new link you'll need to send again.",
+    )
+    expect(api.parties.unpublish).not.toHaveBeenCalled()
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Unpublish' }))
+    await waitFor(() => expect(api.parties.unpublish).toHaveBeenCalledWith('party-1'))
+  })
+
+  it('Turn link off and Make a new link ask first on the invitation page', async () => {
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    setup(party())
+    ;(api.parties.linkOff as jest.Mock).mockResolvedValue(party({ link: null }))
+    render(<PartyPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn link off' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Make a new link' }))
+    expect(api.parties.linkOff).not.toHaveBeenCalled()
+    expect(api.parties.newLink).not.toHaveBeenCalled()
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Turn link off' }))
+    await waitFor(() => expect(api.parties.linkOff).toHaveBeenCalledWith('party-1'))
+  })
+
+  it('a cancelled party still lets a member delete their own answer', async () => {
+    setup(asViewer({ cancelled: true, rsvp_open: false, place: null, note: null, coming: 0, my_rsvp: rsvp({ id: 'mine' }) }), viewerDiary())
+    ;(api.parties.deleteMyRsvp as jest.Mock).mockResolvedValue(undefined)
+    render(<PartyPage />)
+    expect(screen.queryByRole('radio', { name: 'Yes' })).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete my answer' }))
+    await waitFor(() => expect(api.parties.deleteMyRsvp).toHaveBeenCalledWith('party-1'))
+  })
+
+  it('a cancelled party without an answer of theirs shows no delete button', async () => {
+    setup(asViewer({ cancelled: true, rsvp_open: false, place: null, note: null, coming: 0 }), viewerDiary())
+    render(<PartyPage />)
+    await screen.findByText('This party is cancelled')
+    expect(screen.queryByRole('button', { name: 'Delete my answer' })).not.toBeInTheDocument()
+  })
+
+  it('typed-but-unsaved details survive removing an answer and cancel/undo', async () => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
+    setup(party())
+    ;(api.parties.removeRsvp as jest.Mock).mockResolvedValue(undefined)
+    ;(api.parties.cancel as jest.Mock).mockResolvedValue(party({ cancelled: true, rsvp_open: false }))
+    ;(api.parties.uncancel as jest.Mock).mockResolvedValue(party())
+    render(<PartyPage />)
+    const place = await screen.findByLabelText('Place (optional)')
+    fireEvent.change(place, { target: { value: 'New hall' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(api.parties.get).toHaveBeenCalledTimes(2))
+    expect(screen.getByLabelText('Place (optional)')).toHaveValue('New hall')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel party' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo cancel' }))
+    await waitFor(() => expect(api.parties.uncancel).toHaveBeenCalled())
+    expect(await screen.findByLabelText('Place (optional)')).toHaveValue('New hall')
+  })
+
+  it('Save details resets the form to what the server returned', async () => {
+    setup(party())
+    ;(api.parties.update as jest.Mock).mockResolvedValue(party({ place: 'Saved hall' }))
+    render(<PartyPage />)
+    fireEvent.change(await screen.findByLabelText('Place (optional)'), { target: { value: 'Typed hall' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    await waitFor(() => expect(screen.getByLabelText('Place (optional)')).toHaveValue('Saved hall'))
+  })
+
 })

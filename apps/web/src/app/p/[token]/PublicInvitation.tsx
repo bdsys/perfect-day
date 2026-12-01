@@ -50,6 +50,15 @@ function errorCopy(e: unknown): string {
 
 const isCode = (e: unknown, code: string) => e instanceof ApiError && (e.code === code || e.message === code)
 
+/** " (1 adult, 2 children)", or nothing when nobody is counted. */
+function countsText(adults: number, children: number): string {
+  const parts = []
+  if (adults > 0 || children > 0) {
+    parts.push(`${adults} ${adults === 1 ? 'adult' : 'adults'}`, `${children} ${children === 1 ? 'child' : 'children'}`)
+  }
+  return parts.length ? ` (${parts.join(', ')})` : ''
+}
+
 interface Mine extends RsvpIn {
   name: string
 }
@@ -258,6 +267,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
             {justMade && (
               <div>
                 <p>Keep this link to change or delete your answer:</p>
+                <p>Don&apos;t share it: it opens your answer.</p>
                 <p style={{ wordBreak: 'break-all' }}>{justMade}</p>
                 <button type="button" className="btn btn-secondary" onClick={copy}>Copy</button>
                 {copied && <span role="status"> Copied</span>}
@@ -272,7 +282,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
               <>
                 <p>
                   {mine.name}: {mine.answer === 'yes' ? 'Yes' : mine.answer === 'no' ? 'No' : 'Maybe'}
-                  {mine.answer !== 'no' && ` (${mine.adults} adults, ${mine.children} children)`}
+                  {mine.answer !== 'no' && countsText(mine.adults, mine.children)}
                 </p>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   {party.rsvp_open && (

@@ -36,10 +36,9 @@ export default function InvitationPage() {
     if (!authLoading && !user) router.replace('/login')
   }, [user, authLoading, router])
 
-  const take = useCallback((p: Party) => {
-    setParty(p)
-    setForm(partyToForm(p))
-  }, [])
+  // The details form is reset only on the first load and after "Save details", so typing
+  // in it survives every other action (an RSVP, removing an answer, cancel, the link).
+  const take = useCallback((p: Party) => setParty(p), [])
 
   const reload = useCallback(async () => {
     take(await api.parties.get(partyId))
@@ -60,6 +59,7 @@ export default function InvitationPage() {
         setDiary(d)
         setWishLists(l)
         take(p)
+        setForm(partyToForm(p))
       } catch (e: unknown) {
         setError(partyErrorMessage(e, 'Failed to load the invitation', LOAD_ERROR_COPY))
       } finally {
@@ -119,7 +119,11 @@ export default function InvitationPage() {
 
   const saveDetails = (ev: React.FormEvent) => {
     ev.preventDefault()
-    return change(() => api.parties.update(partyId, formToBody(form, !!party && form.gift !== partyToForm(party).gift)))
+    return run(async () => {
+      const saved = await api.parties.update(partyId, formToBody(form, !!party && form.gift !== partyToForm(party).gift))
+      take(saved)
+      setForm(partyToForm(saved))
+    })
   }
 
   const cancelParty = () => {
@@ -141,6 +145,11 @@ export default function InvitationPage() {
       await api.parties.removeRsvp(rsvpId)
       await reload()
     })
+  }
+
+  const unpublish = () => {
+    if (!confirm("People with the link, and anyone who answered through it, won't be able to open it any more. Publishing again makes a new link you'll need to send again.")) return
+    return change(() => api.parties.unpublish(partyId))
   }
 
   const saveMyRsvp = (body: RsvpIn) => change(() => api.parties.rsvp(partyId, body))
@@ -205,7 +214,7 @@ export default function InvitationPage() {
               <>
                 <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
                   {published ? (
-                    <button type="button" className="btn btn-secondary" onClick={() => change(() => api.parties.unpublish(partyId))} disabled={busy}>
+                    <button type="button" className="btn btn-secondary" onClick={unpublish} disabled={busy}>
                       Unpublish
                     </button>
                   ) : (
@@ -288,6 +297,15 @@ export default function InvitationPage() {
                   )}
                 </section>
               </>
+            )}
+
+            {published && party.cancelled && mine && (
+              <section>
+                <h2>Your answer</h2>
+                <button type="button" className="btn btn-secondary" onClick={deleteMyRsvp} disabled={busy}>
+                  Delete my answer
+                </button>
+              </section>
             )}
 
             {published && !party.cancelled && (

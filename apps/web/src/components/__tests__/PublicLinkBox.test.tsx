@@ -38,6 +38,7 @@ describe('PublicLinkBox', () => {
   })
 
   it('names the invitation, and turns the link off and on', () => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
     const props = setup({ noun: 'invitation' })
     expect(screen.getByLabelText('Invitation link')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Turn link off' }))
@@ -73,4 +74,28 @@ describe('PublicLinkBox', () => {
     expect(screen.getByText("People with the link don't see a name.")).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
   })
+  it('Turn link off asks first: declining sends nothing, accepting does', () => {
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    const props = setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn link off' }))
+    expect(confirmSpy).toHaveBeenCalledWith(
+      "People with the link won't be able to open it any more. You can make a new link later, which you'll need to send again.",
+    )
+    expect(props.onLinkOff).not.toHaveBeenCalled()
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Turn link off' }))
+    expect(props.onLinkOff).toHaveBeenCalledTimes(1)
+  })
+
+  it('Make a new link replacing a live link asks first; with the link off it does not', () => {
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    const props = setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Make a new link' }))
+    expect(confirmSpy).toHaveBeenCalledWith("The old link stops working. You'll need to send the new link again.")
+    expect(props.onNewLink).not.toHaveBeenCalled()
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Make a new link' }))
+    expect(props.onNewLink).toHaveBeenCalledTimes(1)
+  })
+
 })
