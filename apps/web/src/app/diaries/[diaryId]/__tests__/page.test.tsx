@@ -650,6 +650,7 @@ describe('DiaryDetailPage wish lists', () => {
     const row = await screen.findByRole('link', { name: "Wish list · Emma's 6th birthday · Sat 14 Mar" })
     expect(row).toHaveAttribute('href', '/diaries/diary-1/wish-lists/wl1')
     expect(screen.getByRole('link', { name: 'Wish lists' })).toHaveAttribute('href', '/diaries/diary-1/wish-lists')
+    expect(screen.getByRole('link', { name: 'Invitations' })).toHaveAttribute('href', '/diaries/diary-1/invitations')
   })
 
   it('hides Coming up when it is empty', async () => {

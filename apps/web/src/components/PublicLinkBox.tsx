@@ -2,10 +2,13 @@
 
 import { useState } from 'react'
 import DisplayNameForm from '@/components/DisplayNameForm'
-import type { WishList } from '@/lib/api'
 
 interface Props {
-  list: WishList
+  link: { path: string } | null
+  /** The owner's name as people with the link see it. */
+  sharedBy: string | null
+  /** What the link opens, in words: "wish list" or "invitation". */
+  noun: 'wish list' | 'invitation'
   busy: boolean
   readOnly: boolean
   onLinkOff: () => void
@@ -15,11 +18,11 @@ interface Props {
   onChangeName?: (name: string) => Promise<boolean>
 }
 
-/** The public link of a published list. Turning it off stays possible on a read-only diary. */
-export default function WishListLinkBox({ list, busy, readOnly, onLinkOff, onNewLink, onError, onChangeName }: Props) {
+/** The public link of a published wish list or invitation. Turning it off stays possible on a read-only diary. */
+export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, onLinkOff, onNewLink, onError, onChangeName }: Props) {
   const [copied, setCopied] = useState(false)
   const [editingName, setEditingName] = useState(false)
-  const url = list.link ? `${window.location.origin}${list.link.path}` : ''
+  const url = link ? `${window.location.origin}${link.path}` : ''
 
   async function copy() {
     try {
@@ -33,12 +36,12 @@ export default function WishListLinkBox({ list, busy, readOnly, onLinkOff, onNew
   return (
     <section style={{ marginBottom: '1.5rem' }}>
       <h2>Link</h2>
-      {list.link ? (
+      {link ? (
         <>
-          <input type="text" readOnly value={url} aria-label="Wish list link" onFocus={(e) => e.target.select()} />
+          <input type="text" readOnly value={url} aria-label={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} link`} onFocus={(e) => e.target.select()} />
           {editingName && onChangeName ? (
             <DisplayNameForm
-              initial={list.shared_by ?? ''}
+              initial={sharedBy ?? ''}
               submitLabel="Save name"
               busy={busy}
               onSubmit={async (name) => {
@@ -48,8 +51,8 @@ export default function WishListLinkBox({ list, busy, readOnly, onLinkOff, onNew
             />
           ) : (
             <p style={{ marginTop: '0.5rem' }}>
-              {list.shared_by
-                ? `People with the link see: Shared by ${list.shared_by}`
+              {sharedBy
+                ? `People with the link see: Shared by ${sharedBy}`
                 : "People with the link don't see a name."}
               {onChangeName && (
                 <>
@@ -75,7 +78,7 @@ export default function WishListLinkBox({ list, busy, readOnly, onLinkOff, onNew
         </>
       ) : (
         <>
-          <p>The link is off. Nobody can open the list until you make a new one.</p>
+          <p>The link is off. Nobody can open the {noun} until you make a new one.</p>
           <button type="button" className="btn btn-secondary" onClick={onNewLink} disabled={busy || readOnly}>
             Make a new link
           </button>

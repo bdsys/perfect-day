@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import DisplayNameForm from '@/components/DisplayNameForm'
 import WishListItemRow, { WishListItemFormFields, itemFieldsToBody } from '@/components/WishListItemRow'
-import WishListLinkBox from '@/components/WishListLinkBox'
+import PublicLinkBox from '@/components/PublicLinkBox'
 import { api, ApiError, type Diary, type WishList, type WishListItemFields } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { formatListDate } from '@/lib/date'
@@ -234,8 +234,10 @@ export default function WishListPage() {
                 )}
 
                 {published && (
-                  <WishListLinkBox
-                    list={list}
+                  <PublicLinkBox
+                    link={list.link}
+                    sharedBy={list.shared_by ?? null}
+                    noun="wish list"
                     busy={busy}
                     readOnly={readOnly}
                     onLinkOff={() => reloadAfter(() => api.wishLists.linkOff(listId))}
