@@ -130,6 +130,34 @@ describe('PublicInvitation', () => {
     expect(screen.queryByRole('button', { name: 'Delete my answer' })).not.toBeInTheDocument()
   })
 
+  it.each([500, 429])('a failed lookup (%s) never shows the new-answer form or creates a second RSVP', async (status) => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'KEEP' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(status, { detail: 'oops' }))
+    render(<PublicInvitation token="tok" initial={party} />)
+    expect(await screen.findByText("We couldn't load your answer. Please try again in a minute.")).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Your answer' })).not.toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('pd-rsvps')!)).toEqual({ tok: 'KEEP' })
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, mine))
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: 'Delete my answer' })).toBeInTheDocument()
+    const calls = (global.fetch as jest.Mock).mock.calls
+    expect(calls.filter((c) => c[1]?.method === 'POST')).toHaveLength(0)
+    expect(calls.filter((c) => /\/rsvp$/.test(c[0]))).toHaveLength(2)
+  })
+
+  it('a change answered rsvp_not_found forgets the secret and shows the empty form', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S' }))
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonRes(200, mine))
+    render(<PublicInvitation token="tok" initial={party} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(404, { detail: 'rsvp_not_found' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('That answer was already removed.')
+    expect(JSON.parse(localStorage.getItem('pd-rsvps')!)).toEqual({})
+    expect(screen.getByLabelText('Your name')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete my answer' })).not.toBeInTheDocument()
+  })
+
   it('rsvp closed hides the form but keeps Delete', async () => {
     localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S' }))
     ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(200, mine))

@@ -64,6 +64,9 @@ export default function PublicInvitation({ token, initial }: { token: string; in
   const [error, setError] = useState<string | null>(null)
   const [justMade, setJustMade] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  // The remembered answer could not be fetched: never offer a new answer meanwhile.
+  const [lookupFailed, setLookupFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   const base = `${API_BASE}/v1/public/${encodeURIComponent(token)}`
 
@@ -107,6 +110,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSecret(s)
     setChecking(true)
+    setLookupFailed(false)
     ;(async () => {
       try {
         const res = await fetch(`${base}/rsvp`, { headers: { 'X-Rsvp-Secret': s }, cache: 'no-store' })
@@ -116,6 +120,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
       } catch (e) {
         // The parent removed it (or the link is dead): forget it and show the empty form.
         if (live && isCode(e, 'rsvp_not_found')) forget()
+        else if (live) setLookupFailed(true)
       } finally {
         if (live) setChecking(false)
       }
@@ -123,7 +128,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
     return () => {
       live = false
     }
-  }, [token, base, forget])
+  }, [token, base, forget, attempt])
 
   async function submit(body: RsvpIn) {
     setBusy(true)
@@ -139,6 +144,8 @@ export default function PublicInvitation({ token, initial }: { token: string; in
         if (!res.ok) throw await parseApiError(res)
         setMine({ ...sent, name: mine.name })
         setEditing(false)
+      } else if (secret) {
+        return // Never create a second answer while one is remembered.
       } else {
         const res = await fetch(`${base}/rsvps`, {
           method: 'POST',
@@ -155,6 +162,11 @@ export default function PublicInvitation({ token, initial }: { token: string; in
       await reloadParty()
     } catch (e) {
       setError(errorCopy(e))
+      if (isCode(e, 'rsvp_not_found')) {
+        forget()
+        setEditing(false)
+        setJustMade(null)
+      }
       if (isCode(e, 'rsvp_closed') || isCode(e, 'party_full')) await reloadParty()
     } finally {
       setBusy(false)
@@ -233,7 +245,14 @@ export default function PublicInvitation({ token, initial }: { token: string; in
       {party.wish_list && <PublicWishList token={token} initial={party.wish_list} embedded />}
 
       <section aria-label="RSVP">
-        {checking ? null : mine ? (
+        {checking ? null : lookupFailed ? (
+          <>
+            <p>We couldn&apos;t load your answer. Please try again in a minute.</p>
+            <button type="button" className="btn btn-secondary" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </button>
+          </>
+        ) : mine ? (
           <>
             <h2>Your answer</h2>
             {justMade && (
