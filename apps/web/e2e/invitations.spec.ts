@@ -111,7 +111,7 @@ test.describe('Invitations', () => {
     const guestCtx = await browser.newContext()
     const guest = await guestCtx.newPage()
     await guest.goto(privateLink)
-    await expect(guest.getByText(`${guestName}: Yes (1 adults, 2 children)`)).toBeVisible({ timeout: 10_000 })
+    await expect(guest.getByText(`${guestName}: Yes (1 adult, 2 children)`)).toBeVisible({ timeout: 10_000 })
     await expect.poll(() => guest.url()).not.toContain('#rsvp=')
     await expect(guest.getByText('3 coming')).toBeVisible()
     await guest.getByRole('button', { name: 'Change' }).click()
