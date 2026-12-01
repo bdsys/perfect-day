@@ -241,6 +241,87 @@ def test_other_formats_reencode_to_jpeg(fmt):
     assert out.size == (64, 48)
 
 
+def _seg(marker: int, payload: bytes) -> bytes:
+    return bytes([0xFF, marker]) + struct.pack(">H", len(payload) + 2) + payload
+
+
+def _non_interleaved_jpeg(width: int, height: int) -> bytes:
+    """A sequential (SOF0, not progressive) JPEG with each of its 3 components in its
+    own scan. libjpeg buffers such a file's whole image, exactly as for a progressive
+    one, though nothing in Pillow's info says so. Built by splicing the scans of three
+    single-component JPEGs (same standard tables) under one 3-component frame."""
+
+    def parts(jpeg: bytes) -> tuple[dict[int, list[bytes]], bytes]:
+        found: dict[int, list[bytes]] = {}
+        i = 2
+        while True:
+            marker = jpeg[i + 1]
+            length = struct.unpack(">H", jpeg[i + 2 : i + 4])[0]
+            found.setdefault(marker, []).append(jpeg[i + 4 : i + 2 + length])
+            i += 2 + length
+            if marker == 0xDA:
+                return found, jpeg[i : jpeg.rindex(b"\xff\xd9")]
+
+    scans = []
+    for value in (120, 60, 200):
+        found, data = parts(_encode(Image.new("L", (width, height), value), "JPEG"))
+        scans.append(data)
+    sof = struct.pack(">BHHB", 8, height, width, 3) + b"".join(
+        bytes([cid, 0x11, 0]) for cid in (1, 2, 3)
+    )
+    out = b"\xff\xd8" + _seg(0xDB, found[0xDB][0]) + _seg(0xC0, sof)
+    out += b"".join(_seg(0xC4, table) for table in found[0xC4])
+    for cid, data in zip((1, 2, 3), scans, strict=True):
+        out += _seg(0xDA, bytes([1, cid, 0x00, 0, 63, 0])) + data
+    return out + b"\xff\xd9"
+
+
+@pytest.mark.parametrize(
+    ("mode", "size"),
+    [
+        ("RGB", (6000, 4001)),  # just over 24 MP x 3 bands = 72M samples
+        ("CMYK", (5000, 4000)),  # 20 MP x 4 bands = 80M samples
+    ],
+)
+def test_large_progressive_jpeg_refused_before_decode(no_decode, mode, size):
+    """A progressive JPEG decodes its whole image's coefficients at full size, whatever
+    the draft scale, so the cap on samples is checked from the header."""
+    data = _encode(Image.new(mode, size, 90), "JPEG", progressive=True)
+    assert Image.open(BytesIO(data)).info.get("progressive")
+    calls = no_decode()
+    with pytest.raises(UnsupportedPhoto):
+        reencode_guest_photo(data)
+    assert calls == []
+
+
+def test_large_non_interleaved_jpeg_refused_before_decode(no_decode):
+    """The same buffering without the progressive flag: the first scan holds fewer
+    components than the frame."""
+    data = _non_interleaved_jpeg(6000, 4001)
+    assert not Image.open(BytesIO(data)).info.get("progressive")
+    calls = no_decode()
+    with pytest.raises(UnsupportedPhoto):
+        reencode_guest_photo(data)
+    assert calls == []
+
+
+def _rgb_jpeg(size: tuple[int, int], **kw) -> bytes:
+    return _encode(Image.new("RGB", size, 90), "JPEG", **kw)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(lambda: _rgb_jpeg((1200, 900), progressive=True), id="small-progressive"),
+        pytest.param(lambda: _non_interleaved_jpeg(400, 300), id="small-non-interleaved"),
+        pytest.param(lambda: _rgb_jpeg((6000, 4001)), id="large-baseline"),
+    ],
+)
+def test_jpegs_under_the_sample_cap_or_baseline_still_reencode(data):
+    jpeg, _ = reencode_guest_photo(data())
+    assert max(_open(jpeg).size) <= 4096
+
+
 def test_not_an_image_refused():
     with pytest.raises(UnsupportedPhoto):
         reencode_guest_photo(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj\n<<>>\nendobj\n")

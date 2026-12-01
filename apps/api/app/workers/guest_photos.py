@@ -1,9 +1,12 @@
 """Re-encode guest photos: decrypt the upload, make a clean JPEG and thumbnail, store them.
 
 Only one re-encode runs at a time across every worker (Redis lock `guest-photo-reencode`):
-the NUC has two worker slots and 8 GB shared with other services, and the worst case is a
-60 MP picture, about 240 MB as RGBA. A task that finds the lock held retries in 5 seconds,
-for as long as it takes; the stuck-row sweep re-queues anything lost.
+the NUC has two worker slots and 8 GB shared with other services, and one re-encode can
+take a lot. Measured peaks (2026-12-01): a 60 MP RGBA PNG about 650 MB; a baseline JPEG
+that draft() cannot reduce (just under 8192 px a side, about 67 MP) about 450 MB; a
+progressive JPEG at the sample cap (24 MP RGB, 18 MP CMYK) about 230-270 MB. A task that
+finds the lock held retries in 5 seconds, for as long as it takes; the stuck-row sweep
+re-queues anything lost.
 """
 
 from __future__ import annotations

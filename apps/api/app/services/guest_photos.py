@@ -57,6 +57,10 @@ log = structlog.get_logger()
 GUEST_LONGEST_EDGE = 4096
 GUEST_MAX_PIXELS_OTHER = 60_000_000
 GUEST_JPEG_QUALITY = 90
+# A progressive or multi-scan JPEG is decoded by buffering every DCT coefficient of the
+# whole picture at full size (about 2 bytes per sample), whatever the draft scale. Cap
+# its samples from the header: 24 MP in RGB, 18 MP in CMYK.
+GUEST_MAX_PROGRESSIVE_SAMPLES = 72_000_000
 
 # Caps.
 MAX_PER_SENDER = 20
@@ -87,6 +91,44 @@ ImageKind = Literal["full", "thumb"]
 
 def _has_alpha(img) -> bool:
     return img.mode in ("RGBA", "LA", "PA", "RGBa", "La") or "transparency" in img.info
+
+
+_SOF_MARKERS = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}  # not DHT, JPG, DAC
+_STANDALONE_MARKERS = frozenset({0x01, *range(0xD0, 0xD8)})  # TEM, RST0-7: no length
+
+
+def _jpeg_buffers_whole_image(data: bytes | bytearray) -> bool:
+    """True when libjpeg must buffer the whole picture's coefficients to decode it.
+
+    That is a progressive frame, or a first scan holding fewer components than the
+    frame (a sequential file with one scan per component): libjpeg's own test for
+    "multiple scans". Read from the markers before the first scan, so nothing is
+    decoded. A file that cannot be walked counts as True.
+    """
+    i, frame_components = 2, None
+    while i + 4 <= len(data):
+        if data[i] != 0xFF:
+            return True
+        marker = data[i + 1]
+        if marker == 0xFF:  # fill byte
+            i += 1
+            continue
+        if marker in _STANDALONE_MARKERS:
+            i += 2
+            continue
+        length = (data[i + 2] << 8) | data[i + 3]
+        if marker in _SOF_MARKERS:
+            if marker not in (0xC0, 0xC1, 0xC3, 0xC5, 0xC7, 0xC9, 0xCB, 0xCD, 0xCF):
+                return True  # progressive (SOF2, SOF6, SOF10, SOF14)
+            if i + 10 > len(data):
+                return True
+            frame_components = data[i + 9]
+        elif marker == 0xDA:
+            if frame_components is None or i + 5 > len(data):
+                return True
+            return data[i + 4] < frame_components
+        i += 2 + length
+    return True
 
 
 def _draft_box(width: int, height: int) -> tuple[int, int]:
@@ -124,6 +166,13 @@ def reencode_guest_photo(data: bytes) -> tuple[bytes, datetime | None]:
             # below), so the cap is for every other format, checked before anything loads.
             width, height = img.size
             if img.format not in ("JPEG", "MPO") and width * height > GUEST_MAX_PIXELS_OTHER:
+                raise UnsupportedPhoto(mime)
+            if (
+                img.format in ("JPEG", "MPO")
+                and width * height * len(img.getbands()) > GUEST_MAX_PROGRESSIVE_SAMPLES
+                and (img.info.get("progressive") or _jpeg_buffers_whole_image(data))
+            ):
+                # draft() cannot bound these: refuse before it and before load().
                 raise UnsupportedPhoto(mime)
             # Read the time before anything is stripped. After the check on purpose: a
             # PNG's EXIF can sit after its pixels, and reading it then decodes the image.
