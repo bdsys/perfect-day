@@ -113,10 +113,12 @@ test.describe('Invitations', () => {
     await guest.goto(privateLink)
     await expect(guest.getByText(`${guestName}: Yes (1 adults, 2 children)`)).toBeVisible({ timeout: 10_000 })
     await expect.poll(() => guest.url()).not.toContain('#rsvp=')
+    await expect(guest.getByText('3 coming')).toBeVisible()
     await guest.getByRole('button', { name: 'Change' }).click()
     await guest.getByLabel('Maybe', { exact: true }).check()
     await guest.getByRole('button', { name: 'Save my answer' }).click()
     await expect(guest.getByText(`${guestName}: Maybe`)).toBeVisible({ timeout: 10_000 })
+    await expect(guest.getByText('3 coming')).toBeHidden()
     await expect(guest.getByText(/\d+ coming/)).toHaveCount(0)
 
     // 5. Claim the attached list's item through the invitation.
