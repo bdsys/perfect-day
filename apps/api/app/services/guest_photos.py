@@ -15,6 +15,7 @@ Async functions here do not commit; routers do. Storage helpers are sync (boto3)
 from __future__ import annotations
 
 import asyncio
+import math
 import secrets
 import uuid
 from datetime import datetime
@@ -32,6 +33,7 @@ from app.core.photo_crypto import (
     PURPOSE_UPLOAD,
     decrypt_stream,
     encrypt_stream,
+    encrypt_to_buffer,
     generate_dek,
     unwrap_dek,
     wrap_dek,
@@ -87,6 +89,19 @@ def _has_alpha(img) -> bool:
     return img.mode in ("RGBA", "LA", "PA", "RGBa", "La") or "transparency" in img.info
 
 
+def _draft_box(width: int, height: int) -> tuple[int, int]:
+    """The JPEG draft box: the photo's own shape with its long side GUEST_LONGEST_EDGE.
+
+    A JPEG decodes at 1/2, 1/4 or 1/8 only when both sides fit the box that many times,
+    so a square 4096 box never reduces a panorama (its short side is under 4096). This
+    box lets it reduce by the largest step that still leaves the long side >= 4096.
+    """
+    edge = GUEST_LONGEST_EDGE
+    if width >= height:
+        return edge, max(1, math.ceil(edge * height / width))
+    return max(1, math.ceil(edge * width / height)), edge
+
+
 def reencode_guest_photo(data: bytes) -> tuple[bytes, datetime | None]:
     """An upright JPEG of *data*, at most GUEST_LONGEST_EDGE on its long side, with no
     metadata at all, and the time the photo says it was taken.
@@ -114,7 +129,7 @@ def reencode_guest_photo(data: bytes) -> tuple[bytes, datetime | None]:
             # PNG's EXIF can sit after its pixels, and reading it then decodes the image.
             taken_at = parse_exif(data)["taken_at"]
             if img.format in ("JPEG", "MPO"):
-                img.draft("RGB", (GUEST_LONGEST_EDGE, GUEST_LONGEST_EDGE))
+                img.draft("RGB", _draft_box(width, height))
             img.load()  # a GIF or MPO stays on its first frame
 
             # Shrink first, so the copies below are at most 16 MP however big the source
@@ -307,7 +322,7 @@ async def _check_caps(db: AsyncSession, diary: Diary, sender: GuestPhotoSender) 
 
 
 async def store_upload(
-    db: AsyncSession, diary: Diary, sender: GuestPhotoSender, data: bytes
+    db: AsyncSession, diary: Diary, sender: GuestPhotoSender, data: bytes | bytearray
 ) -> GuestPhoto:
     """Encrypt and store the upload, then take a place under the caps. Does not commit.
 
@@ -318,7 +333,8 @@ async def store_upload(
     gp_id = uuid.uuid4()
     dek = generate_dek()
     key = guest_key(diary.id, gp_id, "upload")
-    blob = encrypt_stream(data, dek, PURPOSE_UPLOAD)
+    # Encrypted straight into one buffer: the upload's peak is its body plus this copy.
+    blob = encrypt_to_buffer(data, dek, PURPOSE_UPLOAD)
     loop = asyncio.get_running_loop()
     await loop.run_in_executor(None, put_object_bytes, key, blob)
     del blob

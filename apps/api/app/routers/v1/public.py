@@ -36,7 +36,7 @@ from app.models import (
     PublicLink,
     WishList,
 )
-from app.routers.v1.photos import read_capped_body
+from app.routers.v1.photos import read_capped_bytearray
 from app.services import guest_photos as guest
 from app.services.parties import (
     RsvpIn,
@@ -54,9 +54,10 @@ from app.services.wish_lists import claim_item, load_list, shared_by_name, undo_
 
 router = APIRouter(prefix="/public", tags=["public"])
 
-# At most this many guest uploads held in memory per API process (each up to 50 MB).
+# At most this many guest uploads held in memory per API process. Each holds its body
+# (up to 50 MB) and, while it is stored, the encrypted copy: about 100 MB at most.
 # Taken without waiting: when none is free the guest's page retries in a few seconds.
-GUEST_UPLOAD_SLOTS = asyncio.Semaphore(4)
+GUEST_UPLOAD_SLOTS = asyncio.Semaphore(3)
 BUSY_RETRY_SECONDS = 5
 
 
@@ -512,8 +513,8 @@ async def public_photo_upload(
         raise _busy()
     await GUEST_UPLOAD_SLOTS.acquire()
     try:
-        data = await read_capped_body(request)
-        if detect_mime(data[:32]) not in ALLOWED_MIME:
+        data = await read_capped_bytearray(request)
+        if detect_mime(bytes(data[:32])) not in ALLOWED_MIME:
             raise HTTPException(status_code=415, detail="unsupported_mime")
         target, diary = await _live_target(db, token, uploading=True)
         sender = await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)

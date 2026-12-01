@@ -696,11 +696,12 @@ async def test_lock_has_a_ttl(client, monkeypatch):
     assert 100_000 < seen["ttl"] <= 120_000
 
 
-async def test_fifth_concurrent_upload_gets_busy_503(client, objects):
+async def test_fourth_concurrent_upload_gets_busy_503(client, objects):
     from app.routers.v1 import public
 
+    assert public.GUEST_UPLOAD_SLOTS._value == 3  # three uploads in memory per process
     _, did, token = await _live_request(client, "gp-503@example.com")
-    secrets_ = [await _sender(client, token, name=f"S{i}") for i in range(5)]
+    secrets_ = [await _sender(client, token, name=f"S{i}") for i in range(4)]
     release = asyncio.Event()
     body = _jpeg()
 
@@ -714,7 +715,7 @@ async def test_fifth_concurrent_upload_gets_busy_503(client, objects):
             f"/v1/public/{token}/photos", content=slow_body(), headers={"X-Photo-Secret": secret}
         )
 
-    held = [asyncio.create_task(post(s)) for s in secrets_[:4]]
+    held = [asyncio.create_task(post(s)) for s in secrets_[:3]]
     try:
         for _ in range(200):
             if public.GUEST_UPLOAD_SLOTS.locked():
@@ -722,7 +723,7 @@ async def test_fifth_concurrent_upload_gets_busy_503(client, objects):
             await asyncio.sleep(0.02)
         assert public.GUEST_UPLOAD_SLOTS.locked()
         r = await client.post(
-            f"/v1/public/{token}/photos", content=_jpeg(), headers={"X-Photo-Secret": secrets_[4]}
+            f"/v1/public/{token}/photos", content=_jpeg(), headers={"X-Photo-Secret": secrets_[3]}
         )
         assert r.status_code == 503
         assert _err(r) == "busy"
@@ -730,9 +731,9 @@ async def test_fifth_concurrent_upload_gets_busy_503(client, objects):
     finally:
         release.set()
         done = await asyncio.gather(*held)
-    assert [d.status_code for d in done] == [201] * 4
+    assert [d.status_code for d in done] == [201] * 3
     assert not public.GUEST_UPLOAD_SLOTS.locked()
-    await _upload(client, token, secrets_[4])
+    await _upload(client, token, secrets_[3])
 
 
 def test_public_photo_routes_rate_limited():

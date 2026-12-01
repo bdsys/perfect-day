@@ -246,7 +246,9 @@ def _bucket() -> str:
     return get_settings().s3_bucket_photos
 
 
-def put_object_bytes(key: str, body: bytes, content_type: str = "application/octet-stream") -> None:
+def put_object_bytes(
+    key: str, body: bytes | bytearray, content_type: str = "application/octet-stream"
+) -> None:
     from app.core.dependencies import get_s3
     get_s3().put_object(Bucket=_bucket(), Key=key, Body=body, ContentType=content_type)
 

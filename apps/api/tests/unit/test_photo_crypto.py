@@ -404,3 +404,26 @@ class TestRetiredPD01:
         blob[:4] = b"NOPE"
         with pytest.raises(ValueError, match="invalid magic"):
             pc.decrypt_stream(bytes(blob), pc.generate_dek())
+
+
+# ---------------------------------------------------------------------------
+# encrypt_to_buffer: the same blob as encrypt_stream, without copies of the input
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("size", [0, 1, 1024 * 1024, 1024 * 1024 + 1, 2 * 1024 * 1024 + 7])
+def test_encrypt_to_buffer_matches_encrypt_stream(size):
+    from app.core.photo_crypto import (
+        PURPOSE_UPLOAD,
+        decrypt_stream,
+        encrypt_stream,
+        encrypt_to_buffer,
+        generate_dek,
+    )
+
+    dek = generate_dek()
+    plain = os.urandom(size)
+    blob = encrypt_to_buffer(bytearray(plain), dek, PURPOSE_UPLOAD)
+    assert isinstance(blob, bytearray)
+    assert bytes(blob) == encrypt_stream(plain, dek, PURPOSE_UPLOAD)
+    assert decrypt_stream(bytes(blob), dek, PURPOSE_UPLOAD) == plain

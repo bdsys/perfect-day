@@ -15,7 +15,7 @@ from io import BytesIO
 
 import pillow_heif
 import pytest
-from PIL import AvifImagePlugin, Image, ImageFile, WebPImagePlugin
+from PIL import AvifImagePlugin, Image, ImageFile, JpegImagePlugin, WebPImagePlugin
 from pillow_heif import as_plugin, heif
 
 from app.services import guest_photos
@@ -115,6 +115,32 @@ def test_long_side_capped_at_4096():
     data = _encode(Image.new("RGB", (6000, 3000), (40, 90, 160)), "JPEG")
     jpeg, _ = reencode_guest_photo(data)
     assert _open(jpeg).size == (4096, 2048)
+
+
+@pytest.mark.parametrize(
+    ("size", "drafted", "out"),
+    [
+        ((16000, 2000), (8000, 1000), (4096, 512)),  # a panorama: 1/2 still leaves 8000
+        ((2000, 16000), (1000, 8000), (512, 4096)),  # the same, upright
+        ((8064, 6048), (8064, 6048), (4096, 3072)),  # a 48 MP phone photo: no reduction
+    ],
+)
+def test_wide_jpeg_decodes_at_reduced_scale(monkeypatch, size, drafted, out):
+    """The draft box keeps the photo's shape with its long side at 4096, so a panorama
+    decodes at the largest power-of-two reduction that still leaves 4096 to shrink from
+    (a square 4096 box would need both sides over 4096 and never reduce it)."""
+    data = _encode(Image.new("RGB", size, (40, 90, 160)), "JPEG")
+    seen: list[tuple[int, int]] = []
+    real_load = JpegImagePlugin.JpegImageFile.load
+
+    def spy(self):
+        seen.append(self.size)
+        return real_load(self)
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "load", spy)
+    jpeg, _ = reencode_guest_photo(data)
+    assert seen[0] == drafted
+    assert _open(jpeg).size == out
 
 
 def test_png_with_alpha_flattened_white():
