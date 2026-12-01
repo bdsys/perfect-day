@@ -33,14 +33,21 @@ export interface PublicPartyData {
   no_gifts: boolean
   cancelled: boolean
   rsvp_open: boolean
+  photos_open: boolean
   shared_by: string | null
   coming: number | null
   wish_list: PublicWishListData | null
 }
 
+export interface PublicPhotoRequestData {
+  day: string
+  shared_by: string | null
+}
+
 export type PublicPage =
   | { kind: 'wish_list'; wish_list: PublicWishListData }
   | { kind: 'party'; party: PublicPartyData }
+  | { kind: 'photo_request'; photo_request: PublicPhotoRequestData }
 
 /** The API is busy (429), failing (5xx) or out of reach: the link may still be fine. */
 export const UNAVAILABLE = 'unavailable'

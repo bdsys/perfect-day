@@ -4,6 +4,7 @@ import { fetchPublicPage, UNAVAILABLE } from '@/lib/publicApi'
 import { formatListDate } from '@/lib/date'
 import PublicWishList from './PublicWishList'
 import PublicInvitation from './PublicInvitation'
+import PublicPhotoRequest from './PublicPhotoRequest'
 
 // Never cached: a claim must show up for the next visitor straight away.
 export const dynamic = 'force-dynamic'
@@ -25,6 +26,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     if (page.kind === 'party') {
       const { party } = page
       title = `${party.cancelled ? 'Cancelled' : "You're invited"}: ${party.title} · ${formatListDate(party.party_date)}`
+    } else if (page.kind === 'photo_request') {
+      title = `Share your photos · ${formatListDate(page.photo_request.day)}`
     } else {
       title = `Wish list: ${page.wish_list.title} · ${formatListDate(page.wish_list.list_date)}`
     }
@@ -51,5 +54,6 @@ export default async function PublicWishListPage({ params }: Props) {
     )
   }
   if (page?.kind === 'party') return <PublicInvitation token={token} initial={page.party} />
-  return <PublicWishList token={token} initial={page?.wish_list ?? null} />
+  if (page?.kind === 'photo_request') return <PublicPhotoRequest token={token} initial={page.photo_request} />
+  return <PublicWishList token={token} initial={page?.kind === 'wish_list' ? page.wish_list : null} />
 }

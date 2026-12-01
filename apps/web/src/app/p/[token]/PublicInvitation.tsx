@@ -6,6 +6,7 @@ import type { RsvpIn } from '@/lib/api'
 import { formatClockTime, formatListDate } from '@/lib/date'
 import type { PublicPage, PublicPartyData } from '@/lib/publicApi'
 import RsvpForm from '@/components/RsvpForm'
+import GuestPhotoUpload from '@/components/GuestPhotoUpload'
 import PublicWishList from './PublicWishList'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
@@ -308,6 +309,13 @@ export default function PublicInvitation({ token, initial }: { token: string; in
         )}
         {error && <p role="alert" className="error-message">{error}</p>}
       </section>
+
+      <GuestPhotoUpload
+        token={token}
+        sharedBy={party.shared_by}
+        open={party.photos_open}
+        closedNote="You can add photos here once the party starts."
+      />
     </main>
   )
 }

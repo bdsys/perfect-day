@@ -21,6 +21,7 @@ const party: PublicPartyData = {
   no_gifts: false,
   cancelled: false,
   rsvp_open: true,
+  photos_open: true,
   shared_by: 'Sam',
   coming: 12,
   wish_list: wishList,
@@ -69,6 +70,19 @@ describe('PublicInvitation', () => {
     render(<PublicInvitation token="tok" initial={{ ...party, no_gifts: true, wish_list: null }} />)
     expect(screen.getByText('No gifts, please')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Wish list' })).not.toBeInTheDocument()
+  })
+
+  it('shows the photos section, closed note before the start, none when cancelled', () => {
+    const { unmount } = render(<PublicInvitation token="tok" initial={party} />)
+    expect(screen.getByRole('heading', { name: 'Add your photos' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Choose photos')).toBeInTheDocument()
+    unmount()
+    const r2 = render(<PublicInvitation token="tok" initial={{ ...party, photos_open: false }} />)
+    expect(screen.getByText('You can add photos here once the party starts.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Choose photos')).not.toBeInTheDocument()
+    r2.unmount()
+    render(<PublicInvitation token="tok" initial={{ ...party, cancelled: true, photos_open: false }} />)
+    expect(screen.queryByRole('heading', { name: 'Add your photos' })).not.toBeInTheDocument()
   })
 
   it('cancelled shows only title, date and "This party is cancelled"', () => {

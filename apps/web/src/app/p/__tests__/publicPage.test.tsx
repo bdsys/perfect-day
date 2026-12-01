@@ -54,6 +54,21 @@ describe('metadata', () => {
     expect(mockFetchPublicPage).toHaveBeenCalledWith('tok', '203.0.113.9')
   })
 
+  it('preview_title_for_photo_request', async () => {
+    mockFetchPublicPage.mockResolvedValue({ kind: 'photo_request', photo_request: { day: '2026-03-14', shared_by: 'Sam' } })
+    const m = await generateMetadata({ params })
+    expect(m.title).toBe('Share your photos · Sat 14 Mar')
+    expect(m.description).toBeNull()
+    expect(m.referrer).toBe('no-referrer')
+    expect(m.robots).toEqual({ index: false, follow: false })
+  })
+
+  it('renders the photo request page', async () => {
+    mockFetchPublicPage.mockResolvedValue({ kind: 'photo_request', photo_request: { day: '2026-03-14', shared_by: 'Sam' } })
+    render(await PublicPage({ params }))
+    expect(screen.getByRole('heading', { level: 1, name: 'Sam asked for your photos' })).toBeInTheDocument()
+  })
+
   it('party preview title is "You\'re invited: Emma\'s party · Sat 14 Mar", no description', async () => {
     mockFetchPublicPage.mockResolvedValue({ kind: 'party', party: partyData })
     const m = await generateMetadata({ params })
