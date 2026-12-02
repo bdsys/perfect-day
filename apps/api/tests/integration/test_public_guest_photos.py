@@ -14,6 +14,7 @@ import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
+from unittest.mock import patch
 
 import pytest
 from PIL import Image
@@ -736,6 +737,90 @@ async def test_fourth_concurrent_upload_gets_busy_503(client, objects):
     await _upload(client, token, secrets_[3])
 
 
+@pytest.fixture
+def real_limits(monkeypatch):
+    """Turn the public limiter back on (the client fixture stubs it) with low limits."""
+    from limits import parse
+
+    from app.middleware.rate_limit import public_limiter
+    from app.routers.v1 import public
+
+    real_check = type(public_limiter)._check_request_limit.__get__(public_limiter)
+    # patch.object, not monkeypatch: it unwinds with the client fixture's own stub in
+    # reverse order, while monkeypatch (set up earlier by an autouse fixture) would
+    # restore the stub after the client fixture removed it and leak it into other tests.
+    with patch.object(public_limiter, "_check_request_limit", new=real_check):
+        for fn, low in (
+            ("public_photo_upload", "5/hour"),
+            ("public_photo_sender_create", "2/hour"),
+        ):
+            for lim in public_limiter._route_limits[f"{public.__name__}.{fn}"]:
+                monkeypatch.setattr(lim, "limit", parse(low))
+        public_limiter.reset()
+        yield
+        public_limiter.reset()
+
+
+async def test_busy_503_does_not_count_against_upload_limit(client, objects, real_limits):
+    from app.routers.v1 import public
+
+    _, did, token = await _live_request(client, "gp-busy-limit@example.com")
+    secrets_ = [await _sender(client, token, name=f"S{i}") for i in range(2)]
+    release = asyncio.Event()
+    body = _jpeg()
+
+    async def slow_body():
+        yield body[:10]
+        await release.wait()
+        yield body[10:]
+
+    # Three slow uploads hold every slot; they use 3 of the 5 uploads the limit allows.
+    held = []
+    for _ in range(3):
+        held.append(
+            asyncio.create_task(
+                client.post(
+                    f"/v1/public/{token}/photos",
+                    content=slow_body(),
+                    headers={"X-Photo-Secret": secrets_[0]},
+                )
+            )
+        )
+    try:
+        for _ in range(200):
+            if public.GUEST_UPLOAD_SLOTS.locked():
+                break
+            await asyncio.sleep(0.02)
+        assert public.GUEST_UPLOAD_SLOTS.locked()
+        for _ in range(5):
+            r = await client.post(
+                f"/v1/public/{token}/photos",
+                content=_jpeg(),
+                headers={"X-Photo-Secret": secrets_[1]},
+            )
+            assert r.status_code == 503, r.text
+            assert _err(r) == "busy"
+    finally:
+        release.set()
+        await asyncio.gather(*held, return_exceptions=True)
+    assert not public.GUEST_UPLOAD_SLOTS.locked()
+    # The five busy 503s were not counted: two uploads are left, then the limit refuses.
+    await _upload(client, token, secrets_[1])
+    await _upload(client, token, secrets_[1])
+    r = await client.post(
+        f"/v1/public/{token}/photos", content=_jpeg(), headers={"X-Photo-Secret": secrets_[1]}
+    )
+    assert r.status_code == 429
+
+
+async def test_sender_create_is_on_upload_limit(client, real_limits):
+    _, _, token = await _live_request(client, "gp-sender-limit@example.com")
+    await _sender(client, token, name="A")
+    await _sender(client, token, name="B")
+    r = await _sender(client, token, name="C", expect=429)
+    assert r.status_code == 429
+
+
 def test_public_photo_routes_rate_limited():
     from limits import parse
 
@@ -747,10 +832,10 @@ def test_public_photo_routes_rate_limited():
     )
     from app.routers.v1 import public
 
-    assert PUBLIC_UPLOAD_LIMIT == "60/hour"
+    assert PUBLIC_UPLOAD_LIMIT == "200/hour"  # Andrew, 2026-12-01: a party shares one IP
     want = {
         "public_photo_upload": PUBLIC_UPLOAD_LIMIT,
-        "public_photo_sender_create": PUBLIC_WRITE_LIMIT,
+        "public_photo_sender_create": PUBLIC_UPLOAD_LIMIT,
         "public_photo_delete": PUBLIC_WRITE_LIMIT,
         "public_photo_list": PUBLIC_READ_LIMIT,
         "public_photo_thumb": PUBLIC_READ_LIMIT,

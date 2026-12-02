@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal
 
@@ -466,7 +467,7 @@ async def public_rsvp_delete(
 
 
 @router.post("/{token}/photo-senders", response_model=PublicSenderCreated, status_code=201)
-@public_limiter.limit(PUBLIC_WRITE_LIMIT)
+@public_limiter.limit(PUBLIC_UPLOAD_LIMIT)
 async def public_photo_sender_create(
     request: Request,
     token: str,
@@ -492,11 +493,30 @@ def _busy() -> HTTPException:
     )
 
 
+async def upload_slot() -> AsyncIterator[None]:
+    """Take one of GUEST_UPLOAD_SLOTS without waiting, or answer 503 busy.
+
+    This is a dependency so the refusal happens before slowapi's `limit()` wrapper:
+    FastAPI resolves dependencies first, and the wrapper counts a hit only when it
+    runs, around the handler. A busy 503 therefore never uses up the per-IP limit (the
+    page retries a busy file up to 5 times, from an IP the whole party shares). The
+    slot is released when the request ends, whatever way it ends.
+    """
+    if GUEST_UPLOAD_SLOTS.locked():
+        raise _busy()
+    await GUEST_UPLOAD_SLOTS.acquire()
+    try:
+        yield
+    finally:
+        GUEST_UPLOAD_SLOTS.release()
+
+
 @router.post("/{token}/photos", response_model=PublicGuestPhotoCreated, status_code=201)
 @public_limiter.limit(PUBLIC_UPLOAD_LIMIT)
 async def public_photo_upload(
     request: Request,
     token: str,
+    _slot: None = Depends(upload_slot),
     x_photo_secret: str | None = Header(default=None),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PublicGuestPhotoCreated:
@@ -509,24 +529,18 @@ async def public_photo_upload(
     """
     from app.workers import guest_photos as worker
 
-    if GUEST_UPLOAD_SLOTS.locked():
-        raise _busy()
-    await GUEST_UPLOAD_SLOTS.acquire()
+    data = await read_capped_bytearray(request)
+    if detect_mime(bytes(data[:32])) not in ALLOWED_MIME:
+        raise HTTPException(status_code=415, detail="unsupported_mime")
+    target, diary = await _live_target(db, token, uploading=True)
+    sender = await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)
+    gp = await guest.store_upload(db, diary, sender, data)
+    del data
     try:
-        data = await read_capped_bytearray(request)
-        if detect_mime(bytes(data[:32])) not in ALLOWED_MIME:
-            raise HTTPException(status_code=415, detail="unsupported_mime")
-        target, diary = await _live_target(db, token, uploading=True)
-        sender = await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)
-        gp = await guest.store_upload(db, diary, sender, data)
-        del data
-        try:
-            await db.commit()
-        except BaseException:
-            await guest.discard_upload(gp)
-            raise
-    finally:
-        GUEST_UPLOAD_SLOTS.release()
+        await db.commit()
+    except BaseException:
+        await guest.discard_upload(gp)
+        raise
     worker.queue_guest_photo(gp.id)
     return PublicGuestPhotoCreated(id=gp.id, status="processing")
 

@@ -141,8 +141,8 @@ The core goal is `design/00-vision.md`, point 3 and its exception, which already
 - **Sender name:** 1–60 characters after trimming (`MAX_NAME_LENGTH` from parties), else 422 `invalid_name`.
 - **Concurrency:** lock the diary row `FOR UPDATE` before counting, so two uploads can't both take the last slot. The upload object is stored **before** the lock and deleted if the caps refuse.
 - **Rate limits** (all on `public_limiter`, `key_style="endpoint"`):
-  - new `PUBLIC_UPLOAD_LIMIT = "60/hour"` on the upload route;
-  - `PUBLIC_WRITE_LIMIT` on sender create and photo delete;
+  - new `PUBLIC_UPLOAD_LIMIT = "200/hour"` on the upload route and on sender create (Andrew, 2026-12-01: a party shares one IP, and the page retries a busy file up to 5 times). The "server busy" 503 does not count against it: the upload slot is taken in a dependency, before the limiter runs;
+  - `PUBLIC_WRITE_LIMIT` on photo delete;
   - `PUBLIC_READ_LIMIT` on the sender's list and thumbnail.
 - **Plan limit:** new `LimitSource` `"photo_request"` and `PlanLimits.open_photo_requests`: Free 1, Plus 5, Family 10.
   - **What counts:** requests in diaries the owner owns whose link isn't revoked and whose `expires_at` is in the future.
