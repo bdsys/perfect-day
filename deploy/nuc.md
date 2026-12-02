@@ -475,7 +475,7 @@ Wish-list pages are link-only: `GET /p/{token}` on `perfectday.andrewlass.com` a
 
   - Result: ______________________
   - "Test guest" gone from the list (undone or released): ______________________
-- [ ] **Invitations: an RSVP with free text passes.** The RSVP `POST` body is JSON (`{name, answer, adults, children, food_note, poll}`): about 1 KB with no poll, about 2 KB typical with poll answers, and at most about 94 KB (the largest the API parses), and the change and delete calls carry an `X-Rsvp-Secret` header. Confirm the policy's IPS and antivirus do not block a body like `{"food_note":"no nuts, peanut allergy"}`. From off the home network, on a published test invitation, then clean up after:
+- [ ] **Invitations: an RSVP with free text passes.** The RSVP `POST` body is JSON (`{name, answer, adults, children, food_note, poll}`): about 1 KB with no poll, about 2 KB typical with poll answers, and at most about 94 KB (the largest the API accepts), and the change and delete calls carry an `X-Rsvp-Secret` header. Confirm the policy's IPS and antivirus do not block a body like `{"food_note":"no nuts, peanut allergy"}`. From off the home network, on a published test invitation, then clean up after:
 
   ```bash
   curl -s -X POST -H 'Content-Type: application/json' \
@@ -488,8 +488,8 @@ Wish-list pages are link-only: `GET /p/{token}` on `perfectday.andrewlass.com` a
   ```
 
   - Result: ______________________
-- [ ] **Invitations: a full poll body passes.** The RSVP `POST` body can carry `poll` answers (up to 10), up to about 94 KB at most (typical about 2 KB). No new paths or headers. Not yet tested at the edge: after the deploy, from off the home network, send an RSVP with 10 answers of long text and expect 201, not a reset or a Fortinet page, then delete it with its secret.
-  - Result: ______________________
+- [ ] **Invitations: a full poll body passes.** The RSVP `POST` body can carry `poll` answers (up to 10), up to about 94 KB at most (typical about 2 KB). No new paths or headers. After a deploy, send an RSVP with 10 answers of long text to a dead link and expect 404 from the API, not a reset or a Fortinet page; a saved answer gives 201. The home network is fine for this: the calls go out to Cloudflare and come back in through policy 35. If it fails from home, retry on cellular, because the firewall may also filter traffic leaving the house.
+  - Result: 2026-12-02, after the polls deploy, from the home network (the calls went through Cloudflare): bodies of 6,467 and 84,967 bytes on a dead link reached the API on both routes (404 from the API, no block). Still to do: a saved poll answer (201), in Andrew's phone check. The 94 KB maximum was not sent.
 - [ ] **Guest photos: a 50 MB body passes policy 35.** `POST /v1/public/<token>/photos` carries a raw picture up to 50 MB. Check the request-body limit on the policy's profiles (web application firewall, IPS and antivirus file-size limits, any proxy-mode `oversize` setting) and raise it if it is under 50 MB. The same test as in `deploy/cloudflare.md` § Added for guest photos: a 49 MB file of random bytes on a test invitation or photo request, with a live link that takes photos and its sender's secret (the API checks both before it reads the body; see the preconditions there), must come back **415** from the API, not a reset connection, a 403 with a Fortinet page or a 5xx from the firewall. Antivirus may also hold a large upload for scanning: note how long it took.
   - Result: ______________________
 - [ ] **Guest photos: `X-Photo-Secret` is absent from edge logs.** Check the FortiGate logs from the test above (Forward Traffic, UTM, and anything sent to syslog or FortiAnalyzer): none may hold the header value. Caddy already deletes it from its logs.
