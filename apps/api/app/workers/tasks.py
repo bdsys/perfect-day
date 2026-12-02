@@ -335,7 +335,7 @@ async def _ingest_calendar_event(
 
     Returns the event's UUID string, or None if the date could not be parsed.
     A new event that is already over has its rule evaluation queued, unless
-    *queue_evaluation* is False: backfill runs evaluate_due_events itself, in
+    *queue_evaluation* is False: backfill runs sweep_due_events itself, in
     process, so it can count the entries.
     """
     from sqlalchemy import select
@@ -601,15 +601,24 @@ async def _event_order(db: AsyncSession, diary_id: uuid.UUID) -> UnaryExpression
 async def evaluate_due_events(
     diary_id: uuid.UUID, *, name_dates: tuple[datetime, datetime] | None = None
 ) -> set[uuid.UUID]:
+    """sweep_due_events, for callers that leave its failures to the next scan."""
+    made, _ = await sweep_due_events(diary_id, name_dates=name_dates)
+    return made
+
+
+async def sweep_due_events(
+    diary_id: uuid.UUID, *, name_dates: tuple[datetime, datetime] | None = None
+) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
     """Run the rules, in process, for stored events that are over and not yet evaluated.
 
     In the diary's order (_event_order). The name rule's 30-day limit is lifted for events in
     *name_dates* (_event_in_dates).
 
-    Returns the distinct ids of the entries this sweep created. An event that
-    joined an entry which already existed (a recurring series, a spanning day)
-    is not counted. An event whose evaluation fails is logged and skipped; its
-    rules_evaluated_at stays NULL, so the next scan tries it again.
+    Returns the distinct ids of the entries this sweep created, and the events
+    that failed. An event that joined an entry which already existed (a
+    recurring series, a spanning day) is not counted. An event whose evaluation
+    fails is logged and skipped; its rules_evaluated_at stays NULL, so the next
+    scan tries it again, with the name rule's limit on.
     """
     from sqlalchemy import false, func, or_, select
 
@@ -635,10 +644,9 @@ async def evaluate_due_events(
             (event_id, {"lift_name_limit": True} if lifted else {})
             for event_id, lifted in result.all()
         ]
-    made, _ = await _evaluate_events(
+    return await _evaluate_events(
         diary_id, evaluations, sweep_started, failure_log="evaluate_due_event_failed"
     )
-    return made
 
 
 class NameRuleRun(NamedTuple):

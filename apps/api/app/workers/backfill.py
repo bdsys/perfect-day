@@ -21,7 +21,7 @@ class BackfillLocked(Exception):
 class BackfillCounts(NamedTuple):
     events_ingested: int  # events saved
     entries_created: int  # entries made by this backfill, not ones its events joined
-    events_failed: int  # events that couldn't be saved, or checked by the name rule
+    events_failed: int  # events that couldn't be saved or checked
 
 
 def failed_events_message(failed: int) -> str | None:
@@ -48,6 +48,10 @@ def _iter_week_chunks(
         cur = nxt + timedelta(days=1)
 
 
+def _midnight(day: date) -> datetime:
+    return datetime.combine(day, datetime.min.time(), tzinfo=UTC)
+
+
 async def run_backfill(
     backfill_run_id: uuid.UUID,
     diary_id: uuid.UUID,
@@ -64,11 +68,12 @@ async def run_backfill(
     rules run in process, so the counts are what actually happened. The name
     rule's 30-day limit is lifted inside the backfill's dates.
 
-    An event that can't be saved, or that the name rule can't be run on, is
-    logged (id and error type only) and skipped.
+    An event that can't be saved, or that the rules can't be run on, is logged
+    (id and error type only) and skipped.
 
     Returns the events saved, the entries this backfill created, and the events
-    skipped. Raises BackfillLocked if the lock is already held.
+    skipped, except those outside the dates, which the next scan tries again.
+    Raises BackfillLocked if the lock is already held.
     """
     import asyncio
 
@@ -76,7 +81,7 @@ async def run_backfill(
 
     import app.workers.tasks as _tasks
     from app.core.dependencies import get_redis
-    from app.models import BackfillRun, DiaryCalendarFilter
+    from app.models import BackfillRun, DiaryCalendarFilter, Event
 
     r = get_redis()
     lock_key = f"scan_lock:{diary_id}"
@@ -101,7 +106,7 @@ async def run_backfill(
         total_events = 0
         failed_events = 0
         entry_ids: set[uuid.UUID] = set()
-        name_rule_failed: set[uuid.UUID] = set()
+        unchecked: set[uuid.UUID] = set()  # events the rules failed on
 
         for chunk_start, chunk_end in _iter_week_chunks(from_date, to_date):
             async with db_session() as db:
@@ -114,8 +119,8 @@ async def run_backfill(
                 log.info("backfill_cancelled", backfill_run_id=str(backfill_run_id))
                 break
 
-            starts = datetime.combine(chunk_start, datetime.min.time(), tzinfo=UTC)
-            ends = datetime.combine(chunk_end + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+            starts = _midnight(chunk_start)
+            ends = _midnight(chunk_end + timedelta(days=1))
             time_min = starts.isoformat()
             time_max = ends.isoformat()
 
@@ -145,15 +150,30 @@ async def run_backfill(
             # TODO(item-15): call group_events_into_entries for this chunk once it exists.
 
             # Weather is not fetched here: generate_entry_draft adds it to each draft.
-            entry_ids |= await _tasks.evaluate_due_events(diary_id, name_dates=(starts, ends))
+            made, failed = await _tasks.sweep_due_events(diary_id, name_dates=(starts, ends))
+            entry_ids |= made
+            unchecked |= failed
             # Most days were checked by an earlier scan, with the name rule's limit on.
             name_run = await _tasks.run_name_rule(diary_id, starts, ends)
             entry_ids |= name_run.entry_ids
-            name_rule_failed |= name_run.failed
+            unchecked |= name_run.failed
 
             await asyncio.sleep(2)
 
-        return BackfillCounts(total_events, len(entry_ids), failed_events + len(name_rule_failed))
+        if unchecked:
+            # The sweep goes past the dates; only the events inside them are reported.
+            async with db_session() as db:
+                in_dates = await db.execute(
+                    select(Event.id).where(
+                        Event.id.in_(unchecked),
+                        _tasks._event_in_dates(
+                            _midnight(from_date), _midnight(to_date + timedelta(days=1))
+                        ),
+                    )
+                )
+                failed_events += len(in_dates.all())
+
+        return BackfillCounts(total_events, len(entry_ids), failed_events)
     finally:
         heartbeat_task.cancel()
         await r.delete(lock_key)

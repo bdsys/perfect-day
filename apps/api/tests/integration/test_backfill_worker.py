@@ -800,9 +800,23 @@ async def test_event_starting_exactly_at_an_edge_of_the_dates(
     assert await _with_entry(db_session) == ({event.id} if inside else set())
 
 
-async def test_backfill_reports_an_event_the_name_rule_failed_on(client, db_session):
+def _failing(*events, times=None):
+    """The rules can't be run on these events: ever, or the first *times* times."""
     from app.workers.rules import evaluate_event_against_rules as real
 
+    left = {str(event.id): times for event in events}
+
+    async def evaluate(event_id, *args, **kwargs):
+        if left.get(event_id, 0) != 0:
+            if times is not None:
+                left[event_id] -= 1
+            raise RuntimeError("Emma camps")
+        await real(event_id, *args, **kwargs)
+
+    return patch("app.workers.rules.evaluate_event_against_rules", evaluate)
+
+
+async def test_backfill_reports_an_event_the_name_rule_failed_on(client, db_session):
     diary = await _diary_with_name_rule(db_session)
     # It overlaps two chunks, so it fails twice. It is one event.
     bad = await _stored_event(
@@ -810,12 +824,7 @@ async def test_backfill_reports_an_event_the_name_rule_failed_on(client, db_sess
     )
     good = await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=True)
 
-    async def evaluate(event_id, *args, **kwargs):
-        if event_id == str(bad.id):
-            raise RuntimeError("Emma camps")
-        await real(event_id, *args, **kwargs)
-
-    with patch("app.workers.rules.evaluate_event_against_rules", evaluate):
+    with _failing(bad):
         run = await _backfill(db_session, diary, 60, 40)
 
     assert run.entries_created == 1
@@ -824,3 +833,64 @@ async def test_backfill_reports_an_event_the_name_rule_failed_on(client, db_sess
 
     run = await _backfill(db_session, diary, 60, 40)
     assert (run.entries_created, run.error) == (1, None)
+
+
+ONE_FAILED = "1 event couldn't be saved or checked. Run the backfill again to retry it."
+
+
+async def test_backfill_reports_an_event_its_sweep_failed_on(client, db_session):
+    """Each of the three weeks' sweeps fails on it. It is one event."""
+    diary = await _diary_with_name_rule(db_session)
+    bad = await _stored_event(
+        db_session, diary, _days_ago(55), "Emma camps", checked=False, lasts=timedelta(days=4)
+    )
+    good = await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=False)
+
+    with _failing(bad):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {good.id}
+    assert run.error == ONE_FAILED
+
+    run = await _backfill(db_session, diary, 60, 40)
+    assert (run.entries_created, run.error) == (1, None)
+
+
+async def test_backfill_counts_sweep_and_look_back_failures_together(client, db_session):
+    diary = await _diary_with_name_rule(db_session)
+    waiting = await _stored_event(db_session, diary, _days_ago(55), "Emma camps", checked=False)
+    checked = await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=True)
+
+    with _failing(waiting, checked):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 0
+    assert run.error == (
+        "2 events couldn't be saved or checked. Run the backfill again to retry them."
+    )
+
+
+async def test_backfill_does_not_report_a_sweep_failure_outside_its_dates(client, db_session):
+    """The next scan tries those again, as it would without the backfill."""
+    diary = await _diary_with_name_rule(db_session)
+    before = await _stored_event(db_session, diary, _days_ago(70), "Emma camps", checked=False)
+    after = await _stored_event(db_session, diary, _days_ago(39), "Emma camps", checked=False)
+
+    with _failing(before, after):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert (run.entries_created, run.error) == (0, None)
+
+
+async def test_event_that_fails_one_week_and_is_made_the_next_is_still_reported(client, db_session):
+    """It is in the backfill's dates, but not in the week whose sweep failed on it."""
+    diary = await _diary_with_name_rule(db_session)
+    event = await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=False)
+
+    with _failing(event, times=1):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {event.id}
+    assert run.error == ONE_FAILED
