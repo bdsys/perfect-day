@@ -30,6 +30,14 @@ beforeEach(() => {
 })
 
 describe('NewDiaryPage', () => {
+  it('shows what the name rule will look for', () => {
+    render(<NewDiaryPage />)
+    fireEvent.change(screen.getByLabelText(/their name/i), { target: { value: 'Emma Rose' } })
+    expect(
+      screen.getByText('New calendar events with "Emma" in the title or description become drafts.'),
+    ).toBeInTheDocument()
+  })
+
   it('renders the diary form', () => {
     render(<NewDiaryPage />)
     expect(screen.getByLabelText('Name')).toBeInTheDocument()

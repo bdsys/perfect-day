@@ -57,7 +57,7 @@ export default function NewDiaryPage() {
         )}
 
         <div className="card">
-          <DiaryForm mode="create" saving={saving} onSave={handleCreate} />
+          <DiaryForm mode="create" saving={saving} showNameRule onSave={handleCreate} />
         </div>
       </div>
     </>

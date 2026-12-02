@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { PlaceSearch } from './PlaceSearch'
+import { nameRuleWord } from '@/lib/nameRule'
 
 export interface DiaryFormValues {
   name: string
@@ -21,6 +22,8 @@ interface DiaryFormProps {
   mode: 'create' | 'edit'
   initialValues?: Partial<DiaryFormValues>
   saving: boolean
+  /** Show what the diary's name rule looks for (the parent knows whether it exists). */
+  showNameRule: boolean
   onSave: (values: DiaryFormValues) => void
 }
 
@@ -46,7 +49,7 @@ function defaultTimezone() {
   }
 }
 
-export function DiaryForm({ mode, initialValues, saving, onSave }: DiaryFormProps) {
+export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }: DiaryFormProps) {
   const [name, setName] = useState(initialValues?.name ?? '')
   const [subjectRelation, setSubjectRelation] = useState<string | null>(
     initialValues?.subject_relation ?? null
@@ -68,6 +71,9 @@ export function DiaryForm({ mode, initialValues, saving, onSave }: DiaryFormProp
     undefined,
   )
   const homeName = home === undefined ? (initialValues?.location_name ?? null) : home?.location_name ?? null
+
+  // No relation button chosen counts as `self`, which is what the form sends.
+  const ruleWord = showNameRule ? nameRuleWord(subjectName, subjectRelation ?? 'self') : null
 
   function handleSave() {
     if (!name.trim()) return
@@ -141,6 +147,11 @@ export function DiaryForm({ mode, initialValues, saving, onSave }: DiaryFormProp
           onChange={(e) => setSubjectName(e.target.value)}
           placeholder="e.g. Emma"
         />
+        {ruleWord && (
+          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
+            New calendar events with &quot;{ruleWord}&quot; in the title or description become drafts.
+          </p>
+        )}
       </div>
 
       {/* Tone */}

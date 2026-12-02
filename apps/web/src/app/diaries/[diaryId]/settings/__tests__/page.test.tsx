@@ -28,6 +28,7 @@ jest.mock('@/lib/api', () => {
         get: jest.fn(),
         patch: jest.fn(),
       },
+      rules: { list: jest.fn() },
     },
   }
 })
@@ -46,6 +47,45 @@ beforeEach(() => {
   jest.clearAllMocks()
   ;(api.diaries.get as jest.Mock).mockResolvedValue(mockDiary)
   ;(api.diaries.patch as jest.Mock).mockResolvedValue({ ...mockDiary, tone_hint: 'playful' })
+  ;(api.rules.list as jest.Mock).mockResolvedValue([])
+})
+
+describe('DiarySettingsPage — name rule text', () => {
+  const NAME_TEXT = 'New calendar events with "Emma" in the title or description become drafts.'
+  const nameRule = { id: 'r1', source: 'auto_name', enabled: true, conditions_edited: false }
+
+  async function loaded() {
+    render(<DiarySettingsPage />)
+    await screen.findByLabelText('Name')
+  }
+
+  it('shows the text while the name rule is on and not edited', async () => {
+    ;(api.rules.list as jest.Mock).mockResolvedValue([{ id: 'r0', source: 'user' }, nameRule])
+    await loaded()
+    expect(await screen.findByText(NAME_TEXT)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/their name/i), { target: { value: 'Zoe Kim' } })
+    expect(screen.getByText(/with "Zoe" in the title/)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['no rules', []],
+    ['only a user rule', [{ ...nameRule, source: 'user' }]],
+    ['a disabled name rule', [{ ...nameRule, enabled: false }]],
+    ['an edited name rule', [{ ...nameRule, conditions_edited: true }]],
+  ])('hides the text with %s', async (_label, rules) => {
+    ;(api.rules.list as jest.Mock).mockResolvedValue(rules)
+    await loaded()
+    await waitFor(() => expect(api.rules.list).toHaveBeenCalled())
+    expect(screen.queryByText(/become drafts/)).toBeNull()
+  })
+
+  it('hides the text and keeps working when the rules call fails (403 for non-owners)', async () => {
+    ;(api.rules.list as jest.Mock).mockRejectedValue(new ApiError(403, 'forbidden', 'forbidden'))
+    await loaded()
+    await waitFor(() => expect(api.rules.list).toHaveBeenCalled())
+    expect(screen.queryByText(/become drafts/)).toBeNull()
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeEnabled()
+  })
 })
 
 describe('DiarySettingsPage', () => {

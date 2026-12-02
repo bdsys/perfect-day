@@ -11,12 +11,12 @@ beforeEach(() => {
 
 describe('DiaryForm — basics', () => {
   it('renders the Name field', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
     expect(screen.getByLabelText('Name')).toBeInTheDocument()
   })
 
   it('renders "Who is this diary about?" relation buttons', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
     expect(screen.getByRole('button', { name: /myself/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /my child/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /my family/i })).toBeInTheDocument()
@@ -24,12 +24,12 @@ describe('DiaryForm — basics', () => {
   })
 
   it('renders the Their name field', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
     expect(screen.getByLabelText(/their name/i)).toBeInTheDocument()
   })
 
   it('renders the Tone field with default value', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
     const tone = screen.getByLabelText(/tone/i)
     expect(tone).toBeInTheDocument()
     expect((tone as HTMLInputElement).value).toBe('warm, narrative')
@@ -38,14 +38,14 @@ describe('DiaryForm — basics', () => {
 
 describe('DiaryForm — relation button selection', () => {
   it('marks a relation button as selected when clicked', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
     const child = screen.getByRole('button', { name: /my child/i })
     fireEvent.click(child)
     expect(child.className).toMatch(/btn-primary/)
   })
 
   it('deselects the previously selected relation when another is clicked', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
     const myself = screen.getByRole('button', { name: /myself/i })
     const child = screen.getByRole('button', { name: /my child/i })
     fireEvent.click(myself)
@@ -57,14 +57,14 @@ describe('DiaryForm — relation button selection', () => {
 
 describe('DiaryForm — Advanced section', () => {
   it('advanced section is collapsed by default', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
     expect(screen.queryByLabelText(/narrative voice/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/scan frequency/i)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/timezone/i)).not.toBeInTheDocument()
   })
 
   it('reveals voice, scan frequency and timezone when Advanced is toggled', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
     fireEvent.click(screen.getByText(/advanced/i))
     expect(screen.getByLabelText(/narrative voice/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/scan frequency/i)).toBeInTheDocument()
@@ -74,7 +74,7 @@ describe('DiaryForm — Advanced section', () => {
 
 describe('DiaryForm — onSave callback', () => {
   it('calls onSave with the entered values when submitted', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={defaultSave} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={defaultSave} />)
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: "Emma's diary" } })
     fireEvent.click(screen.getByRole('button', { name: /my child/i }))
@@ -92,7 +92,7 @@ describe('DiaryForm — onSave callback', () => {
   })
 
   it('defaults subject_relation to "self" when no relation button is selected', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={defaultSave} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={defaultSave} />)
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'My diary' } })
     fireEvent.click(screen.getByRole('button', { name: /create diary/i }))
@@ -103,13 +103,13 @@ describe('DiaryForm — onSave callback', () => {
   })
 
   it('does not call onSave when name is empty', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={defaultSave} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={defaultSave} />)
     fireEvent.click(screen.getByRole('button', { name: /create diary/i }))
     expect(defaultSave).not.toHaveBeenCalled()
   })
 
   it('disables the save button while saving', () => {
-    render(<DiaryForm mode="create" saving={true} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={true} onSave={noop} />)
     expect(screen.getByRole('button', { name: /saving/i })).toBeDisabled()
   })
 })
@@ -125,7 +125,7 @@ describe('DiaryForm — edit mode pre-fill', () => {
       scan_interval_minutes: 120,
       timezone: 'America/New_York',
     }
-    render(<DiaryForm mode="edit" initialValues={initial} saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="edit" initialValues={initial} saving={false} onSave={noop} />)
 
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Test diary')
     expect((screen.getByLabelText(/their name/i) as HTMLInputElement).value).toBe('Leo')
@@ -141,12 +141,50 @@ describe('DiaryForm — edit mode pre-fill', () => {
   })
 
   it('shows "Save changes" button text in edit mode', () => {
-    render(<DiaryForm mode="edit" saving={false} onSave={noop} initialValues={{ name: 'Test' }} />)
+    render(<DiaryForm showNameRule={false} mode="edit" saving={false} onSave={noop} initialValues={{ name: 'Test' }} />)
     expect(screen.getByRole('button', { name: /save changes/i })).toBeInTheDocument()
   })
 
   it('shows "Create diary" button text in create mode', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} />)
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
     expect(screen.getByRole('button', { name: /create diary/i })).toBeInTheDocument()
+  })
+})
+
+describe('DiaryForm — name rule text', () => {
+  const text = (word: string) =>
+    `New calendar events with "${word}" in the title or description become drafts.`
+  const typeName = (value: string) =>
+    fireEvent.change(screen.getByLabelText(/their name/i), { target: { value } })
+
+  it('follows the name as it is typed', () => {
+    render(<DiaryForm mode="create" saving={false} onSave={noop} showNameRule />)
+    expect(screen.queryByText(/become drafts/)).toBeNull()
+    typeName('Emma Rose')
+    expect(screen.getByText(text('Emma'))).toBeInTheDocument()
+    typeName('Zoe')
+    expect(screen.getByText(text('Zoe'))).toBeInTheDocument()
+  })
+
+  it('uses the whole name for a family and counts no relation as self', () => {
+    render(<DiaryForm mode="create" saving={false} onSave={noop} showNameRule />)
+    typeName('The  Lasses')
+    expect(screen.getByText(text('The'))).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /my family/i }))
+    expect(screen.getByText(text('The Lasses'))).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /my child/i }))
+    expect(screen.getByText(text('The'))).toBeInTheDocument()
+  })
+
+  it('is absent when the name gives no usable word', () => {
+    render(<DiaryForm mode="create" saving={false} onSave={noop} showNameRule />)
+    typeName('J')
+    expect(screen.queryByText(/become drafts/)).toBeNull()
+  })
+
+  it('is absent when showNameRule is false', () => {
+    render(<DiaryForm mode="edit" saving={false} onSave={noop} showNameRule={false}
+      initialValues={{ subject_name: 'Emma' }} />)
+    expect(screen.queryByText(/become drafts/)).toBeNull()
   })
 })
