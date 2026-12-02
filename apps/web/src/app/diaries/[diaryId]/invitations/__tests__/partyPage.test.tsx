@@ -98,6 +98,26 @@ describe('PartyPage', () => {
     expect((api.parties.rsvp as jest.Mock).mock.calls[0][1]).not.toHaveProperty('name')
   })
 
+  it('invalid_poll: shows the message, reloads the questions once and keeps the typed answer', async () => {
+    const oldQ = [{ id: 'q1', prompt: 'Pizza or pasta?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c2', label: 'Pasta' }] }]
+    const newQ = [{ id: 'q1', prompt: 'Pizza or pasta?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c9', label: 'Salad' }] }]
+    setup(party({ questions: oldQ }))
+    ;(api.parties.get as jest.Mock).mockResolvedValueOnce(party({ questions: oldQ })).mockResolvedValue(party({ questions: newQ }))
+    ;(api.parties.rsvp as jest.Mock).mockRejectedValue(new ApiError(422, 'invalid_poll', 'invalid_poll'))
+    render(<PartyPage />)
+    await screen.findByRole('table')
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }))
+    fireEvent.change(screen.getByLabelText('Children'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Pasta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The questions just changed. Please check your answers and save again.')
+    expect(await screen.findByRole('radio', { name: 'Salad' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Pasta' })).not.toBeInTheDocument()
+    expect(api.parties.get).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('radio', { name: 'Yes' })).toBeChecked()
+    expect(screen.getByLabelText('Children')).toHaveValue(2)
+  })
+
   it('a manager gets no answer form on a draft, a cancelled or a closed party', async () => {
     setup(party({ status: 'draft', link: null }))
     const { unmount } = render(<PartyPage />)

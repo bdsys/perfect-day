@@ -76,6 +76,8 @@ export default function InvitationPage() {
       return true
     } catch (e: unknown) {
       setError(limitMessage(e, diary?.plan) ?? partyErrorMessage(e))
+      // The parent changed the questions: fetch the new ones; the form keeps its other fields.
+      if (e instanceof ApiError && e.code === 'invalid_poll') await reload().catch(() => undefined)
       return false
     } finally {
       setBusy(false)
