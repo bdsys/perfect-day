@@ -352,3 +352,81 @@ def test_gif_first_frame_only():
     assert getattr(out, "n_frames", 1) == 1
     r, g, b = out.convert("RGB").getpixel((10, 10))
     assert r > 200 and g < 60 and b < 60
+
+
+def _lossless_jpeg(width: int, height: int, sof: int = 0xC3) -> bytes:
+    """A lossless JPEG header (SOF3 by default): a 3-component frame and a scan holding
+    all three components, so it looks sequential to the multi-scan check. Lossless
+    decoding ignores draft()'s scaling: it would always unpack the full picture. No
+    phone or camera makes these."""
+    plain = _rgb_jpeg((16, 16))
+    tables, i = [], 2
+    while plain[i + 1] != 0xDA:
+        length = struct.unpack(">H", plain[i + 2 : i + 4])[0]
+        if plain[i + 1] == 0xC4:
+            tables.append(plain[i : i + 2 + length])
+        i += 2 + length
+    frame = struct.pack(">BHHB", 8, height, width, 3) + b"".join(
+        bytes([cid, 0x11, 0]) for cid in (1, 2, 3)
+    )
+    scan = bytes([3, 1, 0x00, 2, 0x11, 3, 0x11, 1, 0, 0])  # predictor 1, no point transform
+    return (
+        b"\xff\xd8"
+        + _seg(sof, frame)
+        + b"".join(tables)
+        + _seg(0xDA, scan)
+        + b"\x00" * 64
+        + b"\xff\xd9"
+    )
+
+
+@pytest.mark.parametrize("sof", [0xC3, 0xC7, 0xCB, 0xCF])
+@pytest.mark.parametrize("size", [(64, 48), (8000, 6000)])
+def test_lossless_jpeg_refused_before_decode(no_decode, sof, size):
+    data = _lossless_jpeg(*size, sof=sof)
+    assert Image.open(BytesIO(data)).size == size  # Pillow opens it as a JPEG
+    calls = no_decode()
+    with pytest.raises(UnsupportedPhoto):
+        reencode_guest_photo(data)
+    assert calls == []
+
+
+def test_mpo_second_image_and_metadata_dropped():
+    """An MPO (a phone's multi-picture JPEG) whose second picture carries its own camera
+    and GPS, plus XMP and an ICC profile, comes out as one JPEG with none of it (M8a)."""
+    first_exif = Image.Exif()
+    first_exif[0x010F] = "FirstCam"  # Make
+    first_exif[0x8825] = {1: "N", 2: (37.0, 46.0, 29.64)}  # GPS
+    second_exif = Image.Exif()
+    second_exif[0x010F] = "SecondCam"
+    second_exif[0x8825] = {1: "S", 2: (36.0, 50.0, 0.0)}
+    first = Image.new("RGB", (300, 200), (200, 10, 10))
+    second = Image.new("RGB", (300, 200), (10, 200, 10))
+    second.encoderinfo = {"exif": second_exif.tobytes()}  # Pillow saves it with frame 2
+    data = _encode(
+        first,
+        "MPO",
+        save_all=True,
+        append_images=[second],
+        exif=first_exif.tobytes(),
+        xmp=b'<x:xmpmeta xmlns:x="adobe:ns:meta/">SECRETXMP</x:xmpmeta>',
+        icc_profile=b"\0" * 200 + b"SECRETICC",
+    )
+    for needle in (b"FirstCam", b"SecondCam", b"SECRETXMP", b"SECRETICC", b"MPF"):
+        assert needle in data, needle  # the fixture really carries each
+    src = Image.open(BytesIO(data))
+    assert src.format == "MPO" and src.n_frames == 2
+    src.seek(1)
+    assert src.getexif().get(0x010F) == "SecondCam"
+
+    jpeg, _ = reencode_guest_photo(data)
+
+    assert jpeg.count(b"\xff\xd8") == 1  # one picture
+    for needle in (b"FirstCam", b"SecondCam", b"SECRETXMP", b"SECRETICC", b"MPF", b"Exif"):
+        assert needle not in jpeg, needle
+    out = _open(jpeg)
+    assert getattr(out, "n_frames", 1) == 1
+    assert dict(out.getexif()) == {}
+    assert not {"icc_profile", "xmp", "exif", "mp", "mpinfo"} & set(out.info)
+    r, g, b = out.getpixel((150, 100))
+    assert r > 150 and g < 60  # the first picture's red, not the second's green

@@ -60,6 +60,10 @@ router = APIRouter(prefix="/public", tags=["public"])
 # Taken without waiting: when none is free the guest's page retries in a few seconds.
 GUEST_UPLOAD_SLOTS = asyncio.Semaphore(3)
 BUSY_RETRY_SECONDS = 5
+# How long a guest upload's body may take to arrive. Neither Caddy nor uvicorn limits
+# it, so without this a body trickled in slowly would hold a slot for ever. 50 MB in
+# five minutes is about 1.4 Mbit/s: a phone on weak party Wi-Fi still makes it.
+GUEST_BODY_READ_SECONDS = 300
 
 
 def _now() -> datetime:
@@ -524,14 +528,32 @@ async def public_photo_upload(
 
     The handler takes no body parameter on purpose, as `photos.upload_photo`: a form
     parameter makes the framework spool the whole body to disk, in plaintext, before
-    any check runs. Here the body is read in memory only up to MAX_BYTES, and only
-    while one of GUEST_UPLOAD_SLOTS is free.
+    any check runs. In order:
+
+    1. the link and the sender, from the path and X-Photo-Secret alone, so someone
+       with no link or no secret never gets a body read (404, 409 `photos_closed`);
+    2. the transaction ends, so no database connection idles in one during the read;
+    3. the body, in memory only up to MAX_BYTES (413) and within
+       GUEST_BODY_READ_SECONDS (408 `body_timeout`);
+    4. its type, sniffed from the bytes (415);
+    5. the link and sender again (either may have gone during the read), then the
+       store, under the diary lock and the caps.
+    All of it holds one of GUEST_UPLOAD_SLOTS.
     """
     from app.workers import guest_photos as worker
 
-    data = await read_capped_bytearray(request)
+    target, _ = await _live_target(db, token, uploading=True)
+    await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)
+    await db.rollback()
+
+    try:
+        async with asyncio.timeout(GUEST_BODY_READ_SECONDS):
+            data = await read_capped_bytearray(request)
+    except TimeoutError:
+        raise HTTPException(status_code=408, detail="body_timeout") from None
     if detect_mime(bytes(data[:32])) not in ALLOWED_MIME:
         raise HTTPException(status_code=415, detail="unsupported_mime")
+
     target, diary = await _live_target(db, token, uploading=True)
     sender = await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)
     gp = await guest.store_upload(db, diary, sender, data)

@@ -34,7 +34,9 @@ from app.workers.utils import run_sync
 log = structlog.get_logger()
 
 REENCODE_LOCK_KEY = "guest-photo-reencode"
-REENCODE_LOCK_TTL_MS = 120_000
+# Longer than any decode, even on a NUC that is swapping; shorter than the 15-minute
+# stuck sweep. Never renewed: a worker that died frees it within this time.
+REENCODE_LOCK_TTL_MS = 600_000
 BUSY_RETRY_SECONDS = 5
 
 # Delete the lock only if this worker still holds it (its TTL may have run out and

@@ -216,6 +216,24 @@ async def test_delete_after_is_upload_plus_30(client):
     assert photo["delete_after"] == "2026-12-21"
 
 
+def test_delete_after_is_the_day_the_sweep_deletes_across_a_dst_change():
+    """The sweep deletes 30 x 24 hours after the upload. Across a clock change that
+    instant can fall on the day before "upload's local date + 30"; the date shown on the
+    card and the banner must be the day it really goes."""
+    from zoneinfo import ZoneInfo
+
+    from app.services.guest_photos import DELETE_AFTER_DAYS, delete_after
+
+    tz = "America/Los_Angeles"
+    created = datetime(2026, 10, 3, 7, 30, tzinfo=UTC)  # 00:30 PDT on 3 Oct
+    assert created.astimezone(ZoneInfo(tz)).date().isoformat() == "2026-10-03"
+    swept = created + timedelta(days=DELETE_AFTER_DAYS)  # clocks went back on 1 Nov
+    assert swept.astimezone(ZoneInfo(tz)).isoformat() == "2026-11-01T23:30:00-08:00"
+    assert delete_after(created, tz).isoformat() == "2026-11-01"
+    # The same instant given in local time gives the same day.
+    assert delete_after(created.astimezone(ZoneInfo(tz)), tz).isoformat() == "2026-11-01"
+
+
 async def test_image_decrypts_to_clean_jpeg(client):
     owner, did, token = await _live_request(client, "gr-img@example.com")
     gid = await _ready(client, token, did)

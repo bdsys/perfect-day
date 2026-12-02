@@ -46,6 +46,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # The guest photo page retries a busy upload after Retry-After seconds; a
+        # cross-origin page can read only the headers listed here.
+        expose_headers=["Retry-After"],
     )
 
     # Exception handlers

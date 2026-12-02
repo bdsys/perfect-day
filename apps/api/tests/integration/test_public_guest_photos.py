@@ -333,6 +333,205 @@ async def test_upload_without_secret_or_with_wrong_one_404(client, objects):
     assert objects(did) == []
 
 
+def _watched_body(data: bytes) -> tuple[object, list[int]]:
+    """A request body that records whether the route started reading it."""
+    read: list[int] = []
+
+    async def body():
+        read.append(1)
+        yield data
+
+    return body(), read
+
+
+def _slots_free() -> bool:
+    from app.routers.v1 import public
+
+    return public.GUEST_UPLOAD_SLOTS._value == 3
+
+
+@pytest.mark.parametrize(
+    ("case", "error"),
+    [
+        ("no_link", "link_inactive"),
+        ("no_secret", "sender_not_found"),
+        ("wrong_secret", "sender_not_found"),
+    ],
+)
+async def test_link_and_sender_checked_before_the_body_is_read(client, objects, case, error):
+    """Someone with no link or no sender must not hold an upload slot while a body of up
+    to 50 MB is read: the route checks the path and X-Photo-Secret first."""
+    _, did, token = await _live_request(client, f"gp-early-{case}@example.com")
+    await _sender(client, token)
+    path_token = "not-a-real-token" if case == "no_link" else token
+    headers = {"Content-Type": "application/octet-stream"}
+    if case == "wrong_secret":
+        headers["X-Photo-Secret"] = "not-a-secret"
+    body, read = _watched_body(_jpeg())
+    r = await client.post(f"/v1/public/{path_token}/photos", content=body, headers=headers)
+    assert r.status_code == 404, r.text
+    assert _err(r) == error
+    assert read == []  # refused before a byte of the body was read
+    assert _slots_free()
+    assert objects(did) == []
+
+
+async def test_slot_given_back_after_every_refusal(client, objects, monkeypatch):
+    from app.services import guest_photos as guest_svc
+    from app.services.photos import MAX_BYTES
+
+    _, did, token = await _live_request(client, "gp-slot-back@example.com")
+    secret = await _sender(client, token)
+    r = await _upload(client, token, secret, body=b"%PDF-1.7\n" + b"0" * 200, expect=415)
+    assert _err(r) == "unsupported_mime" and _slots_free()
+    r = await _upload(client, token, secret, body=_jpeg() + b"\x00" * (MAX_BYTES + 1), expect=413)
+    assert _err(r) == "size_exceeds_limit" and _slots_free()
+    monkeypatch.setattr(guest_svc, "MAX_PER_SENDER", 0)
+    r = await _upload(client, token, secret, expect=409)
+    assert _err(r) == "sender_full" and _slots_free()
+    assert objects(did) == []
+    assert await _rows(GuestPhoto) == []
+
+
+async def test_client_disconnect_mid_body_frees_the_slot(client, objects):
+    """A guest whose phone drops off the Wi-Fi mid-upload gives the slot back."""
+    _, did, token = await _live_request(client, "gp-disconnect@example.com")
+    secret = await _sender(client, token)
+    app = client._transport.app
+    messages = [{"type": "http.request", "body": _jpeg()[:10], "more_body": True}]
+
+    async def receive():
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    sent: list[dict] = []
+
+    async def send(message):
+        sent.append(message)
+
+    path = f"/v1/public/{token}/photos"
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"test"),
+            (b"content-type", b"application/octet-stream"),
+            (b"x-photo-secret", secret.encode()),
+        ],
+        "client": ("127.0.0.1", 50000),
+        "server": ("test", 80),
+    }
+    try:
+        await app(scope, receive, send)
+    except Exception:  # noqa: BLE001 — Starlette re-raises the ClientDisconnect
+        pass
+    assert messages == []  # the route did start reading the body
+    assert _slots_free()
+    assert objects(did) == []
+    assert await _rows(GuestPhoto) == []
+
+
+async def test_body_read_deadline_408_frees_the_slot(client, objects, monkeypatch):
+    """A body trickled in slowly cannot hold a slot for ever: no read timeout exists in
+    Caddy or uvicorn, so the route sets its own."""
+    from app.routers.v1 import public
+
+    monkeypatch.setattr(public, "GUEST_BODY_READ_SECONDS", 0.3)
+    _, did, token = await _live_request(client, "gp-trickle@example.com")
+    secret = await _sender(client, token)
+    body = _jpeg()
+
+    async def trickle():
+        yield body[:10]
+        await asyncio.sleep(30)
+        yield body[10:]
+
+    r = await client.post(
+        f"/v1/public/{token}/photos", content=trickle(), headers={"X-Photo-Secret": secret}
+    )
+    assert r.status_code == 408, r.text
+    assert _err(r) == "body_timeout"
+    assert _slots_free()
+    assert objects(did) == []
+    assert await _rows(GuestPhoto) == []
+
+
+async def _idle_in_transaction() -> int:
+    from sqlalchemy import text
+
+    from app.core.database import get_session_factory
+
+    async with get_session_factory()() as s:
+        return (
+            await s.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                    " AND state LIKE 'idle in transaction%'"
+                )
+            )
+        ).scalar_one()
+
+
+async def test_no_transaction_held_while_reading_and_link_rechecked_after(client, objects):
+    """While the body is read no database connection idles in a transaction; a link
+    turned off during the read refuses the upload and stores nothing."""
+    owner, did, token = await _live_request(client, "gp-recheck@example.com")
+    secret = await _sender(client, token)
+    started, release = asyncio.Event(), asyncio.Event()
+    body = _jpeg()
+
+    async def slow_body():
+        started.set()
+        yield body[:10]
+        await release.wait()
+        yield body[10:]
+
+    upload = asyncio.create_task(
+        client.post(
+            f"/v1/public/{token}/photos", content=slow_body(), headers={"X-Photo-Secret": secret}
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 5)
+        await asyncio.sleep(0.1)
+        assert await _idle_in_transaction() == 0
+        requests_ = (await client.get(f"/v1/diaries/{did}/photo-requests", headers=owner)).json()
+        r = await client.delete(f"/v1/photo-requests/{requests_[0]['id']}", headers=owner)
+        assert r.status_code == 204, r.text
+    finally:
+        release.set()
+        r = await upload
+    assert r.status_code == 404, r.text
+    assert _err(r) == "link_inactive"
+    assert _slots_free()
+    assert objects(did) == []
+    assert await _rows(GuestPhoto) == []
+
+
+async def test_busy_503_exposes_retry_after_cross_origin(client, monkeypatch):
+    """The web page is on another origin: it can read Retry-After only if CORS exposes it."""
+    from app.routers.v1 import public
+
+    monkeypatch.setattr(public, "GUEST_UPLOAD_SLOTS", asyncio.Semaphore(0))
+    r = await client.post(
+        "/v1/public/any-token/photos",
+        content=_jpeg(),
+        headers={"Origin": "http://localhost:3000"},
+    )
+    assert r.status_code == 503 and _err(r) == "busy"
+    assert r.headers["access-control-allow-origin"] == "http://localhost:3000"
+    exposed = [
+        h.strip().lower() for h in r.headers.get("access-control-expose-headers", "").split(",")
+    ]
+    assert "retry-after" in exposed
+
+
 # ---------------------------------------------------------------------------
 # Caps
 # ---------------------------------------------------------------------------
@@ -678,7 +877,8 @@ async def test_reencode_lock_single_flight(client, objects, monkeypatch):
 
 
 async def test_lock_has_a_ttl(client, monkeypatch):
-    """A crashed worker cannot hold the lock for ever: it carries a 120 s expiry."""
+    """A crashed worker cannot hold the lock for ever: it carries a 600 s expiry, long
+    enough for a big decode on a swapping NUC (the stuck sweep waits 15 minutes)."""
     import app.workers.guest_photos as worker
     from app.core.dependencies import get_redis
 
@@ -694,7 +894,7 @@ async def test_lock_has_a_ttl(client, monkeypatch):
 
     monkeypatch.setattr(worker, "reencode_guest_photo", spy)
     await _process(gid)
-    assert 100_000 < seen["ttl"] <= 120_000
+    assert 590_000 < seen["ttl"] <= 600_000
 
 
 async def test_fourth_concurrent_upload_gets_busy_503(client, objects):

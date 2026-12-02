@@ -162,6 +162,33 @@ def _draft_box(width: int, height: int) -> tuple[int, int]:
     return max(1, math.ceil(edge * width / height)), edge
 
 
+_LOSSLESS_SOF = frozenset({0xC3, 0xC7, 0xCB, 0xCF})
+
+
+def _jpeg_is_lossless(data: bytes | bytearray) -> bool:
+    """True when a frame header before the first scan is lossless (SOF3, SOF7, SOF11,
+    SOF15). Lossless decoding ignores draft()'s scaling, so it always unpacks the whole
+    picture; no phone or camera makes these. The walk skips junk between segments the
+    way Pillow's opener does, so it reaches every frame header Pillow read."""
+    i = 2
+    while i + 4 <= len(data):
+        if data[i] != 0xFF:
+            i += 1  # junk between segments
+            continue
+        marker = data[i + 1]
+        if marker == 0xFF:  # fill byte
+            i += 1
+        elif marker in _STANDALONE_MARKERS or marker in (0x00, 0xD8):
+            i += 2
+        elif marker in (0xDA, 0xD9):  # first scan, or end of image
+            return False
+        else:
+            if marker in _LOSSLESS_SOF:
+                return True
+            i += 2 + ((data[i + 2] << 8) | data[i + 3])
+    return False
+
+
 def reencode_guest_photo(data: bytes) -> tuple[bytes, datetime | None]:
     """An upright JPEG of *data*, at most GUEST_LONGEST_EDGE on its long side, with no
     metadata at all, and the time the photo says it was taken.
@@ -185,6 +212,8 @@ def reencode_guest_photo(data: bytes) -> tuple[bytes, datetime | None]:
             width, height = img.size
             if img.format not in ("JPEG", "MPO") and width * height > GUEST_MAX_PIXELS_OTHER:
                 raise UnsupportedPhoto(mime)
+            if img.format in ("JPEG", "MPO") and _jpeg_is_lossless(data):
+                raise UnsupportedPhoto(mime)  # draft() cannot reduce it
             if (
                 img.format in ("JPEG", "MPO")
                 and width * height * len(img.getbands()) > GUEST_MAX_PROGRESSIVE_SAMPLES
@@ -401,8 +430,9 @@ async def store_upload(
     dek = generate_dek()
     key = guest_key(diary.id, gp_id, "upload")
     # Encrypted straight into one buffer: the upload's peak is its body plus this copy.
-    blob = encrypt_to_buffer(data, dek, PURPOSE_UPLOAD)
+    # In the executor: 50 MB of AES-GCM would otherwise stall every other request.
     loop = asyncio.get_running_loop()
+    blob = await loop.run_in_executor(None, encrypt_to_buffer, data, dek, PURPOSE_UPLOAD)
     await loop.run_in_executor(None, put_object_bytes, key, blob)
     del blob
     try:
@@ -459,8 +489,11 @@ class GuestPhotosWaitingOut(BaseModel):
 
 
 def delete_after(created_at: datetime, diary_tz: str) -> date:
-    """The local day an unreviewed photo goes: its upload's local date plus 30."""
-    return created_at.astimezone(ZoneInfo(diary_tz)).date() + timedelta(days=DELETE_AFTER_DAYS)
+    """The local day an unreviewed photo goes: the diary's date at the instant the sweep
+    deletes it, 30 x 24 hours after the upload. Across a clock change that can be a day
+    before "the upload's local date + 30"."""
+    gone_at = created_at.astimezone(UTC) + timedelta(days=DELETE_AFTER_DAYS)
+    return gone_at.astimezone(ZoneInfo(diary_tz)).date()
 
 
 def guest_photo_out(
