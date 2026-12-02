@@ -182,6 +182,16 @@ describe('DiaryForm — name rule text', () => {
     expect(screen.queryByText(/become drafts/)).toBeNull()
   })
 
+  it('describes the name field while it shows', () => {
+    render(<DiaryForm mode="create" saving={false} onSave={noop} showNameRule />)
+    const field = screen.getByLabelText(/their name/i)
+    expect(field).not.toHaveAttribute('aria-describedby')
+    typeName('Emma')
+    expect(field).toHaveAccessibleDescription(text('Emma'))
+    typeName('J')
+    expect(field).not.toHaveAttribute('aria-describedby')
+  })
+
   it('is absent when showNameRule is false', () => {
     render(<DiaryForm mode="edit" saving={false} onSave={noop} showNameRule={false}
       initialValues={{ subject_name: 'Emma' }} />)

@@ -6,8 +6,9 @@ const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
 const REPO_ROOT = path.resolve(__dirname, '../../..')
 
-// A user on the Family plan, so one user can own the three diaries these tests make
-// (Free allows one). One user for the whole run avoids the auth rate limit.
+// A user on the Family plan, so one user can own the diaries these tests make (Free allows one).
+// Family allows four diaries, and these tests use all four: a new test needs another user.
+// One user for the whole run avoids the auth rate limit.
 function setFamily(email: string) {
   execFileSync(
     'docker',
@@ -149,8 +150,10 @@ test.describe('The name rule', () => {
 
     const listed = page.waitForResponse((r) => isRulesList(r.url()) && r.request().method() === 'GET')
     await page.reload()
-    await listed
+    await (await listed).finished() // the whole answer, not just its headers
     await expect(page.getByLabel(/their name/i)).toHaveValue('Maya')
+    // Two frames, so the page has drawn the answer: before it, the text is absent anyway.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     await expect(page.getByText(text)).toHaveCount(0)
 
     // The label stays on the rules page.

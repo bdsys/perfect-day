@@ -146,9 +146,10 @@ export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }:
           value={subjectName}
           onChange={(e) => setSubjectName(e.target.value)}
           placeholder="e.g. Emma"
+          aria-describedby={ruleWord ? 'diary-name-rule' : undefined}
         />
         {ruleWord && (
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
+          <p id="diary-name-rule" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
             New calendar events with &quot;{ruleWord}&quot; in the title or description become drafts.
           </p>
         )}

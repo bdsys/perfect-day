@@ -39,7 +39,7 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ diaryId: 'diary-1' }),
 }))
 
-const NOTE = "2 events couldn't be saved. Run the backfill again to retry them."
+const NOTE = "2 events couldn't be saved or checked. Run the backfill again to retry them."
 
 function completedRun(error: string | null): BackfillRun {
   return {
