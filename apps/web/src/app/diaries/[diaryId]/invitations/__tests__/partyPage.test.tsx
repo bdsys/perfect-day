@@ -37,13 +37,13 @@ jest.mock('next/navigation', () => {
 
 const rsvp = (over: Partial<Rsvp> = {}): Rsvp => ({
   id: 'r1', name: 'Gran', signed_in: false, answer: 'yes', adults: 2, children: 1,
-  food_note: 'no nuts', updated_at: '2026-03-01T00:00:00Z', ...over,
+  food_note: 'no nuts', poll: [], updated_at: '2026-03-01T00:00:00Z', ...over,
 })
 const party = (over: Partial<Party> = {}): Party => ({
   id: 'party-1', diary_id: 'diary-1', title: 'Pool party', party_date: '2026-03-14',
   start_time: '14:00:00', end_time: '16:00:00', place: 'The pool', note: 'Bring towels',
   rsvp_by: '2026-03-10', no_gifts: false, status: 'published', cancelled: false, rsvp_open: true,
-  coming: 3, wish_list: null, my_rsvp: null, rsvps: [rsvp()], link: { token: 't', path: '/p/t' },
+  coming: 3, wish_list: null, my_rsvp: null, questions: [], rsvps: [rsvp()], link: { token: 't', path: '/p/t' },
   shared_by: 'Andrew', ...over,
 })
 const diary = (over: object = {}) => ({
@@ -93,7 +93,7 @@ describe('PartyPage', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Yes' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
     await waitFor(() =>
-      expect(api.parties.rsvp).toHaveBeenCalledWith('party-1', { answer: 'yes', adults: 1, children: 0, food_note: '' }),
+      expect(api.parties.rsvp).toHaveBeenCalledWith('party-1', { answer: 'yes', adults: 1, children: 0, food_note: '', poll: [] }),
     )
     expect((api.parties.rsvp as jest.Mock).mock.calls[0][1]).not.toHaveProperty('name')
   })
@@ -159,7 +159,7 @@ describe('PartyPage', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Yes' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
     await waitFor(() =>
-      expect(api.parties.rsvp).toHaveBeenCalledWith('party-1', { answer: 'yes', adults: 1, children: 0, food_note: '' }),
+      expect(api.parties.rsvp).toHaveBeenCalledWith('party-1', { answer: 'yes', adults: 1, children: 0, food_note: '', poll: [] }),
     )
     expect(await screen.findByRole('button', { name: 'Delete my answer' })).toBeInTheDocument()
   })

@@ -663,6 +663,21 @@ export type WishListItemFields = { name?: string; url?: string | null; note?: st
 
 export type RsvpAnswer = 'yes' | 'no' | 'maybe'
 
+/** A question the parent asks with the invitation. Pick questions have choices; a short answer has none. */
+export interface PartyQuestion {
+  id: string
+  prompt: string
+  kind: 'one' | 'many' | 'text'
+  choices: { id: string; label: string }[]
+}
+
+/** One answer to one question: choice ids for a pick question, text for a short answer. */
+export interface PollAnswer {
+  question_id: string
+  choice_ids: string[]
+  text: string | null
+}
+
 /** One guest's answer. Managers get all of them; everyone else only their own. */
 export interface Rsvp {
   id: string
@@ -672,6 +687,7 @@ export interface Rsvp {
   adults: number
   children: number
   food_note: string
+  poll: PollAnswer[]
   updated_at: string
 }
 
@@ -681,6 +697,8 @@ export interface RsvpIn {
   adults: number
   children: number
   food_note: string
+  /** Left out, the stored answers stay; a list replaces them all. */
+  poll?: PollAnswer[]
   name?: string
 }
 
@@ -713,6 +731,7 @@ export interface Party {
   coming: number
   wish_list: { id: string; title: string } | null
   my_rsvp: Rsvp | null
+  questions: PartyQuestion[]
   /** Managers only. */
   rsvps: Rsvp[] | null
   /** Managers only, while the invitation is published and its link is on. */

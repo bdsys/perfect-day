@@ -322,7 +322,8 @@ export default function InvitationPage() {
                 {party.rsvp_open ? (
                   <RsvpForm
                     key={mine?.id ?? 'none'}
-                    initial={mine && { answer: mine.answer, adults: mine.adults, children: mine.children, food_note: mine.food_note }}
+                    initial={mine && { answer: mine.answer, adults: mine.adults, children: mine.children, food_note: mine.food_note, poll: mine.poll }}
+                    questions={party.questions}
                     askName={false}
                     seenBy={party.shared_by}
                     busy={busy}

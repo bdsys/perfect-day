@@ -23,7 +23,7 @@ const list = {
 }
 const partyData = {
   title: "Emma's party", party_date: '2026-03-14', start_time: '14:00:00', end_time: null, place: null,
-  note: null, rsvp_by: null, no_gifts: false, cancelled: false, rsvp_open: true, shared_by: 'Sam',
+  note: null, rsvp_by: null, no_gifts: false, cancelled: false, rsvp_open: true, questions: [], shared_by: 'Sam',
   coming: null, wish_list: null,
 }
 const data = { kind: 'wish_list', wish_list: list }
