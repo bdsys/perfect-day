@@ -242,6 +242,19 @@ describe('PartyPage', () => {
     expect(screen.getByRole('button', { name: 'Delete my answer' })).toBeInTheDocument()
   })
 
+  it("closed RSVPs show the member's own poll answers, but not for a No", async () => {
+    const questions = [{ id: 'q1', prompt: 'Pizza or pasta?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c2', label: 'Pasta' }] }]
+    const poll = [{ question_id: 'q1', choice_ids: ['c2'], text: null }]
+    setup(asViewer({ rsvp_open: false, questions, my_rsvp: rsvp({ id: 'mine', poll }) }), viewerDiary())
+    const { unmount } = render(<PartyPage />)
+    expect(await screen.findByText('Pizza or pasta?: Pasta')).toBeInTheDocument()
+    unmount()
+    setup(asViewer({ rsvp_open: false, questions, my_rsvp: rsvp({ id: 'mine', answer: 'no', poll }) }), viewerDiary())
+    render(<PartyPage />)
+    expect(await screen.findByText('RSVPs are closed.')).toBeInTheDocument()
+    expect(screen.queryByText(/Pizza or pasta\?/)).not.toBeInTheDocument()
+  })
+
   it('manager cancels with a confirm and can undo', async () => {
     jest.spyOn(window, 'confirm').mockReturnValue(true)
     setup(party())

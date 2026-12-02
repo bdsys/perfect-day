@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import DisplayNameForm from '@/components/DisplayNameForm'
+import MyPollAnswers from '@/components/MyPollAnswers'
 import PartyFormFields, { EMPTY_PARTY_FORM, formToBody, partyFormReady, partyToForm } from '@/components/PartyFormFields'
 import PartyQuestionsEditor from '@/components/PartyQuestionsEditor'
 import PollResults from '@/components/PollResults'
@@ -341,6 +342,7 @@ export default function InvitationPage() {
                 ) : (
                   <>
                     <p>RSVPs are closed.</p>
+                    {mine && mine.answer !== 'no' && <MyPollAnswers questions={party.questions} poll={mine.poll} />}
                     {mine && (
                       <button type="button" className="btn btn-secondary" onClick={deleteMyRsvp} disabled={busy}>
                         Delete my answer

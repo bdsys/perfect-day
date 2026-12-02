@@ -83,6 +83,9 @@ test.describe('Invitation polls', () => {
     await stranger.getByLabel('Anything we should know?').fill(answerText)
     await stranger.getByRole('button', { name: 'Save my answer' }).click()
     await expect(stranger.getByText('Keep this link to change or delete your answer:')).toBeVisible({ timeout: 10_000 })
+    // Their own answers show straight away, without tapping Change.
+    await expect(stranger.getByText('Pizza or pasta?: Pasta')).toBeVisible()
+    await expect(stranger.getByText(`Anything we should know?: ${answerText}`)).toBeVisible()
     const privateLink = (await stranger.locator('p', { hasText: '#rsvp=' }).innerText()).trim()
     expect(privateLink).toMatch(/\/p\/[^#\s]+#rsvp=\S+/)
 
@@ -91,6 +94,7 @@ test.describe('Invitation polls', () => {
     const guest = await guestCtx.newPage()
     await guest.goto(privateLink)
     await expect(guest.getByText(guestName)).toBeVisible({ timeout: 10_000 })
+    await expect(guest.getByText('Pizza or pasta?: Pasta')).toBeVisible()
     await guest.getByRole('button', { name: 'Change' }).click()
     const group = guest.getByRole('radiogroup', { name: 'Pizza or pasta?' })
     await expect(group.getByLabel('Pasta')).toBeChecked()

@@ -283,6 +283,40 @@ describe('PublicInvitation', () => {
     expect(screen.getByRole('radio', { name: 'Pizza' })).toBeChecked()
   })
 
+  it('shows own poll answers after saving', async () => {
+    ;(global.fetch as jest.Mock).mockImplementation(async (_url: string, init: RequestInit = {}) =>
+      init.method === 'POST'
+        ? jsonRes(201, { rsvp_id: 'r1', secret: 'S3CRET' })
+        : jsonRes(200, { kind: 'party', party: withQuestions }),
+    )
+    render(<PublicInvitation token="tok" initial={withQuestions} />)
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Dana' } })
+    fireEvent.click(screen.getByLabelText('Yes'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Pasta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    expect(await screen.findByText('Pizza or pasta?: Pasta')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+  })
+
+  it.each([true, false])('shows own poll answers after reopening via the private link (open: %s)', async (rsvp_open) => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(
+      jsonRes(200, { ...mine, poll: [{ question_id: 'q1', choice_ids: ['c1'], text: null }] }),
+    )
+    render(<PublicInvitation token="tok" initial={{ ...withQuestions, rsvp_open }} />)
+    expect(await screen.findByText('Pizza or pasta?: Pizza')).toBeInTheDocument()
+  })
+
+  it('shows no poll answers for a No', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(
+      jsonRes(200, { ...mine, answer: 'no', adults: 0, children: 0, poll: [{ question_id: 'q1', choice_ids: ['c1'], text: null }] }),
+    )
+    render(<PublicInvitation token="tok" initial={withQuestions} />)
+    expect(await screen.findByText('Dana: No')).toBeInTheDocument()
+    expect(screen.queryByText(/Pizza or pasta\?/)).not.toBeInTheDocument()
+  })
+
   it('shows the questions-changed message and reloads', async () => {
     const changed = [{ id: 'q1', prompt: 'Pizza or pasta?', kind: 'one', choices: [{ id: 'c9', label: 'Salad' }] }]
     const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {

@@ -5,6 +5,7 @@ import { ApiError, parseApiError } from '@/lib/api'
 import type { RsvpIn } from '@/lib/api'
 import { formatClockTime, formatListDate } from '@/lib/date'
 import type { PublicPage, PublicPartyData } from '@/lib/publicApi'
+import MyPollAnswers from '@/components/MyPollAnswers'
 import RsvpForm from '@/components/RsvpForm'
 import GuestPhotoUpload from '@/components/GuestPhotoUpload'
 import PublicWishList from './PublicWishList'
@@ -288,6 +289,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
                   {mine.name}: {mine.answer === 'yes' ? 'Yes' : mine.answer === 'no' ? 'No' : 'Maybe'}
                   {mine.answer !== 'no' && countsText(mine.adults, mine.children)}
                 </p>
+                {mine.answer !== 'no' && <MyPollAnswers questions={party.questions ?? []} poll={mine.poll ?? []} />}
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   {party.rsvp_open && (
                     <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)} disabled={busy}>
