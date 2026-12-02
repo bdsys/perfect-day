@@ -96,6 +96,28 @@ A rule that matches but does not decide creates no series claim. There is no ord
 
 **Photos** (item 14, not built): the earlier plan grouped photos into entries by `taken_at` within the entry's date range or within 3 days of it, narrowest range first, ties broken by `entry_date`, `created_at`, `id`. Item 14 needs a redesign around the Photos Picker API before any of that is built.
 
+### The name rule
+
+Built 2026-12-02 on branch `feat/name-rule` (piece 1 of [`docs/superpowers/specs/2026-12-02-automatic-entries-design.md`](../docs/superpowers/specs/2026-12-02-automatic-entries-design.md)). Code: `services/name_rule.py`, `workers/rules.py`, `workers/tasks.py`.
+
+A diary with a name has one rule, `source = 'auto_name'`, titled "Events that mention <word>". It matches when the title or the description contains the word, as a whole word (`contains_word`). Options are `per_instance` and `per_day`.
+
+- **The word.** For a `family` diary, the whole name with spaces tidied. For any other diary, the first word. Characters that are not letters are dropped from both ends. Under 2 characters means no rule.
+- **Made once.** `diaries.name_rule_made_at` is set when it is made, so a rule the owner deleted does not come back. A diary that already has a rule never gets one.
+- **Follows the name** until the owner saves changed conditions (`conditions_edited_at`). A rename keeps the rule's on/off state. A name that gives no word leaves the rule as it is.
+- **30-day limit.** `NAME_RULE_DAYS = 30`. The name rule skips an event that ended more than 30 days ago (an event with no end uses its start). Other rules are unaffected. A skipped event still counts as evaluated.
+- **What lifts the limit** (`lift_name_limit`):
+  1. "Apply to past days" on the name rule itself. Applying any other rule does not lift it, though that button runs every rule.
+  2. A backfill, for the events inside its dates only.
+  3. The look-back below.
+
+  A scan with "Past days" does not lift it.
+- **The look-back.** When a name is added or changed, and that makes the rule or changes the word of a rule that is on, the API queues `run_name_rule_task` for the last 30 days (from 30 days before now, to now). It runs the name rule alone over stored events in those dates that have been evaluated before, have ended and have no entry. An event whose draft is in the trash still has its entry, so it stays skipped. A rule that is off is not looked back with. Entries the old name made stay.
+- **Retries.** If the look-back fails on any event, the task retries with the same dates, up to 3 times (4 tries in all). After that the task fails and Celery logs it. Logs hold the event id and the error type only.
+- **The backfill's look-back.** For each week chunk, after `evaluate_due_events` (which lifts the limit for events in the dates that were never evaluated), the backfill runs the name rule alone over events in the chunk that were already evaluated and have no entry. Rules the owner wrote are not run again. An event the name rule fails on counts in the run's "couldn't be saved or checked" note.
+- **In the dates** means the event overlaps them: `occurred_at < end` and (`ends_at > start` or `occurred_at >= start`). An event that only touches the start (it ends exactly at `start`) is out. An event with no start is in when its end is after `start` and not after `end`. Days are UTC.
+- **Order.** Events are handled newest first (by start), so on Free the month's 5 AI drafts go to roughly the newest events. This holds for the events a scan hands to ingestion, the sweep (`evaluate_due_events`) and the look-back. The exception: in a diary with an enabled rule that has `recurring: per_series`, they go oldest first, because a series entry takes its date from the first event handled (`oldest_first` in `workers/rules.py`).
+
 ## Idempotency
 
 1. `events.external_id` UNIQUE prevents duplicate calendar event ingestion.

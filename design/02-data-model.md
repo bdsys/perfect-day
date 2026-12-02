@@ -72,6 +72,7 @@ users ──┬──< social_identities
 - `hard_delete_after` timestamptz NULL  *(set on diary deletion request; 30-day grace)*
 - `owned_since` timestamptz NOT NULL  *(when the current owner got the diary: creation, or the hand-over at an account deletion)*
 - `handover_to_user_id` UUID FK → users NULL, ON DELETE SET NULL  *(the member the owner chose to receive this diary when their account is hard-deleted; cleared on restore, on Decline, and when that member is removed. NULL means the diary is deleted with the account.)*
+- `name_rule_made_at` timestamptz NULL  *(set when the diary's name rule is made, and by migration 0027 on every diary that already had a rule. Never cleared, so a name rule the owner deleted is not made again. See `auto_creation_rules`.)*
 
 App-layer check: per-user diary count vs tier (free=1, plus=2, family=4).
 
@@ -253,6 +254,22 @@ INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_da
 - `google_calendar_id` text NOT NULL
 - `enabled` boolean NOT NULL DEFAULT true
 - UNIQUE (`diary_id`, `google_calendar_id`)
+
+### `auto_creation_rules`
+*(the owner's rules for turning calendar events into entries; see [06-scan-worker.md](06-scan-worker.md))*
+- `id` UUID PK
+- `diary_id` UUID FK → diaries ON DELETE CASCADE
+- `name` text NOT NULL
+- `enabled` boolean NOT NULL DEFAULT true
+- `condition` jsonb NOT NULL  *(an AND/OR tree; a leaf has `field`, `op` and `value`, and `op` is `contains`, `contains_word`, `equals` or `not_contains`)*
+- `options` jsonb NOT NULL  *(`recurring`: `per_instance | per_series`; `multi_day`: `per_day | spanning`)*
+- `last_applied_at` timestamptz NULL
+- `source` varchar(20) NOT NULL DEFAULT `'user'`  *(where the rule came from: `user | auto_name | auto_learned | ai`. CHECK `ck_auto_creation_rules_source`. Only the server sets `auto_name`; the API never takes `source` from a client.)*
+- `conditions_edited_at` timestamptz NULL  *(set when the owner saves a condition that differs from the stored one. It stops the name rule from following the diary's name. Never cleared.)*
+- Index `ix_auto_creation_rules_diary_enabled` on (`diary_id`, `enabled`).
+- Unique partial index `uq_auto_creation_rules_name_rule` on `diary_id` WHERE `source = 'auto_name'`: a diary has at most one name rule, even when two saves race.
+
+Migration `0027_name_rule` added `source`, `conditions_edited_at`, `diaries.name_rule_made_at`, the check and the index, and made the name rule for every live diary that has a usable name and no rules. The release before it keeps working on this schema: `source` has a default, the other two columns are nullable, and it never matches `contains_word`, so a name rule does nothing there. Downgrade deletes the name rules.
 
 ### `notification_preferences`
 *(1:1 with users)*

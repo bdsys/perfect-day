@@ -84,6 +84,11 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - Existing diaries that get the rule: from now on. Their old events are already evaluated.
 - On a first scan, events are handed over newest first (Google returns oldest first). The sweep of waiting events (`evaluate_due_events`) and the look-back job also go newest first. On Free, the month's 5 AI drafts then go to roughly the newest events. Further matches become plain event lists, as today.
 
+**As built, 2026-12-02**
+- The order has one exception. In a diary with an enabled rule set to one entry per series (`recurring: per_series`), events go oldest first, because a series entry takes its date from the first event handled.
+- "In the dates" means the event overlaps them: `occurred_at < end` and (`ends_at > start` or `occurred_at >= start`). An event that only touches the start is out. Days are UTC.
+- If the look-back fails on some events, it is tried up to four times, then logged.
+
 ### Matching fixes
 
 **Decided:** capitals never matter, and a stray space never breaks a match.
