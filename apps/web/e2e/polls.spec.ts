@@ -74,7 +74,7 @@ test.describe('Invitation polls', () => {
     const stranger = await strangerCtx.newPage()
     await stranger.goto(linkPath)
     await expect(stranger.getByRole('heading', { name: partyTitle })).toBeVisible({ timeout: 10_000 })
-    await stranger.getByLabel('Your name').fill(guestName)
+    await stranger.getByLabel('Your name', { exact: true }).fill(guestName)
     // Questions show only for Yes or Maybe.
     await stranger.getByLabel('No', { exact: true }).check()
     await expect(stranger.getByRole('radiogroup', { name: 'Pizza or pasta?' })).toHaveCount(0)
