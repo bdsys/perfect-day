@@ -134,10 +134,10 @@ export default function RulesListPage() {
           <div>
             {rules.map(rule => (
               <div key={rule.id} className="card" style={{ marginBottom: '1rem' }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <span style={{ fontWeight: 600, fontSize: '1rem' }}>{rule.name}</span>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1 1 14rem', minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem 0.75rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 600, fontSize: '1rem', overflowWrap: 'anywhere' }}>{rule.name}</span>
                       {SOURCE_LABELS[rule.source] && (
                         <span style={{
                           fontSize: '0.75rem',
@@ -147,6 +147,7 @@ export default function RulesListPage() {
                           border: '1px solid var(--border)',
                           color: 'var(--text-muted)',
                           fontWeight: 500,
+                          whiteSpace: 'nowrap',
                         }}>
                           {SOURCE_LABELS[rule.source]}
                         </span>
@@ -158,6 +159,7 @@ export default function RulesListPage() {
                         background: rule.enabled ? '#dcfce7' : '#f3f4f6',
                         color: rule.enabled ? '#166534' : '#6b7280',
                         fontWeight: 500,
+                        whiteSpace: 'nowrap',
                       }}>
                         {rule.enabled ? 'Active' : 'Disabled'}
                       </span>
