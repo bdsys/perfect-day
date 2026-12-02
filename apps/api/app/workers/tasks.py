@@ -570,17 +570,19 @@ def _has_ended(ends_at: datetime | None) -> bool:
 
 
 def _event_in_dates(start: datetime, end: datetime) -> ColumnElement[bool]:
-    """The event overlaps the dates: it starts before *end*, and ends at or after *start*.
+    """The event happened, at least in part, in [start, end).
 
-    With only one of its times, that one counts as both; with neither, it is in no dates.
+    One that only touches the dates (it ends exactly at *start*) did not. One
+    that starts exactly at *start* did, even with no end or no length. With no
+    start, the end decides; with neither, it is in no dates.
     """
-    from sqlalchemy import and_, func
+    from sqlalchemy import and_, or_
 
     from app.models import Event
 
-    return and_(
-        func.coalesce(Event.occurred_at, Event.ends_at) < end,
-        func.coalesce(Event.ends_at, Event.occurred_at) >= start,
+    return or_(
+        and_(Event.occurred_at < end, or_(Event.ends_at > start, Event.occurred_at >= start)),
+        and_(Event.occurred_at.is_(None), Event.ends_at > start, Event.ends_at <= end),
     )
 
 

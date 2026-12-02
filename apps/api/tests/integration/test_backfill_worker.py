@@ -758,3 +758,43 @@ async def test_event_over_two_chunks_makes_one_entry_counted_once(client, db_ses
     assert run.entries_created == 1
     assert await _with_entry(db_session) == {event.id}
     assert await _entry_days(db_session, diary) == [_days_ago(55).date()]
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_all_day_event_on_the_day_before_the_dates_is_left_out(client, db_session, checked):
+    """It ends at the range's first midnight: it touches the dates, but didn't happen in them."""
+    diary = await _diary_with_name_rule(db_session)
+    event = await _stored_event(
+        db_session, diary, _days_ago(61), "Emma's camp", checked=checked, lasts=timedelta(days=1)
+    )
+    event.payload = {
+        "summary": "Emma's camp",
+        "start": {"date": _days_ago(61).date().isoformat()},
+        "end": {"date": _days_ago(60).date().isoformat()},
+    }
+    await db_session.commit()
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 0
+    assert await _with_entry(db_session) == set()
+
+
+@pytest.mark.parametrize("checked", [False, True])
+@pytest.mark.parametrize("has_end", [False, True])  # with an end, it has no length
+@pytest.mark.parametrize(("days_ago", "inside"), [(60, True), (39, False)])
+async def test_event_starting_exactly_at_an_edge_of_the_dates(
+    client, db_session, checked, has_end, days_ago, inside
+):
+    diary = await _diary_with_name_rule(db_session)
+    event = await _stored_event(
+        db_session, diary, _days_ago(days_ago), "Emma swims", checked=checked, lasts=timedelta(0)
+    )
+    if not has_end:
+        event.ends_at = None
+        await db_session.commit()
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == (1 if inside else 0)
+    assert await _with_entry(db_session) == ({event.id} if inside else set())

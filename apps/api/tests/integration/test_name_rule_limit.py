@@ -256,6 +256,18 @@ class TestLookBack:
         assert not await _has_entry(db_session, events[31])
         assert not await _has_entry(db_session, events[5])
 
+    async def test_without_a_start_an_end_on_the_edge(self, db_session, diary, name_rule):
+        start, end = _ago(20), _ago(10)
+        at_start, at_end = [
+            await _add_event(db_session, diary, 15, ends_at=edge, rules_evaluated_at=_ago(1))
+            for edge in (start, end)
+        ]
+        at_start.occurred_at = at_end.occurred_at = None
+        await db_session.commit()
+        await tasks.run_name_rule(diary.id, start, end)
+        assert not await _has_entry(db_session, at_start)
+        assert await _has_entry(db_session, at_end)
+
     async def test_skips_events_that_have_not_ended(self, db_session, diary, name_rule):
         await _add_event(db_session, diary, -2, rules_evaluated_at=_ago(1))
         await _add_event(
