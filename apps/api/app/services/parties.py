@@ -19,8 +19,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.security import hash_token
-from app.models import Diary, GuestPhoto, GuestPhotoSender, Party, PartyRsvp, User, WishList
+from app.models import (
+    Diary,
+    GuestPhoto,
+    GuestPhotoSender,
+    Party,
+    PartyQuestion,
+    PartyRsvp,
+    User,
+    WishList,
+)
 from app.services.ai_drafts import _owner_timezone, usage_period
+from app.services.party_polls import QuestionOut, questions_out
 from app.services.public_links import active_link, link_expired, link_token
 from app.services.sharing import person_name
 from app.services.tier import limits_for, tier_limit_error
@@ -105,6 +115,7 @@ class PartyOut(BaseModel):
     coming: int
     wish_list: WishListRef | None
     my_rsvp: RsvpOut | None
+    questions: list[QuestionOut]
     # Managers only: every answer, and the link.
     rsvps: list[RsvpOut] | None = None
     link: LinkOut | None = None
@@ -195,7 +206,11 @@ async def ensure_party_allowed(db: AsyncSession, diary: Diary, now: datetime | N
         )
 
 
-_LOAD = (selectinload(Party.rsvps).selectinload(PartyRsvp.user),)
+_LOAD = (
+    selectinload(Party.rsvps).selectinload(PartyRsvp.user),
+    selectinload(Party.rsvps).selectinload(PartyRsvp.poll_answers),
+    selectinload(Party.questions).selectinload(PartyQuestion.choices),
+)
 
 
 async def load_party(db: AsyncSession, party_id: uuid.UUID, *, lock: bool = False) -> Party:
@@ -287,6 +302,7 @@ async def party_out(
         coming=coming_count(party),
         wish_list=wish_list,
         my_rsvp=rsvp_out(mine) if mine is not None else None,
+        questions=questions_out(party),
         rsvps=rsvps,
         link=link,
         guest_photo_count=guest_photo_count,

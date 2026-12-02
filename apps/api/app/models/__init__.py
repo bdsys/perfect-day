@@ -26,6 +26,9 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+# `PartyPollAnswer.text` shadows the `text` import inside its class body.
+_sql_text = text
+
 
 class Base(DeclarativeBase):
     pass
@@ -464,6 +467,9 @@ class Party(TimestampMixin, Base):
     rsvps: Mapped[list[PartyRsvp]] = relationship(
         back_populates="party", cascade="all, delete-orphan", order_by="PartyRsvp.created_at"
     )
+    questions: Mapped[list[PartyQuestion]] = relationship(
+        back_populates="party", cascade="all, delete-orphan", order_by="PartyQuestion.position"
+    )
 
     __table_args__ = (
         CheckConstraint("status IN ('draft','published')", name="ck_parties_status"),
@@ -493,6 +499,9 @@ class PartyRsvp(TimestampMixin, Base):
 
     party: Mapped[Party] = relationship(back_populates="rsvps")
     user: Mapped[User | None] = relationship()
+    poll_answers: Mapped[list[PartyPollAnswer]] = relationship(
+        back_populates="rsvp", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         CheckConstraint("answer IN ('yes','no','maybe')", name="ck_party_rsvps_answer"),
@@ -507,6 +516,87 @@ class PartyRsvp(TimestampMixin, Base):
             postgresql_where=text("user_id IS NOT NULL"),
         ),
         Index("ix_party_rsvps_party_id", "party_id"),
+    )
+
+
+class PartyQuestion(TimestampMixin, Base):
+    """A question the parent asks guests: pick one, pick any, or a short answer."""
+
+    __tablename__ = "party_questions"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    party_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("parties.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    prompt: Mapped[str] = mapped_column(String(200), nullable=False)
+    kind: Mapped[str] = mapped_column(String(4), nullable=False)
+
+    party: Mapped[Party] = relationship(back_populates="questions")
+    choices: Mapped[list[PartyQuestionChoice]] = relationship(
+        back_populates="question",
+        cascade="all, delete-orphan",
+        order_by="PartyQuestionChoice.position",
+    )
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('one','many','text')", name="ck_party_questions_kind"),
+        Index("ix_party_questions_party_id", "party_id"),
+    )
+
+
+class PartyQuestionChoice(Base):
+    __tablename__ = "party_question_choices"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("party_questions.id", ondelete="CASCADE"), nullable=False
+    )
+    position: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    label: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    question: Mapped[PartyQuestion] = relationship(back_populates="choices")
+
+    __table_args__ = (Index("ix_party_question_choices_question_id", "question_id"),)
+
+
+class PartyPollAnswer(Base):
+    """One guest's answer to one question: a chosen choice (one row per choice) or text."""
+
+    __tablename__ = "party_poll_answers"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    rsvp_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("party_rsvps.id", ondelete="CASCADE"), nullable=False
+    )
+    question_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("party_questions.id", ondelete="CASCADE"), nullable=False
+    )
+    choice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("party_question_choices.id", ondelete="CASCADE")
+    )
+    text: Mapped[str | None] = mapped_column(String(500))
+
+    rsvp: Mapped[PartyRsvp] = relationship(back_populates="poll_answers")
+
+    __table_args__ = (
+        CheckConstraint("(choice_id IS NULL) <> (text IS NULL)", name="ck_party_poll_answers_one"),
+        Index(
+            "uq_party_poll_answers_choice",
+            "rsvp_id",
+            "choice_id",
+            unique=True,
+            postgresql_where=_sql_text("choice_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_party_poll_answers_text",
+            "rsvp_id",
+            "question_id",
+            unique=True,
+            postgresql_where=_sql_text("text IS NOT NULL"),
+        ),
+        Index("ix_party_poll_answers_rsvp_id", "rsvp_id"),
+        Index("ix_party_poll_answers_question_id", "question_id"),
     )
 
 

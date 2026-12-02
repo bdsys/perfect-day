@@ -240,6 +240,61 @@ class TestHardDeleteParties:
             await db_session.execute(select(Diary).where(Diary.id == did))
         ).scalar_one_or_none() is None
 
+    async def test_hard_delete_removes_party_polls(self, client, db_session):
+        import uuid
+
+        from sqlalchemy import func
+
+        from app.models import (
+            Party,
+            PartyPollAnswer,
+            PartyQuestion,
+            PartyQuestionChoice,
+            PartyRsvp,
+        )
+        from app.workers.hard_delete import hard_delete_diary
+
+        token, _ = await _register(client, "hdpoll@example.com")
+        auth = {"Authorization": f"Bearer {token}"}
+        diary = (
+            await client.post("/v1/diaries", json={"name": "D", "timezone": "UTC"}, headers=auth)
+        ).json()
+        did = uuid.UUID(diary["id"])
+        party = (
+            await client.post(
+                f"/v1/diaries/{diary['id']}/parties",
+                json={"title": "P", "party_date": "2026-12-14", "start_time": "10:00:00"},
+                headers=auth,
+            )
+        ).json()
+        pid = uuid.UUID(party["id"])
+        r = await client.post(
+            f"/v1/parties/{party['id']}/questions",
+            json={"prompt": "Q?", "kind": "one", "choices": ["A", "B"]},
+            headers=auth,
+        )
+        assert r.status_code == 201, r.text
+        q = r.json()["questions"][0]
+        rsvp = PartyRsvp(party_id=pid, name="Gran", answer="yes", adults=1)
+        db_session.add(rsvp)
+        await db_session.flush()
+        db_session.add(
+            PartyPollAnswer(
+                rsvp_id=rsvp.id,
+                question_id=uuid.UUID(q["id"]),
+                choice_id=uuid.UUID(q["choices"][0]["id"]),
+            )
+        )
+        await db_session.commit()
+
+        await client.delete(f"/v1/diaries/{diary['id']}", headers=auth)
+        await hard_delete_diary(did)
+
+        db_session.expire_all()
+        for model in (Party, PartyQuestion, PartyQuestionChoice, PartyRsvp, PartyPollAnswer):
+            n = (await db_session.execute(select(func.count()).select_from(model))).scalar_one()
+            assert n == 0, model.__name__
+
 
 class TestHardDeleteClaimer:
     async def test_deleting_a_claimer_removes_only_their_claim(self, client, db_session):

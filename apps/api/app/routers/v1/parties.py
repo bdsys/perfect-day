@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.models import Diary, Party, PartyRsvp, PublicLink, User
+from app.models import Diary, Party, PartyQuestion, PartyRsvp, PublicLink, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.parties import (
     PartyCreate,
@@ -27,6 +27,13 @@ from app.services.parties import (
     load_party,
     party_out,
     upsert_rsvp,
+)
+from app.services.party_polls import (
+    QuestionIn,
+    QuestionPatch,
+    add_question,
+    change_question,
+    load_question,
 )
 from app.services.public_links import create_link, ensure_owner_display_name, revoke_links
 from app.services.read_only import ensure_diary_writable
@@ -344,5 +351,63 @@ async def remove_rsvp(
         raise HTTPException(status_code=404, detail="rsvp_not_found")
     party, _, _ = await _manage_party(db, party_id, user, writable=False)
     await delete_rsvp(db, party, rsvp_id=rsvp_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/parties/{party_id}/questions",
+    response_model=PartyOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def post_question(
+    party_id: uuid.UUID,
+    body: QuestionIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PartyOut:
+    party, diary, _ = await _manage_party(db, party_id, user, lock=True)
+    await add_question(db, party, body)
+    out = await party_out(db, await load_party(db, party.id), diary, caller=user, manager=True)
+    await db.commit()
+    return out
+
+
+async def _manage_question(
+    db: AsyncSession, question_id: uuid.UUID, user: User
+) -> tuple[Party, Diary, PartyQuestion]:
+    """The question's party, locked, for a manager who may write; 404 if it is gone."""
+    party_id = (
+        await db.execute(select(PartyQuestion.party_id).where(PartyQuestion.id == question_id))
+    ).scalar_one_or_none()
+    if party_id is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    party, diary, _ = await _manage_party(db, party_id, user, lock=True)
+    # Loaded after the lock, so a question deleted meanwhile is a 404, not a stale row.
+    return party, diary, await load_question(db, question_id)
+
+
+@router.patch("/party-questions/{question_id}", response_model=PartyOut)
+async def patch_question(
+    question_id: uuid.UUID,
+    body: QuestionPatch,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PartyOut:
+    party, diary, question = await _manage_question(db, question_id, user)
+    await change_question(db, question, body)
+    out = await party_out(db, await load_party(db, party.id), diary, caller=user, manager=True)
+    await db.commit()
+    return out
+
+
+@router.delete("/party-questions/{question_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_question(
+    question_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    _, _, question = await _manage_question(db, question_id, user)
+    await db.delete(question)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
