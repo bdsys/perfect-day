@@ -16,6 +16,7 @@ from app.core.database import get_db
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
 from app.services.diary_slugs import unique_slug
 from app.services.guest_photos import GuestPhotosWaitingOut, waiting_for_diaries
+from app.services.name_rule import sync_name_rule
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import effective_role, people_counts, person_name
@@ -267,6 +268,7 @@ _CLEARABLE_DIARY_FIELDS = frozenset(
     {"lat", "lon", "location_name", "voice_override", "subject_name"}
 )
 _HOME_PLACE_FIELDS = ("lat", "lon", "location_name")
+_NAME_FIELDS = ("subject_name", "subject_relation")  # what the name rule follows
 
 
 def _diary_updates(body: DiaryPatch) -> dict:
@@ -346,6 +348,7 @@ async def create_diary(
 
     # Create 1:1 scan job
     db.add(ScanJob(diary_id=diary.id))
+    await sync_name_rule(db, diary)
     await db.refresh(diary)
     # Commit before returning so the row is visible to concurrent requests that
     # receive this response and immediately issue follow-up calls (e.g. DELETE).
@@ -403,8 +406,24 @@ async def patch_diary(
     if diary.lat is None:
         diary.location_name = None
 
+    # Sent is enough, changed or not: the release before the name rule can leave a diary
+    # whose rule is missing or behind, and its next settings save puts that right.
+    name_sent = not body.model_fields_set.isdisjoint(_NAME_FIELDS)
     await db.flush()
-    await db.refresh(diary)
+    # Row lock when the name was sent, so name saves reach the rule one at a time, each with
+    # the name as it now is. A save that changes nothing takes no lock by itself.
+    await db.refresh(diary, with_for_update={"key_share": True} if name_sent else None)
+    if name_sent and await sync_name_rule(db, diary):
+        await db.commit()  # so the worker sees it
+        from app.workers.rules import NAME_RULE_DAYS
+        from app.workers.tasks import run_name_rule_task
+
+        try:
+            run_name_rule_task.delay(str(diary.id), NAME_RULE_DAYS)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("run_name_rule_queue_failed diary=%s", diary.id)
     if tuple(getattr(diary, f) for f in _HOME_PLACE_FIELDS) != home_before:
         # Entries without a place of their own follow the home place (item 24).
         await db.commit()  # so the worker sees it; sessions keep objects loaded on commit
@@ -471,4 +490,7 @@ async def restore_diary(
     diary.deleted_at = None
     diary.hard_delete_after = None
     diary.scan_enabled = True
+    await db.flush()
+    # A diary in the trash when migration 0027 ran has no name rule yet. No look-back.
+    await sync_name_rule(db, diary)
     return (await _diaries_out(db, [diary], user))[0]

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from datetime import date as _date
 
 import structlog
-from sqlalchemy import ColumnElement, and_, select
+from sqlalchemy import ColumnElement, and_, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -22,6 +24,9 @@ from app.services.read_only import is_diary_read_only
 from app.workers.tz_utils import google_event_to_entry_date
 
 log = structlog.get_logger()
+
+# The name rule doesn't match an event that ended longer ago than this.
+NAME_RULE_DAYS = 30
 
 
 def match_event(condition: dict, payload: dict) -> bool:
@@ -39,11 +44,10 @@ def match_event(condition: dict, payload: dict) -> bool:
             return all(match_event(child, payload) for child in children)
         return any(match_event(child, payload) for child in children)
 
-    # Leaf node
+    # Leaf node. ``case_sensitive`` is ignored: matching never depends on case.
     field = condition.get("field", "")
     leaf_op = condition.get("op", "contains")
-    value: str = condition.get("value", "")
-    case_sensitive: bool = condition.get("case_sensitive", False)
+    value = tidy(str(condition.get("value") or ""))
 
     if not value:
         return False
@@ -51,7 +55,7 @@ def match_event(condition: dict, payload: dict) -> bool:
     if field == "attendee_email":
         attendees = payload.get("attendees") or []
         emails = [str(a.get("email", "")) for a in attendees if isinstance(a, dict)]
-        return _match_any(emails, leaf_op, value, case_sensitive)
+        return _match_any(emails, leaf_op, value)
 
     field_map = {
         "title": "summary",
@@ -60,15 +64,23 @@ def match_event(condition: dict, payload: dict) -> bool:
     }
     payload_key = field_map.get(field, field)
     field_value = str(payload.get(payload_key) or "")
-    return _match_string(field_value, leaf_op, value, case_sensitive)
+    return _match_string(field_value, leaf_op, value)
 
 
-def _match_string(field_value: str, op: str, value: str, case_sensitive: bool) -> bool:
-    if not case_sensitive:
-        field_value = field_value.lower()
-        value = value.lower()
+def tidy(text: str) -> str:
+    """Trim, make each run of whitespace one space, and normalise Unicode (NFC)."""
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+def _match_string(field_value: str, op: str, value: str) -> bool:
+    field_value = tidy(field_value).casefold()
+    value = tidy(value).casefold()
+    if not value:
+        return False
     if op == "contains":
         return value in field_value
+    if op == "contains_word":
+        return re.search(rf"(?<!\w){re.escape(value)}(?!\w)", field_value) is not None
     if op == "equals":
         return field_value == value
     if op == "not_contains":
@@ -76,10 +88,10 @@ def _match_string(field_value: str, op: str, value: str, case_sensitive: bool) -
     return False
 
 
-def _match_any(values: list[str], op: str, value: str, case_sensitive: bool) -> bool:
+def _match_any(values: list[str], op: str, value: str) -> bool:
     if op == "not_contains":
-        return all(_match_string(v, op, value, case_sensitive) for v in values)
-    return any(_match_string(v, op, value, case_sensitive) for v in values)
+        return all(_match_string(v, op, value) for v in values)
+    return any(_match_string(v, op, value) for v in values)
 
 
 # ---------------------------------------------------------------------------
@@ -87,14 +99,48 @@ def _match_any(values: list[str], op: str, value: str, case_sensitive: bool) -> 
 # ---------------------------------------------------------------------------
 
 
+async def oldest_first(db: AsyncSession, diary_id: uuid.UUID) -> bool:
+    """The order a diary's events are handled in: True for oldest first, else newest first.
+
+    Newest first gives a plan's monthly AI drafts to the newest events. But an
+    entry for a whole series takes its date from the first event handled, so a
+    diary with such a rule turned on starts with the oldest.
+    """
+    return (
+        await db.execute(
+            select(
+                exists().where(
+                    AutoCreationRule.diary_id == diary_id,
+                    AutoCreationRule.enabled.is_(True),
+                    AutoCreationRule.options["recurring"].astext == "per_series",
+                )
+            )
+        )
+    ).scalar_one()
+
+
+def _past_name_limit(event: Event, now: datetime) -> bool:
+    """True when the event ended (with no end: started) too long ago for the name rule."""
+    over = event.ends_at or event.occurred_at
+    return over is not None and over < now - timedelta(days=NAME_RULE_DAYS)
+
+
 async def evaluate_event_against_rules(
-    event_id: str, diary_id: str, db: AsyncSession
+    event_id: str,
+    diary_id: str,
+    db: AsyncSession,
+    *,
+    lift_name_limit: bool = False,
+    only_rule_id: uuid.UUID | None = None,
 ) -> None:
     """Run the diary's enabled auto-creation rules against *event_id*.
 
     An event gets at most one entry. Every matching rule is recorded against
     that entry; when they disagree about grouping, the oldest rule decides.
     An event that has not ended yet is left alone, to be evaluated later.
+
+    The name rule skips events older than NAME_RULE_DAYS unless *lift_name_limit*.
+    With *only_rule_id*, only that rule runs.
 
     Queues the draft (``enqueue_entry_draft``) after commit, once per entry that needs it.
     """
@@ -116,9 +162,7 @@ async def evaluate_event_against_rules(
         return
 
     # Row lock: two evaluations of one event must not both create an entry.
-    result = await db.execute(
-        select(Event).where(Event.id == event_uuid).with_for_update()
-    )
+    result = await db.execute(select(Event).where(Event.id == event_uuid).with_for_update())
     event = result.scalar_one_or_none()
     if event is None:
         log.warning("evaluate_rules_event_not_found", event_id=event_id)
@@ -135,13 +179,18 @@ async def evaluate_event_against_rules(
     # From here on the event counts as evaluated, whatever the outcome.
     event.rules_evaluated_at = now
 
-    rules_result = await db.execute(
+    rules_query = (
         select(AutoCreationRule)
         .where(AutoCreationRule.diary_id == diary_uuid)
         .where(AutoCreationRule.enabled.is_(True))
         # Oldest first: the first matching rule decides how the event is grouped.
         .order_by(AutoCreationRule.created_at.asc(), AutoCreationRule.id.asc())
     )
+    if only_rule_id is not None:
+        rules_query = rules_query.where(AutoCreationRule.id == only_rule_id)
+    if not lift_name_limit and _past_name_limit(event, now):
+        rules_query = rules_query.where(AutoCreationRule.source != "auto_name")
+    rules_result = await db.execute(rules_query)
     payload = event.payload or {}
     matching = [rule for rule in rules_result.scalars() if match_event(rule.condition, payload)]
 
@@ -210,8 +259,7 @@ async def _entry_for_event(
     options = rule.options or {}
     recurring_event_id: str | None = payload.get("recurringEventId")
     per_series = (
-        options.get("recurring", "per_instance") == "per_series"
-        and recurring_event_id is not None
+        options.get("recurring", "per_instance") == "per_series" and recurring_event_id is not None
     )
     spanning = options.get("multi_day") == "spanning"
 
@@ -243,9 +291,7 @@ async def _entry_for_event(
 
         new_id = await _new_entry(None)  # series entries don't span
         db.add(
-            RuleSeriesClaim(
-                rule_id=rule.id, recurring_event_id=recurring_event_id, entry_id=new_id
-            )
+            RuleSeriesClaim(rule_id=rule.id, recurring_event_id=recurring_event_id, entry_id=new_id)
         )
         return new_id, True, False, False
 

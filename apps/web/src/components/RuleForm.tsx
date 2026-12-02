@@ -26,7 +26,7 @@ function stripIds(node: TreeNode): RuleCondition {
 }
 
 function defaultLeaf(): LeafNode {
-  return { _id: nodeId(), field: 'title', op: 'contains', value: '', case_sensitive: false }
+  return { _id: nodeId(), field: 'title', op: 'contains', value: '' }
 }
 
 function defaultGroup(op: 'AND' | 'OR' = 'AND'): GroupNode {
@@ -37,7 +37,9 @@ function fromCondition(c: RuleCondition): TreeNode {
   if ('children' in c) {
     return { _id: nodeId(), op: c.op, children: c.children.map(fromCondition) }
   }
-  return { _id: nodeId(), ...c }
+  // An old rule may still hold case_sensitive; it is ignored, so drop it.
+  const { case_sensitive: _omit, ...leaf } = c as RuleConditionLeaf & { case_sensitive?: boolean } // eslint-disable-line @typescript-eslint/no-unused-vars
+  return { _id: nodeId(), ...leaf }
 }
 
 // Recursive condition node renderer
@@ -127,6 +129,7 @@ function ConditionNode({
         style={{ fontSize: '0.85rem' }}
       >
         <option value="contains">contains</option>
+        <option value="contains_word">contains the word</option>
         <option value="equals">equals</option>
         <option value="not_contains">does not contain</option>
       </select>

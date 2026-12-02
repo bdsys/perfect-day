@@ -18,6 +18,8 @@ export default function DiarySettingsPage() {
   const [error, setError] = useState('')
   const [scanEnabled, setScanEnabled] = useState(true)
   const [scanToggling, setScanToggling] = useState(false)
+  // True only while the diary's name rule exists, is on and has not been edited.
+  const [nameRuleOn, setNameRuleOn] = useState(false)
 
   useEffect(() => {
     if (!authLoading && !user) router.replace('/login')
@@ -32,6 +34,16 @@ export default function DiarySettingsPage() {
         setLoading(false)
       })
       .catch(() => setLoading(false))
+  }, [user, diaryId])
+
+  useEffect(() => {
+    if (!user || !diaryId) return
+    // Only the owner may list rules (403 for others). Any failure just hides the text.
+    api.rules.list(diaryId)
+      .then((rules) =>
+        setNameRuleOn(rules.some((r) => r.source === 'auto_name' && r.enabled && !r.conditions_edited)),
+      )
+      .catch(() => setNameRuleOn(false))
   }, [user, diaryId])
 
   async function handleSave(values: DiaryFormValues) {
@@ -112,7 +124,7 @@ export default function DiarySettingsPage() {
         </div>
 
         <div className="card">
-          <DiaryForm mode="edit" initialValues={initialValues} saving={saving} onSave={handleSave} />
+          <DiaryForm mode="edit" initialValues={initialValues} saving={saving} showNameRule={nameRuleOn} onSave={handleSave} />
         </div>
       </div>
     </>

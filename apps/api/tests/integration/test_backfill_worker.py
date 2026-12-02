@@ -1,7 +1,7 @@
 """Integration tests for backfill worker: chunking, lock, cancellation, counts."""
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -473,22 +473,22 @@ async def test_one_event_that_cannot_be_saved_does_not_fail_the_backfill(client,
     assert run.status == "completed"
     assert run.events_ingested == 2
     assert run.entries_created == 1
-    assert run.error == "1 event couldn't be saved. Run the backfill again to retry it."
+    assert run.error == "1 event couldn't be saved or checked. Run the backfill again to retry it."
     # Logged with the event id and error type, never the event's text or the error message.
     log.warning.assert_called_once_with(
         "backfill_event_ingest_failed", event_id="dentist", error_class="RuntimeError"
     )
 
 
-def test_backfill_ingest_failure_message():
-    from app.workers.backfill import ingest_failures_message
+def test_backfill_failed_events_message():
+    from app.workers.backfill import failed_events_message
 
-    assert ingest_failures_message(0) is None
-    assert ingest_failures_message(1) == (
-        "1 event couldn't be saved. Run the backfill again to retry it."
+    assert failed_events_message(0) is None
+    assert failed_events_message(1) == (
+        "1 event couldn't be saved or checked. Run the backfill again to retry it."
     )
-    assert ingest_failures_message(3) == (
-        "3 events couldn't be saved. Run the backfill again to retry them."
+    assert failed_events_message(3) == (
+        "3 events couldn't be saved or checked. Run the backfill again to retry them."
     )
 
 
@@ -565,3 +565,332 @@ async def test_downgraded_owner_backfill_run_fails(client, db_session):
     assert run.status == "failed"
     assert run.completed_at is not None
     assert run.error == BACKFILL_LIMIT_NOTE
+
+
+# ---------------------------------------------------------------------------
+# The name rule: a backfill reaches past its 30 days, inside the dates it was given
+# ---------------------------------------------------------------------------
+
+NAME_RULE = {
+    "op": "OR",
+    "children": [
+        {"field": "title", "op": "contains_word", "value": "Emma"},
+        {"field": "description", "op": "contains_word", "value": "Emma"},
+    ],
+}
+PER_INSTANCE = {"recurring": "per_instance", "multi_day": "per_day"}
+
+
+def _days_ago(days: int) -> datetime:
+    """Midnight UTC that many days ago."""
+    today = datetime.now(tz=UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return today - timedelta(days=days)
+
+
+async def _diary_with_name_rule(db_session):
+    diary = await _diary_with_series_rule(db_session)
+    db_session.add(
+        AutoCreationRule(
+            diary_id=diary.id, name="Emma", enabled=True, condition=NAME_RULE,
+            options=PER_INSTANCE, source="auto_name",
+        )
+    )
+    await db_session.commit()
+    return diary
+
+
+async def _stored_event(
+    db_session, diary, starts_at, summary, *, checked, lasts=timedelta(hours=1)
+):
+    from tests.fixtures.factories import make_event
+
+    ends_at = starts_at + lasts
+    return await make_event(
+        db_session,
+        diary_id=diary.id,
+        payload={
+            "summary": summary,
+            "start": {"dateTime": starts_at.isoformat()},
+            "end": {"dateTime": ends_at.isoformat()},
+        },
+        occurred_at=starts_at,
+        ends_at=ends_at,
+        rules_evaluated_at=datetime.now(tz=UTC) if checked else None,
+    )
+
+
+async def _backfill(db_session, diary, from_days_ago: int, to_days_ago: int, fetched=()):
+    from app.workers.tasks import _backfill_diary
+
+    run = await _pending_run(
+        db_session, diary.id, _days_ago(from_days_ago).date(), _days_ago(to_days_ago).date()
+    )
+    with (
+        patch("app.workers.token_refresh.ensure_fresh_access_token", AsyncMock(return_value="tok")),
+        patch(
+            "app.workers.backfill._fetch_events_range",
+            AsyncMock(side_effect=[list(fetched), *[[]] * 20]),
+        ),
+        patch("app.workers.tasks.generate_entry_draft"),
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        await _backfill_diary(str(run.id))
+    run = await _reload(db_session, run.id)
+    assert run.status == "completed"
+    return run
+
+
+async def _entry_days(db_session, diary) -> list[date]:
+    rows = await db_session.execute(
+        select(Entry.entry_date).where(Entry.diary_id == diary.id).order_by(Entry.entry_date)
+    )
+    return list(rows.scalars())
+
+
+async def test_backfill_over_checked_days_makes_name_entries_only(client, db_session):
+    diary = await _diary_with_name_rule(db_session)
+    await _stored_event(db_session, diary, _days_ago(59), "Emma swims", checked=True)
+    await _stored_event(db_session, diary, _days_ago(45), "Emma's recital", checked=True)
+    # The hand-written rule was added after the scan that checked this.
+    await _stored_event(db_session, diary, _days_ago(50), "Soccer practice", checked=True)
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 2
+    assert await _entry_days(db_session, diary) == [_days_ago(59).date(), _days_ago(45).date()]
+    assert (await _backfill(db_session, diary, 60, 40)).entries_created == 0
+
+
+async def test_backfill_of_new_events_lifts_the_limit(client, db_session):
+    """Both rules get their turn on an event the backfill itself fetched."""
+    from app.models import EntryRuleMatch
+
+    diary = await _diary_with_name_rule(db_session)
+    start = _days_ago(58) + timedelta(hours=16)
+    fetched = {
+        "id": "new",
+        "summary": "Soccer with Emma",
+        "start": {"dateTime": start.isoformat()},
+        "end": {"dateTime": (start + timedelta(hours=1)).isoformat()},
+    }
+
+    run = await _backfill(db_session, diary, 60, 40, fetched=[fetched])
+
+    assert (run.events_ingested, run.entries_created) == (1, 1)
+    matches = (await db_session.execute(select(EntryRuleMatch.rule_id))).scalars().all()
+    assert len(matches) == 2
+
+
+async def test_waiting_event_in_a_later_chunk_still_gets_its_name_entry(client, db_session):
+    """The first chunk's sweep checks it with the limit on; its own chunk lifts it."""
+    diary = await _diary_with_name_rule(db_session)
+    await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=False)
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+
+
+async def _with_entry(db_session) -> set:
+    from app.models import Event
+
+    rows = await db_session.execute(select(Event.id).where(Event.entry_id.is_not(None)))
+    return set(rows.scalars())
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_events_outside_the_dates_keep_the_limit(client, db_session, checked):
+    """It ended before the first day, or starts after the last one."""
+    diary = await _diary_with_name_rule(db_session)
+    first_day, day_after = _days_ago(60), _days_ago(39)
+    hour, minute = timedelta(hours=1), timedelta(minutes=1)
+
+    async def stored(starts_at):
+        return await _stored_event(db_session, diary, starts_at, "Emma swims", checked=checked)
+
+    await stored(first_day - hour - minute)  # ended a minute before
+    await stored(day_after)
+    first = await stored(first_day)
+    last = await stored(day_after - minute)  # goes on past the last day
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 2
+    assert await _with_entry(db_session) == {first.id, last.id}
+
+
+async def test_waiting_events_outside_the_dates_are_checked(client, db_session):
+    from app.models import Event
+
+    diary = await _diary_with_name_rule(db_session)
+    await _stored_event(db_session, diary, _days_ago(70), "Emma swims", checked=False)
+    await _stored_event(db_session, diary, _days_ago(35), "Emma swims", checked=False)
+
+    assert (await _backfill(db_session, diary, 60, 40)).entries_created == 0
+
+    rows = await db_session.execute(select(Event.id).where(Event.rules_evaluated_at.is_(None)))
+    assert rows.all() == []
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_event_that_started_before_the_dates_and_ended_inside(client, db_session, checked):
+    diary = await _diary_with_name_rule(db_session)
+    event = await _stored_event(
+        db_session, diary, _days_ago(62), "Camp with Emma", checked=checked, lasts=timedelta(days=3)
+    )
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {event.id}
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_event_over_two_chunks_makes_one_entry_counted_once(client, db_session, checked):
+    diary = await _diary_with_name_rule(db_session)
+    # The first chunk is days 60 to 54 ago, the second starts 53 days ago.
+    event = await _stored_event(
+        db_session, diary, _days_ago(55), "Camp with Emma", checked=checked, lasts=timedelta(days=4)
+    )
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {event.id}
+    assert await _entry_days(db_session, diary) == [_days_ago(55).date()]
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_all_day_event_on_the_day_before_the_dates_is_left_out(client, db_session, checked):
+    """It ends at the range's first midnight: it touches the dates, but didn't happen in them."""
+    diary = await _diary_with_name_rule(db_session)
+    event = await _stored_event(
+        db_session, diary, _days_ago(61), "Emma's camp", checked=checked, lasts=timedelta(days=1)
+    )
+    event.payload = {
+        "summary": "Emma's camp",
+        "start": {"date": _days_ago(61).date().isoformat()},
+        "end": {"date": _days_ago(60).date().isoformat()},
+    }
+    await db_session.commit()
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 0
+    assert await _with_entry(db_session) == set()
+
+
+@pytest.mark.parametrize("checked", [False, True])
+@pytest.mark.parametrize("has_end", [False, True])  # with an end, it has no length
+@pytest.mark.parametrize(("days_ago", "inside"), [(60, True), (39, False)])
+async def test_event_starting_exactly_at_an_edge_of_the_dates(
+    client, db_session, checked, has_end, days_ago, inside
+):
+    diary = await _diary_with_name_rule(db_session)
+    event = await _stored_event(
+        db_session, diary, _days_ago(days_ago), "Emma swims", checked=checked, lasts=timedelta(0)
+    )
+    if not has_end:
+        event.ends_at = None
+        await db_session.commit()
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == (1 if inside else 0)
+    assert await _with_entry(db_session) == ({event.id} if inside else set())
+
+
+def _failing(*events, times=None):
+    """The rules can't be run on these events: ever, or the first *times* times."""
+    from app.workers.rules import evaluate_event_against_rules as real
+
+    left = {str(event.id): times for event in events}
+
+    async def evaluate(event_id, *args, **kwargs):
+        if left.get(event_id, 0) != 0:
+            if times is not None:
+                left[event_id] -= 1
+            raise RuntimeError("Emma camps")
+        await real(event_id, *args, **kwargs)
+
+    return patch("app.workers.rules.evaluate_event_against_rules", evaluate)
+
+
+async def test_backfill_reports_an_event_the_name_rule_failed_on(client, db_session):
+    diary = await _diary_with_name_rule(db_session)
+    # It overlaps two chunks, so it fails twice. It is one event.
+    bad = await _stored_event(
+        db_session, diary, _days_ago(55), "Emma camps", checked=True, lasts=timedelta(days=4)
+    )
+    good = await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=True)
+
+    with _failing(bad):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {good.id}
+    assert run.error == "1 event couldn't be saved or checked. Run the backfill again to retry it."
+
+    run = await _backfill(db_session, diary, 60, 40)
+    assert (run.entries_created, run.error) == (1, None)
+
+
+ONE_FAILED = "1 event couldn't be saved or checked. Run the backfill again to retry it."
+
+
+async def test_backfill_reports_an_event_its_sweep_failed_on(client, db_session):
+    """Each of the three weeks' sweeps fails on it. It is one event."""
+    diary = await _diary_with_name_rule(db_session)
+    bad = await _stored_event(
+        db_session, diary, _days_ago(55), "Emma camps", checked=False, lasts=timedelta(days=4)
+    )
+    good = await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=False)
+
+    with _failing(bad):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {good.id}
+    assert run.error == ONE_FAILED
+
+    run = await _backfill(db_session, diary, 60, 40)
+    assert (run.entries_created, run.error) == (1, None)
+
+
+async def test_backfill_counts_sweep_and_look_back_failures_together(client, db_session):
+    diary = await _diary_with_name_rule(db_session)
+    waiting = await _stored_event(db_session, diary, _days_ago(55), "Emma camps", checked=False)
+    checked = await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=True)
+
+    with _failing(waiting, checked):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 0
+    assert run.error == (
+        "2 events couldn't be saved or checked. Run the backfill again to retry them."
+    )
+
+
+async def test_backfill_does_not_report_a_sweep_failure_outside_its_dates(client, db_session):
+    """The next scan tries those again, as it would without the backfill."""
+    diary = await _diary_with_name_rule(db_session)
+    before = await _stored_event(db_session, diary, _days_ago(70), "Emma camps", checked=False)
+    after = await _stored_event(db_session, diary, _days_ago(39), "Emma camps", checked=False)
+
+    with _failing(before, after):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert (run.entries_created, run.error) == (0, None)
+
+
+async def test_event_that_fails_one_week_and_is_made_the_next_is_still_reported(client, db_session):
+    """It is in the backfill's dates, but not in the week whose sweep failed on it."""
+    diary = await _diary_with_name_rule(db_session)
+    event = await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=False)
+
+    with _failing(event, times=1):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {event.id}
+    assert run.error == ONE_FAILED

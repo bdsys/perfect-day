@@ -227,6 +227,8 @@ class Diary(TimestampMixin, SoftDeleteMixin, Base):
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL", name="fk_diaries_handover_to_user_id_users"),
     )
+    # set once the name rule has been made (or the diary already had rules); never made again
+    name_rule_made_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped[User] = relationship(back_populates="diaries", foreign_keys=[owner_user_id])
     entries: Mapped[list[Entry]] = relationship(
@@ -1187,6 +1189,14 @@ class AutoCreationRule(TimestampMixin, Base):
     # options keys: recurring ('per_instance'|'per_series'), multi_day ('per_day'|'spanning')
     options: Mapped[dict] = mapped_column(JSONB, nullable=False)
     last_applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # where the rule came from: 'user', 'auto_name', 'auto_learned' or 'ai'
+    source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="user")
+    # when the owner last changed the condition; null until then
+    conditions_edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def conditions_edited(self) -> bool:
+        return self.conditions_edited_at is not None
 
     diary: Mapped[Diary] = relationship(back_populates="auto_creation_rules")
     rule_matches: Mapped[list[EntryRuleMatch]] = relationship(
@@ -1196,7 +1206,19 @@ class AutoCreationRule(TimestampMixin, Base):
         back_populates="rule", cascade="all, delete-orphan"
     )
 
-    __table_args__ = (Index("ix_auto_creation_rules_diary_enabled", "diary_id", "enabled"),)
+    __table_args__ = (
+        Index("ix_auto_creation_rules_diary_enabled", "diary_id", "enabled"),
+        CheckConstraint(
+            "source IN ('user','auto_name','auto_learned','ai')",
+            name="ck_auto_creation_rules_source",
+        ),
+        Index(
+            "uq_auto_creation_rules_name_rule",
+            "diary_id",
+            unique=True,
+            postgresql_where=text("source = 'auto_name'"),
+        ),
+    )
 
 
 class EntryRuleMatch(Base):

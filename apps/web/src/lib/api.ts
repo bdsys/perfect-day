@@ -535,9 +535,8 @@ export interface ScanRun {
 
 export interface RuleConditionLeaf {
   field: 'title' | 'description' | 'location' | 'attendee_email'
-  op: 'contains' | 'equals' | 'not_contains'
+  op: 'contains' | 'contains_word' | 'equals' | 'not_contains'
   value: string
-  case_sensitive?: boolean
 }
 
 export interface RuleConditionGroup {
@@ -559,6 +558,9 @@ export interface Rule {
   condition: RuleCondition
   options: RuleOptions
   enabled: boolean
+  /** Who made the rule; only the server sets the auto and AI kinds. */
+  source: 'user' | 'auto_name' | 'auto_learned' | 'ai'
+  conditions_edited: boolean
   last_applied_at: string | null
   created_at: string
   updated_at: string

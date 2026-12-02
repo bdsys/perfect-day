@@ -57,7 +57,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | GET | `/v1/diaries/{id}` | Details + permissions + scan config. The diary's home `lat`/`lon` are returned to the owner only; co-parents and viewers get null, on every diary endpoint (TR-20). |
 | PATCH | `/v1/diaries/{id}` | Owner only. Patchable fields: `name`, `slug`, `subject_name`, `subject_relation`, `voice_override`, `tone_hint`, `timezone`, `scan_interval_minutes`, `scan_enabled`, `cover_photo_id` (must be a photo owned by the diary owner), `notifications_muted`. |
 | DELETE | `/v1/diaries/{id}` | Soft delete + 30-day hard-delete schedule. Owner only. |
-| POST | `/v1/diaries/{id}/restore` | Restore within grace window. |
+| POST | `/v1/diaries/{id}/restore` | Restore within grace window. Makes or updates the name rule (see § Rules, "Name rule"). |
 
 ## Diary sharing
 
@@ -149,6 +149,32 @@ Everyone but the uploader gets the location stripped. The bytes are decrypted wi
 
 A photo stays readable by its uploader after the diary or entry it was attached to is deleted, because photos belong to the uploader's library (rule (a) does not look at diaries or entries). Everyone else loses access through that diary or entry, since rules (b) and (c) require a live entry in a live diary. A photo can be attached to entries in more than one diary, so someone may still reach it through another live diary. When a deleted diary is hard-deleted (`process_hard_deletes`, `workers/hard_delete.py`), photos linked to no other diary are deleted too, both the `photos` row and the MinIO objects (original, thumbnail and display copy).
 
+## Rules
+
+Every rule endpoint is owner-only (403 for anyone else, `design/code-review-2026-11.md` decision 5) and everything except the two reads is refused on a read-only diary.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/diaries/{id}/rules` | The diary's rules, oldest first. |
+| POST | `/v1/diaries/{id}/rules` | Create a rule. `{name, condition, options, enabled}`. The rule's `source` is `user`; a client cannot set it. |
+| GET | `/v1/rules/{id}` | One rule. |
+| PATCH | `/v1/rules/{id}` | Change `name`, `condition`, `options` or `enabled`. |
+| DELETE | `/v1/rules/{id}` | Delete the rule. |
+| POST | `/v1/diaries/{id}/rules/preview` | Count the events of the last 90 days a condition would match. |
+| POST | `/v1/rules/{id}/apply` | Queue "apply to past N days" (`{days}`, 1 to 365; the plan sets how far back). |
+
+A rule carries two more fields:
+- `source`: `user`, `auto_name`, `auto_learned` or `ai`. The rules page labels `auto_name` and `auto_learned` "Auto-created" and `ai` "AI-suggested". The label stays after an edit.
+- `conditions_edited`: true once the owner has saved a changed condition. The settings page shows what the name rule looks for only while the diary has an enabled `auto_name` rule with this false.
+
+A leaf's `op` is `contains`, `contains_word`, `equals` or `not_contains`. `contains_word` matches the value as whole words, so "Ann" matches "Ann's" and not "Planning". Capitals never matter, and `case_sensitive` is dropped when a rule is saved.
+
+**Tidying.** A saved condition has each leaf value trimmed, runs of whitespace made one space, and Unicode normalised (NFC). The same tidying is applied to the event's text when matching. A leaf whose value is empty after tidying is refused with 422 (`leaf value must not be empty`).
+
+**PATCH and `conditions_edited`.** The edit page sends `condition` every time, so the server compares it, after tidying, with the stored one. Only a different condition sets `conditions_edited`. Saving a new name, options or `enabled` alone does not.
+
+**Name rule.** Creating a diary, a PATCH that sends its `subject_name` or `subject_relation` (changed or not), and restoring it make or update the diary's name rule (`services/name_rule.py`). When all is well they change nothing. See [06-scan-worker.md](06-scan-worker.md) § The name rule.
+
 ## Scan worker
 
 | Method | Path | Purpose |
@@ -156,7 +182,7 @@ A photo stays readable by its uploader after the diary or entry it was attached 
 | GET | `/v1/diaries/{id}/scan` | Scan config + last status. |
 | POST | `/v1/diaries/{id}/scan/run` | On-demand scan now. Owner only: scans read the owner's Google Calendar (decision 2026-11-12, `design/code-review-2026-11.md`). |
 | GET | `/v1/diaries/{id}/scan/runs` | Scan history. Each run has `triggered_by` (`manual` when started from the API, `beat` when scheduled) and `entries_created`. |
-| POST | `/v1/diaries/{id}/scan/backfill` | Queue backfill. `{from_date, to_date, sources}`. Owner only. `entries_created` counts only entries created during the run. If another scan holds the diary's lock, the backfill waits and retries (60 s, 5 times), then fails with "Another scan was still running. Try the backfill again in a few minutes." An event that cannot be saved is skipped, and the run's note says how many ("N events couldn't be saved. Run the backfill again to retry them."). |
+| POST | `/v1/diaries/{id}/scan/backfill` | Queue backfill. `{from_date, to_date, sources}`. Owner only. `entries_created` counts only entries created during the run. If another scan holds the diary's lock, the backfill waits and retries (60 s, 5 times), then fails with "Another scan was still running. Try the backfill again in a few minutes." An event that cannot be saved, or an event in the dates that the rules cannot be run on, is skipped, and the run's note says how many ("N events couldn't be saved or checked. Run the backfill again to retry them."). |
 | GET | `/v1/diaries/{id}/scan/backfill/{runId}` | Backfill job status. |
 | DELETE | `/v1/diaries/{id}/scan/backfill/{runId}` | Cancel backfill. |
 

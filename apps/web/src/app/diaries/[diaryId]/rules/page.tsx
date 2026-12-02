@@ -8,12 +8,21 @@ import { api, ApiError, type Rule } from '@/lib/api'
 import { limitMessage } from '@/lib/plan'
 import { useAuth } from '@/lib/auth-context'
 
+// The rule's origin, as a badge beside its name; nothing for the owner's own.
+const SOURCE_LABELS: Partial<Record<Rule['source'], string>> = {
+  auto_name: 'Auto-created',
+  auto_learned: 'Auto-created',
+  ai: 'AI-suggested',
+}
+
 export default function RulesListPage() {
   const { diaryId } = useParams<{ diaryId: string }>()
   const { user, loading: authLoading } = useAuth()
   const router = useRouter()
 
   const [rules, setRules] = useState<Rule[]>([])
+  // Null until known, and when loading the diary fails.
+  const [diaryHasName, setDiaryHasName] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notOwner, setNotOwner] = useState(false)
@@ -29,6 +38,9 @@ export default function RulesListPage() {
 
   useEffect(() => {
     if (!user || !diaryId) return
+    api.diaries.get(diaryId)
+      .then((d) => setDiaryHasName(!!d.subject_name?.trim()))
+      .catch(() => setDiaryHasName(null))
     api.rules.list(diaryId)
       .then(setRules)
       .catch((e: unknown) => {
@@ -114,15 +126,32 @@ export default function RulesListPage() {
         {rules.length === 0 ? (
           <div className="empty-state">
             <p>No rules yet. <Link href={`/diaries/${diaryId}/rules/new`}>Create your first rule</Link> to automatically capture events that match your criteria.</p>
+            {diaryHasName === false && (
+              <p>Add a name in <Link href={`/diaries/${diaryId}/settings`}>settings</Link>, and events that mention it become drafts by themselves.</p>
+            )}
           </div>
         ) : (
           <div>
             {rules.map(rule => (
               <div key={rule.id} className="card" style={{ marginBottom: '1rem' }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem' }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <span style={{ fontWeight: 600, fontSize: '1rem' }}>{rule.name}</span>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1 1 14rem', minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem 0.75rem', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 600, fontSize: '1rem', overflowWrap: 'anywhere' }}>{rule.name}</span>
+                      {SOURCE_LABELS[rule.source] && (
+                        <span style={{
+                          fontSize: '0.75rem',
+                          padding: '0.2rem 0.5rem',
+                          borderRadius: 4,
+                          background: 'var(--bg)',
+                          border: '1px solid var(--border)',
+                          color: 'var(--text-muted)',
+                          fontWeight: 500,
+                          whiteSpace: 'nowrap',
+                        }}>
+                          {SOURCE_LABELS[rule.source]}
+                        </span>
+                      )}
                       <span style={{
                         fontSize: '0.75rem',
                         padding: '0.2rem 0.5rem',
@@ -130,6 +159,7 @@ export default function RulesListPage() {
                         background: rule.enabled ? '#dcfce7' : '#f3f4f6',
                         color: rule.enabled ? '#166534' : '#6b7280',
                         fontWeight: 500,
+                        whiteSpace: 'nowrap',
                       }}>
                         {rule.enabled ? 'Active' : 'Disabled'}
                       </span>
