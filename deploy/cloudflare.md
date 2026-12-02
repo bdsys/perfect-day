@@ -286,7 +286,7 @@ Do not rely on any rule count or limit written down here. Read what the free pla
 
 Invitation pages use the same `/p/{token}` and `/v1/public/{token}/...` paths and the same methods (`GET`, `POST`, `DELETE`). Two request shapes are new. Same per-IP limits as above: 60 reads a minute, and 20 RSVP writes an hour per route (create, change, delete each counted on its own).
 
-- [ ] **A POST with free text passes.** `POST /v1/public/<token>/rsvps` carries JSON: `{name, answer, adults, children, food_note, poll}`. With no poll it is about 1 KB. With poll answers a typical body is about 2 KB (3 short answers of up to 500 characters). The largest body the API will parse is about 94 KB (see the poll line below). The food note is free text, so check that no managed rule blocks a body like `{"food_note":"no nuts, peanut allergy"}`.
+- [ ] **A POST with free text passes.** `POST /v1/public/<token>/rsvps` carries JSON: `{name, answer, adults, children, food_note, poll}`. With no poll it is about 1 KB. With poll answers a typical body is about 2 KB (3 short answers of up to 500 characters). The largest body the API accepts is about 94 KB (see the poll line below). The food note is free text, so check that no managed rule blocks a body like `{"food_note":"no nuts, peanut allergy"}`.
   - Result: ______________________
 - [ ] **A custom request header passes.** `GET`, `POST` and `DELETE` on `/v1/public/<token>/rsvp` carry `X-Rsvp-Secret`. Confirm no rule strips or blocks it.
   - Result: ______________________
@@ -319,8 +319,8 @@ Guests send photos from an invitation or an "Ask for photos" link. Same paths, n
   - Result: ______________________
 - [ ] **`X-Photo-Secret` passes** on `GET`, `POST` and `DELETE` of `/v1/public/<token>/photos...`. Confirm no rule strips or blocks it, and that it does not appear in Cloudflare's logs you can see (Security Events, Logpush if on).
   - Result: ______________________
-- [ ] **RSVP bodies carry poll answers.** The RSVP `POST` body now has a `poll` list (up to 10 answers). No new paths or headers. A rule must allow a JSON body up to about 100 KB on `POST /v1/public/<token>/rsvps` (make an answer) and `POST /v1/public/<token>/rsvp` (change it) (largest the API parses: about 94 KB; typical about 2 KB). Not yet tested at the edge: after the deploy, send a full poll body from off the home network and expect 201, not a block.
-  - Result: ______________________
+- [ ] **RSVP bodies carry poll answers.** The RSVP `POST` body now has a `poll` list (up to 10 answers). No new paths or headers. A rule must allow a JSON body up to about 100 KB on `POST /v1/public/<token>/rsvps` (make an answer) and `POST /v1/public/<token>/rsvp` (change it) (largest the API accepts: about 94 KB; typical about 2 KB). After a deploy, send a full poll body to a dead link and expect 404 from the API, not a block; a saved answer gives 201. The home network is fine for this: the names resolve to Cloudflare there too.
+  - Result: 2026-12-02, after the polls deploy, from the home network (the calls went through Cloudflare): bodies of 6,467 and 84,967 bytes on a dead link reached the API on both routes (404 from the API, no block). Still to do: a saved poll answer (201), in Andrew's phone check. The 94 KB maximum was not sent.
 
 ### Known items to weigh
 

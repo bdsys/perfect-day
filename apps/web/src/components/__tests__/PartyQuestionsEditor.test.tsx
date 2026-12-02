@@ -97,6 +97,13 @@ describe('PartyQuestionsEditor', () => {
     expect(api.parties.get).toHaveBeenCalledWith('party-1')
   })
 
+  it('says "is deleted" for a single answer', () => {
+    confirmSpy.mockReturnValue(false)
+    render(<PartyQuestionsEditor party={party({ questions: [food], rsvps: answered().slice(0, 1) })} readOnly={false} onChanged={jest.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Which food?' }))
+    expect(confirmSpy).toHaveBeenCalledWith('Delete “Which food?”? Its 1 answer is deleted too.')
+  })
+
   it('does not delete when the parent says no', () => {
     confirmSpy.mockReturnValue(false)
     render(<PartyQuestionsEditor party={party({ questions: [food], rsvps: answered() })} readOnly={false} onChanged={jest.fn()} />)

@@ -74,7 +74,7 @@ export default function PartyQuestionsEditor({
 
   const remove = async (q: PartyQuestion) => {
     const n = answersToQuestion(q)
-    if (!confirm(n > 0 ? `Delete “${q.prompt}”? Its ${plural(n)} are deleted too.` : `Delete “${q.prompt}”?`)) return
+    if (!confirm(n > 0 ? `Delete “${q.prompt}”? Its ${plural(n)} ${n === 1 ? 'is' : 'are'} deleted too.` : `Delete “${q.prompt}”?`)) return
     await run(async () => {
       await api.parties.deleteQuestion(q.id)
       return api.parties.get(party.id)
