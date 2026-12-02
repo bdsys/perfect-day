@@ -1,4 +1,5 @@
 import { cache } from 'react'
+import type { PartyQuestion } from '@/lib/api'
 
 // Server-side only (used from the /p/[token] server component). It calls the API inside
 // Docker (API_INTERNAL_URL) and passes the visitor's address on, so the API's per-IP limit
@@ -37,6 +38,8 @@ export interface PublicPartyData {
   shared_by: string | null
   coming: number | null
   wish_list: PublicWishListData | null
+  /** Null while the party is cancelled. */
+  questions: PartyQuestion[] | null
 }
 
 export interface PublicPhotoRequestData {

@@ -19,8 +19,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.security import hash_token
-from app.models import Diary, GuestPhoto, GuestPhotoSender, Party, PartyRsvp, User, WishList
+from app.models import (
+    Diary,
+    GuestPhoto,
+    GuestPhotoSender,
+    Party,
+    PartyQuestion,
+    PartyRsvp,
+    User,
+    WishList,
+)
 from app.services.ai_drafts import _owner_timezone, usage_period
+from app.services.party_polls import (
+    PollAnswerIn,
+    PollAnswerOut,
+    QuestionOut,
+    check_poll,
+    poll_out,
+    questions_out,
+    save_poll,
+)
 from app.services.public_links import active_link, link_expired, link_token
 from app.services.sharing import person_name
 from app.services.tier import limits_for, tier_limit_error
@@ -70,6 +88,8 @@ class RsvpIn(BaseModel):
     food_note: str | None = None
     # Optional here; the public route requires it (no account behind a guest answer).
     name: str | None = None
+    # None keeps the stored answers; a list replaces them (answer "no" clears them).
+    poll: list[PollAnswerIn] | None = None
 
 
 class RsvpOut(BaseModel):
@@ -80,6 +100,7 @@ class RsvpOut(BaseModel):
     adults: int
     children: int
     food_note: str | None
+    poll: list[PollAnswerOut]
     updated_at: datetime
 
 
@@ -105,6 +126,7 @@ class PartyOut(BaseModel):
     coming: int
     wish_list: WishListRef | None
     my_rsvp: RsvpOut | None
+    questions: list[QuestionOut]
     # Managers only: every answer, and the link.
     rsvps: list[RsvpOut] | None = None
     link: LinkOut | None = None
@@ -195,7 +217,11 @@ async def ensure_party_allowed(db: AsyncSession, diary: Diary, now: datetime | N
         )
 
 
-_LOAD = (selectinload(Party.rsvps).selectinload(PartyRsvp.user),)
+_LOAD = (
+    selectinload(Party.rsvps).selectinload(PartyRsvp.user),
+    selectinload(Party.rsvps).selectinload(PartyRsvp.poll_answers),
+    selectinload(Party.questions).selectinload(PartyQuestion.choices),
+)
 
 
 async def load_party(db: AsyncSession, party_id: uuid.UUID, *, lock: bool = False) -> Party:
@@ -238,6 +264,7 @@ def rsvp_out(r: PartyRsvp) -> RsvpOut:
         adults=r.adults,
         children=r.children,
         food_note=r.food_note,
+        poll=poll_out(r),
         updated_at=r.updated_at,
     )
 
@@ -287,6 +314,7 @@ async def party_out(
         coming=coming_count(party),
         wish_list=wish_list,
         my_rsvp=rsvp_out(mine) if mine is not None else None,
+        questions=questions_out(party),
         rsvps=rsvps,
         link=link,
         guest_photo_count=guest_photo_count,
@@ -331,6 +359,7 @@ async def upsert_rsvp(
     locked = await load_party(db, party.id, lock=True)
     if not rsvp_open(locked, diary.timezone, now):
         raise HTTPException(status_code=409, detail="rsvp_closed")
+    poll_rows = check_poll(locked, body.poll) if body.poll is not None else None
     existing: PartyRsvp | None = None
     if user is not None:
         existing = next((r for r in locked.rsvps if r.user_id == user.id), None)
@@ -343,7 +372,7 @@ async def upsert_rsvp(
     if existing is None:
         if len(locked.rsvps) >= MAX_RSVPS:
             raise HTTPException(status_code=409, detail="party_full")
-        existing = PartyRsvp(party_id=locked.id)
+        existing = PartyRsvp(party=locked, poll_answers=[])
         if user is not None:
             existing.user_id = user.id
         else:
@@ -358,6 +387,10 @@ async def upsert_rsvp(
     existing.children = body.children
     existing.food_note = food
     await db.flush()
+    if body.answer == "no":
+        await save_poll(db, existing, [])
+    elif poll_rows is not None:
+        await save_poll(db, existing, poll_rows)
     return existing, new_secret
 
 

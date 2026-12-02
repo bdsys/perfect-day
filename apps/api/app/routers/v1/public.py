@@ -48,6 +48,13 @@ from app.services.parties import (
     rsvp_open,
     upsert_rsvp,
 )
+from app.services.party_polls import (
+    PollAnswerIn,
+    PollAnswerOut,
+    QuestionOut,
+    poll_out,
+    questions_out,
+)
 from app.services.photo_requests import request_live
 from app.services.photos import ALLOWED_MIME, detect_mime
 from app.services.public_links import LINK_INACTIVE, link_expired, resolve_link
@@ -104,6 +111,7 @@ class PublicPartyOut(BaseModel):
     shared_by: str | None
     coming: int | None
     wish_list: PublicWishListOut | None
+    questions: list[QuestionOut] | None
 
 
 class PublicWishListPage(BaseModel):
@@ -141,10 +149,17 @@ class PublicClaimOut(BaseModel):
     secret: str
 
 
+class PublicPollAnswerIn(PollAnswerIn):
+    # Body-size bounds only; check_poll enforces the real rules.
+    choice_ids: list[uuid.UUID] = Field(default=[], max_length=10)
+    text: str | None = Field(default=None, max_length=2000)
+
+
 class PublicRsvpIn(RsvpIn):
     # Body-size bounds only; check_rsvp enforces the real rules (name 1-60, food note 500).
     name: str | None = Field(default=None, max_length=200)
     food_note: str | None = Field(default=None, max_length=2000)
+    poll: list[PublicPollAnswerIn] | None = Field(default=None, max_length=10)  # type: ignore[assignment]
 
 
 class PublicRsvpCreated(BaseModel):
@@ -188,6 +203,7 @@ class PublicRsvpOut(BaseModel):
     adults: int
     children: int
     food_note: str | None
+    poll: list[PollAnswerOut]
 
 
 def _inactive() -> HTTPException:
@@ -345,6 +361,7 @@ async def read_public_page(
             shared_by=shared_by,
             coming=None if cancelled else coming_count(party),
             wish_list=wish_list,
+            questions=None if cancelled else questions_out(party),
         ),
     )
 
@@ -403,6 +420,7 @@ def _rsvp_out(r: PartyRsvp) -> PublicRsvpOut:
         adults=r.adults,
         children=r.children,
         food_note=r.food_note,
+        poll=poll_out(r),
     )
 
 

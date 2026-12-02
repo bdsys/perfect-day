@@ -5,7 +5,10 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import DisplayNameForm from '@/components/DisplayNameForm'
+import MyPollAnswers from '@/components/MyPollAnswers'
 import PartyFormFields, { EMPTY_PARTY_FORM, formToBody, partyFormReady, partyToForm } from '@/components/PartyFormFields'
+import PartyQuestionsEditor from '@/components/PartyQuestionsEditor'
+import PollResults from '@/components/PollResults'
 import PublicLinkBox from '@/components/PublicLinkBox'
 import RsvpForm from '@/components/RsvpForm'
 import { api, ApiError, type Diary, type Party, type RsvpIn, type WishListSummary } from '@/lib/api'
@@ -76,6 +79,8 @@ export default function InvitationPage() {
       return true
     } catch (e: unknown) {
       setError(limitMessage(e, diary?.plan) ?? partyErrorMessage(e))
+      // The parent changed the questions: fetch the new ones; the form keeps its other fields.
+      if (e instanceof ApiError && e.code === 'invalid_poll') await reload().catch(() => undefined)
       return false
     } finally {
       setBusy(false)
@@ -264,6 +269,8 @@ export default function InvitationPage() {
                   </button>
                 </form>
 
+                <PartyQuestionsEditor party={party} readOnly={readOnly} onChanged={take} />
+
                 {(party.guest_photo_count ?? 0) > 0 && (
                   <p>
                     <Link href={`/diaries/${diaryId}/guest-photos`}>
@@ -304,6 +311,8 @@ export default function InvitationPage() {
                     </>
                   )}
                 </section>
+
+                <PollResults questions={party.questions} rsvps={rsvps} />
               </>
             )}
 
@@ -322,7 +331,8 @@ export default function InvitationPage() {
                 {party.rsvp_open ? (
                   <RsvpForm
                     key={mine?.id ?? 'none'}
-                    initial={mine && { answer: mine.answer, adults: mine.adults, children: mine.children, food_note: mine.food_note }}
+                    initial={mine && { answer: mine.answer, adults: mine.adults, children: mine.children, food_note: mine.food_note, poll: mine.poll }}
+                    questions={party.questions}
                     askName={false}
                     seenBy={party.shared_by}
                     busy={busy}
@@ -332,6 +342,7 @@ export default function InvitationPage() {
                 ) : (
                   <>
                     <p>RSVPs are closed.</p>
+                    {mine && mine.answer !== 'no' && <MyPollAnswers questions={party.questions} poll={mine.poll} />}
                     {mine && (
                       <button type="button" className="btn btn-secondary" onClick={deleteMyRsvp} disabled={busy}>
                         Delete my answer

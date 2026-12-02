@@ -15,6 +15,7 @@ jest.mock('@/lib/api', () => {
         publish: jest.fn(), unpublish: jest.fn(), cancel: jest.fn(), uncancel: jest.fn(),
         linkOff: jest.fn(), newLink: jest.fn(),
         rsvp: jest.fn(), deleteMyRsvp: jest.fn(), removeRsvp: jest.fn(),
+        addQuestion: jest.fn(), updateQuestion: jest.fn(), deleteQuestion: jest.fn(),
       },
     },
   }
@@ -37,13 +38,13 @@ jest.mock('next/navigation', () => {
 
 const rsvp = (over: Partial<Rsvp> = {}): Rsvp => ({
   id: 'r1', name: 'Gran', signed_in: false, answer: 'yes', adults: 2, children: 1,
-  food_note: 'no nuts', updated_at: '2026-03-01T00:00:00Z', ...over,
+  food_note: 'no nuts', poll: [], updated_at: '2026-03-01T00:00:00Z', ...over,
 })
 const party = (over: Partial<Party> = {}): Party => ({
   id: 'party-1', diary_id: 'diary-1', title: 'Pool party', party_date: '2026-03-14',
   start_time: '14:00:00', end_time: '16:00:00', place: 'The pool', note: 'Bring towels',
   rsvp_by: '2026-03-10', no_gifts: false, status: 'published', cancelled: false, rsvp_open: true,
-  coming: 3, wish_list: null, my_rsvp: null, rsvps: [rsvp()], link: { token: 't', path: '/p/t' },
+  coming: 3, wish_list: null, my_rsvp: null, questions: [], rsvps: [rsvp()], link: { token: 't', path: '/p/t' },
   shared_by: 'Andrew', ...over,
 })
 const diary = (over: object = {}) => ({
@@ -93,9 +94,29 @@ describe('PartyPage', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Yes' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
     await waitFor(() =>
-      expect(api.parties.rsvp).toHaveBeenCalledWith('party-1', { answer: 'yes', adults: 1, children: 0, food_note: '' }),
+      expect(api.parties.rsvp).toHaveBeenCalledWith('party-1', { answer: 'yes', adults: 1, children: 0, food_note: '', poll: [] }),
     )
     expect((api.parties.rsvp as jest.Mock).mock.calls[0][1]).not.toHaveProperty('name')
+  })
+
+  it('invalid_poll: shows the message, reloads the questions once and keeps the typed answer', async () => {
+    const oldQ = [{ id: 'q1', prompt: 'Pizza or pasta?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c2', label: 'Pasta' }] }]
+    const newQ = [{ id: 'q1', prompt: 'Pizza or pasta?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c9', label: 'Salad' }] }]
+    setup(party({ questions: oldQ }))
+    ;(api.parties.get as jest.Mock).mockResolvedValueOnce(party({ questions: oldQ })).mockResolvedValue(party({ questions: newQ }))
+    ;(api.parties.rsvp as jest.Mock).mockRejectedValue(new ApiError(422, 'invalid_poll', 'invalid_poll'))
+    render(<PartyPage />)
+    await screen.findByRole('table')
+    fireEvent.click(screen.getByRole('radio', { name: 'Yes' }))
+    fireEvent.change(screen.getByLabelText('Children'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Pasta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The questions just changed. Please check your answers and save again.')
+    expect(await screen.findByRole('radio', { name: 'Salad' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Pasta' })).not.toBeInTheDocument()
+    expect(api.parties.get).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('radio', { name: 'Yes' })).toBeChecked()
+    expect(screen.getByLabelText('Children')).toHaveValue(2)
   })
 
   it('a manager gets no answer form on a draft, a cancelled or a closed party', async () => {
@@ -150,6 +171,25 @@ describe('PartyPage', () => {
     expect(screen.getByText(/Only Andrew and the people helping/)).toBeInTheDocument()
   })
 
+  it('a viewer sees neither editor nor results', async () => {
+    const questions = [{ id: 'q1', prompt: 'Which food?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c2', label: 'Cake' }] }]
+    setup(asViewer({ questions }), viewerDiary())
+    render(<PartyPage />)
+    expect(await screen.findByRole('heading', { name: 'Pool party' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Questions for guests' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Questions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add a question' })).not.toBeInTheDocument()
+  })
+
+  it('a manager sees the question editor and the results', async () => {
+    const questions = [{ id: 'q1', prompt: 'Which food?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c2', label: 'Cake' }] }]
+    setup(party({ questions, rsvps: [rsvp({ poll: [{ question_id: 'q1', choice_ids: ['c1'], text: null }] })] }))
+    render(<PartyPage />)
+    expect(await screen.findByRole('heading', { name: 'Questions for guests' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Questions' })).toBeInTheDocument()
+    expect(screen.getByText('Pizza · 1: Gran')).toBeInTheDocument()
+  })
+
   it('viewer saves an answer without a name and sees it as theirs', async () => {
     setup(asViewer(), viewerDiary())
     ;(api.parties.rsvp as jest.Mock).mockResolvedValue(
@@ -159,7 +199,7 @@ describe('PartyPage', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Yes' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
     await waitFor(() =>
-      expect(api.parties.rsvp).toHaveBeenCalledWith('party-1', { answer: 'yes', adults: 1, children: 0, food_note: '' }),
+      expect(api.parties.rsvp).toHaveBeenCalledWith('party-1', { answer: 'yes', adults: 1, children: 0, food_note: '', poll: [] }),
     )
     expect(await screen.findByRole('button', { name: 'Delete my answer' })).toBeInTheDocument()
   })
@@ -200,6 +240,19 @@ describe('PartyPage', () => {
     expect(await screen.findByText('RSVPs are closed.')).toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: 'Yes' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Delete my answer' })).toBeInTheDocument()
+  })
+
+  it("closed RSVPs show the member's own poll answers, but not for a No", async () => {
+    const questions = [{ id: 'q1', prompt: 'Pizza or pasta?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c2', label: 'Pasta' }] }]
+    const poll = [{ question_id: 'q1', choice_ids: ['c2'], text: null }]
+    setup(asViewer({ rsvp_open: false, questions, my_rsvp: rsvp({ id: 'mine', poll }) }), viewerDiary())
+    const { unmount } = render(<PartyPage />)
+    expect(await screen.findByText('Pizza or pasta?: Pasta')).toBeInTheDocument()
+    unmount()
+    setup(asViewer({ rsvp_open: false, questions, my_rsvp: rsvp({ id: 'mine', answer: 'no', poll }) }), viewerDiary())
+    render(<PartyPage />)
+    expect(await screen.findByText('RSVPs are closed.')).toBeInTheDocument()
+    expect(screen.queryByText(/Pizza or pasta\?/)).not.toBeInTheDocument()
   })
 
   it('manager cancels with a confirm and can undo', async () => {

@@ -25,11 +25,17 @@ const party: PublicPartyData = {
   shared_by: 'Sam',
   coming: 12,
   wish_list: wishList,
+  questions: [],
 }
 
 function jsonRes(status: number, body: unknown) {
   return { status, ok: status < 400, json: async () => body }
 }
+
+const QUESTIONS = [
+  { id: 'q1', prompt: 'Pizza or pasta?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c2', label: 'Pasta' }] },
+]
+const withQuestions: PublicPartyData = { ...party, questions: QUESTIONS }
 
 const mine = { name: 'Dana', answer: 'yes', adults: 2, children: 1, food_note: 'nuts' }
 
@@ -255,4 +261,87 @@ describe('PublicInvitation', () => {
     expect(line.textContent).not.toMatch(/\(0 adults|\(/)
   })
 
+  it('sends poll answers with a new RSVP', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue(jsonRes(201, { rsvp_id: 'r1', secret: 'S3CRET' }))
+    render(<PublicInvitation token="tok" initial={withQuestions} />)
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Dana' } })
+    fireEvent.click(screen.getByLabelText('Yes'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Pasta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    await screen.findByText('Keep this link to change or delete your answer:')
+    const [, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(JSON.parse(init.body).poll).toEqual([{ question_id: 'q1', choice_ids: ['c2'], text: null }])
+  })
+
+  it('loads own poll through the private link', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(
+      jsonRes(200, { ...mine, poll: [{ question_id: 'q1', choice_ids: ['c1'], text: null }] }),
+    )
+    render(<PublicInvitation token="tok" initial={withQuestions} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+    expect(screen.getByRole('radio', { name: 'Pizza' })).toBeChecked()
+  })
+
+  it('shows own poll answers after saving', async () => {
+    ;(global.fetch as jest.Mock).mockImplementation(async (_url: string, init: RequestInit = {}) =>
+      init.method === 'POST'
+        ? jsonRes(201, { rsvp_id: 'r1', secret: 'S3CRET' })
+        : jsonRes(200, { kind: 'party', party: withQuestions }),
+    )
+    render(<PublicInvitation token="tok" initial={withQuestions} />)
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Dana' } })
+    fireEvent.click(screen.getByLabelText('Yes'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Pasta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    expect(await screen.findByText('Pizza or pasta?: Pasta')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+  })
+
+  it.each([true, false])('shows own poll answers after reopening via the private link (open: %s)', async (rsvp_open) => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(
+      jsonRes(200, { ...mine, poll: [{ question_id: 'q1', choice_ids: ['c1'], text: null }] }),
+    )
+    render(<PublicInvitation token="tok" initial={{ ...withQuestions, rsvp_open }} />)
+    expect(await screen.findByText('Pizza or pasta?: Pizza')).toBeInTheDocument()
+  })
+
+  it('shows no poll answers for a No', async () => {
+    localStorage.setItem('pd-rsvps', JSON.stringify({ tok: 'S1' }))
+    ;(global.fetch as jest.Mock).mockResolvedValue(
+      jsonRes(200, { ...mine, answer: 'no', adults: 0, children: 0, poll: [{ question_id: 'q1', choice_ids: ['c1'], text: null }] }),
+    )
+    render(<PublicInvitation token="tok" initial={withQuestions} />)
+    expect(await screen.findByText('Dana: No')).toBeInTheDocument()
+    expect(screen.queryByText(/Pizza or pasta\?/)).not.toBeInTheDocument()
+  })
+
+  it('shows the questions-changed message and reloads', async () => {
+    const changed = [{ id: 'q1', prompt: 'Pizza or pasta?', kind: 'one', choices: [{ id: 'c9', label: 'Salad' }] }]
+    const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (init.method === 'POST') return jsonRes(422, { detail: 'invalid_poll' })
+      return jsonRes(200, { kind: 'party', party: { ...party, questions: changed } })
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+    render(<PublicInvitation token="tok" initial={withQuestions} />)
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Dana' } })
+    fireEvent.click(screen.getByLabelText('Yes'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Pasta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save my answer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The questions just changed. Please check your answers and save again.',
+    )
+    expect(await screen.findByRole('radio', { name: 'Salad' })).not.toBeChecked()
+    expect(screen.queryByRole('radio', { name: 'Pasta' })).not.toBeInTheDocument()
+    expect(fetchMock.mock.calls.filter(([u, init]) => /\/v1\/public\/tok$/.test(u) && !init?.method)).toHaveLength(1)
+    expect(screen.getByLabelText('Your name')).toHaveValue('Dana')
+    expect(screen.getByLabelText('Yes')).toBeChecked()
+  })
+
+  it('cancelled page shows no questions', () => {
+    render(<PublicInvitation token="tok" initial={{ ...party, cancelled: true, questions: null }} />)
+    expect(screen.queryByText('Pizza or pasta?')).not.toBeInTheDocument()
+    expect(screen.getByText('This party is cancelled')).toBeInTheDocument()
+  })
 })

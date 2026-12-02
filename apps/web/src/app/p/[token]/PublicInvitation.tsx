@@ -5,6 +5,7 @@ import { ApiError, parseApiError } from '@/lib/api'
 import type { RsvpIn } from '@/lib/api'
 import { formatClockTime, formatListDate } from '@/lib/date'
 import type { PublicPage, PublicPartyData } from '@/lib/publicApi'
+import MyPollAnswers from '@/components/MyPollAnswers'
 import RsvpForm from '@/components/RsvpForm'
 import GuestPhotoUpload from '@/components/GuestPhotoUpload'
 import PublicWishList from './PublicWishList'
@@ -19,6 +20,7 @@ const ERROR_COPY: Record<string, string> = {
   party_full: 'This party has all the answers it can take.',
   rsvp_closed: 'Answers are closed for this party.',
   rsvp_not_found: 'That answer was already removed.',
+  invalid_poll: 'The questions just changed. Please check your answers and save again.',
 }
 
 // The secret lives only in this browser's storage and the X-Rsvp-Secret header; never a URL the API sees.
@@ -126,7 +128,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
         const res = await fetch(`${base}/rsvp`, { headers: { 'X-Rsvp-Secret': s }, cache: 'no-store' })
         if (!res.ok) throw await parseApiError(res)
         const body = await res.json()
-        if (live) setMine({ ...body, food_note: body.food_note ?? '' })
+        if (live) setMine({ ...body, food_note: body.food_note ?? '', poll: body.poll ?? [] })
       } catch (e) {
         // The parent removed it (or the link is dead): forget it and show the empty form.
         if (live && isCode(e, 'rsvp_not_found')) forget()
@@ -177,7 +179,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
         setEditing(false)
         setJustMade(null)
       }
-      if (isCode(e, 'rsvp_closed') || isCode(e, 'party_full')) await reloadParty()
+      if (isCode(e, 'rsvp_closed') || isCode(e, 'party_full') || isCode(e, 'invalid_poll')) await reloadParty()
     } finally {
       setBusy(false)
     }
@@ -278,7 +280,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
             )}
             {editing && party.rsvp_open ? (
               <>
-                <RsvpForm initial={mine} askName={false} seenBy={party.shared_by} busy={busy} onSubmit={submit} onDelete={remove} />
+                <RsvpForm initial={mine} askName={false} seenBy={party.shared_by} questions={party.questions ?? []} busy={busy} onSubmit={submit} onDelete={remove} />
                 <button type="button" className="btn btn-secondary" onClick={() => setEditing(false)}>Cancel</button>
               </>
             ) : (
@@ -287,6 +289,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
                   {mine.name}: {mine.answer === 'yes' ? 'Yes' : mine.answer === 'no' ? 'No' : 'Maybe'}
                   {mine.answer !== 'no' && countsText(mine.adults, mine.children)}
                 </p>
+                {mine.answer !== 'no' && <MyPollAnswers questions={party.questions ?? []} poll={mine.poll ?? []} />}
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   {party.rsvp_open && (
                     <button type="button" className="btn btn-secondary" onClick={() => setEditing(true)} disabled={busy}>
@@ -304,7 +307,7 @@ export default function PublicInvitation({ token, initial }: { token: string; in
           <>
             <h2>Will you come?</h2>
             <p>{`Only ${sharedBy} and the people helping with this invitation see your answer.`}</p>
-            <RsvpForm initial={null} askName seenBy={party.shared_by} busy={busy} onSubmit={submit} />
+            <RsvpForm initial={null} askName seenBy={party.shared_by} questions={party.questions ?? []} busy={busy} onSubmit={submit} />
           </>
         ) : (
           <p>Answers are closed for this party.</p>
