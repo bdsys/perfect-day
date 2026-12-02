@@ -71,7 +71,26 @@ async def _entry_count(db, diary) -> int:
 
 
 async def _look_back(diary, days=30) -> set[uuid.UUID]:
-    return await tasks.run_name_rule(diary.id, _ago(days), datetime.now(tz=UTC))
+    run = await tasks.run_name_rule(diary.id, _ago(days), datetime.now(tz=UTC))
+    assert run.failed == set()
+    return run.entry_ids
+
+
+async def _days_in_draft_order(db, events, drafts) -> list[int]:
+    days = {str((await _stored(db, e)).entry_id): day for day, e in events.items()}
+    return [days[call.args[0]] for call in drafts.delay.call_args_list]
+
+
+def _failing(event):
+    """The rules can't be run on this one event."""
+    from app.workers.rules import evaluate_event_against_rules as real
+
+    async def evaluate(event_id, *args, **kwargs):
+        if event_id == str(event.id):
+            raise RuntimeError("Emma swims")
+        await real(event_id, *args, **kwargs)
+
+    return patch("app.workers.rules.evaluate_event_against_rules", evaluate)
 
 
 @pytest.fixture(autouse=True)
@@ -333,48 +352,81 @@ class TestLookBack:
         assert await _look_back(diary) == set()
         assert not await _has_entry(db_session, event)
 
-    async def test_one_failing_event_does_not_stop_the_others(
-        self, db_session, diary, name_rule, drafts
-    ):
-        from app.workers.rules import evaluate_event_against_rules as real
-
+    async def test_a_failing_event_is_made_on_the_next_run(self, db_session, diary, name_rule):
         bad = await _add_event(db_session, diary, 4, rules_evaluated_at=_ago(1))
         good = await _add_event(db_session, diary, 5, rules_evaluated_at=_ago(1))
-
-        async def evaluate(event_id, *args, **kwargs):
-            if event_id == str(bad.id):
-                raise RuntimeError("Emma swims")
-            await real(event_id, *args, **kwargs)
-
-        with (
-            patch("app.workers.rules.evaluate_event_against_rules", evaluate),
-            patch("app.workers.tasks.log") as log,
-        ):
-            made = await _look_back(diary)
-        assert made == {(await _stored(db_session, good)).entry_id}
+        start, end = _ago(30), datetime.now(tz=UTC)
+        with _failing(bad), patch("app.workers.tasks.log") as log:
+            first = await tasks.run_name_rule(diary.id, start, end)
+        assert first == ({(await _stored(db_session, good)).entry_id}, {bad.id})
+        log.warning.assert_called_once_with(
+            "name_rule_event_failed", event_id=str(bad.id), error_class="RuntimeError"
+        )
         assert "Emma" not in repr(log.mock_calls)
 
-    def test_the_task_runs_back_from_now(self):
-        run = AsyncMock(return_value=set())
-        diary_id = uuid.uuid4()
+        second = await tasks.run_name_rule(diary.id, start, end)
+        assert second == ({(await _stored(db_session, bad)).entry_id}, set())
+        assert await _entry_count(db_session, diary) == 2
+
+    async def test_every_event_failing_is_reported(self, db_session, diary, name_rule):
+        event = await _add_event(db_session, diary, 4, rules_evaluated_at=_ago(1))
+        with _failing(event):
+            assert await tasks.run_name_rule(diary.id, _ago(30), _ago(0)) == (set(), {event.id})
+
+    async def test_the_sweep_logs_its_own_failures(self, db_session, diary, name_rule):
+        event = await _add_event(db_session, diary, 4)
+        with _failing(event), patch("app.workers.tasks.log") as log:
+            assert await tasks.evaluate_due_events(diary.id) == set()
+        log.warning.assert_called_once_with(
+            "evaluate_due_event_failed", event_id=str(event.id), error_class="RuntimeError"
+        )
+
+
+class TestTask:
+    """Celery runs the retries here itself, at once and in this process."""
+
+    DIARY = str(uuid.uuid4())
+
+    def _run(self, outcomes):
+        run = AsyncMock(side_effect=outcomes)
         with patch("app.workers.tasks.run_name_rule", run):
-            tasks.run_name_rule_task.run(str(diary_id), 30)
+            result = tasks.run_name_rule_task.apply(args=(self.DIARY, 30), throw=False)
+        return run, result
+
+    def test_looks_back_from_now(self):
+        run, result = self._run([tasks.NameRuleRun(set(), set())])
+        assert result.successful()
         run.assert_awaited_once()
         called_for, start, end = run.await_args.args
-        assert called_for == diary_id
+        assert str(called_for) == self.DIARY
         assert end - start == timedelta(days=30)
         assert abs(datetime.now(tz=UTC) - end) < timedelta(minutes=1)
 
+    @pytest.mark.parametrize("made", [set(), {uuid.uuid4()}])  # every event failed, or some
+    def test_a_failed_event_is_tried_again_with_the_same_dates(self, made):
+        failed = tasks.NameRuleRun(made, {uuid.uuid4()})
+        run, result = self._run([failed, tasks.NameRuleRun(set(), set())])
+        assert result.successful()
+        first, second = [call.args for call in run.await_args_list]
+        assert first == second
+
+    def test_an_error_is_tried_again_with_the_same_dates(self):
+        run, result = self._run([ConnectionError("db"), tasks.NameRuleRun(set(), set())])
+        assert result.successful()
+        first, second = [call.args for call in run.await_args_list]
+        assert first == second
+
+    def test_gives_up_after_three_retries(self):
+        run, result = self._run([tasks.NameRuleRun(set(), {uuid.uuid4()})] * 9)
+        assert result.failed()
+        assert run.await_count == 4
+
 
 class TestNewestFirst:
-    async def _days_in_draft_order(self, db_session, events, drafts) -> list[int]:
-        days = {str((await _stored(db_session, e)).entry_id): day for day, e in events.items()}
-        return [days[call.args[0]] for call in drafts.delay.call_args_list]
-
     async def test_the_sweep(self, db_session, diary, name_rule, drafts):
         events = {day: await _add_event(db_session, diary, day) for day in (9, 2, 20, 5)}
         await tasks.evaluate_due_events(diary.id)
-        assert await self._days_in_draft_order(db_session, events, drafts) == [2, 5, 9, 20]
+        assert await _days_in_draft_order(db_session, events, drafts) == [2, 5, 9, 20]
 
     async def test_the_sweep_leaves_events_without_a_time_to_the_end(
         self, db_session, diary, name_rule, drafts
@@ -383,7 +435,7 @@ class TestNewestFirst:
         events[99].occurred_at = events[99].ends_at = None
         await db_session.commit()
         await tasks.evaluate_due_events(diary.id)
-        assert await self._days_in_draft_order(db_session, events, drafts) == [2, 9, 99]
+        assert await _days_in_draft_order(db_session, events, drafts) == [2, 9, 99]
 
     async def test_the_look_back(self, db_session, diary, name_rule, drafts):
         events = {
@@ -391,7 +443,66 @@ class TestNewestFirst:
             for day in (9, 2, 20, 5)
         }
         await _look_back(diary)
-        assert await self._days_in_draft_order(db_session, events, drafts) == [2, 5, 9, 20]
+        assert await _days_in_draft_order(db_session, events, drafts) == [2, 5, 9, 20]
+
+
+class TestSeriesOldestFirst:
+    """One entry per series takes its date from the first event handled."""
+
+    PER_SERIES = {**OPTIONS, "recurring": "per_series"}
+
+    async def _series(self, db_session, diary, **extra) -> dict[int, Event]:
+        events = {}
+        for day in (9, 2, 20, 5):
+            event = await _add_event(db_session, diary, day, **extra)
+            event.payload = {**event.payload, "recurringEventId": "weekly"}
+            events[day] = event
+        await db_session.commit()
+        return events
+
+    async def _entry_dates(self, db_session, diary) -> list:
+        rows = await db_session.execute(select(Entry.entry_date).where(Entry.diary_id == diary.id))
+        return list(rows.scalars())
+
+    async def test_the_sweep(self, db_session, diary):
+        rule = await _add_rule(db_session, diary, ANYTHING)
+        rule.options = self.PER_SERIES
+        events = await self._series(db_session, diary)
+        await tasks.evaluate_due_events(diary.id)
+        assert await self._entry_dates(db_session, diary) == [events[20].occurred_at.date()]
+
+    async def test_the_look_back(self, db_session, diary, name_rule):
+        name_rule.options = self.PER_SERIES
+        events = await self._series(db_session, diary, rules_evaluated_at=_ago(1))
+        await _look_back(diary)
+        assert await self._entry_dates(db_session, diary) == [events[20].occurred_at.date()]
+
+    async def test_any_rule_per_series_sets_the_order_for_the_diary(
+        self, db_session, diary, name_rule, drafts
+    ):
+        (await _add_rule(db_session, diary, MINE)).options = self.PER_SERIES
+        await db_session.commit()
+        for checked in (None, _ago(1)):
+            drafts.delay.reset_mock()
+            events = {
+                day: await _add_event(db_session, diary, day, rules_evaluated_at=checked)
+                for day in (9, 2, 20)
+            }
+            await tasks.evaluate_due_events(diary.id)
+            await _look_back(diary)
+            assert await _days_in_draft_order(db_session, events, drafts) == [20, 9, 2]
+
+    async def test_a_rule_turned_off_or_in_another_diary_changes_nothing(
+        self, db_session, diary, name_rule, drafts
+    ):
+        other = await make_diary(db_session, owner=await make_user(db_session), name="Other")
+        off = await _add_rule(db_session, diary, MINE, enabled=False)
+        elsewhere = await _add_rule(db_session, other, MINE)
+        off.options = elsewhere.options = self.PER_SERIES
+        await db_session.commit()
+        events = {day: await _add_event(db_session, diary, day) for day in (9, 2, 20)}
+        await tasks.evaluate_due_events(diary.id)
+        assert await _days_in_draft_order(db_session, events, drafts) == [2, 9, 20]
 
 
 class TestSavingSettings:

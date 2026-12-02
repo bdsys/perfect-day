@@ -21,16 +21,16 @@ class BackfillLocked(Exception):
 class BackfillCounts(NamedTuple):
     events_ingested: int  # events saved
     entries_created: int  # entries made by this backfill, not ones its events joined
-    events_failed: int  # events that couldn't be saved and were skipped
+    events_failed: int  # events that couldn't be saved, or checked by the name rule
 
 
-def ingest_failures_message(failed: int) -> str | None:
-    """What the person sees when some events couldn't be saved; None when all were."""
+def failed_events_message(failed: int) -> str | None:
+    """What the person sees when some events failed; None when none did."""
     if failed <= 0:
         return None
     if failed == 1:
-        return "1 event couldn't be saved. Run the backfill again to retry it."
-    return f"{failed} events couldn't be saved. Run the backfill again to retry them."
+        return "1 event couldn't be saved or checked. Run the backfill again to retry it."
+    return f"{failed} events couldn't be saved or checked. Run the backfill again to retry them."
 
 
 def _iter_week_chunks(
@@ -64,7 +64,8 @@ async def run_backfill(
     rules run in process, so the counts are what actually happened. The name
     rule's 30-day limit is lifted inside the backfill's dates.
 
-    An event that can't be saved is logged (id and error type only) and skipped.
+    An event that can't be saved, or that the name rule can't be run on, is
+    logged (id and error type only) and skipped.
 
     Returns the events saved, the entries this backfill created, and the events
     skipped. Raises BackfillLocked if the lock is already held.
@@ -100,6 +101,7 @@ async def run_backfill(
         total_events = 0
         failed_events = 0
         entry_ids: set[uuid.UUID] = set()
+        name_rule_failed: set[uuid.UUID] = set()
 
         for chunk_start, chunk_end in _iter_week_chunks(from_date, to_date):
             async with db_session() as db:
@@ -145,11 +147,13 @@ async def run_backfill(
             # Weather is not fetched here: generate_entry_draft adds it to each draft.
             entry_ids |= await _tasks.evaluate_due_events(diary_id, name_dates=(starts, ends))
             # Most days were checked by an earlier scan, with the name rule's limit on.
-            entry_ids |= await _tasks.run_name_rule(diary_id, starts, ends)
+            name_run = await _tasks.run_name_rule(diary_id, starts, ends)
+            entry_ids |= name_run.entry_ids
+            name_rule_failed |= name_run.failed
 
             await asyncio.sleep(2)
 
-        return BackfillCounts(total_events, len(entry_ids), failed_events)
+        return BackfillCounts(total_events, len(entry_ids), failed_events + len(name_rule_failed))
     finally:
         heartbeat_task.cancel()
         await r.delete(lock_key)

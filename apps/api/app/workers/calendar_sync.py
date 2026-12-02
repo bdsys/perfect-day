@@ -50,6 +50,7 @@ async def sync_calendar(
     from sqlalchemy import select
 
     from app.models import DiaryCalendarFilter, ScanJob
+    from app.workers.rules import oldest_first
     from app.workers.tasks import cancel_calendar_event, ingest_calendar_event
 
     async with db_session() as db:
@@ -67,6 +68,7 @@ async def sync_calendar(
         )
         filters = filter_result.scalars().all()
         calendar_ids = [f.google_calendar_id for f in filters] if filters else ["primary"]
+        newest_first = not await oldest_first(db, diary_id)
 
     total_events = 0
     headers = {"Authorization": f"Bearer {access_token}"}
@@ -104,9 +106,7 @@ async def sync_calendar(
             if time_min <= occurred_at <= time_max:
                 filtered_events.append((occurred_at, ev))
 
-        # Newest first (Google returns oldest first), so a plan's monthly AI
-        # drafts go to the newest events.
-        filtered_events.sort(key=lambda pair: pair[0], reverse=True)
+        filtered_events.sort(key=lambda pair: pair[0], reverse=newest_first)
         for _, event in filtered_events:
             total_events += 1
             ingest_calendar_event.delay(event, str(diary_id), diary_timezone)

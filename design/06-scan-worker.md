@@ -139,7 +139,7 @@ backfill_diary(diary_id, from_date, to_date, sources):
 - There is no per-chunk weather step. Drafting adds weather.
 - `entries_created` counts only entries created during the run.
 - If the scan lock is held, the backfill waits and retries (60 s, 5 times), then fails with "Another scan was still running. Try the backfill again in a few minutes."
-- An event that cannot be saved is skipped. The run still completes, and its note says "N events couldn't be saved. Run the backfill again to retry them." (or "1 event couldn't be saved. Run the backfill again to retry it."). The diary page shows the note on completed runs.
+- An event that cannot be saved, or that the name rule cannot be run on, is skipped. The run still completes, and its note says "N events couldn't be saved or checked. Run the backfill again to retry them." (or "1 event couldn't be saved or checked. Run the backfill again to retry it."). The diary page shows the note on completed runs.
 
 Hard cap: 365 days. Default cap from OAuth doc is 90 days (`photos_backfill_days_max`). Backfill takes the same `scan_lock:{diary_id}` so it can't collide with scheduled scans.
 

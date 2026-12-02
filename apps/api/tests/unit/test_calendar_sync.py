@@ -200,7 +200,9 @@ async def test_post_filter_drops_out_of_window_events():
         return_value=MagicMock(all=MagicMock(return_value=[]))
     )  # no filters → "primary"
 
-    fake_session.execute = AsyncMock(side_effect=[scan_job_result, filter_result])
+    fake_session.execute = AsyncMock(
+        side_effect=[scan_job_result, filter_result, MagicMock()]  # the last: which order
+    )
     fake_session.commit = AsyncMock()
 
     @asynccontextmanager
@@ -313,7 +315,9 @@ async def test_post_filter_handles_all_day_events():
         return_value=MagicMock(all=MagicMock(return_value=[]))
     )
 
-    fake_session.execute = AsyncMock(side_effect=[scan_job_result, filter_result])
+    fake_session.execute = AsyncMock(
+        side_effect=[scan_job_result, filter_result, MagicMock()]  # the last: which order
+    )
     fake_session.commit = AsyncMock()
 
     @asynccontextmanager
@@ -455,7 +459,9 @@ async def test_cancelled_event_without_a_start_is_sent_to_the_cancel_task():
     scan_job_result.scalar_one_or_none = MagicMock(return_value=None)
     filter_result = MagicMock()
     filter_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))
-    fake_session.execute = AsyncMock(side_effect=[scan_job_result, filter_result])
+    fake_session.execute = AsyncMock(
+        side_effect=[scan_job_result, filter_result, MagicMock()]  # the last: which order
+    )
 
     @asynccontextmanager
     async def _fake_db_session():

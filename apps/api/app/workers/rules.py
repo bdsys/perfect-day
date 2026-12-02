@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from datetime import date as _date
 
 import structlog
-from sqlalchemy import ColumnElement, and_, select
+from sqlalchemy import ColumnElement, and_, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -97,6 +97,26 @@ def _match_any(values: list[str], op: str, value: str) -> bool:
 # ---------------------------------------------------------------------------
 # Rules evaluator
 # ---------------------------------------------------------------------------
+
+
+async def oldest_first(db: AsyncSession, diary_id: uuid.UUID) -> bool:
+    """The order a diary's events are handled in: True for oldest first, else newest first.
+
+    Newest first gives a plan's monthly AI drafts to the newest events. But an
+    entry for a whole series takes its date from the first event handled, so a
+    diary with such a rule turned on starts with the oldest.
+    """
+    return (
+        await db.execute(
+            select(
+                exists().where(
+                    AutoCreationRule.diary_id == diary_id,
+                    AutoCreationRule.enabled.is_(True),
+                    AutoCreationRule.options["recurring"].astext == "per_series",
+                )
+            )
+        )
+    ).scalar_one()
 
 
 def _past_name_limit(event: Event, now: datetime) -> bool:

@@ -473,22 +473,22 @@ async def test_one_event_that_cannot_be_saved_does_not_fail_the_backfill(client,
     assert run.status == "completed"
     assert run.events_ingested == 2
     assert run.entries_created == 1
-    assert run.error == "1 event couldn't be saved. Run the backfill again to retry it."
+    assert run.error == "1 event couldn't be saved or checked. Run the backfill again to retry it."
     # Logged with the event id and error type, never the event's text or the error message.
     log.warning.assert_called_once_with(
         "backfill_event_ingest_failed", event_id="dentist", error_class="RuntimeError"
     )
 
 
-def test_backfill_ingest_failure_message():
-    from app.workers.backfill import ingest_failures_message
+def test_backfill_failed_events_message():
+    from app.workers.backfill import failed_events_message
 
-    assert ingest_failures_message(0) is None
-    assert ingest_failures_message(1) == (
-        "1 event couldn't be saved. Run the backfill again to retry it."
+    assert failed_events_message(0) is None
+    assert failed_events_message(1) == (
+        "1 event couldn't be saved or checked. Run the backfill again to retry it."
     )
-    assert ingest_failures_message(3) == (
-        "3 events couldn't be saved. Run the backfill again to retry them."
+    assert failed_events_message(3) == (
+        "3 events couldn't be saved or checked. Run the backfill again to retry them."
     )
 
 
@@ -798,3 +798,29 @@ async def test_event_starting_exactly_at_an_edge_of_the_dates(
 
     assert run.entries_created == (1 if inside else 0)
     assert await _with_entry(db_session) == ({event.id} if inside else set())
+
+
+async def test_backfill_reports_an_event_the_name_rule_failed_on(client, db_session):
+    from app.workers.rules import evaluate_event_against_rules as real
+
+    diary = await _diary_with_name_rule(db_session)
+    # It overlaps two chunks, so it fails twice. It is one event.
+    bad = await _stored_event(
+        db_session, diary, _days_ago(55), "Emma camps", checked=True, lasts=timedelta(days=4)
+    )
+    good = await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=True)
+
+    async def evaluate(event_id, *args, **kwargs):
+        if event_id == str(bad.id):
+            raise RuntimeError("Emma camps")
+        await real(event_id, *args, **kwargs)
+
+    with patch("app.workers.rules.evaluate_event_against_rules", evaluate):
+        run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {good.id}
+    assert run.error == "1 event couldn't be saved or checked. Run the backfill again to retry it."
+
+    run = await _backfill(db_session, diary, 60, 40)
+    assert (run.entries_created, run.error) == (1, None)
