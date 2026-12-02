@@ -67,6 +67,31 @@ async def hard_delete_user_now(user_id: uuid.UUID) -> None:
         await hard_delete_user(user_id)
 
 
+def _scrub_prefix(prefix: str, *, diary_id: uuid.UUID) -> None:
+    """Delete every object under *prefix*; raise if the store refuses any."""
+    from app.core.config import get_settings
+    from app.core.dependencies import get_s3
+
+    try:
+        settings = get_settings()
+        s3 = get_s3()
+        for page in s3.get_paginator("list_objects_v2").paginate(
+            Bucket=settings.s3_bucket_photos, Prefix=prefix
+        ):
+            objects = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
+            if objects:
+                result = s3.delete_objects(
+                    Bucket=settings.s3_bucket_photos, Delete={"Objects": objects}
+                )
+                if result.get("Errors"):
+                    raise RuntimeError(f"storage refused {len(result['Errors'])} object deletes")
+    except Exception as e:
+        log.warning(
+            "hard_delete_diary_storage_failed", diary_id=str(diary_id), error=type(e).__name__
+        )
+        raise
+
+
 async def hard_delete_diary(diary_id: uuid.UUID) -> None:
     from sqlalchemy import delete, select
 
@@ -176,6 +201,11 @@ async def hard_delete_diary(diary_id: uuid.UUID) -> None:
         await db.execute(delete(Invitation).where(Invitation.diary_id == diary_id))
         await db.execute(delete(ScanJob).where(ScanJob.diary_id == diary_id))
         await db.execute(delete(Diary).where(Diary.id == diary_id))
+
+        # Photos strangers sent through links live under guest/{diary_id}/ and have no
+        # rows left to find them once the diary goes. A storage error stops the delete
+        # (the transaction rolls back and the hourly job retries), as for a user.
+        _scrub_prefix(f"guest/{diary_id}/", diary_id=diary_id)
 
         db.add(
             AuditLog(

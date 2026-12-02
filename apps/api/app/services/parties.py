@@ -19,9 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.security import hash_token
-from app.models import Diary, Party, PartyRsvp, User, WishList
+from app.models import Diary, GuestPhoto, GuestPhotoSender, Party, PartyRsvp, User, WishList
 from app.services.ai_drafts import _owner_timezone, usage_period
-from app.services.public_links import active_link, link_token
+from app.services.public_links import active_link, link_expired, link_token
 from app.services.sharing import person_name
 from app.services.tier import limits_for, tier_limit_error
 from app.services.wish_lists import COMING_UP_DAYS, LinkOut, Note, Title, shared_by_name
@@ -108,6 +108,8 @@ class PartyOut(BaseModel):
     # Managers only: every answer, and the link.
     rsvps: list[RsvpOut] | None = None
     link: LinkOut | None = None
+    # Managers only: guest photos from this invitation still waiting for review.
+    guest_photo_count: int | None = None
     # The owner's name as guests see it ("Shared by ..."). Every member gets it, so a
     # viewer's RSVP form can say who sees the food note.
     shared_by: str | None = None
@@ -139,6 +141,16 @@ def rsvp_open(party: Party, diary_tz: str, now: datetime | None = None) -> bool:
         return False
     now = now or datetime.now(tz=UTC)
     return now.astimezone(ZoneInfo(diary_tz)).date() <= party.party_date
+
+
+def photos_open(party: Party, diary_tz: str, now: datetime | None = None) -> bool:
+    """Guests may send photos from the party's start, in the diary's timezone, until its
+    link expires. A draft or cancelled invitation takes none."""
+    if party.status != "published" or party.cancelled_at is not None:
+        return False
+    now = now or datetime.now(tz=UTC)
+    start = datetime.combine(party.party_date, party.start_time, tzinfo=ZoneInfo(diary_tz))
+    return now >= start and not link_expired(party.party_date, diary_tz, now)
 
 
 async def ensure_party_allowed(db: AsyncSession, diary: Diary, now: datetime | None = None) -> None:
@@ -235,7 +247,16 @@ async def party_out(
 ) -> PartyOut:
     link = None
     rsvps = None
+    guest_photo_count = None
     if manager:
+        guest_photo_count = (
+            await db.execute(
+                select(func.count())
+                .select_from(GuestPhoto)
+                .join(GuestPhotoSender, GuestPhotoSender.id == GuestPhoto.sender_id)
+                .where(GuestPhotoSender.party_id == party.id, GuestPhoto.status == "ready")
+            )
+        ).scalar_one()
         row = await active_link(db, kind="party", target_id=party.id)
         if row is not None:
             token = link_token(row)
@@ -268,6 +289,7 @@ async def party_out(
         my_rsvp=rsvp_out(mine) if mine is not None else None,
         rsvps=rsvps,
         link=link,
+        guest_photo_count=guest_photo_count,
         shared_by=await shared_by_name(db, party.diary_id),
     )
 

@@ -46,6 +46,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # The guest photo page retries a busy upload after Retry-After seconds; a
+        # cross-origin page can read only the headers listed here.
+        expose_headers=["Retry-After"],
     )
 
     # Exception handlers
@@ -64,9 +67,11 @@ def create_app() -> FastAPI:
         diaries,
         entries,
         geocode,
+        guest_photos,
         integrations,
         parties,
         photo_imports,
+        photo_requests,
         photos,
         profile,
         public,
@@ -83,6 +88,8 @@ def create_app() -> FastAPI:
     app.include_router(sharing.invitee_router, prefix="/v1")
     app.include_router(wish_lists.router, prefix="/v1")
     app.include_router(parties.router, prefix="/v1")
+    app.include_router(photo_requests.router, prefix="/v1")
+    app.include_router(guest_photos.router, prefix="/v1")
     app.include_router(public.router, prefix="/v1")
     app.include_router(entries.router, prefix="/v1")
     app.include_router(calendar_events.router, prefix="/v1")

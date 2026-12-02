@@ -71,8 +71,12 @@ def _photo_out(photo) -> PhotoOut:
     )
 
 
-async def read_capped_body(request: Request) -> bytes:
-    """The raw request body, read in memory only until it passes MAX_BYTES (then 413)."""
+async def read_capped_bytearray(request: Request) -> bytearray:
+    """The raw request body, read in memory only until it passes MAX_BYTES (then 413).
+
+    Returned as the buffer it was read into, with no final copy: guest uploads pass it
+    straight to encryption, so each upload holds one copy of its body, not two.
+    """
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="size_exceeds_limit")
@@ -81,7 +85,12 @@ async def read_capped_body(request: Request) -> bytes:
         data += chunk
         if len(data) > MAX_BYTES:
             raise HTTPException(status_code=413, detail="size_exceeds_limit")
-    return bytes(data)
+    return data
+
+
+async def read_capped_body(request: Request) -> bytes:
+    """The raw request body as bytes, read in memory only until it passes MAX_BYTES."""
+    return bytes(await read_capped_bytearray(request))
 
 
 @router.post("/photos", response_model=PhotoOut, status_code=201)

@@ -9,7 +9,15 @@ from typing import Any, Literal
 from fastapi import HTTPException
 
 LimitSource = Literal[
-    "diary", "ai_draft", "photo", "diary_read_only", "backfill", "people", "editor", "party"
+    "diary",
+    "ai_draft",
+    "photo",
+    "diary_read_only",
+    "backfill",
+    "people",
+    "editor",
+    "party",
+    "photo_request",
 ]
 
 
@@ -23,6 +31,7 @@ class PlanLimits:
     people_per_diary: int | None  # members plus pending invites, per diary; None = unlimited
     editors: bool  # may the owner give someone the editor role
     parties_per_month: int | None  # invitations made per month; None = unlimited
+    open_photo_requests: int  # "Ask for photos" links working at once
 
 
 # Ordered cheapest first: required_tier() returns the first plan that fits.
@@ -36,6 +45,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         people_per_diary=3,
         editors=False,
         parties_per_month=1,
+        open_photo_requests=1,
     ),
     "plus": PlanLimits(
         diaries=2,
@@ -46,6 +56,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         people_per_diary=10,
         editors=False,
         parties_per_month=None,
+        open_photo_requests=5,
     ),
     "family": PlanLimits(
         diaries=4,
@@ -56,6 +67,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         people_per_diary=None,
         editors=True,
         parties_per_month=None,
+        open_photo_requests=10,
     ),
 }
 
@@ -82,6 +94,8 @@ def _limit_for_source(limits: PlanLimits, source: LimitSource) -> int | None:
         return None if limits.editors else 0
     if source == "party":
         return limits.parties_per_month
+    if source == "photo_request":
+        return limits.open_photo_requests
     return limits.photos_per_entry
 
 

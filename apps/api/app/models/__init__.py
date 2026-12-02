@@ -333,7 +333,9 @@ class PublicLink(TimestampMixin, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
-        CheckConstraint("kind IN ('wish_list','party')", name="ck_public_links_kind"),
+        CheckConstraint(
+            "kind IN ('wish_list','party','photo_request')", name="ck_public_links_kind"
+        ),
         # One active link per target; also serves the active-link lookup.
         Index(
             "uq_public_links_active_target",
@@ -505,6 +507,97 @@ class PartyRsvp(TimestampMixin, Base):
             postgresql_where=text("user_id IS NOT NULL"),
         ),
         Index("ix_party_rsvps_party_id", "party_id"),
+    )
+
+
+class PhotoRequest(TimestampMixin, Base):
+    """An "Ask for photos" link: strangers send photos for one day, for a week."""
+
+    __tablename__ = "photo_requests"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    diary_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), nullable=False
+    )
+    day: Mapped[date] = mapped_column(Date, nullable=False)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_photo_requests_diary_id", "diary_id"),)
+
+
+class GuestPhotoSender(Base):
+    """Someone who sent photos through a party or photo-request link. Their private
+    link carries a secret; only its hash is kept."""
+
+    __tablename__ = "guest_photo_senders"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    diary_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), nullable=False
+    )
+    party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("parties.id", ondelete="SET NULL")
+    )
+    photo_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photo_requests.id", ondelete="SET NULL")
+    )
+    # Survives the party's delete, so a waiting photo still says where it came from.
+    source_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    secret_hash: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "source_kind IN ('party','photo_request')", name="ck_guest_photo_senders_source_kind"
+        ),
+        CheckConstraint(
+            "party_id IS NULL OR photo_request_id IS NULL", name="ck_guest_photo_senders_one_source"
+        ),
+        # Sender lookups by secret and the per-link photo count filter on these.
+        Index("ix_guest_photo_senders_party_id", "party_id"),
+        Index("ix_guest_photo_senders_photo_request_id", "photo_request_id"),
+    )
+
+
+class GuestPhoto(TimestampMixin, Base):
+    """A photo a guest sent, waiting for the parent to add or delete it."""
+
+    __tablename__ = "guest_photos"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    diary_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), nullable=False
+    )
+    sender_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("guest_photo_senders.id", ondelete="CASCADE"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    upload_s3_key: Mapped[str | None] = mapped_column(Text)
+    s3_key: Mapped[str | None] = mapped_column(Text)
+    thumbnail_s3_key: Mapped[str | None] = mapped_column(Text)
+    dek_ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    bytes: Mapped[int | None] = mapped_column(BigInteger)  # noqa: A003
+    taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    photo_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photos.id", ondelete="SET NULL")
+    )
+    added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Decodes started. A decode that kills its worker (out of memory) never reports, so
+    # the sweep gives up on a stuck row after MAX_DECODE_ATTEMPTS instead of retrying.
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('processing','ready','failed','added')", name="ck_guest_photos_status"
+        ),
+        Index("ix_guest_photos_diary_id_status", "diary_id", "status"),
+        Index("ix_guest_photos_sender_id", "sender_id"),
     )
 
 
@@ -685,7 +778,7 @@ class Photo(TimestampMixin, SoftDeleteMixin, Base):
             unique=True,
             postgresql_where=text("external_id IS NOT NULL AND deleted_at IS NULL"),
         ),
-        CheckConstraint("source IN ('google_photos','upload')", name="ck_photos_source"),
+        CheckConstraint("source IN ('google_photos','upload','guest')", name="ck_photos_source"),
     )
 
 

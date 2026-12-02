@@ -83,7 +83,8 @@ export default function PublicWishList({
     const res = await fetch(base, { cache: 'no-store' })
     if (!res.ok) throw await parseApiError(res)
     const page: PublicPage = await res.json()
-    setList(page.kind === 'party' ? page.party.wish_list : page.wish_list)
+    if (page.kind === 'party') setList(page.party.wish_list)
+    else if (page.kind === 'wish_list') setList(page.wish_list)
   }, [base])
 
   function forget(itemId: string) {

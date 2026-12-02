@@ -103,6 +103,7 @@ Replaces the Free / Tier 1 / Tier 2 structure in `docs/archive/OPUS_INITIAL_PLAN
 | Ask Your Diary (RAG) | No | Yes | Yes |
 | Auto recaps & year-in-review | No | Yes | Yes |
 | Invitations (party pages with RSVP) | 1/month | Unlimited | Unlimited |
+| Ask for photos (open at a time) | 1 | 5 | 10 |
 | People who can read | 3 per diary | 10 per diary | Unlimited |
 | Editors | — | — | ✓ |
 | PDF export | No | Yes | Yes |

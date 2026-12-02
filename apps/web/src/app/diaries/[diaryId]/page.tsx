@@ -16,6 +16,7 @@ import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
 import DeletionNotice from '@/components/DeletionNotice'
 import ComingUp from '@/components/ComingUp'
+import GuestPhotosBanner from '@/components/GuestPhotosBanner'
 import { BACKFILL_LIMIT_NOTE, formatResetDate, limitMessage, readOnlyBanner } from '@/lib/plan'
 
 // Must match the API's default page size for GET /v1/diaries/{id}/entries.
@@ -446,6 +447,7 @@ export default function DiaryDetailPage() {
             <Link href="/plans" className="plan-upgrade">Upgrade now</Link>
           </div>
         )}
+        {diary?.guest_photos && <GuestPhotosBanner diaryId={diaryId} waiting={diary.guest_photos} />}
         {diary?.plan && diary.plan.ai_drafts_limit != null && (
           <div style={{ marginBottom: '0.75rem' }}>
             <PlanBadge
@@ -484,6 +486,14 @@ export default function DiaryDetailPage() {
             )}
             <Link href={`/diaries/${diaryId}/wish-lists`} className="btn btn-secondary">Wish lists</Link>
             <Link href={`/diaries/${diaryId}/invitations`} className="btn btn-secondary">Invitations</Link>
+            {!isViewer && (
+              <>
+                <Link href={`/diaries/${diaryId}/photo-requests`} className="btn btn-secondary">Ask for photos</Link>
+                <Link href={`/diaries/${diaryId}/guest-photos`} className="btn btn-secondary">
+                  {diary?.guest_photos ? `Photos from guests (${diary.guest_photos.waiting})` : 'Photos from guests'}
+                </Link>
+              </>
+            )}
             {isMember && (
               <button type="button" className="btn btn-secondary" onClick={handleLeaveDiary} disabled={leaving}>
                 {leaving ? 'Leaving…' : 'Leave diary'}

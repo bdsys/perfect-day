@@ -21,6 +21,7 @@ def create_celery() -> Celery:
             "app.workers.tasks",
             "app.workers.beat_tasks",
             "app.workers.model_check",
+            "app.workers.guest_photos",
         ],
     )
 
@@ -60,6 +61,10 @@ def create_celery() -> Celery:
                 "task": "app.workers.beat_tasks.clear_old_food_notes",
                 # A clock time, not an interval: frequent deploys restart beat.
                 "schedule": crontab(minute=30, hour=12),
+            },
+            "sweep-guest-photos": {
+                "task": "app.workers.beat_tasks.sweep_guest_photos",
+                "schedule": timedelta(minutes=10),
             },
             "sweep-orphaned-photos": {
                 "task": "app.workers.beat_tasks.sweep_orphaned_photos",

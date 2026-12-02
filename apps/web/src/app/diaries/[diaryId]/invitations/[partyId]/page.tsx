@@ -264,6 +264,14 @@ export default function InvitationPage() {
                   </button>
                 </form>
 
+                {(party.guest_photo_count ?? 0) > 0 && (
+                  <p>
+                    <Link href={`/diaries/${diaryId}/guest-photos`}>
+                      {`${party.guest_photo_count} photo${party.guest_photo_count === 1 ? '' : 's'} from guests`}
+                    </Link>
+                  </p>
+                )}
+
                 <section style={{ marginBottom: '1.5rem' }}>
                   <h2>Answers</h2>
                   {rsvps.length === 0 ? (

@@ -21,6 +21,7 @@ const party: PublicPartyData = {
   no_gifts: false,
   cancelled: false,
   rsvp_open: true,
+  photos_open: true,
   shared_by: 'Sam',
   coming: 12,
   wish_list: wishList,
@@ -69,6 +70,52 @@ describe('PublicInvitation', () => {
     render(<PublicInvitation token="tok" initial={{ ...party, no_gifts: true, wish_list: null }} />)
     expect(screen.getByText('No gifts, please')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Wish list' })).not.toBeInTheDocument()
+  })
+
+  it('shows the photos section, closed note before the start, none when cancelled', () => {
+    const { unmount } = render(<PublicInvitation token="tok" initial={party} />)
+    expect(screen.getByRole('heading', { name: 'Add your photos' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Choose photos')).toBeInTheDocument()
+    unmount()
+    const r2 = render(<PublicInvitation token="tok" initial={{ ...party, photos_open: false }} />)
+    expect(screen.getByText('You can add photos here once the party starts.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Choose photos')).not.toBeInTheDocument()
+    r2.unmount()
+    render(<PublicInvitation token="tok" initial={{ ...party, cancelled: true, photos_open: false }} />)
+    expect(screen.queryByRole('heading', { name: 'Add your photos' })).not.toBeInTheDocument()
+  })
+
+  it('cancelled: a sender with their link still sees and deletes their own photos', async () => {
+    window.history.replaceState(null, '', '/p/tok#photos=sec')
+    const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.includes('/thumb')) return { status: 200, ok: true, blob: async () => new Blob(['x']) }
+      if (init.method === 'DELETE') return { status: 204, ok: true, json: async () => ({}) }
+      if (url.endsWith('/photos')) {
+        return jsonRes(200, { name: 'Dana', photos: [{ id: 'd', status: 'ready', created_at: 'x' }] })
+      }
+      return jsonRes(404, { detail: 'rsvp_not_found' })
+    })
+    global.fetch = fetchMock as unknown as typeof fetch
+    jest.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:1')
+    jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    render(<PublicInvitation token="tok" initial={{ ...party, cancelled: true, photos_open: false }} />)
+    expect(await screen.findByRole('button', { name: 'Delete' })).toBeInTheDocument()
+    expect(window.location.hash).toBe('')
+    expect(screen.getByText('This party is cancelled')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Choose photos')).not.toBeInTheDocument()
+    expect(screen.queryByText('You can add photos here once the party starts.')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument())
+    expect(
+      fetchMock.mock.calls.some(([u, i]) => (i as RequestInit | undefined)?.method === 'DELETE' && String(u).endsWith('/photos/d')),
+    ).toBe(true)
+  })
+
+  it('cancelled: no photos section and no photo request for someone without a link', () => {
+    render(<PublicInvitation token="tok" initial={{ ...party, cancelled: true, photos_open: false }} />)
+    expect(screen.queryByRole('region', { name: 'Add your photos' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/photos/i)).not.toBeInTheDocument()
+    expect((global.fetch as jest.Mock).mock.calls.some(([u]) => String(u).includes('/photos'))).toBe(false)
   })
 
   it('cancelled shows only title, date and "This party is cancelled"', () => {

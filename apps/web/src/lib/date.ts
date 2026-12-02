@@ -44,3 +44,10 @@ export function formatClockTime(t: string): string {
   const [h, m] = t.split(':').map(Number)
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
 }
+
+/** The calendar date ("2026-12-02") an instant falls on in the zone `tz`. */
+export function dateInZone(instant: Date | string, tz: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+    new Date(instant),
+  )
+}

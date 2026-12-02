@@ -18,9 +18,9 @@ from app.services.tier import (
 
 
 def test_limits_per_plan() -> None:
-    assert limits_for("free") == PlanLimits(1, 5, 1, False, 90, 3, False, 1)
-    assert limits_for("plus") == PlanLimits(2, None, None, True, None, 10, False, None)
-    assert limits_for("family") == PlanLimits(4, None, None, True, None, None, True, None)
+    assert limits_for("free") == PlanLimits(1, 5, 1, False, 90, 3, False, 1, 1)
+    assert limits_for("plus") == PlanLimits(2, None, None, True, None, 10, False, None, 5)
+    assert limits_for("family") == PlanLimits(4, None, None, True, None, None, True, None, 10)
 
 
 def test_unknown_tier_is_free() -> None:

@@ -44,6 +44,10 @@ PURPOSE_FULL = b"full"
 PURPOSE_THUMB = b"thumb"
 PURPOSE_DISPLAY = b"display"
 PURPOSE_AVATAR = b"avatar"
+# A guest photo's upload, kept only until it is re-encoded. It shares the photo's DEK
+# with the re-encoded image, so it needs its own subkey (chunk nonces depend only on the
+# chunk index): under PURPOSE_FULL the two would share a key and nonce (S-1).
+PURPOSE_UPLOAD = b"upload"
 HEADER_FORMAT = "!4sIIQ"  # magic(4s), chunk_count(I), chunk_size(I), plaintext_total(Q)
 
 _HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
@@ -183,6 +187,38 @@ def encrypt_stream(plaintext: bytes, dek: bytes, purpose: bytes = PURPOSE_FULL) 
         records.append(struct.pack("!I", len(ct)) + ct)
 
     return header + b"".join(records)
+
+
+def encrypt_to_buffer(
+    plaintext: bytes | bytearray | memoryview, dek: bytes, purpose: bytes = PURPOSE_FULL
+) -> bytearray:
+    """The same PD02 blob as *encrypt_stream*, built without copying *plaintext*.
+
+    The output is allocated once at its final size and each chunk is encrypted straight
+    into it, so peak memory is the input plus the output (encrypt_stream also holds a
+    list of plaintext slices and of records before joining them). Used for guest
+    uploads, where several 50 MB bodies can be in flight in one API process.
+    """
+    src = memoryview(plaintext).cast("B")
+    total = len(src)
+    chunk_count = (total + CHUNK_SIZE - 1) // CHUNK_SIZE
+    header = struct.pack(HEADER_FORMAT, MAGIC, chunk_count, CHUNK_SIZE, total)
+    out = bytearray(_HEADER_SIZE + chunk_count * (4 + 16) + total)
+    view = memoryview(out)
+    view[:_HEADER_SIZE] = header
+    key = derive_blob_key(dek, purpose)
+    cipher = AESGCM(key)
+    offset = _HEADER_SIZE
+    for i in range(chunk_count):
+        chunk = src[i * CHUNK_SIZE : (i + 1) * CHUNK_SIZE]
+        ct_len = len(chunk) + 16
+        struct.pack_into("!I", out, offset, ct_len)
+        offset += 4
+        nonce = derive_chunk_nonce(key, i)
+        cipher.encrypt_into(nonce, chunk, _chunk_aad(header, i), view[offset : offset + ct_len])
+        offset += ct_len
+    view.release()
+    return out
 
 
 def decrypt_stream(ciphertext: bytes, dek: bytes, purpose: bytes = PURPOSE_FULL) -> bytes:

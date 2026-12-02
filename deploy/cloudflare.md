@@ -291,6 +291,35 @@ Invitation pages use the same `/p/{token}` and `/v1/public/{token}/...` paths an
 - [ ] **A custom request header passes.** `GET`, `POST` and `DELETE` on `/v1/public/<token>/rsvp` carry `X-Rsvp-Secret`. Confirm no rule strips or blocks it.
   - Result: ______________________
 
+### Added for guest photos
+
+Guests send photos from an invitation or an "Ask for photos" link. Same paths, new request shapes. Uploads are limited to 200 an hour per IP (and 200 an hour to make a sender), counted apart from the other writes.
+
+- [ ] **A large POST reaches the API.** `POST /v1/public/<token>/photos` has the raw picture as its body, up to 50 MB (the page sends `Content-Type: application/octet-stream` and the `X-Photo-Secret` header). Cloudflare Free allows request bodies up to 100 MB, so 50 MB should pass. From off the home network, then clean up.
+
+  The API checks the link and the secret **before** it reads the body, and reads the type only from the body. So the 415 below proves the body got through only when both of these hold; otherwise the answer comes before a byte of the body is read:
+  - `<token>` is a live link that takes photos now: a test photo request turned on in the last 7 days, or a published, not cancelled test invitation whose party has started (else 404 `link_inactive` or 409 `photos_closed`);
+  - `<secret>` is the one the first command returns, for that same link (else 404 `sender_not_found`).
+
+  The body must also arrive within 5 minutes (else 408 `body_timeout`): about 1.4 Mbit/s for 49 MB.
+
+  ```bash
+  curl -s -X POST -H 'Content-Type: application/json' -d '{"name":"Test guest"}' \
+    'https://perfectday-api.andrewlass.com/v1/public/<token>/photo-senders'
+  # Expect: 201 with the sender's secret in the JSON.
+  head -c 49000000 /dev/urandom > /tmp/big.bin   # not a picture: expect 415, which proves the body got through
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'X-Photo-Secret: <secret>' \
+    -H 'Content-Type: application/octet-stream' \
+    --data-binary @/tmp/big.bin 'https://perfectday-api.andrewlass.com/v1/public/<token>/photos'
+  # Expect: 415. A 413 from Cloudflare (an HTML page) or a reset connection means the body was stopped on the way.
+  # A 404 or 409 means a precondition above is not met: the body was never read, so it proves nothing.
+  rm /tmp/big.bin
+  ```
+
+  - Result: ______________________
+- [ ] **`X-Photo-Secret` passes** on `GET`, `POST` and `DELETE` of `/v1/public/<token>/photos...`. Confirm no rule strips or blocks it, and that it does not appear in Cloudflare's logs you can see (Security Events, Logpush if on).
+  - Result: ______________________
+
 ### Known items to weigh
 
 1. Google's sign-in script loads only on the pages with the Google button (login and register), not on `/p/` pages. The root layout still makes the app's own sign-in refresh call there (to the API, not to a third party).
