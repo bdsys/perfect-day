@@ -981,6 +981,20 @@ export const api = {
     async deleteMyRsvp(id: string): Promise<void> {
       return apiFetch(`/v1/parties/${id}/rsvp`, { method: 'DELETE' })
     },
+    async addQuestion(partyId: string, body: { prompt: string; kind: PartyQuestion['kind']; choices: string[] }): Promise<Party> {
+      return apiFetch(`/v1/parties/${partyId}/questions`, { method: 'POST', body: JSON.stringify(body) })
+    },
+    /** Choices sent with their `id` are kept with their answers; ones left out are deleted. */
+    async updateQuestion(
+      questionId: string,
+      body: { prompt?: string; choices?: { id?: string; label: string }[] },
+    ): Promise<Party> {
+      return apiFetch(`/v1/party-questions/${questionId}`, { method: 'PATCH', body: JSON.stringify(body) })
+    },
+    /** Deletes the question and its answers; fetch the party again afterwards. */
+    async deleteQuestion(questionId: string): Promise<void> {
+      return apiFetch(`/v1/party-questions/${questionId}`, { method: 'DELETE' })
+    },
     /** A manager removes someone else's answer. */
     async removeRsvp(rsvpId: string): Promise<void> {
       return apiFetch(`/v1/party-rsvps/${rsvpId}`, { method: 'DELETE' })

@@ -15,6 +15,7 @@ jest.mock('@/lib/api', () => {
         publish: jest.fn(), unpublish: jest.fn(), cancel: jest.fn(), uncancel: jest.fn(),
         linkOff: jest.fn(), newLink: jest.fn(),
         rsvp: jest.fn(), deleteMyRsvp: jest.fn(), removeRsvp: jest.fn(),
+        addQuestion: jest.fn(), updateQuestion: jest.fn(), deleteQuestion: jest.fn(),
       },
     },
   }
@@ -168,6 +169,25 @@ describe('PartyPage', () => {
     expect(screen.queryByLabelText('Your name')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('radio', { name: 'Maybe' }))
     expect(screen.getByText(/Only Andrew and the people helping/)).toBeInTheDocument()
+  })
+
+  it('a viewer sees neither editor nor results', async () => {
+    const questions = [{ id: 'q1', prompt: 'Which food?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c2', label: 'Cake' }] }]
+    setup(asViewer({ questions }), viewerDiary())
+    render(<PartyPage />)
+    expect(await screen.findByRole('heading', { name: 'Pool party' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Questions for guests' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Questions' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add a question' })).not.toBeInTheDocument()
+  })
+
+  it('a manager sees the question editor and the results', async () => {
+    const questions = [{ id: 'q1', prompt: 'Which food?', kind: 'one' as const, choices: [{ id: 'c1', label: 'Pizza' }, { id: 'c2', label: 'Cake' }] }]
+    setup(party({ questions, rsvps: [rsvp({ poll: [{ question_id: 'q1', choice_ids: ['c1'], text: null }] })] }))
+    render(<PartyPage />)
+    expect(await screen.findByRole('heading', { name: 'Questions for guests' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Questions' })).toBeInTheDocument()
+    expect(screen.getByText('Pizza · 1: Gran')).toBeInTheDocument()
   })
 
   it('viewer saves an answer without a name and sees it as theirs', async () => {

@@ -12,6 +12,7 @@ export const PARTY_ERROR_COPY: Record<string, string> = {
   wish_list_not_published: 'Publish that wish list first.',
   wish_list_not_in_diary: "That wish list isn't in this diary.",
   invalid_poll: 'The questions just changed. Please check your answers and save again.',
+  invalid_question: 'Check the question: up to 200 letters, and 2 to 10 different choices.',
   too_many_questions: 'An invitation can have up to 10 questions.',
   rsvp_not_found: 'That answer was already removed.',
 }

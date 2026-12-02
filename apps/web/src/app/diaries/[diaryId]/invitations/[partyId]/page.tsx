@@ -6,6 +6,8 @@ import { useParams, useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import DisplayNameForm from '@/components/DisplayNameForm'
 import PartyFormFields, { EMPTY_PARTY_FORM, formToBody, partyFormReady, partyToForm } from '@/components/PartyFormFields'
+import PartyQuestionsEditor from '@/components/PartyQuestionsEditor'
+import PollResults from '@/components/PollResults'
 import PublicLinkBox from '@/components/PublicLinkBox'
 import RsvpForm from '@/components/RsvpForm'
 import { api, ApiError, type Diary, type Party, type RsvpIn, type WishListSummary } from '@/lib/api'
@@ -266,6 +268,8 @@ export default function InvitationPage() {
                   </button>
                 </form>
 
+                <PartyQuestionsEditor party={party} readOnly={readOnly} onChanged={take} />
+
                 {(party.guest_photo_count ?? 0) > 0 && (
                   <p>
                     <Link href={`/diaries/${diaryId}/guest-photos`}>
@@ -306,6 +310,8 @@ export default function InvitationPage() {
                     </>
                   )}
                 </section>
+
+                <PollResults questions={party.questions} rsvps={rsvps} />
               </>
             )}
 
