@@ -319,6 +319,7 @@ Guests send photos from an invitation or an "Ask for photos" link. Same paths, n
   - Result: ______________________
 - [ ] **`X-Photo-Secret` passes** on `GET`, `POST` and `DELETE` of `/v1/public/<token>/photos...`. Confirm no rule strips or blocks it, and that it does not appear in Cloudflare's logs you can see (Security Events, Logpush if on).
   - Result: ______________________
+- [ ] **RSVP bodies carry poll answers.** The RSVP `POST` body now has a `poll` list of answers (up to 10). There are no new paths or headers, so the existing rules cover it.
 
 ### Known items to weigh
 
