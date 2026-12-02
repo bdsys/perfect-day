@@ -32,6 +32,13 @@ function isoDay(offsetDays: number): string {
   return new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10) // diary timezone is UTC
 }
 
+/** The stored photo must carry no EXIF segment, no GPS sentinel and no camera make. */
+function assertNoLocationOrCamera(bytes: Buffer) {
+  expect(bytes.includes(Buffer.from('Exif\0\0'))).toBe(false)
+  expect(bytes.includes(Buffer.from('GPS-SENTINEL'))).toBe(false)
+  expect(bytes.includes(Buffer.from('TestCam'))).toBe(false)
+}
+
 interface Owner {
   email: string
   headers: { Authorization: string }
@@ -90,6 +97,16 @@ async function guestPage(browser: Browser, linkPath: string) {
 }
 
 test.describe('Guest photos', () => {
+  // Proves the byte checks can fail: the raw fixture has all three markers, so a
+  // regenerated fixture without them (which would make the checks pass for nothing) fails here.
+  test('fixture carries the markers the location checks look for', () => {
+    const raw = fs.readFileSync(GPS_FIXTURE)
+    expect(raw.includes(Buffer.from('Exif\0\0'))).toBe(true)
+    expect(raw.includes(Buffer.from('GPS-SENTINEL-37.7749'))).toBe(true)
+    expect(raw.includes(Buffer.from('TestCam'))).toBe(true)
+    expect(() => assertNoLocationOrCamera(raw)).toThrow()
+  })
+
   test('(a) invitation photos: a visitor gives a name, sends a photo and gets a private link', async ({ browser }) => {
     const { ctx, owner } = await setupOwner('inv')
     const linkPath = await publishInvitation(ctx, owner, `Lena's party ${Date.now()}`)
@@ -157,12 +174,11 @@ test.describe('Guest photos', () => {
     const body = await bytes.body()
     expect(body.length).toBeGreaterThan(1000)
     expect(body.subarray(0, 2).toString('hex')).toBe('ffd8') // a JPEG
-    expect(body.includes('GPS')).toBe(false)
-    expect(body.includes('TestCam')).toBe(false)
+    assertNoLocationOrCamera(body)
 
     // The sender now sees it as kept.
     const { guestCtx, guest } = await guestPage(browser, `${linkPath}#photos=${secret}`)
-    await expect(guest.getByText('Kept')).toBeVisible({ timeout: 15_000 })
+    await expect(guest.getByText('Kept', { exact: true })).toBeVisible({ timeout: 15_000 })
     await expect(guest.getByRole('button', { name: 'Delete' })).toHaveCount(0)
 
     await guestCtx.close()
@@ -211,7 +227,7 @@ test.describe('Guest photos', () => {
     const q = await ctx.get(`${API}/v1/diaries/${owner.diaryId}/guest-photos`, { headers: owner.headers })
     expect(((await q.json()) as { photos: GuestPhotoRow[] }).photos).toHaveLength(0)
     await guest.reload()
-    await expect(guest.getByText('Kept')).toHaveCount(1, { timeout: 15_000 })
+    await expect(guest.getByText('Kept', { exact: true })).toHaveCount(1, { timeout: 15_000 })
 
     await guestCtx.close()
     await ctx.dispose()
