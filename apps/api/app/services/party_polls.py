@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models import Party, PartyQuestion, PartyQuestionChoice
+from app.models import Party, PartyPollAnswer, PartyQuestion, PartyQuestionChoice, PartyRsvp
 
 MAX_QUESTIONS = 10
 MAX_CHOICES = 10
@@ -56,6 +56,12 @@ class PollAnswerOut(BaseModel):
     question_id: uuid.UUID
     choice_ids: list[uuid.UUID]
     text: str | None
+
+
+class PollAnswerIn(BaseModel):
+    question_id: uuid.UUID
+    choice_ids: list[uuid.UUID] = []
+    text: str | None = None
 
 
 def _invalid() -> HTTPException:
@@ -153,3 +159,75 @@ async def load_question(db: AsyncSession, question_id: uuid.UUID) -> PartyQuesti
     if question is None:
         raise HTTPException(status_code=404, detail="not_found")
     return question
+
+
+def _invalid_poll() -> HTTPException:
+    return HTTPException(status_code=422, detail="invalid_poll")
+
+
+def check_poll(
+    party: Party, poll: list[PollAnswerIn]
+) -> list[tuple[uuid.UUID, uuid.UUID | None, str | None]]:
+    """Check answers against the party's questions (the party row is locked, so they
+    cannot change underneath). Returns the (question_id, choice_id, text) rows to store;
+    a blank answer stores nothing. 422 `invalid_poll` on any broken rule."""
+    questions = {q.id: q for q in party.questions}
+    seen: set[uuid.UUID] = set()
+    rows: list[tuple[uuid.UUID, uuid.UUID | None, str | None]] = []
+    for answer in poll:
+        question = questions.get(answer.question_id)
+        if question is None or answer.question_id in seen:
+            raise _invalid_poll()
+        seen.add(answer.question_id)
+        text = (answer.text or "").strip()
+        if question.kind == "text":
+            if answer.choice_ids or len(text) > MAX_TEXT_ANSWER:
+                raise _invalid_poll()
+            if text:
+                rows.append((question.id, None, text))
+            continue
+        valid = {c.id for c in question.choices}
+        if text or len(set(answer.choice_ids)) != len(answer.choice_ids):
+            raise _invalid_poll()
+        if any(c not in valid for c in answer.choice_ids):
+            raise _invalid_poll()
+        if question.kind == "one" and len(answer.choice_ids) > 1:
+            raise _invalid_poll()
+        rows.extend((question.id, c, None) for c in answer.choice_ids)
+    return rows
+
+
+async def save_poll(
+    db: AsyncSession,
+    rsvp: PartyRsvp,
+    rows: list[tuple[uuid.UUID, uuid.UUID | None, str | None]],
+) -> None:
+    """Replace the RSVP's answers with `rows`. The old rows go first (flushed), because
+    the unit of work would otherwise insert before it deletes and hit the unique indexes."""
+    rsvp.poll_answers.clear()
+    await db.flush()
+    rsvp.poll_answers.extend(
+        PartyPollAnswer(question_id=q, choice_id=c, text=t) for q, c, t in rows
+    )
+    await db.flush()
+
+
+def poll_out(rsvp: PartyRsvp) -> list[PollAnswerOut]:
+    """One entry per answered question, in question order, choices in choice order."""
+    by_question: dict[uuid.UUID, list[PartyPollAnswer]] = {}
+    for a in rsvp.poll_answers:
+        by_question.setdefault(a.question_id, []).append(a)
+    out: list[PollAnswerOut] = []
+    for q in rsvp.party.questions:
+        given = by_question.get(q.id)
+        if not given:
+            continue
+        picked = {a.choice_id for a in given}
+        out.append(
+            PollAnswerOut(
+                question_id=q.id,
+                choice_ids=[c.id for c in q.choices if c.id in picked],
+                text=next((a.text for a in given if a.text is not None), None),
+            )
+        )
+    return out

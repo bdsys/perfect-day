@@ -34,6 +34,7 @@ PARTY_KEYS = {
     "shared_by",
     "coming",
     "wish_list",
+    "questions",
 }
 
 
@@ -182,6 +183,7 @@ async def test_guest_rsvp_create_read_change_delete(client):
         "adults": 1,
         "children": 2,
         "food_note": "no nuts",
+        "poll": [],
     }
     r = await client.post(
         f"/v1/public/{token}/rsvp", json={"answer": "maybe", "adults": 1}, headers=h
@@ -360,3 +362,169 @@ async def test_party_link_live_on_plus_7_dead_on_plus_8_in_auckland(client, monk
     await _sql(update(Party).where(Party.id == pid).values(party_date=date(2026, 11, 28)))
     r = await client.get(f"/v1/public/{token}")
     assert r.status_code == 404 and _err(r) == "link_inactive"
+
+
+async def _ask(client, owner, pid, prompt, kind, choices=()):
+    r = await client.post(
+        f"/v1/parties/{pid}/questions",
+        json={"prompt": prompt, "kind": kind, "choices": list(choices)},
+        headers=owner,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["questions"][-1]
+
+
+async def test_public_page_shows_questions_not_answers(client):
+    owner, _, party, token = await _live(client, "pp-q1-o@example.com")
+    q1 = await _ask(client, owner, party["id"], "Pizza or pasta?", "one", ("Pizza", "Pasta"))
+    q2 = await _ask(client, owner, party["id"], "Allergies?", "text")
+    r = await client.post(
+        f"/v1/public/{token}/rsvps",
+        json={
+            "name": "Zelda Guest",
+            "answer": "yes",
+            "adults": 1,
+            "poll": [
+                {"question_id": q1["id"], "choice_ids": [q1["choices"][0]["id"]]},
+                {"question_id": q2["id"], "text": "Kiwi-fruit-secret"},
+            ],
+        },
+    )
+    assert r.status_code == 201, r.text
+    page = await client.get(f"/v1/public/{token}")
+    assert page.status_code == 200
+    qs = page.json()["party"]["questions"]
+    assert [q["prompt"] for q in qs] == ["Pizza or pasta?", "Allergies?"]
+    assert [c["label"] for c in qs[0]["choices"]] == ["Pizza", "Pasta"]
+    for leak in ("Zelda", "Kiwi-fruit-secret", '"poll"', '"rsvps"', '"count"'):
+        assert leak not in page.text
+
+
+async def test_public_rsvp_with_poll_and_change_through_secret(client):
+    owner, _, party, token = await _live(client, "pp-q2-o@example.com")
+    q1 = await _ask(client, owner, party["id"], "Pizza or pasta?", "one", ("Pizza", "Pasta"))
+    q2 = await _ask(client, owner, party["id"], "Allergies?", "text")
+    pizza, pasta = (c["id"] for c in q1["choices"])
+    r = await client.post(
+        f"/v1/public/{token}/rsvps",
+        json={
+            "name": "Sam",
+            "answer": "yes",
+            "adults": 1,
+            "poll": [
+                {"question_id": q1["id"], "choice_ids": [pizza]},
+                {"question_id": q2["id"], "text": " nuts "},
+            ],
+        },
+    )
+    assert r.status_code == 201, r.text
+    h = {"X-Rsvp-Secret": r.json()["secret"]}
+    got = (await client.get(f"/v1/public/{token}/rsvp", headers=h)).json()
+    assert got["poll"] == [
+        {"question_id": q1["id"], "choice_ids": [pizza], "text": None},
+        {"question_id": q2["id"], "choice_ids": [], "text": "nuts"},
+    ]
+    other = await client.post(
+        f"/v1/public/{token}/rsvps",
+        json={
+            "name": "Alex",
+            "answer": "yes",
+            "adults": 1,
+            "poll": [{"question_id": q1["id"], "choice_ids": [pasta]}],
+        },
+    )
+    oh = {"X-Rsvp-Secret": other.json()["secret"]}
+    # Change through the secret: the response and a later read show the new answers.
+    r = await client.post(
+        f"/v1/public/{token}/rsvp",
+        json={
+            "answer": "yes",
+            "adults": 2,
+            "poll": [{"question_id": q1["id"], "choice_ids": [pasta]}],
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    expect = [{"question_id": q1["id"], "choice_ids": [pasta], "text": None}]
+    assert r.json()["poll"] == expect
+    assert (await client.get(f"/v1/public/{token}/rsvp", headers=h)).json()["poll"] == expect
+    # Another guest's secret sees only its own.
+    assert (await client.get(f"/v1/public/{token}/rsvp", headers=oh)).json()["poll"] == expect
+    assert "nuts" not in (await client.get(f"/v1/public/{token}/rsvp", headers=oh)).text
+    # A body past the public bounds is refused before any rule runs.
+    r = await client.post(
+        f"/v1/public/{token}/rsvp",
+        json={
+            "answer": "yes",
+            "adults": 1,
+            "poll": [{"question_id": q2["id"], "text": "x" * 2001}],
+        },
+        headers=h,
+    )
+    assert r.status_code == 422
+
+
+async def test_public_read_after_choice_deleted(client):
+    owner, _, party, token = await _live(client, "pp-q3-o@example.com")
+    q = await _ask(client, owner, party["id"], "Who helps?", "many", ("Sam", "Alex", "Jo"))
+    sam, alex, jo = (c["id"] for c in q["choices"])
+    r = await client.post(
+        f"/v1/public/{token}/rsvps",
+        json={
+            "name": "G",
+            "answer": "yes",
+            "adults": 1,
+            "poll": [{"question_id": q["id"], "choice_ids": [sam, alex]}],
+        },
+    )
+    h = {"X-Rsvp-Secret": r.json()["secret"]}
+    patch = await client.patch(
+        f"/v1/party-questions/{q['id']}",
+        json={"choices": [{"id": alex, "label": "Alex"}, {"id": jo, "label": "Jo"}]},
+        headers=owner,
+    )
+    assert patch.status_code == 200, patch.text
+    got = await client.get(f"/v1/public/{token}/rsvp", headers=h)
+    assert got.status_code == 200, got.text
+    assert got.json()["poll"] == [{"question_id": q["id"], "choice_ids": [alex], "text": None}]
+
+
+async def test_cancelled_party_hides_questions(client):
+    owner, _, party, token = await _live(client, "pp-q4-o@example.com")
+    await _ask(client, owner, party["id"], "Pizza or pasta?", "one", ("Pizza", "Pasta"))
+    assert (await client.get(f"/v1/public/{token}")).json()["party"]["questions"] is not None
+    assert (
+        await client.post(f"/v1/parties/{party['id']}/cancel", headers=owner)
+    ).status_code == 200
+    r = await client.get(f"/v1/public/{token}")
+    assert r.json()["party"]["questions"] is None
+    assert "Pizza" not in r.text
+
+
+async def test_public_and_viewer_see_no_other_answers(client):
+    from tests.integration.party_helpers import _member
+
+    owner, did, party, token = await _live(client, "pp-q5-o@example.com")
+    q = await _ask(client, owner, party["id"], "Pizza or pasta?", "one", ("Pizza", "Pasta"))
+    pizza, pasta = (c["id"] for c in q["choices"])
+    v = await _member(client, owner, did, "pp-q5-v@example.com")
+    w = await _member(client, owner, did, "pp-q5-w@example.com")
+    for h, pick in ((v, pizza), (w, pasta)):
+        r = await client.post(
+            f"/v1/parties/{party['id']}/rsvp",
+            json={
+                "answer": "yes",
+                "adults": 1,
+                "poll": [{"question_id": q["id"], "choice_ids": [pick]}],
+            },
+            headers=h,
+        )
+        assert r.status_code == 200, r.text
+    mine = (await client.get(f"/v1/parties/{party['id']}", headers=v)).json()
+    assert mine["rsvps"] is None
+    assert mine["my_rsvp"]["poll"] == [
+        {"question_id": q["id"], "choice_ids": [pizza], "text": None}
+    ]
+    assert pasta not in str(mine["my_rsvp"])
+    pub = await client.get(f"/v1/public/{token}")
+    assert '"poll"' not in pub.text
