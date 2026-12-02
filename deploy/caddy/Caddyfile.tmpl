@@ -30,6 +30,13 @@
 		reverse_proxy web:3000 {
 			# Exactly one address, the one worked out above; anything the visitor sent is dropped.
 			header_up X-Forwarded-For {client_ip}
+			# Caddy must drop an idle connection before the backend does (API: 5 s, web: 6 s).
+			# Otherwise a save can be sent on a connection that has just closed, and Caddy
+			# never retries a POST: the visitor gets a 502. Read design/edge-keepalive.md
+			# before changing this.
+			transport http {
+				keepalive 3s
+			}
 		}
 	}
 
@@ -37,6 +44,10 @@
 	handle @api {
 		reverse_proxy api:8000 {
 			header_up X-Forwarded-For {client_ip}
+			# Same reason as above.
+			transport http {
+				keepalive 3s
+			}
 		}
 	}
 

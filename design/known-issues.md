@@ -20,6 +20,13 @@ The PoC item 18.1 fixes (merged in PR #54 and #55, 2026-11-16), Andrew's decisio
 
 ---
 
+### Saves can still fail with a 502 while the app restarts
+**Flagged:** 2026-12-02.
+
+The common cause of rare 502s on saves is fixed by Caddy's `keepalive 3s`. A save in flight during a deploy can still fail. What the fix covers, what it doesn't, and when to revisit it: [`edge-keepalive.md`](edge-keepalive.md).
+
+---
+
 ## Deferred by design (not a bug — captured so it's findable)
 
 ### Google Photos integration
