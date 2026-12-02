@@ -264,6 +264,27 @@ describe('GuestPhotoUpload', () => {
     expect(screen.getByText('Too many photos are arriving right now. Please try again in a minute.')).toBeInTheDocument()
   })
 
+  it('a 429 on an upload stops the rest of the pick', async () => {
+    fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/photo-senders')) return res(201, { sender_id: 's', secret: 'sec' })
+      if (init.method === 'POST') return err(429, 'rate_limited')
+      return res(200, { name: 'Dana', photos: [] })
+    })
+    render(<GuestPhotoUpload token="tok" sharedBy="Sam" open />)
+    setName()
+    pick(files(3))
+    expect(await screen.findByText(/Too many tries\. Please wait a little and try again\./)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText(/Sending/)).not.toBeInTheDocument())
+    expect(uploads()).toHaveLength(1) // not three doomed requests
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('onlyOwn: nothing without a secret', () => {
+    const { container } = render(<GuestPhotoUpload token="tok" sharedBy="Sam" open={false} onlyOwn />)
+    expect(container).toBeEmptyDOMElement()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('closed_party_shows_before_start_note', () => {
     render(<GuestPhotoUpload token="tok" sharedBy="Sam" open={false} closedNote="You can add photos here once the party starts." />)
     expect(screen.getByText('You can add photos here once the party starts.')).toBeInTheDocument()
@@ -283,5 +304,126 @@ describe('GuestPhotoUpload', () => {
     expect(
       screen.getByText('Only the family who asked will see your photos. They may be added to a private family diary.'),
     ).toBeInTheDocument()
+  })
+})
+
+describe('GuestPhotoUpload polling', () => {
+  const lists = () => calls().filter((c) => c.url.endsWith('/photos') && !c.init.method)
+  const thumbs = () => calls().filter((c) => c.url.includes('/thumb'))
+  // A fresh body each time, as JSON parsing gives.
+  const processing = () => ({ name: 'Dana', photos: [{ id: 'a', status: 'processing', created_at: 'x' }] })
+  const ready = () => ({ name: 'Dana', photos: [{ id: 'a', status: 'ready', created_at: 'x' }] })
+  // In 1 s steps: React applies the state updates that schedule the next poll as each act() ends.
+  async function advance(ms: number) {
+    let left = ms
+    do {
+      const step = Math.min(left, 1000)
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(step)
+      })
+      left -= step
+    } while (left > 0)
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    localStorage.setItem('pd-photo-senders', JSON.stringify({ tok: 'sec' }))
+  })
+
+  it('a failed poll is followed by another', async () => {
+    let listed = 0
+    fetchMock.mockImplementation(async () => {
+      listed += 1
+      return listed === 2 ? err(500, 'boom') : res(200, processing())
+    })
+    render(<GuestPhotoUpload token="tok" sharedBy="Sam" open />)
+    await advance(0)
+    expect(lists()).toHaveLength(1)
+    await advance(3000)
+    expect(lists()).toHaveLength(2) // this one fails
+    await advance(5999)
+    expect(lists()).toHaveLength(2) // waits longer after a failure
+    await advance(1)
+    expect(lists()).toHaveLength(3)
+    expect(screen.getByText('Getting ready…')).toBeInTheDocument()
+    await advance(3000) // back to every 3 s once a poll succeeds
+    expect(lists()).toHaveLength(4)
+  })
+
+  it('backs off on 429: 3, 6, 12, then every 12 s', async () => {
+    let listed = 0
+    fetchMock.mockImplementation(async () => {
+      listed += 1
+      return listed === 1 ? res(200, processing()) : err(429, 'rate_limited')
+    })
+    render(<GuestPhotoUpload token="tok" sharedBy="Sam" open />)
+    await advance(0)
+    expect(lists()).toHaveLength(1)
+    await advance(3000) // t=3
+    expect(lists()).toHaveLength(2)
+    await advance(5999)
+    expect(lists()).toHaveLength(2)
+    await advance(1) // t=9
+    expect(lists()).toHaveLength(3)
+    await advance(11999)
+    expect(lists()).toHaveLength(3)
+    await advance(1) // t=21
+    expect(lists()).toHaveLength(4)
+    await advance(12000) // t=33: capped at 12 s
+    expect(lists()).toHaveLength(5)
+  })
+
+  it('stops polling once nothing is processing', async () => {
+    let listed = 0
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('/thumb')) return res(200)
+      listed += 1
+      return res(200, listed === 1 ? processing() : ready())
+    })
+    render(<GuestPhotoUpload token="tok" sharedBy="Sam" open />)
+    await advance(0)
+    await advance(3000)
+    expect(lists()).toHaveLength(2)
+    await advance(60000)
+    expect(lists()).toHaveLength(2)
+    expect(screen.queryByText('Getting ready…')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+  })
+
+  it('stops after about two minutes and offers Check again', async () => {
+    fetchMock.mockImplementation(async () => res(200, processing()))
+    render(<GuestPhotoUpload token="tok" sharedBy="Sam" open />)
+    await advance(0)
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+    await advance(125000)
+    const polled = lists().length
+    expect(polled).toBeGreaterThanOrEqual(30)
+    expect(polled).toBeLessThanOrEqual(42)
+    await advance(60000)
+    expect(lists()).toHaveLength(polled) // stopped
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await advance(0)
+    expect(lists()).toHaveLength(polled + 1)
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument()
+    await advance(3000) // polling again
+    expect(lists()).toHaveLength(polled + 2)
+  })
+
+  it('a thumbnail that fails to load is fetched again', async () => {
+    let asked = 0
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('/thumb')) {
+        asked += 1
+        return asked === 1 ? err(500, 'boom') : res(200)
+      }
+      return res(200, ready())
+    })
+    render(<GuestPhotoUpload token="tok" sharedBy="Sam" open />)
+    await advance(0)
+    expect(thumbs()).toHaveLength(1)
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    await advance(3000)
+    expect(thumbs()).toHaveLength(2)
+    expect(screen.getByRole('img')).toHaveAttribute('src', 'blob:1')
   })
 })

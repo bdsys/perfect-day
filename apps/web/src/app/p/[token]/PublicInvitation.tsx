@@ -234,6 +234,8 @@ export default function PublicInvitation({ token, initial }: { token: string; in
             {error && <p role="alert" className="error-message">{error}</p>}
           </>
         )}
+        {/* Uploads are closed, but a sender's link still shows and deletes their own photos. */}
+        <GuestPhotoUpload token={token} sharedBy={party.shared_by} open={false} onlyOwn />
       </main>
     )
   }

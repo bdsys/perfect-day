@@ -12,7 +12,14 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const STORAGE_KEY = 'pd-photo-senders'
 const BUSY_RETRIES = 5
 const DEFAULT_RETRY_SECONDS = 5
+// "Getting ready…" polls every 3 s; after a failed poll (a 429 is likely at a party: the
+// list's per-IP limit is shared by everyone on one Wi-Fi) it waits 6, then 12 s. It gives
+// up after about 2 minutes and offers "Check again".
 const POLL_MS = 3000
+const POLL_MAX_MS = 12000
+const POLL_GIVE_UP_MS = 120000
+// A thumbnail that fails to load is asked for again, with the same backoff, a few times.
+const THUMB_TRIES = 5
 // After these the rest of the pick would fail the same way.
 const STOP_CODES = ['diary_full', 'sender_full', 'link_full', 'photos_closed', 'link_inactive', 'sender_not_found']
 
@@ -48,9 +55,14 @@ export interface GuestPhotoUploadProps {
   sharedBy: string | null
   open: boolean
   closedNote?: string
+  /** Show only a returning sender's own photos (a cancelled invitation): nothing at all
+   * for someone without a secret or once they have no photos here. */
+  onlyOwn?: boolean
 }
 
-export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: GuestPhotoUploadProps) {
+const nextDelay = (ms: number) => Math.min(ms * 2, POLL_MAX_MS)
+
+export default function GuestPhotoUpload({ token, sharedBy, open, closedNote, onlyOwn = false }: GuestPhotoUploadProps) {
   const [secret, setSecret] = useState<string | null>(null)
   const [photos, setPhotos] = useState<MyPhoto[]>([])
   const [name, setName] = useState('')
@@ -62,6 +74,13 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
   const urls = useRef<Record<string, string>>({})
   const asked = useRef<Set<string>>(new Set())
   const alive = useRef(true)
+  const [pollTick, setPollTick] = useState(0)
+  const [pollStopped, setPollStopped] = useState(false)
+  const pollDelay = useRef(POLL_MS)
+  const pollSince = useRef<number | null>(null)
+  const [thumbTick, setThumbTick] = useState(0)
+  const thumbFails = useRef<Record<string, number>>({})
+  const thumbTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
 
   const base = `${API_BASE}/v1/public/${encodeURIComponent(token)}`
 
@@ -73,22 +92,31 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
     setPhotos([])
   }, [token])
 
+  /** Reload the sender's photos; true when the list came back. */
   const refresh = useCallback(
-    async (s: string) => {
+    async (s: string): Promise<boolean> => {
       try {
         const res = await fetch(`${base}/photos`, { headers: { 'X-Photo-Secret': s }, cache: 'no-store' })
         if (!res.ok) throw await parseApiError(res)
         const body: { name?: string; photos: MyPhoto[] } = await res.json()
-        if (!alive.current) return
+        if (!alive.current) return true
         setPhotos(body.photos)
         if (body.name) setName((n) => n || body.name!)
+        return true
       } catch (e) {
         if (alive.current && isGuestCode(e, 'sender_not_found')) forget()
         // Anything else: keep what is on screen; the next poll or pick tries again.
+        return false
       }
     },
     [base, forget],
   )
+
+  const restartPolling = useCallback(() => {
+    pollDelay.current = POLL_MS
+    pollSince.current = null
+    setPollStopped(false)
+  }, [])
 
   // Read the hash and storage after mount so the server HTML and the first client render match.
   useEffect(() => {
@@ -115,13 +143,28 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
     }
   }, [token, refresh])
 
-  // Poll while any photo is still being prepared.
+  // Poll while any photo is still being prepared. Each poll, whether it worked or not,
+  // bumps pollTick, which schedules the next one: one failed poll never stops it.
   const waiting = photos.some((p) => p.status === 'processing')
   useEffect(() => {
-    if (!secret || !waiting) return
-    const t = setTimeout(() => void refresh(secret), POLL_MS)
+    if (!secret || !waiting) {
+      pollDelay.current = POLL_MS
+      pollSince.current = null
+      return
+    }
+    if (pollStopped) return
+    pollSince.current ??= Date.now()
+    if (Date.now() - pollSince.current >= POLL_GIVE_UP_MS) {
+      setPollStopped(true)
+      return
+    }
+    const t = setTimeout(async () => {
+      const ok = await refresh(secret)
+      pollDelay.current = ok ? POLL_MS : nextDelay(pollDelay.current)
+      if (alive.current) setPollTick((n) => n + 1)
+    }, pollDelay.current)
     return () => clearTimeout(t)
-  }, [secret, waiting, photos, refresh])
+  }, [secret, waiting, pollTick, pollStopped, refresh])
 
   // Thumbnails: fetched with the header, shown as object URLs, revoked when the photo goes or on unmount.
   useEffect(() => {
@@ -132,6 +175,7 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
         URL.revokeObjectURL(urls.current[id])
         delete urls.current[id]
         asked.current.delete(id)
+        delete thumbFails.current[id]
         setThumbs((t) => Object.fromEntries(Object.entries(t).filter(([k]) => k !== id)))
       }
     }
@@ -152,16 +196,27 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
           urls.current[p.id] = url
           setThumbs((t) => ({ ...t, [p.id]: url }))
         } catch {
-          asked.current.delete(p.id) // try again on the next list change
+          // Try again after a while (or on the next list change), a few times at most.
+          const fails = (thumbFails.current[p.id] ?? 0) + 1
+          thumbFails.current[p.id] = fails
+          if (fails >= THUMB_TRIES || !alive.current) return
+          asked.current.delete(p.id)
+          const t = setTimeout(() => {
+            thumbTimers.current.delete(t)
+            if (alive.current) setThumbTick((n) => n + 1)
+          }, Math.min(POLL_MS * 2 ** (fails - 1), POLL_MAX_MS))
+          thumbTimers.current.add(t)
         }
       })()
     }
-  }, [photos, secret, base])
+  }, [photos, secret, base, thumbTick])
 
   useEffect(() => {
     const held = urls.current
+    const timers = thumbTimers.current
     return () => {
       for (const u of Object.values(held)) URL.revokeObjectURL(u)
+      for (const t of timers) clearTimeout(t)
     }
   }, [])
 
@@ -224,7 +279,8 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
       } catch (e) {
         const copy = guestPhotoErrorMessage(e)
         failed.push(picked.length > 1 ? `${picked[i].name}: ${copy}` : copy)
-        if (e instanceof ApiError && STOP_CODES.some((c) => isGuestCode(e, c))) {
+        // A 429 means this IP is over its hourly limit: the rest would be refused too.
+        if (e instanceof ApiError && (e.status === 429 || STOP_CODES.some((c) => isGuestCode(e, c)))) {
           if (isGuestCode(e, 'sender_not_found')) forget()
           break
         }
@@ -233,7 +289,18 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
     if (!alive.current) return
     setErrors(failed)
     setProgress(null)
+    restartPolling()
     await refresh(s)
+  }
+
+  function checkAgain() {
+    if (!secret) return
+    restartPolling()
+    void (async () => {
+      const ok = await refresh(secret)
+      if (!ok) pollDelay.current = nextDelay(pollDelay.current)
+      if (alive.current) setPollTick((n) => n + 1)
+    })()
   }
 
   async function remove(id: string) {
@@ -270,6 +337,8 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
     ? `Only ${sharedBy} and the people helping keep this diary will see your photos. They may be added to a private family diary.`
     : 'Only the family who asked will see your photos. They may be added to a private family diary.'
 
+  if (onlyOwn && (!secret || photos.length === 0)) return null
+
   return (
     <section aria-label="Add your photos">
       <h2>Add your photos</h2>
@@ -304,7 +373,7 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
           </label>
         </div>
       ) : (
-        closedNote && <p>{closedNote}</p>
+        closedNote && !onlyOwn && <p>{closedNote}</p>
       )}
       {progress && <p role="status">{`Sending ${progress.at} of ${progress.total}…`}</p>}
       {errors.map((m, i) => (
@@ -338,6 +407,11 @@ export default function GuestPhotoUpload({ token, sharedBy, open, closedNote }: 
             </li>
           ))}
         </ul>
+      )}
+      {pollStopped && waiting && (
+        <button type="button" className="btn btn-secondary" onClick={checkAgain}>
+          Check again
+        </button>
       )}
     </section>
   )
