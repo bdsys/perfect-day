@@ -1194,6 +1194,10 @@ class AutoCreationRule(TimestampMixin, Base):
     # when the owner last changed the condition; null until then
     conditions_edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    @property
+    def conditions_edited(self) -> bool:
+        return self.conditions_edited_at is not None
+
     diary: Mapped[Diary] = relationship(back_populates="auto_creation_rules")
     rule_matches: Mapped[list[EntryRuleMatch]] = relationship(
         back_populates="rule", cascade="all, delete-orphan"

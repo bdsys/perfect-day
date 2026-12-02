@@ -17,6 +17,7 @@ from app.models import AutoCreationRule, Diary, Event, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.read_only import ensure_diary_writable
 from app.services.tier import ensure_backfill_allowed
+from app.workers.rules import tidy
 
 log = structlog.get_logger()
 
@@ -27,7 +28,7 @@ router = APIRouter(tags=["rules"])
 # ---------------------------------------------------------------------------
 
 _VALID_FIELDS = {"title", "description", "location", "attendee_email"}
-_VALID_LEAF_OPS = {"contains", "equals", "not_contains"}
+_VALID_LEAF_OPS = {"contains", "contains_word", "equals", "not_contains"}
 _VALID_GROUP_OPS = {"AND", "OR"}
 
 
@@ -62,6 +63,8 @@ class RuleOut(BaseModel):
     condition: dict
     options: dict
     enabled: bool
+    source: str  # "user" | "auto_name" | "auto_learned" | "ai"
+    conditions_edited: bool  # the owner has changed the conditions
     last_applied_at: datetime | None
     created_at: datetime
     updated_at: datetime
@@ -114,8 +117,22 @@ def _validate_condition(
             raise ValueError(f"unknown field: {condition.get('field')!r}")
         if condition.get("op") not in _VALID_LEAF_OPS:
             raise ValueError(f"unknown op: {condition.get('op')!r}")
-        if not condition.get("value"):
+        if not _leaf_value(condition):
             raise ValueError("leaf value must not be empty")
+
+
+def _leaf_value(leaf: dict) -> str:
+    return tidy(str(leaf.get("value") or ""))
+
+
+def clean_condition(condition: dict) -> dict:
+    """A valid condition as it is saved: values tidied, the unused ``case_sensitive`` dropped."""
+    cleaned = {key: val for key, val in condition.items() if key != "case_sensitive"}
+    if condition.get("op") in _VALID_GROUP_OPS:
+        cleaned["children"] = [clean_condition(c) for c in condition.get("children") or []]
+    else:
+        cleaned["value"] = _leaf_value(condition)
+    return cleaned
 
 
 # ---------------------------------------------------------------------------
@@ -190,7 +207,7 @@ async def create_rule(
     rule = AutoCreationRule(
         diary_id=diary_id,
         name=body.name,
-        condition=body.condition,
+        condition=clean_condition(body.condition),
         options=body.options.model_dump(),
         enabled=body.enabled,
     )
@@ -237,7 +254,13 @@ async def patch_rule(
     if body.name is not None:
         rule.name = body.name
     if body.condition is not None:
-        rule.condition = body.condition
+        # The edit page sends the conditions every time, so compare. Row lock: the name
+        # rule may be following a new name right now (services/name_rule.py).
+        await db.refresh(rule, ["condition"], with_for_update=True)
+        condition = clean_condition(body.condition)
+        if condition != clean_condition(rule.condition):
+            rule.conditions_edited_at = datetime.now(tz=UTC)
+        rule.condition = condition
     if body.options is not None:
         rule.options = body.options.model_dump()
     if body.enabled is not None:

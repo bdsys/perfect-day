@@ -89,6 +89,80 @@ class TestCreateRule:
         assert r.status_code == 422
 
 
+class TestConditionValues:
+    async def _create(self, client: AsyncClient, email: str, leaf: dict, **extra):
+        _, auth, diary = await _setup(client, email)
+        r = await client.post(
+            f"/v1/diaries/{diary['id']}/rules",
+            json={"name": "R", "condition": leaf, **extra},
+            headers=auth,
+        )
+        return r, auth
+
+    async def test_create_saves_tidied_values(self, client: AsyncClient):
+        leaf = {"field": "title", "op": "contains", "value": " emma ", "case_sensitive": True}
+        r, _ = await self._create(client, "rules-tidy-create@example.com", leaf)
+        assert r.status_code == 201
+        assert r.json()["condition"] == {"field": "title", "op": "contains", "value": "emma"}
+
+    async def test_create_refuses_a_value_of_only_spaces(self, client: AsyncClient):
+        leaf = {"field": "title", "op": "contains", "value": "   "}
+        r, _ = await self._create(client, "rules-blank-create@example.com", leaf)
+        assert r.status_code == 422
+
+    async def test_patch_tidies_and_refuses_the_same_way(self, client: AsyncClient):
+        leaf = {"field": "title", "op": "contains", "value": "soccer"}
+        created, auth = await self._create(client, "rules-tidy-patch@example.com", leaf)
+        url = f"/v1/rules/{created.json()['id']}"
+        r = await client.patch(
+            url, json={"condition": {**leaf, "value": " emma "}}, headers=auth
+        )
+        assert r.status_code == 200
+        assert r.json()["condition"] == {**leaf, "value": "emma"}
+        assert r.json()["conditions_edited"] is True  # whatever the rule's source
+        r = await client.patch(url, json={"condition": {**leaf, "value": "   "}}, headers=auth)
+        assert r.status_code == 422
+
+    async def test_contains_word_is_accepted(self, client: AsyncClient):
+        leaf = {"field": "title", "op": "contains_word", "value": "emma"}
+        r, auth = await self._create(client, "rules-word@example.com", leaf)
+        assert r.status_code == 201
+        assert r.json()["condition"] == leaf
+        r = await client.patch(
+            f"/v1/rules/{r.json()['id']}",
+            json={"condition": {**leaf, "value": "zoe"}},
+            headers=auth,
+        )
+        assert r.status_code == 200
+
+    async def test_source_in_the_body_is_ignored(self, client: AsyncClient):
+        leaf = {"field": "title", "op": "contains", "value": "emma"}
+        r, auth = await self._create(
+            client, "rules-source@example.com", leaf, source="auto_name"
+        )
+        assert r.status_code == 201
+        assert r.json()["source"] == "user"
+        assert r.json()["conditions_edited"] is False
+        r = await client.patch(
+            f"/v1/rules/{r.json()['id']}", json={"source": "auto_name"}, headers=auth
+        )
+        assert r.json()["source"] == "user"
+
+    async def test_name_options_and_enabled_are_not_condition_edits(self, client: AsyncClient):
+        leaf = {"field": "title", "op": "contains", "value": "emma"}
+        r, auth = await self._create(client, "rules-not-edits@example.com", leaf)
+        url = f"/v1/rules/{r.json()['id']}"
+        for change in (
+            {"name": "New"},
+            {"enabled": False},
+            {"options": {"recurring": "per_series", "multi_day": "spanning"}},
+            {"condition": leaf},
+        ):
+            r = await client.patch(url, json=change, headers=auth)
+            assert r.status_code == 200
+            assert r.json()["conditions_edited"] is False
+
+
 class TestGetRule:
     async def test_get_rule(self, client: AsyncClient, db_session: AsyncSession):
         """GET /v1/rules/{id} returns the correct rule."""

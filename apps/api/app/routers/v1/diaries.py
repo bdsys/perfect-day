@@ -16,6 +16,7 @@ from app.core.database import get_db
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
 from app.services.diary_slugs import unique_slug
 from app.services.guest_photos import GuestPhotosWaitingOut, waiting_for_diaries
+from app.services.name_rule import sync_name_rule
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import effective_role, people_counts, person_name
@@ -267,6 +268,7 @@ _CLEARABLE_DIARY_FIELDS = frozenset(
     {"lat", "lon", "location_name", "voice_override", "subject_name"}
 )
 _HOME_PLACE_FIELDS = ("lat", "lon", "location_name")
+_NAME_FIELDS = ("subject_name", "subject_relation")  # what the name rule follows
 
 
 def _diary_updates(body: DiaryPatch) -> dict:
@@ -346,6 +348,7 @@ async def create_diary(
 
     # Create 1:1 scan job
     db.add(ScanJob(diary_id=diary.id))
+    await sync_name_rule(db, diary)
     await db.refresh(diary)
     # Commit before returning so the row is visible to concurrent requests that
     # receive this response and immediately issue follow-up calls (e.g. DELETE).
@@ -394,6 +397,7 @@ async def patch_diary(
     await ensure_diary_writable(db, diary)
 
     home_before = tuple(getattr(diary, f) for f in _HOME_PLACE_FIELDS)
+    name_before = tuple(getattr(diary, f) for f in _NAME_FIELDS)
     for field, value in _diary_updates(body).items():
         setattr(diary, field, value)
 
@@ -403,8 +407,11 @@ async def patch_diary(
     if diary.lat is None:
         diary.location_name = None
 
-    await db.flush()
+    name_changed = tuple(getattr(diary, f) for f in _NAME_FIELDS) != name_before
+    await db.flush()  # holds the diary's row, so name changes reach the rule one at a time
     await db.refresh(diary)
+    if name_changed:
+        await sync_name_rule(db, diary)
     if tuple(getattr(diary, f) for f in _HOME_PLACE_FIELDS) != home_before:
         # Entries without a place of their own follow the home place (item 24).
         await db.commit()  # so the worker sees it; sessions keep objects loaded on commit
