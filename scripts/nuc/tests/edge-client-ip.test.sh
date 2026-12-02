@@ -43,6 +43,7 @@ cat > "${WORK}/upstream.Caddyfile" <<'EOF'
 	auto_https off
 }
 :8000, :3000 {
+	respond /which-connection "{remote_port}"
 	respond "{header.X-Forwarded-For}"
 }
 EOF
@@ -93,6 +94,16 @@ check "a forged X-Forwarded-For is replaced, not passed on" "203.0.113.7" \
 GW="$(ask "${API}")"
 check_not "without CF-Connecting-IP the backend gets the connecting address" "" "${GW}"
 check_absent "  ...and never a forged X-Forwarded-For" "198.51.100.9" "$(ask "${API}" -H 'X-Forwarded-For: 198.51.100.9')"
+
+echo "Idle backend connections are reused briefly, then dropped before the backend closes them (design/edge-keepalive.md):"
+# The backend answers with the port Caddy connected from: same port, same connection.
+which() { curl -s --max-time 5 -H "Host: $1" "http://127.0.0.1:${PORT}/which-connection"; }
+for HOST in "${API}" "${WEB}"; do
+    FIRST="$(which "${HOST}")"; sleep 1
+    check "${HOST}: reused after 1 second" "${FIRST}" "$(which "${HOST}")"
+    sleep 4
+    check_not "${HOST}: not reused after 4 seconds" "${FIRST}" "$(which "${HOST}")"
+done
 
 echo "Untrusted hop (FORTIGATE_LAN_IP names some other device):"
 render "192.0.2.1"

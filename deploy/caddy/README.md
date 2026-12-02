@@ -13,6 +13,8 @@ Any other `Host` value returns 404.
 
 **TLS:** FortiGate terminates the Cloudflare↔origin TLS hop (Cloudflare Origin Certificate). Caddy receives plain HTTP on port 80 — `auto_https off` is set intentionally.
 
+**Idle connections:** Caddy drops a backend connection that has been unused for 3 seconds (`keepalive 3s`), before the API (5 seconds) or the web server (6 seconds) does. This prevents rare 502 errors on saves. Why, the test numbers, and when to revisit it: [`design/edge-keepalive.md`](../../design/edge-keepalive.md).
+
 ---
 
 ## Before deploying to the NUC
