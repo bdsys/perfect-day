@@ -488,6 +488,10 @@ Wish-list pages are link-only: `GET /p/{token}` on `perfectday.andrewlass.com` a
   ```
 
   - Result: ______________________
+- [ ] **Guest photos: a 50 MB body passes policy 35.** `POST /v1/public/<token>/photos` carries a raw picture up to 50 MB. Check the request-body limit on the policy's profiles (web application firewall, IPS and antivirus file-size limits, any proxy-mode `oversize` setting) and raise it if it is under 50 MB. The same test as in `deploy/cloudflare.md` § Added for guest photos: a 49 MB file of random bytes on a test invitation or photo request must come back **415** from the API, not a reset connection, a 403 with a Fortinet page or a 5xx from the firewall. Antivirus may also hold a large upload for scanning: note how long it took.
+  - Result: ______________________
+- [ ] **Guest photos: `X-Photo-Secret` is absent from edge logs.** Check the FortiGate logs from the test above (Forward Traffic, UTM, and anything sent to syslog or FortiAnalyzer): none may hold the header value. Caddy already deletes it from its logs.
+  - Result: ______________________
 - [ ] **The `GET` of `/p/<token>` passes** in a phone browser, with the page's script and fonts loading.
   - Result: ______________________
 - [ ] **The Security Fabric logs.** Check `Log & Report > Forward Traffic` and the UTM logs for the two tests above: were they allowed, and did IPS or antivirus log a signature?
