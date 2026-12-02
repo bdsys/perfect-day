@@ -223,6 +223,39 @@ class TestLookBack:
         assert await _look_back(diary) == set()
         assert not await _has_entry(db_session, event)
 
+    async def test_a_long_event_counts_by_its_end(self, db_session, diary, name_rule):
+        inside = await _add_event(
+            db_session, diary, 29, occurred_at=_ago(31), rules_evaluated_at=_ago(1)
+        )
+        outside = await _add_event(
+            db_session, diary, 31, occurred_at=_ago(33), rules_evaluated_at=_ago(1)
+        )
+        assert await _look_back(diary) == {(await _stored(db_session, inside)).entry_id}
+        assert not await _has_entry(db_session, outside)
+
+    async def test_without_an_end_the_start_decides(self, db_session, diary, name_rule):
+        events = {
+            day: await _add_event(db_session, diary, day, ends_at=None, rules_evaluated_at=_ago(1))
+            for day in (29, 31)
+        }
+        await _look_back(diary)
+        assert await _has_entry(db_session, events[29])
+        assert not await _has_entry(db_session, events[31])
+
+    async def test_without_a_start_the_end_decides(self, db_session, diary, name_rule):
+        events = {
+            day: await _add_event(db_session, diary, day, rules_evaluated_at=_ago(1))
+            for day in (29, 31, 5)
+        }
+        for event in events.values():
+            event.occurred_at = None
+        events[5].ends_at = None  # no time at all: not in any dates
+        await db_session.commit()
+        await _look_back(diary)
+        assert await _has_entry(db_session, events[29])
+        assert not await _has_entry(db_session, events[31])
+        assert not await _has_entry(db_session, events[5])
+
     async def test_skips_events_that_have_not_ended(self, db_session, diary, name_rule):
         await _add_event(db_session, diary, -2, rules_evaluated_at=_ago(1))
         await _add_event(

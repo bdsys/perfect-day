@@ -599,10 +599,12 @@ async def _diary_with_name_rule(db_session):
     return diary
 
 
-async def _stored_event(db_session, diary, starts_at, summary, *, checked):
+async def _stored_event(
+    db_session, diary, starts_at, summary, *, checked, lasts=timedelta(hours=1)
+):
     from tests.fixtures.factories import make_event
 
-    ends_at = starts_at + timedelta(hours=1)
+    ends_at = starts_at + lasts
     return await make_event(
         db_session,
         diary_id=diary.id,
@@ -689,27 +691,70 @@ async def test_waiting_event_in_a_later_chunk_still_gets_its_name_entry(client, 
     assert run.entries_created == 1
 
 
-async def test_waiting_event_outside_the_dates_keeps_the_limit(client, db_session):
+async def _with_entry(db_session) -> set:
     from app.models import Event
 
+    rows = await db_session.execute(select(Event.id).where(Event.entry_id.is_not(None)))
+    return set(rows.scalars())
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_events_outside_the_dates_keep_the_limit(client, db_session, checked):
+    """It ended before the first day, or starts after the last one."""
     diary = await _diary_with_name_rule(db_session)
-    await _stored_event(
-        db_session, diary, _days_ago(60) - timedelta(minutes=1), "Emma swims", checked=False
-    )
-    await _stored_event(db_session, diary, _days_ago(39), "Emma swims", checked=False)
-    first = await _stored_event(db_session, diary, _days_ago(60), "Emma swims", checked=False)
-    last = await _stored_event(
-        db_session, diary, _days_ago(39) - timedelta(minutes=1), "Emma swims", checked=True
-    )
+    first_day, day_after = _days_ago(60), _days_ago(39)
+    hour, minute = timedelta(hours=1), timedelta(minutes=1)
+
+    async def stored(starts_at):
+        return await _stored_event(db_session, diary, starts_at, "Emma swims", checked=checked)
+
+    await stored(first_day - hour - minute)  # ended a minute before
+    await stored(day_after)
+    first = await stored(first_day)
+    last = await stored(day_after - minute)  # goes on past the last day
 
     run = await _backfill(db_session, diary, 60, 40)
 
     assert run.entries_created == 2
-    with_entry = (
-        await db_session.execute(select(Event.id).where(Event.entry_id.is_not(None)))
-    ).scalars()
-    assert set(with_entry) == {first.id, last.id}
-    waiting = (
-        await db_session.execute(select(Event.id).where(Event.rules_evaluated_at.is_(None)))
-    ).scalars()
-    assert list(waiting) == []
+    assert await _with_entry(db_session) == {first.id, last.id}
+
+
+async def test_waiting_events_outside_the_dates_are_checked(client, db_session):
+    from app.models import Event
+
+    diary = await _diary_with_name_rule(db_session)
+    await _stored_event(db_session, diary, _days_ago(70), "Emma swims", checked=False)
+    await _stored_event(db_session, diary, _days_ago(35), "Emma swims", checked=False)
+
+    assert (await _backfill(db_session, diary, 60, 40)).entries_created == 0
+
+    rows = await db_session.execute(select(Event.id).where(Event.rules_evaluated_at.is_(None)))
+    assert rows.all() == []
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_event_that_started_before_the_dates_and_ended_inside(client, db_session, checked):
+    diary = await _diary_with_name_rule(db_session)
+    event = await _stored_event(
+        db_session, diary, _days_ago(62), "Camp with Emma", checked=checked, lasts=timedelta(days=3)
+    )
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {event.id}
+
+
+@pytest.mark.parametrize("checked", [False, True])
+async def test_event_over_two_chunks_makes_one_entry_counted_once(client, db_session, checked):
+    diary = await _diary_with_name_rule(db_session)
+    # The first chunk is days 60 to 54 ago, the second starts 53 days ago.
+    event = await _stored_event(
+        db_session, diary, _days_ago(55), "Camp with Emma", checked=checked, lasts=timedelta(days=4)
+    )
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+    assert await _with_entry(db_session) == {event.id}
+    assert await _entry_days(db_session, diary) == [_days_ago(55).date()]

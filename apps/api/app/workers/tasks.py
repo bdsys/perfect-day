@@ -5,12 +5,15 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import structlog
 
 from app.workers.celery_app import celery_app
 from app.workers.utils import run_sync
+
+if TYPE_CHECKING:
+    from sqlalchemy import ColumnElement
 
 log = structlog.get_logger()
 
@@ -566,30 +569,46 @@ def _has_ended(ends_at: datetime | None) -> bool:
     return ends_at is None or ends_at <= datetime.now(tz=UTC)
 
 
+def _event_in_dates(start: datetime, end: datetime) -> ColumnElement[bool]:
+    """The event overlaps the dates: it starts before *end*, and ends at or after *start*.
+
+    With only one of its times, that one counts as both; with neither, it is in no dates.
+    """
+    from sqlalchemy import and_, func
+
+    from app.models import Event
+
+    return and_(
+        func.coalesce(Event.occurred_at, Event.ends_at) < end,
+        func.coalesce(Event.ends_at, Event.occurred_at) >= start,
+    )
+
+
 async def evaluate_due_events(
     diary_id: uuid.UUID, *, name_dates: tuple[datetime, datetime] | None = None
 ) -> set[uuid.UUID]:
     """Run the rules, in process, for stored events that are over and not yet evaluated.
 
-    Newest first. The name rule's 30-day limit is lifted for events that start
-    inside *name_dates* (start included, end not).
+    Newest first. The name rule's 30-day limit is lifted for events in
+    *name_dates* (_event_in_dates).
 
     Returns the distinct ids of the entries this sweep created. An event that
     joined an entry which already existed (a recurring series, a spanning day)
     is not counted. An event whose evaluation fails is logged and skipped; its
     rules_evaluated_at stays NULL, so the next scan tries it again.
     """
-    from sqlalchemy import func, or_, select
+    from sqlalchemy import false, func, or_, select
 
     from app.models import Event
     from app.workers.utils import db_session
 
+    lift = _event_in_dates(*name_dates) if name_dates is not None else false()
     async with db_session() as db:
         # The database clock, as Entry.created_at uses: this transaction starts
         # before any evaluation below, so every entry they create is at or after it.
         sweep_started = (await db.execute(select(func.now()))).scalar_one()
         result = await db.execute(
-            select(Event.id, Event.occurred_at)
+            select(Event.id, lift)
             .where(
                 Event.diary_id == diary_id,
                 Event.entry_id.is_(None),
@@ -598,25 +617,19 @@ async def evaluate_due_events(
             )
             .order_by(Event.occurred_at.desc().nulls_last(), Event.id)
         )
-        events = result.all()
-
-    evaluations: list[tuple[uuid.UUID, dict]] = []
-    for event_id, occurred_at in events:
-        lift = (
-            name_dates is not None
-            and occurred_at is not None
-            and name_dates[0] <= occurred_at < name_dates[1]
-        )
-        evaluations.append((event_id, {"lift_name_limit": True} if lift else {}))
+        evaluations: list[tuple[uuid.UUID, dict]] = [
+            (event_id, {"lift_name_limit": True} if lifted else {})
+            for event_id, lifted in result.all()
+        ]
     return await _evaluate_events(diary_id, evaluations, sweep_started)
 
 
 async def run_name_rule(diary_id: uuid.UUID, start: datetime, end: datetime) -> set[uuid.UUID]:
     """Run the name rule alone, without its 30-day limit, over events already checked.
 
-    Newest first, over events that start in [start, end), are over and have no
-    entry (one in the trash still counts as an entry). Events never checked are
-    left for the next scan, which gives every rule its turn.
+    Newest first, over events in the dates (_event_in_dates) that are over and
+    have no entry (one in the trash still counts as an entry). Events never
+    checked are left for the next scan, which gives every rule its turn.
 
     Returns the distinct ids of the entries created, as evaluate_due_events does.
     """
@@ -648,11 +661,10 @@ async def run_name_rule(diary_id: uuid.UUID, start: datetime, end: datetime) -> 
                 Event.diary_id == diary_id,
                 Event.entry_id.is_(None),
                 Event.rules_evaluated_at.is_not(None),
-                Event.occurred_at >= start,
-                Event.occurred_at < end,
+                _event_in_dates(start, end),
                 or_(Event.ends_at.is_(None), Event.ends_at <= func.now()),
             )
-            .order_by(Event.occurred_at.desc(), Event.id)
+            .order_by(Event.occurred_at.desc().nulls_last(), Event.id)
         )
         event_ids = result.scalars().all()
 
