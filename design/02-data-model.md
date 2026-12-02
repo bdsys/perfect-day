@@ -269,7 +269,7 @@ INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_da
 - Index `ix_auto_creation_rules_diary_enabled` on (`diary_id`, `enabled`).
 - Unique partial index `uq_auto_creation_rules_name_rule` on `diary_id` WHERE `source = 'auto_name'`: a diary has at most one name rule, even when two saves race.
 
-Migration `0027_name_rule` added `source`, `conditions_edited_at`, `diaries.name_rule_made_at`, the check and the index, and made the name rule for every live diary that has a usable name and no rules. The release before it keeps working on this schema: `source` has a default, the other two columns are nullable, and it never matches `contains_word`, so a name rule does nothing there. Downgrade deletes the name rules.
+Migration `0027_name_rule` added `source`, `conditions_edited_at`, `diaries.name_rule_made_at`, the check and the index, and made the name rule for every live diary that has a usable name and no rules. The release before it keeps working on this schema: `source` has a default, the other two columns are nullable, and it never matches `contains_word`, so a name rule does nothing there. An event that ends while the previous release is running (after a rollback) is checked by that release and marked done, so the name rule never sees it. It stays in the event picker, and "Apply to past days" on the name rule recovers it. Downgrade deletes the name rules and drops `name_rule_made_at`, so the database forgets that an owner deleted a name rule: upgrading again can make it again.
 
 ### `notification_preferences`
 *(1:1 with users)*
