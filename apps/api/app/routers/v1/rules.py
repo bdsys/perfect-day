@@ -255,8 +255,9 @@ async def patch_rule(
         rule.name = body.name
     if body.condition is not None:
         # The edit page sends the conditions every time, so compare. Row lock: the name
-        # rule may be following a new name right now (services/name_rule.py).
-        await db.refresh(rule, ["condition"], with_for_update=True)
+        # rule may be following a new name right now (services/name_rule.py). FOR NO KEY
+        # UPDATE: does not wait on rows being inserted that point at the rule.
+        await db.refresh(rule, ["condition"], with_for_update={"key_share": True})
         condition = clean_condition(body.condition)
         if condition != clean_condition(rule.condition):
             rule.conditions_edited_at = datetime.now(tz=UTC)

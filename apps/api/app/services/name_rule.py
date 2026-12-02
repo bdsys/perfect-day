@@ -63,11 +63,12 @@ async def sync_name_rule(db: AsyncSession, diary: Diary) -> bool:
         return False  # a rule already made keeps its word
 
     # Row lock, and fresh values: the owner may be saving the rule right now.
+    # FOR NO KEY UPDATE: does not wait on rows being inserted that point at the rule.
     rule = (
         await db.execute(
             select(AutoCreationRule)
             .where(AutoCreationRule.diary_id == diary.id, AutoCreationRule.source == "auto_name")
-            .with_for_update()
+            .with_for_update(key_share=True)
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()

@@ -397,7 +397,6 @@ async def patch_diary(
     await ensure_diary_writable(db, diary)
 
     home_before = tuple(getattr(diary, f) for f in _HOME_PLACE_FIELDS)
-    name_before = tuple(getattr(diary, f) for f in _NAME_FIELDS)
     for field, value in _diary_updates(body).items():
         setattr(diary, field, value)
 
@@ -407,10 +406,14 @@ async def patch_diary(
     if diary.lat is None:
         diary.location_name = None
 
-    name_changed = tuple(getattr(diary, f) for f in _NAME_FIELDS) != name_before
-    await db.flush()  # holds the diary's row, so name changes reach the rule one at a time
-    await db.refresh(diary)
-    if name_changed and await sync_name_rule(db, diary):
+    # Sent is enough, changed or not: the release before the name rule can leave a diary
+    # whose rule is missing or behind, and its next settings save puts that right.
+    name_sent = not body.model_fields_set.isdisjoint(_NAME_FIELDS)
+    await db.flush()
+    # Row lock when the name was sent, so name saves reach the rule one at a time, each with
+    # the name as it now is. A save that changes nothing takes no lock by itself.
+    await db.refresh(diary, with_for_update={"key_share": True} if name_sent else None)
+    if name_sent and await sync_name_rule(db, diary):
         await db.commit()  # so the worker sees it
         from app.workers.rules import NAME_RULE_DAYS
         from app.workers.tasks import run_name_rule_task
@@ -487,4 +490,7 @@ async def restore_diary(
     diary.deleted_at = None
     diary.hard_delete_after = None
     diary.scan_enabled = True
+    await db.flush()
+    # A diary in the trash when migration 0027 ran has no name rule yet. No look-back.
+    await sync_name_rule(db, diary)
     return (await _diaries_out(db, [diary], user))[0]

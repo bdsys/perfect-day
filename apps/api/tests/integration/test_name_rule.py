@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import select, update
@@ -16,6 +17,7 @@ from tests.integration.sharing_helpers import register
 
 OPTIONS = {"recurring": "per_instance", "multi_day": "per_day"}
 MINE = {"op": "AND", "children": [{"field": "title", "op": "contains", "value": "soccer"}]}
+QUEUE = "app.workers.tasks.run_name_rule_task.delay"
 
 
 def name_condition(word: str) -> dict:
@@ -71,6 +73,14 @@ async def _made_at(db_session, diary):
     ).scalar_one()
 
 
+async def _set_diary(db_session, diary, **values) -> None:
+    """Change the diary without the API, so its name rule is not touched."""
+    await db_session.execute(
+        update(Diary).where(Diary.id == uuid.UUID(diary["id"])).values(**values)
+    )
+    await db_session.commit()
+
+
 @pytest.fixture
 async def auth(client):
     return await register(client, f"name-rule-{uuid.uuid4().hex[:8]}@example.com")
@@ -120,15 +130,27 @@ class TestMaking:
         assert (await _only_rule(client, auth, diary))["name"] == "Mine"
         assert await _made_at(db_session, diary) is None
 
-    async def test_a_patch_of_something_else_makes_none(self, client, db_session, auth):
-        """A diary can have a name and no rule yet; only a change to the name makes it."""
+    async def test_saving_the_same_name_makes_a_missing_rule(self, client, db_session, auth):
+        """The release before this one can name a diary without making the rule."""
         diary = await _create(client, auth)
-        await db_session.execute(
-            update(Diary).where(Diary.id == uuid.UUID(diary["id"])).values(subject_name="Emma")
-        )
-        await db_session.commit()
-        await _rename(client, auth, diary, tone_hint="plain", subject_name="Emma")
+        await _set_diary(db_session, diary, subject_name="Emma")
+        with patch(QUEUE) as queue:
+            await _rename(client, auth, diary, subject_name="Emma")
+        rule = await _only_rule(client, auth, diary)
+        assert rule["condition"] == name_condition("Emma")
+        assert rule["source"] == "auto_name"
+        assert await _made_at(db_session, diary) is not None
+        queue.assert_called_once_with(diary["id"], 30)
+
+    @pytest.mark.parametrize("changes", [{"scan_enabled": False}, {"tone_hint": "plain"}])
+    async def test_a_patch_without_the_name_makes_none(self, client, db_session, auth, changes):
+        diary = await _create(client, auth)
+        await _set_diary(db_session, diary, subject_name="Emma")
+        with patch(QUEUE) as queue:
+            await _rename(client, auth, diary, **changes)
         assert await _rules(client, auth, diary) == []
+        assert await _made_at(db_session, diary) is None
+        queue.assert_not_called()
 
     async def test_a_deleted_rule_never_comes_back(self, client, auth):
         diary = await _create(client, auth, "Emma")
@@ -140,10 +162,7 @@ class TestMaking:
     async def test_two_at_once_make_one_rule(self, client, db_session, db_engine, auth):
         diary = await _create(client, auth)
         diary_id = uuid.UUID(diary["id"])
-        await db_session.execute(
-            update(Diary).where(Diary.id == diary_id).values(subject_name="Emma")
-        )
-        await db_session.commit()
+        await _set_diary(db_session, diary, subject_name="Emma")
 
         factory = async_sessionmaker(db_engine, expire_on_commit=False)
         loaded = asyncio.Barrier(2)
@@ -246,11 +265,67 @@ class TestFollowing:
         rule = await _only_rule(client, auth, diary)
         assert rule["name"] == "Events that mention Zoë"
 
-    async def test_a_patch_of_something_else_leaves_the_rule(self, client, auth):
+    async def test_saving_the_same_name_touches_nothing(self, client, db_session, auth):
         diary = await _create(client, auth, "Emma")
-        before = await _only_rule(client, auth, diary)
-        await _rename(client, auth, diary, tone_hint="plain", subject_name="Emma")
+        before, made_at = await _only_rule(client, auth, diary), await _made_at(db_session, diary)
+        with patch(QUEUE) as queue:
+            await _rename(
+                client,
+                auth,
+                diary,
+                tone_hint="plain",
+                subject_name="Emma",
+                subject_relation="child",
+            )
         assert await _only_rule(client, auth, diary) == before
+        assert await _made_at(db_session, diary) == made_at
+        queue.assert_not_called()
+
+    @pytest.mark.parametrize("field", ["subject_name", "subject_relation"])
+    async def test_saving_the_same_name_fixes_a_rule_left_behind(
+        self, client, db_session, auth, field
+    ):
+        """The release before this one can rename a diary without its rule following."""
+        diary = await _create(client, auth, "Emma")
+        await _set_diary(db_session, diary, subject_name="Mia")
+        same = {"subject_name": "Mia", "subject_relation": "child"}
+        with patch(QUEUE) as queue:
+            await _rename(client, auth, diary, **{field: same[field]})
+        rule = await _only_rule(client, auth, diary)
+        assert rule["name"] == "Events that mention Mia"
+        assert rule["condition"] == name_condition("Mia")
+        queue.assert_called_once_with(diary["id"], 30)
+
+    @pytest.mark.parametrize("changes", [{"scan_enabled": False}, {"tone_hint": "plain"}])
+    async def test_a_patch_without_the_name_leaves_a_rule_behind(
+        self, client, db_session, auth, changes
+    ):
+        diary = await _create(client, auth, "Emma")
+        await _set_diary(db_session, diary, subject_name="Mia")
+        before = await _only_rule(client, auth, diary)
+        with patch(QUEUE) as queue:
+            await _rename(client, auth, diary, **changes)
+        assert await _only_rule(client, auth, diary) == before
+        queue.assert_not_called()
+
+    async def test_a_save_of_the_old_name_waits_for_a_rename(self, client, db_session, auth):
+        """A second tab saves the old name, unchanged, while the rename is being saved."""
+        diary = await _create(client, auth, "Emma")
+        row = await db_session.get(Diary, uuid.UUID(diary["id"]))
+        row.subject_name = "Mia"
+        await db_session.flush()  # as a PATCH does
+        assert await sync_name_rule(db_session, row) is True
+        with patch(QUEUE) as queue:
+            saving = asyncio.create_task(_rename(client, auth, diary, subject_name="Emma"))
+            await asyncio.sleep(0.5)
+            assert not saving.done()
+            await db_session.commit()
+            await saving
+        # The name stayed "Mia" (the second save had nothing to write), so the rule does too.
+        r = await client.get(f"/v1/diaries/{diary['id']}", headers=auth)
+        assert r.json()["subject_name"] == "Mia"
+        assert (await _only_rule(client, auth, diary))["condition"] == name_condition("Mia")
+        queue.assert_not_called()
 
     async def test_conditions_that_are_not_the_generated_ones_are_left_alone(
         self, client, db_session, auth
@@ -308,6 +383,54 @@ class TestFollowing:
         assert by_source["auto_name"]["condition"] == name_condition("Zoë")
         assert by_source["user"]["condition"] == name_condition("Emma")
         assert by_source["user"]["name"] == "Events that mention Emma"
+
+
+class TestRestoring:
+    """A diary in the trash when migration 0027 ran has a name, no rule and no stamp."""
+
+    async def _trash(self, client, auth, diary) -> None:
+        r = await client.delete(f"/v1/diaries/{diary['id']}", headers=auth)
+        assert r.status_code == 200, r.text
+
+    async def _restore(self, client, auth, diary):
+        with patch(QUEUE) as queue:
+            r = await client.post(f"/v1/diaries/{diary['id']}/restore", headers=auth)
+        assert r.status_code == 200, r.text
+        assert r.json()["deleted_at"] is None
+        queue.assert_not_called()
+
+    async def test_a_named_diary_without_a_rule_gets_one(self, client, db_session, auth):
+        diary = await _create(client, auth)
+        await self._trash(client, auth, diary)
+        await _set_diary(db_session, diary, subject_name="Emma")
+        await self._restore(client, auth, diary)
+        rule = await _only_rule(client, auth, diary)
+        assert rule["condition"] == name_condition("Emma")
+        assert rule["source"] == "auto_name"
+        assert await _made_at(db_session, diary) is not None
+
+    async def test_a_rule_the_owner_deleted_stays_deleted(self, client, auth):
+        diary = await _create(client, auth, "Emma")
+        rule = await _only_rule(client, auth, diary)
+        assert (await client.delete(f"/v1/rules/{rule['id']}", headers=auth)).status_code == 204
+        await self._trash(client, auth, diary)
+        await self._restore(client, auth, diary)
+        assert await _rules(client, auth, diary) == []
+
+    async def test_a_rule_that_is_there_is_left_alone(self, client, db_session, auth):
+        diary = await _create(client, auth, "Emma")
+        before, made_at = await _only_rule(client, auth, diary), await _made_at(db_session, diary)
+        await self._trash(client, auth, diary)
+        await self._restore(client, auth, diary)
+        assert await _only_rule(client, auth, diary) == before
+        assert await _made_at(db_session, diary) == made_at
+
+    async def test_a_diary_without_a_name_gets_none(self, client, db_session, auth):
+        diary = await _create(client, auth)
+        await self._trash(client, auth, diary)
+        await self._restore(client, auth, diary)
+        assert await _rules(client, auth, diary) == []
+        assert await _made_at(db_session, diary) is None
 
 
 class TestReturnValue:
