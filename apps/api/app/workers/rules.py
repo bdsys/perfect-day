@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 from datetime import date as _date
@@ -39,11 +41,10 @@ def match_event(condition: dict, payload: dict) -> bool:
             return all(match_event(child, payload) for child in children)
         return any(match_event(child, payload) for child in children)
 
-    # Leaf node
+    # Leaf node. ``case_sensitive`` is ignored: matching never depends on case.
     field = condition.get("field", "")
     leaf_op = condition.get("op", "contains")
-    value: str = condition.get("value", "")
-    case_sensitive: bool = condition.get("case_sensitive", False)
+    value = tidy(str(condition.get("value") or ""))
 
     if not value:
         return False
@@ -51,7 +52,7 @@ def match_event(condition: dict, payload: dict) -> bool:
     if field == "attendee_email":
         attendees = payload.get("attendees") or []
         emails = [str(a.get("email", "")) for a in attendees if isinstance(a, dict)]
-        return _match_any(emails, leaf_op, value, case_sensitive)
+        return _match_any(emails, leaf_op, value)
 
     field_map = {
         "title": "summary",
@@ -60,15 +61,23 @@ def match_event(condition: dict, payload: dict) -> bool:
     }
     payload_key = field_map.get(field, field)
     field_value = str(payload.get(payload_key) or "")
-    return _match_string(field_value, leaf_op, value, case_sensitive)
+    return _match_string(field_value, leaf_op, value)
 
 
-def _match_string(field_value: str, op: str, value: str, case_sensitive: bool) -> bool:
-    if not case_sensitive:
-        field_value = field_value.lower()
-        value = value.lower()
+def tidy(text: str) -> str:
+    """Trim, make each run of whitespace one space, and normalise Unicode (NFC)."""
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+def _match_string(field_value: str, op: str, value: str) -> bool:
+    field_value = tidy(field_value).casefold()
+    value = tidy(value).casefold()
+    if not value:
+        return False
     if op == "contains":
         return value in field_value
+    if op == "contains_word":
+        return re.search(rf"(?<!\w){re.escape(value)}(?!\w)", field_value) is not None
     if op == "equals":
         return field_value == value
     if op == "not_contains":
@@ -76,10 +85,10 @@ def _match_string(field_value: str, op: str, value: str, case_sensitive: bool) -
     return False
 
 
-def _match_any(values: list[str], op: str, value: str, case_sensitive: bool) -> bool:
+def _match_any(values: list[str], op: str, value: str) -> bool:
     if op == "not_contains":
-        return all(_match_string(v, op, value, case_sensitive) for v in values)
-    return any(_match_string(v, op, value, case_sensitive) for v in values)
+        return all(_match_string(v, op, value) for v in values)
+    return any(_match_string(v, op, value) for v in values)
 
 
 # ---------------------------------------------------------------------------
@@ -87,9 +96,7 @@ def _match_any(values: list[str], op: str, value: str, case_sensitive: bool) -> 
 # ---------------------------------------------------------------------------
 
 
-async def evaluate_event_against_rules(
-    event_id: str, diary_id: str, db: AsyncSession
-) -> None:
+async def evaluate_event_against_rules(event_id: str, diary_id: str, db: AsyncSession) -> None:
     """Run the diary's enabled auto-creation rules against *event_id*.
 
     An event gets at most one entry. Every matching rule is recorded against
@@ -116,9 +123,7 @@ async def evaluate_event_against_rules(
         return
 
     # Row lock: two evaluations of one event must not both create an entry.
-    result = await db.execute(
-        select(Event).where(Event.id == event_uuid).with_for_update()
-    )
+    result = await db.execute(select(Event).where(Event.id == event_uuid).with_for_update())
     event = result.scalar_one_or_none()
     if event is None:
         log.warning("evaluate_rules_event_not_found", event_id=event_id)
@@ -210,8 +215,7 @@ async def _entry_for_event(
     options = rule.options or {}
     recurring_event_id: str | None = payload.get("recurringEventId")
     per_series = (
-        options.get("recurring", "per_instance") == "per_series"
-        and recurring_event_id is not None
+        options.get("recurring", "per_instance") == "per_series" and recurring_event_id is not None
     )
     spanning = options.get("multi_day") == "spanning"
 
@@ -243,9 +247,7 @@ async def _entry_for_event(
 
         new_id = await _new_entry(None)  # series entries don't span
         db.add(
-            RuleSeriesClaim(
-                rule_id=rule.id, recurring_event_id=recurring_event_id, entry_id=new_id
-            )
+            RuleSeriesClaim(rule_id=rule.id, recurring_event_id=recurring_event_id, entry_id=new_id)
         )
         return new_id, True, False, False
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from app.workers.rules import match_event
+import pytest
+
+from app.workers.rules import match_event, tidy
 
 
 def _payload(**kwargs) -> dict:
@@ -24,9 +26,9 @@ def test_title_contains_no_match():
     assert match_event(condition, _payload(summary="Piano lesson")) is False
 
 
-def test_title_contains_case_sensitive_mismatch():
+def test_case_sensitive_flag_is_ignored():
     condition = {"field": "title", "op": "contains", "value": "Soccer", "case_sensitive": True}
-    assert match_event(condition, _payload(summary="soccer practice")) is False
+    assert match_event(condition, _payload(summary="soccer practice")) is True
 
 
 def test_title_contains_case_sensitive_match():
@@ -66,14 +68,20 @@ def test_missing_field_no_match():
 
 def test_missing_field_not_contains_match():
     condition = {
-        "field": "location", "op": "not_contains", "value": "zoom", "case_sensitive": False
+        "field": "location",
+        "op": "not_contains",
+        "value": "zoom",
+        "case_sensitive": False,
     }
     assert match_event(condition, {}) is True
 
 
 def test_attendee_email_any_matches():
     condition = {
-        "field": "attendee_email", "op": "contains", "value": "alice", "case_sensitive": False
+        "field": "attendee_email",
+        "op": "contains",
+        "value": "alice",
+        "case_sensitive": False,
     }
     attendees = [{"email": "alice@example.com"}, {"email": "bob@example.com"}]
     assert match_event(condition, _payload(attendees=attendees)) is True
@@ -81,7 +89,10 @@ def test_attendee_email_any_matches():
 
 def test_attendee_email_none_matches():
     condition = {
-        "field": "attendee_email", "op": "contains", "value": "charlie", "case_sensitive": False
+        "field": "attendee_email",
+        "op": "contains",
+        "value": "charlie",
+        "case_sensitive": False,
     }
     attendees = [{"email": "alice@example.com"}, {"email": "bob@example.com"}]
     assert match_event(condition, _payload(attendees=attendees)) is False
@@ -89,7 +100,10 @@ def test_attendee_email_none_matches():
 
 def test_attendee_email_empty_list_false():
     condition = {
-        "field": "attendee_email", "op": "contains", "value": "alice", "case_sensitive": False
+        "field": "attendee_email",
+        "op": "contains",
+        "value": "alice",
+        "case_sensitive": False,
     }
     assert match_event(condition, _payload(attendees=[])) is False
 
@@ -116,6 +130,7 @@ def test_and_one_false():
     assert (
         match_event(condition, _payload(summary="Soccer practice", location="City Park")) is False
     )
+
 
 def test_or_one_true():
     condition = {
@@ -147,12 +162,16 @@ def test_nested_and_of_or():
                 "op": "OR",
                 "children": [
                     {
-                        "field": "title", "op": "contains",
-                        "value": "soccer", "case_sensitive": False,
+                        "field": "title",
+                        "op": "contains",
+                        "value": "soccer",
+                        "case_sensitive": False,
                     },
                     {
-                        "field": "title", "op": "contains",
-                        "value": "swimming", "case_sensitive": False,
+                        "field": "title",
+                        "op": "contains",
+                        "value": "swimming",
+                        "case_sensitive": False,
                     },
                 ],
             },
@@ -179,7 +198,10 @@ def test_empty_or_group_false():
 def test_attendee_email_not_contains_empty_list_true():
     """not_contains on empty attendees is vacuously True."""
     condition = {
-        "field": "attendee_email", "op": "not_contains", "value": "zoom", "case_sensitive": False
+        "field": "attendee_email",
+        "op": "not_contains",
+        "value": "zoom",
+        "case_sensitive": False,
     }
     payload = _payload(attendees=[])
     assert match_event(condition, payload) is True
@@ -188,7 +210,67 @@ def test_attendee_email_not_contains_empty_list_true():
 def test_attendee_email_not_contains_no_match():
     """not_contains when no attendee email contains the value."""
     condition = {
-        "field": "attendee_email", "op": "not_contains", "value": "zoom", "case_sensitive": False
+        "field": "attendee_email",
+        "op": "not_contains",
+        "value": "zoom",
+        "case_sensitive": False,
     }
     payload = _payload(attendees=[{"email": "alice@example.com"}, {"email": "bob@example.com"}])
     assert match_event(condition, payload) is True
+
+
+@pytest.mark.parametrize(
+    "title,value,expected",
+    [
+        ("Emma soccer", "emma", True),
+        ("Emma's party", "Emma", True),
+        ("EMMA", "emma ", True),
+        ("Planning", "Ann", False),
+        ("Joanna", "Ann", False),
+        ("Ann_B", "Ann", False),
+        ("Zoë dentist", "zoë", True),
+        ("Zoë dentist", "Zo", False),
+        ("O'Neil visit", "O'Neil", True),
+        ("Anne-Marie", "Anne-Marie", True),
+        ("A.J. swim", "A.J", True),
+        ("AXJ swim", "A.J", False),
+        ("The  Lasses trip", "The Lasses", True),
+        ("见 李明 today", "李明", True),
+    ],
+)
+def test_contains_word(title, value, expected):
+    leaf = {"field": "title", "op": "contains_word", "value": value}
+    assert match_event(leaf, {"summary": title}) is expected
+
+
+@pytest.mark.parametrize(
+    "op,title,value,expected",
+    [
+        ("contains", "Emma soccer", "emma ", True),
+        ("equals", " Soccer  practice ", "soccer practice", True),
+        ("not_contains", "Emma soccer", "emma ", False),
+        ("contains", "Emma", "   ", False),
+        ("not_contains", "Emma", "   ", False),
+    ],
+)
+def test_spaces_never_break_a_match(op, title, value, expected):
+    leaf = {"field": "title", "op": op, "value": value}
+    assert match_event(leaf, {"summary": title}) is expected
+
+
+def test_unicode_forms_match():
+    composed, decomposed = "Zo\u00eb", "Zoe\u0308"
+    leaf = {"field": "title", "op": "contains_word", "value": composed}
+    assert match_event(leaf, {"summary": f"{decomposed} dentist"}) is True
+    assert tidy(decomposed) == composed
+
+
+def test_tidy_trims_and_collapses_whitespace():
+    assert tidy("  a \t b\n\nc  ") == "a b c"
+
+
+def test_contains_word_any_attendee_email_matches():
+    leaf = {"field": "attendee_email", "op": "contains_word", "value": "emma"}
+    payload = {"attendees": [{"email": "dad@x.com"}, {"email": "emma@x.com"}]}
+    assert match_event(leaf, payload) is True
+    assert match_event(leaf, {"attendees": [{"email": "dad@x.com"}]}) is False
