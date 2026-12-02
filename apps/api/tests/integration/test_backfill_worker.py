@@ -1,7 +1,7 @@
 """Integration tests for backfill worker: chunking, lock, cancellation, counts."""
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -565,3 +565,151 @@ async def test_downgraded_owner_backfill_run_fails(client, db_session):
     assert run.status == "failed"
     assert run.completed_at is not None
     assert run.error == BACKFILL_LIMIT_NOTE
+
+
+# ---------------------------------------------------------------------------
+# The name rule: a backfill reaches past its 30 days, inside the dates it was given
+# ---------------------------------------------------------------------------
+
+NAME_RULE = {
+    "op": "OR",
+    "children": [
+        {"field": "title", "op": "contains_word", "value": "Emma"},
+        {"field": "description", "op": "contains_word", "value": "Emma"},
+    ],
+}
+PER_INSTANCE = {"recurring": "per_instance", "multi_day": "per_day"}
+
+
+def _days_ago(days: int) -> datetime:
+    """Midnight UTC that many days ago."""
+    today = datetime.now(tz=UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return today - timedelta(days=days)
+
+
+async def _diary_with_name_rule(db_session):
+    diary = await _diary_with_series_rule(db_session)
+    db_session.add(
+        AutoCreationRule(
+            diary_id=diary.id, name="Emma", enabled=True, condition=NAME_RULE,
+            options=PER_INSTANCE, source="auto_name",
+        )
+    )
+    await db_session.commit()
+    return diary
+
+
+async def _stored_event(db_session, diary, starts_at, summary, *, checked):
+    from tests.fixtures.factories import make_event
+
+    ends_at = starts_at + timedelta(hours=1)
+    return await make_event(
+        db_session,
+        diary_id=diary.id,
+        payload={
+            "summary": summary,
+            "start": {"dateTime": starts_at.isoformat()},
+            "end": {"dateTime": ends_at.isoformat()},
+        },
+        occurred_at=starts_at,
+        ends_at=ends_at,
+        rules_evaluated_at=datetime.now(tz=UTC) if checked else None,
+    )
+
+
+async def _backfill(db_session, diary, from_days_ago: int, to_days_ago: int, fetched=()):
+    from app.workers.tasks import _backfill_diary
+
+    run = await _pending_run(
+        db_session, diary.id, _days_ago(from_days_ago).date(), _days_ago(to_days_ago).date()
+    )
+    with (
+        patch("app.workers.token_refresh.ensure_fresh_access_token", AsyncMock(return_value="tok")),
+        patch(
+            "app.workers.backfill._fetch_events_range",
+            AsyncMock(side_effect=[list(fetched), *[[]] * 20]),
+        ),
+        patch("app.workers.tasks.generate_entry_draft"),
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        await _backfill_diary(str(run.id))
+    run = await _reload(db_session, run.id)
+    assert run.status == "completed"
+    return run
+
+
+async def _entry_days(db_session, diary) -> list[date]:
+    rows = await db_session.execute(
+        select(Entry.entry_date).where(Entry.diary_id == diary.id).order_by(Entry.entry_date)
+    )
+    return list(rows.scalars())
+
+
+async def test_backfill_over_checked_days_makes_name_entries_only(client, db_session):
+    diary = await _diary_with_name_rule(db_session)
+    await _stored_event(db_session, diary, _days_ago(59), "Emma swims", checked=True)
+    await _stored_event(db_session, diary, _days_ago(45), "Emma's recital", checked=True)
+    # The hand-written rule was added after the scan that checked this.
+    await _stored_event(db_session, diary, _days_ago(50), "Soccer practice", checked=True)
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 2
+    assert await _entry_days(db_session, diary) == [_days_ago(59).date(), _days_ago(45).date()]
+    assert (await _backfill(db_session, diary, 60, 40)).entries_created == 0
+
+
+async def test_backfill_of_new_events_lifts_the_limit(client, db_session):
+    """Both rules get their turn on an event the backfill itself fetched."""
+    from app.models import EntryRuleMatch
+
+    diary = await _diary_with_name_rule(db_session)
+    start = _days_ago(58) + timedelta(hours=16)
+    fetched = {
+        "id": "new",
+        "summary": "Soccer with Emma",
+        "start": {"dateTime": start.isoformat()},
+        "end": {"dateTime": (start + timedelta(hours=1)).isoformat()},
+    }
+
+    run = await _backfill(db_session, diary, 60, 40, fetched=[fetched])
+
+    assert (run.events_ingested, run.entries_created) == (1, 1)
+    matches = (await db_session.execute(select(EntryRuleMatch.rule_id))).scalars().all()
+    assert len(matches) == 2
+
+
+async def test_waiting_event_in_a_later_chunk_still_gets_its_name_entry(client, db_session):
+    """The first chunk's sweep checks it with the limit on; its own chunk lifts it."""
+    diary = await _diary_with_name_rule(db_session)
+    await _stored_event(db_session, diary, _days_ago(45), "Emma swims", checked=False)
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 1
+
+
+async def test_waiting_event_outside_the_dates_keeps_the_limit(client, db_session):
+    from app.models import Event
+
+    diary = await _diary_with_name_rule(db_session)
+    await _stored_event(
+        db_session, diary, _days_ago(60) - timedelta(minutes=1), "Emma swims", checked=False
+    )
+    await _stored_event(db_session, diary, _days_ago(39), "Emma swims", checked=False)
+    first = await _stored_event(db_session, diary, _days_ago(60), "Emma swims", checked=False)
+    last = await _stored_event(
+        db_session, diary, _days_ago(39) - timedelta(minutes=1), "Emma swims", checked=True
+    )
+
+    run = await _backfill(db_session, diary, 60, 40)
+
+    assert run.entries_created == 2
+    with_entry = (
+        await db_session.execute(select(Event.id).where(Event.entry_id.is_not(None)))
+    ).scalars()
+    assert set(with_entry) == {first.id, last.id}
+    waiting = (
+        await db_session.execute(select(Event.id).where(Event.rules_evaluated_at.is_(None)))
+    ).scalars()
+    assert list(waiting) == []

@@ -410,8 +410,17 @@ async def patch_diary(
     name_changed = tuple(getattr(diary, f) for f in _NAME_FIELDS) != name_before
     await db.flush()  # holds the diary's row, so name changes reach the rule one at a time
     await db.refresh(diary)
-    if name_changed:
-        await sync_name_rule(db, diary)
+    if name_changed and await sync_name_rule(db, diary):
+        await db.commit()  # so the worker sees it
+        from app.workers.rules import NAME_RULE_DAYS
+        from app.workers.tasks import run_name_rule_task
+
+        try:
+            run_name_rule_task.delay(str(diary.id), NAME_RULE_DAYS)
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("run_name_rule_queue_failed diary=%s", diary.id)
     if tuple(getattr(diary, f) for f in _HOME_PLACE_FIELDS) != home_before:
         # Entries without a place of their own follow the home place (item 24).
         await db.commit()  # so the worker sees it; sessions keep objects loaded on commit

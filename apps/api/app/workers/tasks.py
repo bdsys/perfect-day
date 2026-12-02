@@ -566,8 +566,13 @@ def _has_ended(ends_at: datetime | None) -> bool:
     return ends_at is None or ends_at <= datetime.now(tz=UTC)
 
 
-async def evaluate_due_events(diary_id: uuid.UUID) -> set[uuid.UUID]:
+async def evaluate_due_events(
+    diary_id: uuid.UUID, *, name_dates: tuple[datetime, datetime] | None = None
+) -> set[uuid.UUID]:
     """Run the rules, in process, for stored events that are over and not yet evaluated.
+
+    Newest first. The name rule's 30-day limit is lifted for events that start
+    inside *name_dates* (start included, end not).
 
     Returns the distinct ids of the entries this sweep created. An event that
     joined an entry which already existed (a recurring series, a spanning day)
@@ -576,7 +581,7 @@ async def evaluate_due_events(diary_id: uuid.UUID) -> set[uuid.UUID]:
     """
     from sqlalchemy import func, or_, select
 
-    from app.models import Entry, Event
+    from app.models import Event
     from app.workers.utils import db_session
 
     async with db_session() as db:
@@ -584,22 +589,105 @@ async def evaluate_due_events(diary_id: uuid.UUID) -> set[uuid.UUID]:
         # before any evaluation below, so every entry they create is at or after it.
         sweep_started = (await db.execute(select(func.now()))).scalar_one()
         result = await db.execute(
-            select(Event.id).where(
+            select(Event.id, Event.occurred_at)
+            .where(
                 Event.diary_id == diary_id,
                 Event.entry_id.is_(None),
                 Event.rules_evaluated_at.is_(None),
                 or_(Event.ends_at.is_(None), Event.ends_at <= func.now()),
             )
+            .order_by(Event.occurred_at.desc().nulls_last(), Event.id)
         )
-        event_ids = [row[0] for row in result.fetchall()]
+        events = result.all()
 
-    if not event_ids:
-        return set()
+    evaluations: list[tuple[uuid.UUID, dict]] = []
+    for event_id, occurred_at in events:
+        lift = (
+            name_dates is not None
+            and occurred_at is not None
+            and name_dates[0] <= occurred_at < name_dates[1]
+        )
+        evaluations.append((event_id, {"lift_name_limit": True} if lift else {}))
+    return await _evaluate_events(diary_id, evaluations, sweep_started)
+
+
+async def run_name_rule(diary_id: uuid.UUID, start: datetime, end: datetime) -> set[uuid.UUID]:
+    """Run the name rule alone, without its 30-day limit, over events already checked.
+
+    Newest first, over events that start in [start, end), are over and have no
+    entry (one in the trash still counts as an entry). Events never checked are
+    left for the next scan, which gives every rule its turn.
+
+    Returns the distinct ids of the entries created, as evaluate_due_events does.
+    """
+    from sqlalchemy import func, or_, select
+
+    from app.models import AutoCreationRule, Diary, Event
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        rule_id = (
+            await db.execute(
+                select(AutoCreationRule.id)
+                .join(Diary, Diary.id == AutoCreationRule.diary_id)
+                .where(
+                    AutoCreationRule.diary_id == diary_id,
+                    AutoCreationRule.source == "auto_name",
+                    AutoCreationRule.enabled.is_(True),
+                    Diary.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if rule_id is None:
+            return set()
+
+        run_started = (await db.execute(select(func.now()))).scalar_one()
+        result = await db.execute(
+            select(Event.id)
+            .where(
+                Event.diary_id == diary_id,
+                Event.entry_id.is_(None),
+                Event.rules_evaluated_at.is_not(None),
+                Event.occurred_at >= start,
+                Event.occurred_at < end,
+                or_(Event.ends_at.is_(None), Event.ends_at <= func.now()),
+            )
+            .order_by(Event.occurred_at.desc(), Event.id)
+        )
+        event_ids = result.scalars().all()
+
+    options = {"lift_name_limit": True, "only_rule_id": rule_id}
+    return await _evaluate_events(diary_id, [(e, options) for e in event_ids], run_started)
+
+
+@celery_app.task(name="app.workers.tasks.run_name_rule_task", bind=True, max_retries=3)
+def run_name_rule_task(self, diary_id: str, days: int) -> None:
+    """The diary's name was added or changed: look back over the last *days* days."""
+    from datetime import timedelta
+
+    now = datetime.now(tz=UTC)
+    try:
+        run_sync(run_name_rule(uuid.UUID(diary_id), now - timedelta(days=days), now))
+    except Exception as exc:
+        raise self.retry(exc=exc)
+
+
+async def _evaluate_events(
+    diary_id: uuid.UUID, evaluations: list[tuple[uuid.UUID, dict]], started: datetime
+) -> set[uuid.UUID]:
+    """Evaluate each (event id, options) in order; the entries made since *started*.
+
+    An event whose evaluation fails is logged and skipped.
+    """
+    from sqlalchemy import select
+
+    from app.models import Entry, Event
+    from app.workers.utils import db_session
 
     evaluated = []
-    for event_id in event_ids:
+    for event_id, options in evaluations:
         try:
-            await _evaluate_rules_for_event(str(event_id), str(diary_id))
+            await _evaluate_rules_for_event(str(event_id), str(diary_id), **options)
         except Exception as exc:
             # The id and error type only: the message or traceback can carry
             # calendar details, as in the backfill.
@@ -617,7 +705,7 @@ async def evaluate_due_events(diary_id: uuid.UUID) -> set[uuid.UUID]:
         result = await db.execute(
             select(Entry.id)
             .join(Event, Event.entry_id == Entry.id)
-            .where(Event.id.in_(evaluated), Entry.created_at >= sweep_started)
+            .where(Event.id.in_(evaluated), Entry.created_at >= started)
             .distinct()
         )
         return {row[0] for row in result.fetchall()}
@@ -674,12 +762,24 @@ def evaluate_rules_for_event(self, event_id: str, diary_id: str) -> None:
         raise self.retry(exc=exc)
 
 
-async def _evaluate_rules_for_event(event_id: str, diary_id: str) -> None:
+async def _evaluate_rules_for_event(
+    event_id: str,
+    diary_id: str,
+    *,
+    lift_name_limit: bool = False,
+    only_rule_id: uuid.UUID | None = None,
+) -> None:
     from app.workers.rules import evaluate_event_against_rules
     from app.workers.utils import db_session
 
     async with db_session() as db:
-        await evaluate_event_against_rules(event_id, diary_id, db)
+        await evaluate_event_against_rules(
+            event_id,
+            diary_id,
+            db,
+            lift_name_limit=lift_name_limit,
+            only_rule_id=only_rule_id,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -730,6 +830,8 @@ async def _apply_rule_backfill(rule_id_str: str, days: int) -> None:
             return
 
         diary_id = rule.diary_id
+        # Every rule runs below, but only applying the name rule lifts its limit.
+        lift_name_limit = rule.source == "auto_name"
 
         # The owner may have downgraded since the apply was queued.
         owner_tier = (
@@ -766,7 +868,9 @@ async def _apply_rule_backfill(rule_id_str: str, days: int) -> None:
     for event in events:
         try:
             async with db_session() as db:
-                await evaluate_event_against_rules(str(event.id), str(diary_id), db)
+                await evaluate_event_against_rules(
+                    str(event.id), str(diary_id), db, lift_name_limit=lift_name_limit
+                )
         except Exception:
             log.exception(
                 "apply_rule_backfill_event_failed",

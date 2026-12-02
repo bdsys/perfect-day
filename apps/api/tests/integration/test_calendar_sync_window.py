@@ -76,3 +76,24 @@ async def test_no_window_uses_sync_token(client, db_session):
 
     assert fetch.call_args.args[1] == "tok-1"
     assert await _cursor(db_session, diary.id) == "tok-2"
+
+
+async def test_a_first_scan_hands_over_the_newest_event_first(client, db_session):
+    """Google returns oldest first; on Free the month's AI drafts go to the newest."""
+    from app.workers.calendar_sync import sync_calendar
+    from tests.fixtures.factories import make_diary, make_user
+
+    diary = await make_diary(db_session, await make_user(db_session))
+    now = datetime.now(tz=UTC)
+    events = [
+        {"id": "40", "start": {"dateTime": (now - timedelta(days=40)).isoformat()}},
+        {"id": "20", "start": {"date": (now - timedelta(days=20)).date().isoformat()}},
+        {"id": "10", "start": {"dateTime": (now - timedelta(days=10)).isoformat()}},
+    ]
+    with (
+        patch("app.workers.calendar_sync._fetch_events", AsyncMock(return_value=(events, "t"))),
+        patch("app.workers.tasks.ingest_calendar_event.delay") as ingest,
+    ):
+        assert await sync_calendar(diary.id, "at", "UTC") == 3
+
+    assert [call.args[0]["id"] for call in ingest.call_args_list] == ["10", "20", "40"]

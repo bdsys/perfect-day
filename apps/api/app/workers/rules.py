@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from datetime import date as _date
 
 import structlog
@@ -24,6 +24,9 @@ from app.services.read_only import is_diary_read_only
 from app.workers.tz_utils import google_event_to_entry_date
 
 log = structlog.get_logger()
+
+# The name rule doesn't match an event that ended longer ago than this.
+NAME_RULE_DAYS = 30
 
 
 def match_event(condition: dict, payload: dict) -> bool:
@@ -96,12 +99,28 @@ def _match_any(values: list[str], op: str, value: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-async def evaluate_event_against_rules(event_id: str, diary_id: str, db: AsyncSession) -> None:
+def _past_name_limit(event: Event, now: datetime) -> bool:
+    """True when the event ended (with no end: started) too long ago for the name rule."""
+    over = event.ends_at or event.occurred_at
+    return over is not None and over < now - timedelta(days=NAME_RULE_DAYS)
+
+
+async def evaluate_event_against_rules(
+    event_id: str,
+    diary_id: str,
+    db: AsyncSession,
+    *,
+    lift_name_limit: bool = False,
+    only_rule_id: uuid.UUID | None = None,
+) -> None:
     """Run the diary's enabled auto-creation rules against *event_id*.
 
     An event gets at most one entry. Every matching rule is recorded against
     that entry; when they disagree about grouping, the oldest rule decides.
     An event that has not ended yet is left alone, to be evaluated later.
+
+    The name rule skips events older than NAME_RULE_DAYS unless *lift_name_limit*.
+    With *only_rule_id*, only that rule runs.
 
     Queues the draft (``enqueue_entry_draft``) after commit, once per entry that needs it.
     """
@@ -140,13 +159,18 @@ async def evaluate_event_against_rules(event_id: str, diary_id: str, db: AsyncSe
     # From here on the event counts as evaluated, whatever the outcome.
     event.rules_evaluated_at = now
 
-    rules_result = await db.execute(
+    rules_query = (
         select(AutoCreationRule)
         .where(AutoCreationRule.diary_id == diary_uuid)
         .where(AutoCreationRule.enabled.is_(True))
         # Oldest first: the first matching rule decides how the event is grouped.
         .order_by(AutoCreationRule.created_at.asc(), AutoCreationRule.id.asc())
     )
+    if only_rule_id is not None:
+        rules_query = rules_query.where(AutoCreationRule.id == only_rule_id)
+    if not lift_name_limit and _past_name_limit(event, now):
+        rules_query = rules_query.where(AutoCreationRule.source != "auto_name")
+    rules_result = await db.execute(rules_query)
     payload = event.payload or {}
     matching = [rule for rule in rules_result.scalars() if match_event(rule.condition, payload)]
 

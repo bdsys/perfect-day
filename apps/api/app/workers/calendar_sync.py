@@ -81,7 +81,7 @@ async def sync_calendar(
 
         # Post-filter: drop events outside the scan window (required for delta/sync-token
         # paths where timeMin/timeMax cannot be used).
-        filtered_events = []
+        filtered_events: list[tuple[datetime, dict]] = []
         for ev in raw_events:
             if ev.get("status") == "cancelled":
                 # Routed before the window filter: an incremental sync reports a
@@ -102,9 +102,12 @@ async def sync_calendar(
                 # date-only (all-day event): treat as midnight UTC on that date
                 occurred_at = datetime.fromisoformat(dt_str.replace("Z", "+00:00")).replace(tzinfo=UTC)
             if time_min <= occurred_at <= time_max:
-                filtered_events.append(ev)
+                filtered_events.append((occurred_at, ev))
 
-        for event in filtered_events:
+        # Newest first (Google returns oldest first), so a plan's monthly AI
+        # drafts go to the newest events.
+        filtered_events.sort(key=lambda pair: pair[0], reverse=True)
+        for _, event in filtered_events:
             total_events += 1
             ingest_calendar_event.delay(event, str(diary_id), diary_timezone)
 

@@ -61,7 +61,8 @@ async def run_backfill(
     Acquires scan_lock:{diary_id} (30-min TTL + 5-min heartbeat).
     Re-reads BackfillRun.status at each chunk boundary; breaks if cancelled.
     Each event is ingested in process, then the chunk's ended events have their
-    rules run in process, so the counts are what actually happened.
+    rules run in process, so the counts are what actually happened. The name
+    rule's 30-day limit is lifted inside the backfill's dates.
 
     An event that can't be saved is logged (id and error type only) and skipped.
 
@@ -111,16 +112,10 @@ async def run_backfill(
                 log.info("backfill_cancelled", backfill_run_id=str(backfill_run_id))
                 break
 
-            time_min = (
-                datetime.combine(chunk_start, datetime.min.time())
-                .replace(tzinfo=UTC)
-                .isoformat()
-            )
-            time_max = (
-                datetime.combine(chunk_end + timedelta(days=1), datetime.min.time())
-                .replace(tzinfo=UTC)
-                .isoformat()
-            )
+            starts = datetime.combine(chunk_start, datetime.min.time(), tzinfo=UTC)
+            ends = datetime.combine(chunk_end + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+            time_min = starts.isoformat()
+            time_max = ends.isoformat()
 
             for calendar_id in calendar_ids:
                 events = await _fetch_events_range(calendar_id, headers, time_min, time_max)
@@ -148,7 +143,9 @@ async def run_backfill(
             # TODO(item-15): call group_events_into_entries for this chunk once it exists.
 
             # Weather is not fetched here: generate_entry_draft adds it to each draft.
-            entry_ids |= await _tasks.evaluate_due_events(diary_id)
+            entry_ids |= await _tasks.evaluate_due_events(diary_id, name_dates=(starts, ends))
+            # Most days were checked by an earlier scan, with the name rule's limit on.
+            entry_ids |= await _tasks.run_name_rule(diary_id, starts, ends)
 
             await asyncio.sleep(2)
 
