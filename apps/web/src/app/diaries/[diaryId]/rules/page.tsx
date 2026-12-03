@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import AppHeader from '@/components/AppHeader'
 import { useParams, useRouter } from 'next/navigation'
-import { api, ApiError, type Rule } from '@/lib/api'
-import { limitMessage } from '@/lib/plan'
+import { RuleSuggestions } from '@/components/RuleSuggestions'
+import { api, ApiError, type OwnerPlan, type Rule } from '@/lib/api'
+import { limitMessage, readOnlyBanner } from '@/lib/plan'
 import { useAuth } from '@/lib/auth-context'
 
 // The rule's origin, as a badge beside its name; nothing for the owner's own.
@@ -23,6 +24,7 @@ export default function RulesListPage() {
   const [rules, setRules] = useState<Rule[]>([])
   // Null until known, and when loading the diary fails.
   const [diaryHasName, setDiaryHasName] = useState<boolean | null>(null)
+  const [plan, setPlan] = useState<OwnerPlan | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notOwner, setNotOwner] = useState(false)
@@ -39,7 +41,10 @@ export default function RulesListPage() {
   useEffect(() => {
     if (!user || !diaryId) return
     api.diaries.get(diaryId)
-      .then((d) => setDiaryHasName(!!d.subject_name?.trim()))
+      .then((d) => {
+        setDiaryHasName(!!d.subject_name?.trim())
+        setPlan(d.plan ?? null)
+      })
       .catch(() => setDiaryHasName(null))
     api.rules.list(diaryId)
       .then(setRules)
@@ -127,6 +132,13 @@ export default function RulesListPage() {
         </p>
 
         {error && <p className="error-message" style={{ marginBottom: '1rem' }}>{error}</p>}
+
+        <RuleSuggestions
+          diaryId={diaryId}
+          readOnlyReason={plan?.read_only ? readOnlyBanner(plan.plan_name) : null}
+          aiDraftsLimit={plan?.ai_drafts_limit ?? null}
+          onAdded={(rule) => setRules((prev) => [...prev.filter((r) => r.id !== rule.id), rule])}
+        />
 
         {rules.length === 0 ? (
           <div className="empty-state">

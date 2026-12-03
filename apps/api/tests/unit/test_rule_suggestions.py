@@ -54,6 +54,7 @@ def data(sent=None, recent=None, conditions=(), off=()) -> SuggestionInput:
         recent=RECENT if recent is None else recent,
         conditions=list(conditions),
         off_conditions=list(off),
+        timezone="America/Los_Angeles",
     )
 
 
@@ -105,7 +106,7 @@ def test_good_reply(condition, name, count):
     assert len(s.examples) == 3
     assert s.examples[0] == {
         "summary": "Soccer practice",
-        "occurred_at": (NOW - timedelta(days=1)).isoformat(),
+        "date": "2026-12-02",
         "location": "Riverside Park",
     }
 
@@ -271,4 +272,25 @@ def test_fewer_than_three_examples_and_no_place():
         reply(leaf("title", "equals", "Swim")),
         data(recent=[Event(payload={"summary": "Swim"}, occurred_at=None)]),
     )
-    assert s.examples == [{"summary": "Swim", "occurred_at": None, "location": ""}]
+    assert s.examples == [{"summary": "Swim", "date": None, "location": ""}]
+
+
+@pytest.mark.parametrize(
+    ("start", "day"),
+    [
+        ({"date": "2026-12-02"}, "2026-12-02"),  # all day
+        ({"dateTime": "2026-12-03T03:00:00Z"}, "2026-12-02"),  # still the 2nd in the diary
+        ({"dateTime": "nonsense"}, "2026-12-01"),
+        ({"date": "nonsense"}, "2026-12-01"),
+        ({}, "2026-12-01"),
+        (None, "2026-12-01"),
+        ("nonsense", "2026-12-01"),
+    ],
+)
+def test_example_day_is_the_diarys(start, day):
+    e = Event(
+        payload={"summary": "Swim", "start": start},
+        occurred_at=datetime(2026, 12, 2, 0, 0, tzinfo=UTC),  # the 1st in the diary's zone
+    )
+    (s,) = check_reply(reply(leaf("title", "equals", "Swim")), data(recent=[e]))
+    assert s.examples[0]["date"] == day

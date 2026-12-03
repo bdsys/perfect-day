@@ -10,6 +10,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import structlog
 from redis.exceptions import RedisError
@@ -26,6 +27,7 @@ from app.workers.llm_providers import (
     LLMUnusableResponseError,
 )
 from app.workers.rules import match_event, tidy
+from app.workers.tz_utils import google_event_to_entry_date
 
 log = structlog.get_logger()
 
@@ -89,6 +91,7 @@ class SuggestionInput:
     recent: list[Event]  # calendar events that ended in the last DAYS, newest first
     conditions: list[dict]  # of the diary's rules that are on
     off_conditions: list[dict]  # of those that are off
+    timezone: str  # the diary's
 
 
 @dataclass(frozen=True)
@@ -136,7 +139,9 @@ async def _sent(db: AsyncSession, diary_id: uuid.UUID) -> list[dict]:
     return [{"summary": title, "location": place} for title, place in pairs]
 
 
-async def load_input(db: AsyncSession, diary_id: uuid.UUID, now: datetime) -> SuggestionInput:
+async def load_input(
+    db: AsyncSession, diary_id: uuid.UUID, now: datetime, timezone: str
+) -> SuggestionInput:
     over = func.coalesce(Event.ends_at, Event.occurred_at)
     recent = await db.execute(
         select(Event)
@@ -162,6 +167,7 @@ async def load_input(db: AsyncSession, diary_id: uuid.UUID, now: datetime) -> Su
         recent=list(recent.scalars()),
         conditions=[condition for condition, enabled in rules if enabled],
         off_conditions=[condition for condition, enabled in rules if not enabled],
+        timezone=timezone,
     )
 
 
@@ -203,11 +209,28 @@ def _same_as(condition: dict, leaf: dict) -> bool:
     ).casefold() == leaf["value"].casefold()
 
 
-def _example(event: Event) -> dict:
+def _day(event: Event, timezone: str) -> str | None:
+    """The day an event is on in the diary, as its entry would have it.
+
+    A day, not a time: the browser may be in another time zone than the diary.
+    """
+    payload = event.payload or {}
+    try:
+        day, _ = google_event_to_entry_date(
+            {"start": payload.get("start") or {}, "end": payload.get("end") or {}}, timezone
+        )
+    except (AttributeError, TypeError, ValueError):
+        day = None
+    if day is None and event.occurred_at is not None:
+        day = event.occurred_at.astimezone(ZoneInfo(timezone)).date()
+    return day.isoformat() if day else None
+
+
+def _example(event: Event, timezone: str) -> dict:
     payload = event.payload or {}
     return {
         "summary": tidy(str(payload.get("summary") or "")),
-        "occurred_at": event.occurred_at.isoformat() if event.occurred_at else None,
+        "date": _day(event, timezone),
         "location": tidy(str(payload.get("location") or "")),
     }
 
@@ -243,7 +266,7 @@ def check_reply(raw: str, data: SuggestionInput) -> list[Suggestion]:
                 # A group, as the rule form makes: its Edit page can add conditions to a group.
                 condition={"op": "AND", "children": [leaf]},
                 matched_count=len(matched),
-                examples=[_example(data.recent[i]) for i in matched[:MAX_EXAMPLES]],
+                examples=[_example(data.recent[i], data.timezone) for i in matched[:MAX_EXAMPLES]],
             )
         )
         if len(found) == MAX_SUGGESTIONS:

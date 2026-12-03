@@ -107,7 +107,7 @@ async def test_sends_only_published_google_events_of_this_diary(client, db_sessi
     await publish(db_session, other, "Other diary")
     await publish(db_session, diary_id, "Not Google", source="manual")
 
-    data = await load_input(db_session, diary_id, NOW)
+    data = await load_input(db_session, diary_id, NOW, "UTC")
     assert data.sent == [{"summary": "Soccer practice", "location": "Riverside Park"}]
     assert data.published == 1
 
@@ -121,7 +121,7 @@ async def test_pairs_are_distinct_newest_first_and_cut(client, db_session, mine)
     await add_event(db_session, diary_id, "  ", "", entry=entry, days_ago=2)
     await add_event(db_session, diary_id, "x" * 300, "y" * 300, entry=entry, days_ago=3)
 
-    data = await load_input(db_session, diary_id, NOW)
+    data = await load_input(db_session, diary_id, NOW, "UTC")
     assert len(data.sent) == 100
     assert data.sent[:3] == [
         {"summary": "Event 100", "location": ""},
@@ -135,7 +135,7 @@ async def test_same_title_at_two_places_is_two_pairs(client, db_session, mine):
     _, diary_id = mine
     await publish(db_session, diary_id, "Soccer", "Riverside Park")
     await publish(db_session, diary_id, "Soccer", "North Field", days_ago=2)
-    assert len((await load_input(db_session, diary_id, NOW)).sent) == 2
+    assert len((await load_input(db_session, diary_id, NOW, "UTC")).sent) == 2
 
 
 async def test_events_with_odd_payloads_do_not_break_it(client, db_session, mine):
@@ -149,7 +149,7 @@ async def test_events_with_odd_payloads_do_not_break_it(client, db_session, mine
         occurred_at=NOW,
         ends_at=NOW,
     )
-    data = await load_input(db_session, diary_id, NOW)
+    data = await load_input(db_session, diary_id, NOW, "UTC")
     assert data.sent == []
     assert data.published == 1
 
@@ -168,7 +168,7 @@ async def test_recent_set(client, db_session, mine):
     )
     await add_event(db_session, diary_id, "Not Google", source="manual")
     await publish(db_session, diary_id, "Has an entry", days_ago=3)
-    data = await load_input(db_session, diary_id, NOW)
+    data = await load_input(db_session, diary_id, NOW, "UTC")
     assert [e.payload["summary"] for e in data.recent] == [
         "Started, no end",
         "Has an entry",
@@ -194,14 +194,14 @@ async def test_rules_that_are_off_are_kept_apart(client, db_session, mine):
     off = {"field": "title", "op": "equals", "value": "Off"}
     await add_rule(db_session, diary_id, on)
     await add_rule(db_session, diary_id, off, enabled=False)
-    data = await load_input(db_session, diary_id, NOW)
+    data = await load_input(db_session, diary_id, NOW, "UTC")
     assert (data.conditions, data.off_conditions) == ([on], [off])
 
 
 async def test_input_of_an_empty_diary(client, db_session, mine):
     _, diary_id = mine
     assert (await db_session.get(Diary, diary_id)) is not None
-    data = await load_input(db_session, diary_id, NOW)
+    data = await load_input(db_session, diary_id, NOW, "UTC")
     assert (data.published, data.sent, data.recent) == (0, [], [])
     assert (data.conditions, data.off_conditions) == ([], [])
 
@@ -284,13 +284,12 @@ class TestSuggest:
         r = await client.post(url(ready[1]), headers=ready[0])
         assert r.status_code == 200, r.text
         (s,) = r.json()["suggestions"]
-        occurred = s["examples"][0].pop("occurred_at")
-        assert datetime.fromisoformat(occurred).tzinfo is not None
+        day = (NOW - timedelta(days=1, hours=1)).date().isoformat()
         assert s == {
             "name": "Events called Swim",
             "condition": {"op": "AND", "children": [SWIM]},
             "matched_count": 1,
-            "examples": [{"summary": "Swim", "location": "City Pool"}],
+            "examples": [{"summary": "Swim", "date": day, "location": "City Pool"}],
         }
         assert await rule_count(db_session) == 0
 

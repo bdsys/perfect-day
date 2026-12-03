@@ -314,7 +314,7 @@ async def suggest_rules(
     await ensure_diary_writable(db, diary)
 
     now = datetime.now(tz=UTC)
-    data = await load_input(db, diary_id, now)
+    data = await load_input(db, diary_id, now, diary.timezone)
     if data.published < MIN_PUBLISHED:
         raise HTTPException(status_code=409, detail={"code": "not_enough_entries"})
     # The AI can take a minute: hold no database connection meanwhile.

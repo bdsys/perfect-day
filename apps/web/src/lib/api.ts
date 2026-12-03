@@ -574,6 +574,19 @@ export interface RuleCreate {
   condition: RuleCondition
   options?: RuleOptions
   enabled?: boolean
+  /** 'ai': an AI suggestion the owner added. Left out: the owner's own. */
+  source?: 'user' | 'ai'
+}
+
+/** A rule the AI suggests. Nothing is saved until the owner adds it. */
+export interface RuleSuggestion {
+  /** The sentence shown, and the added rule's name. */
+  name: string
+  condition: RuleCondition
+  /** Events of the last 90 days it would have matched. */
+  matched_count: number
+  /** Up to 3 of them, newest first. `date` is the diary's day, YYYY-MM-DD. */
+  examples: Array<{ summary: string; date: string | null; location: string }>
 }
 
 export interface RulePreview {
@@ -1245,6 +1258,16 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(body),
       })
+    },
+
+    /** Whether there are enough published entries for the AI to learn from. Sends it nothing. */
+    async suggestionsReady(diaryId: string): Promise<{ ready: boolean }> {
+      return apiFetch(`/v1/diaries/${diaryId}/rules/suggestions`)
+    },
+
+    /** Ask the AI for rules. Can take a minute. 429 suggestion_limit: today's tries are used. */
+    async suggest(diaryId: string): Promise<{ suggestions: RuleSuggestion[] }> {
+      return apiFetch(`/v1/diaries/${diaryId}/rules/suggestions`, { method: 'POST' })
     },
 
     /** The title to ask "Always add ...?" about after a manual pick; null: nothing to ask. */
