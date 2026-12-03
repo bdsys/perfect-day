@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
+import { useSearchParams } from 'next/navigation'
 import EntryDetailPage from '../page'
 import { api, ApiError, type Entry, type OwnerPlan, type PhotoImport } from '@/lib/api'
 
@@ -13,6 +14,7 @@ jest.mock('@/lib/api', () => {
       photoImports: { listForEntry: jest.fn(), create: jest.fn(), cancel: jest.fn(), dismiss: jest.fn() },
       integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
       photos: { detachFromEntry: jest.fn(), list: jest.fn() },
+      rules: { getAlways: jest.fn(), makeAlways: jest.fn() },
     },
   }
 })
@@ -621,5 +623,50 @@ describe('entry page: Source events', () => {
     render(<EntryDetailPage />)
     expect(await screen.findByText('Source events (1)')).toBeInTheDocument()
     expect(screen.getByText(/Swim lesson/)).toBeInTheDocument()
+  })
+})
+
+describe('entry page: "Always add ...?" after a pick', () => {
+  const getAlways = api.rules.getAlways as jest.Mock
+  const search = useSearchParams() as unknown as URLSearchParams
+  beforeEach(() => {
+    ;(api.integrations.list as jest.Mock).mockResolvedValue([])
+    listForEntry.mockResolvedValue([])
+    getAlways.mockResolvedValue({ title: 'Soccer practice' })
+    ;(api.rules.makeAlways as jest.Mock).mockResolvedValue({ id: 'r1' })
+    get.mockResolvedValue(entry([]))
+    search.set('fromPick', '1')
+  })
+  afterEach(() => search.delete('fromPick'))
+
+  it('asks on the page the pick opened', async () => {
+    render(<EntryDetailPage />)
+    expect(await screen.findByText('Always add "Soccer practice"?')).toBeVisible()
+    expect(getAlways).toHaveBeenCalledWith('e1')
+  })
+
+  it('does not ask on any other visit', async () => {
+    search.delete('fromPick')
+    render(<EntryDetailPage />)
+    await screen.findByTestId('entry-body')
+    expect(getAlways).not.toHaveBeenCalled()
+  })
+
+  it('does not ask someone who cannot edit the entry', async () => {
+    get.mockResolvedValue({ ...entry([]), can_edit: false })
+    render(<EntryDetailPage />)
+    await screen.findByTestId('entry-body')
+    expect(getAlways).not.toHaveBeenCalled()
+  })
+
+  it('is out of the way while editing, and is the same card after', async () => {
+    render(<EntryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, always' }))
+    const added = await screen.findByText(/^Added\./)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(added).not.toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByText(/^Added\./)).toBeVisible()
+    expect(getAlways).toHaveBeenCalledTimes(1)
   })
 })

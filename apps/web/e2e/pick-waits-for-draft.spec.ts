@@ -37,6 +37,10 @@ test('the page keeps waiting while the job sets the place, and shows the draft w
     }),
   )
 
+  await page.route(`${API}/v1/entries/${ENTRY_ID}/always-rule`, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ title: null }) }),
+  )
+
   let calls = 0
   await page.route(`${API}/v1/entries/${ENTRY_ID}`, (route) => {
     calls += 1

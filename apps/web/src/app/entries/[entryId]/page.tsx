@@ -8,6 +8,7 @@ import { formatEventTime } from '@/lib/eventTime'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
 import { AddPhotos } from '@/components/AddPhotos'
+import { AlwaysAddCard } from '@/components/AlwaysAddCard'
 import { useAuth } from '@/lib/auth-context'
 import { StatusPanel } from '@/components/StatusPanel'
 import { usePolling } from '@/lib/usePolling'
@@ -440,6 +441,13 @@ function EntryDetailPageInner() {
             room={readOnly ? 0 : photoRoom}
             googlePhotos={<GooglePhotosPick entry={entry} inFlight={importInFlight} copying={importCopying} disabled={readOnly || photoRoom === 0} onStarted={() => setNoticeKey((k) => k + 1)} onOpeningChange={setPickerOpening} />}
           />
+        )}
+
+        {/* Hidden while editing, not removed, so it doesn't ask again. */}
+        {fromPick && entry.can_edit && (
+          <div hidden={editing}>
+            <AlwaysAddCard entryId={entryId} diaryId={entry.diary_id} />
+          </div>
         )}
 
         {editing ? (
