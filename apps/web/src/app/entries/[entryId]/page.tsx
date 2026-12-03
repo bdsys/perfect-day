@@ -8,6 +8,7 @@ import { formatEventTime } from '@/lib/eventTime'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
 import { AddPhotos } from '@/components/AddPhotos'
+import { AlwaysAddCard } from '@/components/AlwaysAddCard'
 import { useAuth } from '@/lib/auth-context'
 import { StatusPanel } from '@/components/StatusPanel'
 import { usePolling } from '@/lib/usePolling'
@@ -442,6 +443,13 @@ function EntryDetailPageInner() {
           />
         )}
 
+        {/* Hidden while editing, not removed, so it doesn't ask again. */}
+        {fromPick && entry.can_edit && (
+          <div hidden={editing}>
+            <AlwaysAddCard entryId={entryId} diaryId={entry.diary_id} aiDraftsLimit={plan?.ai_drafts_limit ?? null} />
+          </div>
+        )}
+
         {editing ? (
           <div className="card" style={{ marginTop: '1rem' }}>
             <div className="form-field">
@@ -502,12 +510,12 @@ function EntryDetailPageInner() {
           </div>
         ) : (
           <>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0.5rem 0 1rem' }}>
+            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0.5rem 0 1rem', overflowWrap: 'anywhere' }}>
               {entry.title ?? <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>(no title yet)</span>}
             </h1>
 
             {entry.can_edit && entry.rule_matches && entry.rule_matches.length > 0 && (
-              <div style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              <div style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                 Captured by rule{entry.rule_matches.length !== 1 ? 's' : ''}:{' '}
                 {entry.rule_matches.map((m, i) => (
                   <span key={m.rule_id}>
@@ -587,7 +595,7 @@ function EntryDetailPageInner() {
               <div
                 className="card"
                 data-testid="entry-body"
-                style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '0.95rem' }}
+                style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '0.95rem', overflowWrap: 'anywhere' }}
               >
                 {entry.body_markdown}
               </div>
@@ -686,7 +694,7 @@ function EntryDetailPageInner() {
                 </summary>
                 <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
                   {entry.events.map((event) => (
-                    <li key={event.id} style={{ padding: '0.4rem 0', borderTop: '1px solid var(--border)' }}>
+                    <li key={event.id} style={{ padding: '0.4rem 0', borderTop: '1px solid var(--border)', overflowWrap: 'anywhere' }}>
                       <div style={{ fontWeight: '500' }}>
                         {formatEventTime(event, entry.tz_override ?? undefined)} — {event.summary || '(no title)'}
                       </div>

@@ -1,7 +1,7 @@
 # Automatic entries with no rule-writing (row 26) — design
 
 **Date:** 2026-12-02
-**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC; phone-checked 2026-12-03). Pieces 2 and 3 are not started.
+**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC; phone-checked 2026-12-03). Piece 2 is built on `feat/always-add`, not deployed. Piece 3 is not started.
 
 "Decided" means Andrew said it. "My call" means Claude chose it and Andrew can change it.
 
@@ -65,9 +65,9 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - A name that is also a common word ("Will", "May") will match ordinary events. The app can't tell the difference. The new-diary form and the diary settings form therefore show what will be looked for, under the name field: *New calendar events with "Emma" in the title or description become drafts.* In settings the sentence shows only while the name rule exists, is on and hasn't been edited.
 - Changing the rule's title or turning it off isn't "editing its conditions". The rule still follows a name change and keeps its on/off state.
 - Clearing the name leaves the rule as it is.
-- Adding a name later makes the rule only if the diary never had one and has no rules.
+- Adding a name later makes the rule only if the diary never had one and has no rules (since piece 2, rules made by "Always add ...?" don't count).
 - If a name change leaves nothing usable (under 2 letters), the rule stays as it is.
-- The rules page shows a link to the diary settings when the diary has no name and no rules: *Add a name in settings, and events that mention it become drafts by themselves.*
+- The rules page shows a link to the diary settings when the diary has no name and no rules (or only "Always add ...?" rules): *Add a name in settings, and events that mention it become drafts by themselves.*
 - Hand-over: the rule goes with the diary, as rules do today.
 
 ### The 30-day limit
@@ -123,6 +123,14 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - "No" and ignoring it do the same thing: nothing is saved. Picking the same title later asks again.
 - After Yes: *Added. You can change it on the rules page*, with a link.
 
+**As built, 2026-12-03** (plan: `docs/superpowers/plans/2026-12-03-always-add.md`)
+- The server decides whether to ask and makes the rule, at `/v1/entries/{id}/always-rule`. The page never sends `source`.
+- The rule is named *Events called Soccer practice*.
+- Yes sends the title the card showed. If the event was renamed meanwhile, no rule is made and the card asks about the new title.
+- Reloading the page after "No" asks again.
+- On a plan with a monthly AI limit (Free), the card also says: *Each new entry uses 1 of your 5 AI drafts a month.* (Andrew, 2026-12-03). The rule itself has no limit.
+- These rules don't stop a diary from getting its name rule later (Andrew, 2026-12-03).
+
 ---
 
 ## Piece 3: "Generate rules with AI"
@@ -145,7 +153,7 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - **What may come back:** at most 5 suggestions. Each is one condition: title or location; "contains the word" or "equals"; a value of 2 to 100 characters.
 - **The app checks each one** before showing it: the shape, that the value matches at least one event that was sent, that it matches at least one of the diary's stored events that ended in the last 90 days (the same set the count uses), that no rule (on or off) has the same condition, and that no single rule already matches all of those 90-day events. Failures are dropped without a message.
 - **Nothing left:** *No new rules to suggest right now.*
-- **Adding:** the normal create-rule call, with `source` set to `ai`. The API accepts `user`, `auto_learned` and `ai` from the page. Only the server sets `auto_name`. A suggestion works from now on.
+- **Adding:** the normal create-rule call, with `source` set to `ai`. The API would have to accept `ai` from the page (piece 2 was built without sending `source`; piece 3's plan decides). Only the server sets `auto_name` and `auto_learned`. A suggestion works from now on.
 - **The call:** one web request, with a 60-second limit and no database connection held while waiting. The same providers as drafts, Gemini as the fallback. If it fails: *Couldn't get suggestions. Try again.*
 - **The daily count** is kept in Redis, per owner per UTC day. A try that fails before an answer isn't counted. If Redis is down the button reports the failure, because the cap is what limits the cost.
 - **Read-only diary:** button off, as for other rule changes.

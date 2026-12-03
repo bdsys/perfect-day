@@ -106,6 +106,11 @@ export default function RulesListPage() {
     )
   }
 
+  // Adding a name makes the name rule, unless there is another kind of rule (services/name_rule.py).
+  const nameHint = diaryHasName === false && rules.every((r) => r.source === 'auto_learned') && (
+    <p style={{ marginBottom: '1rem' }}>Add a name in <Link href={`/diaries/${diaryId}/settings`}>settings</Link>, and events that mention it become drafts by themselves.</p>
+  )
+
   return (
     <>
       <AppHeader back={{ href: `/diaries/${diaryId}`, label: '← Diary' }} />
@@ -126,12 +131,11 @@ export default function RulesListPage() {
         {rules.length === 0 ? (
           <div className="empty-state">
             <p>No rules yet. <Link href={`/diaries/${diaryId}/rules/new`}>Create your first rule</Link> to automatically capture events that match your criteria.</p>
-            {diaryHasName === false && (
-              <p>Add a name in <Link href={`/diaries/${diaryId}/settings`}>settings</Link>, and events that mention it become drafts by themselves.</p>
-            )}
+            {nameHint}
           </div>
         ) : (
           <div>
+            {nameHint}
             {rules.map(rule => (
               <div key={rule.id} className="card" style={{ marginBottom: '1rem' }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>

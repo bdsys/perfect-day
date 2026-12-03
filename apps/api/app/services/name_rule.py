@@ -93,13 +93,19 @@ async def sync_name_rule(db: AsyncSession, diary: Diary) -> bool:
 
 
 async def _make(db: AsyncSession, diary: Diary, word: str) -> bool:
-    """Make the rule, once ever, and only for a diary that has no rules."""
+    """Make the rule, once ever, and only for a diary with no rules.
+
+    Rules made by "Always add ...?" (services/always_rule.py) don't count.
+    """
     claimed = await db.execute(
         update(Diary)
         .where(
             Diary.id == diary.id,
             Diary.name_rule_made_at.is_(None),
-            ~exists().where(AutoCreationRule.diary_id == Diary.id),
+            ~exists().where(
+                AutoCreationRule.diary_id == Diary.id,
+                AutoCreationRule.source != "auto_learned",
+            ),
         )
         .values(name_rule_made_at=func.now())
         .returning(Diary.id)

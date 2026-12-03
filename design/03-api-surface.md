@@ -162,6 +162,10 @@ Every rule endpoint is owner-only (403 for anyone else, `design/code-review-2026
 | DELETE | `/v1/rules/{id}` | Delete the rule. |
 | POST | `/v1/diaries/{id}/rules/preview` | Count the events of the last 90 days a condition would match. |
 | POST | `/v1/rules/{id}/apply` | Queue "apply to past N days" (`{days}`, 1 to 365; the plan sets how far back). |
+| GET | `/v1/entries/{id}/always-rule` | After a manual pick: `{title}` to ask "Always add ...?" about, or null when there is nothing to ask. |
+| POST | `/v1/entries/{id}/always-rule` | Yes to that question. `{title}` is the title the owner was shown. |
+
+**"Always add ...?"** (`services/always_rule.py`) is asked only when the entry was made by a manual pick (`creation_source = 'calendar_pick'`), has exactly one event, the event has a title, no rule (on or off) matches it, and the diary is not read-only. Yes makes an enabled rule: title equals that title, named "Events called <title>", `source` `auto_learned`, `per_instance` and `per_day`. It works from now on. A repeated Yes returns the same rule while it is on. If the title is not the one that would be asked about now (renamed, or covered by a rule), the answer is 409 `not_offered`. "No" sends nothing.
 
 A rule carries two more fields:
 - `source`: `user`, `auto_name`, `auto_learned` or `ai`. The rules page labels `auto_name` and `auto_learned` "Auto-created" and `ai` "AI-suggested". The label stays after an edit.

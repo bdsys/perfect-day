@@ -1247,6 +1247,19 @@ export const api = {
       })
     },
 
+    /** The title to ask "Always add ...?" about after a manual pick; null: nothing to ask. */
+    async getAlways(entryId: string): Promise<{ title: string | null }> {
+      return apiFetch(`/v1/entries/${entryId}/always-rule`)
+    },
+
+    /** Yes to that question. *title* is the one that was shown; 409 when it isn't offered. */
+    async makeAlways(entryId: string, title: string): Promise<Rule> {
+      return apiFetch(`/v1/entries/${entryId}/always-rule`, {
+        method: 'POST',
+        body: JSON.stringify({ title }),
+      })
+    },
+
     async apply(ruleId: string, days: number): Promise<{ queued: boolean }> {
       return apiFetch(`/v1/rules/${ruleId}/apply`, {
         method: 'POST',

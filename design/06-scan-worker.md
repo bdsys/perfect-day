@@ -103,7 +103,7 @@ Built 2026-12-02 on branch `feat/name-rule` (piece 1 of [`docs/superpowers/specs
 A diary with a name has one rule, `source = 'auto_name'`, titled "Events that mention <word>". It matches when the title or the description contains the word, as a whole word (`contains_word`). Options are `per_instance` and `per_day`.
 
 - **The word.** For a `family` diary, the whole name with spaces tidied. For any other diary, the first word. Characters that are not letters are dropped from both ends. Under 2 characters means no rule.
-- **Made once.** `diaries.name_rule_made_at` is set when it is made, so a rule the owner deleted does not come back. A diary that already has a rule never gets one.
+- **Made once.** `diaries.name_rule_made_at` is set when it is made, so a rule the owner deleted does not come back. A diary that already has a rule never gets one; rules made by "Always add ...?" (`auto_learned`) don't count.
 - **When it is made or updated.** When a diary is created, on every diary PATCH that sends `subject_name` or `subject_relation`, changed or not, and when a diary is restored from the trash. When nothing is missing or behind, this changes nothing. An unchanged save puts right a diary that was named or renamed under the previous release. Restoring covers a diary that was in the trash when migration 0027 ran.
 - **Follows the name** until the owner saves changed conditions (`conditions_edited_at`). A rename keeps the rule's on/off state. A name that gives no word leaves the rule as it is.
 - **30-day limit.** `NAME_RULE_DAYS = 30`. The name rule skips an event that ended more than 30 days ago (an event with no end uses its start). Other rules are unaffected. A skipped event still counts as evaluated.

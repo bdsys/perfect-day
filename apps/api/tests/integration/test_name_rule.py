@@ -130,6 +130,24 @@ class TestMaking:
         assert (await _only_rule(client, auth, diary))["name"] == "Mine"
         assert await _made_at(db_session, diary) is None
 
+    async def test_an_always_rule_does_not_stop_the_name_rule(self, client, db_session, auth):
+        diary = await _create(client, auth)
+        db_session.add(
+            AutoCreationRule(
+                diary_id=uuid.UUID(diary["id"]),
+                name="Events called Soccer",
+                condition=MINE,
+                options=OPTIONS,
+                source="auto_learned",
+            )
+        )
+        await db_session.commit()
+        await _rename(client, auth, diary, subject_name="Emma")
+        assert {r["source"] for r in await _rules(client, auth, diary)} == {
+            "auto_learned",
+            "auto_name",
+        }
+
     async def test_saving_the_same_name_makes_a_missing_rule(self, client, db_session, auth):
         """The release before this one can name a diary without making the rule."""
         diary = await _create(client, auth)
