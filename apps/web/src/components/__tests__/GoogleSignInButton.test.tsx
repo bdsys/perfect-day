@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { setTheme } from '@/lib/theme'
 
 let mockScriptProps: { src?: string; onReady?: () => void }[] = []
@@ -77,4 +78,11 @@ it('starts dark when the theme is dark', () => {
   act(() => mockScriptProps.at(-1)?.onReady?.())
   expect(renderButton.mock.calls.map((c) => c[1].theme)).toEqual(['filled_black'])
   act(() => setTheme('system'))
+})
+
+// Google's button is a page inside ours that says nothing about dark. Browsers paint such a page
+// white when the page around it is dark, unless the place it sits in says light.
+it('sits in a light place, so a dark page shows no white box around it', () => {
+  const html = renderToStaticMarkup(<GoogleSignInButton onCredential={jest.fn()} />)
+  expect(html).toContain('color-scheme:light')
 })

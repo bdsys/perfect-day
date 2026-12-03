@@ -74,7 +74,9 @@ export default function GoogleSignInButton({ onCredential }: GoogleSignInButtonP
   return (
     <>
       <Script src={GSI_SRC} strategy="afterInteractive" onReady={() => { trySetUp() }} />
-      <div ref={divRef} style={{ width: '100%' }} />
+      {/* Google's button is a page inside ours that doesn't know about dark. Without this,
+          browsers paint a white box around it when our page is dark. */}
+      <div ref={divRef} style={{ width: '100%', colorScheme: 'light' }} />
     </>
   )
 }

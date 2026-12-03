@@ -35,7 +35,8 @@ function shownTheme(): ShownTheme {
   return deviceQuery()?.matches ? 'dark' : 'light'
 }
 
-function apply() {
+/** Put the theme on the page, and tell everyone listening. */
+export function applyTheme(): void {
   document.documentElement.setAttribute('data-theme', shownTheme())
   listeners.forEach((l) => l())
 }
@@ -47,18 +48,18 @@ export function setTheme(theme: Theme): void {
   } catch {
     // storage blocked: the choice lasts until the page is reloaded
   }
-  apply()
+  applyTheme()
 }
 
 function onDeviceChange() {
-  apply()
+  applyTheme()
 }
 
 function onStorage(e: StorageEvent) {
   // A null key means everything was cleared.
   if (e.key !== null && e.key !== THEME_KEY) return
   current = isTheme(e.newValue) ? e.newValue : 'system'
-  apply()
+  applyTheme()
 }
 
 let device: MediaQueryList | null = null
