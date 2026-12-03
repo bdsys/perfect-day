@@ -199,6 +199,48 @@ async def test_rules_that_are_off_are_kept_apart(client, db_session, mine):
     assert (data.conditions, data.off_conditions) == ([on], [off])
 
 
+def leaf(field: str, op: str, value: str) -> dict:
+    return {"op": "AND", "children": [{"field": field, "op": op, "value": value}]}
+
+
+async def test_events_a_rule_already_catches_are_not_sent(client, db_session, mine):
+    _, diary_id = mine
+    await add_rule(db_session, diary_id, leaf("title", "contains_word", "soccer"))
+    await add_rule(db_session, diary_id, leaf("description", "contains", "with emma"))
+    guest = leaf("attendee_email", "equals", "coach@example.com")
+    await add_rule(db_session, diary_id, guest, source="auto_name")
+    await add_rule(db_session, diary_id, leaf("title", "equals", "Swim"), enabled=False)
+    await publish(db_session, diary_id, "Soccer practice")
+    await publish(db_session, diary_id, "Zoo", more={"description": "Going with Emma"})
+    await publish(
+        db_session, diary_id, "Piano", more={"attendees": [{"email": "coach@example.com"}]}
+    )
+    await publish(db_session, diary_id, "Swim", days_ago=2)
+    await publish(db_session, diary_id, "Hike", days_ago=3)
+
+    data = await load_input(db_session, diary_id, NOW, "UTC")
+    assert titles(data) == ["Swim", "Hike"]
+    assert data.published == 5
+
+
+async def test_a_pair_is_sent_when_only_some_of_its_events_are_caught(client, db_session, mine):
+    _, diary_id = mine
+    await add_rule(db_session, diary_id, leaf("description", "contains", "emma"))
+    await publish(db_session, diary_id, "Zoo", more={"description": "Emma"})
+    await publish(db_session, diary_id, "Zoo", days_ago=2)
+    assert titles(await load_input(db_session, diary_id, NOW, "UTC")) == ["Zoo"]
+
+
+async def test_caught_events_do_not_use_up_the_hundred(client, db_session, mine):
+    _, diary_id = mine
+    await add_rule(db_session, diary_id, leaf("title", "contains_word", "Soccer"))
+    entry = await add_entry(db_session, diary_id)
+    for i in range(101):
+        await add_event(db_session, diary_id, f"Soccer {i}", entry=entry, days_ago=1 + i / 100)
+    await add_event(db_session, diary_id, "Hike", entry=entry, days_ago=50)
+    assert titles(await load_input(db_session, diary_id, NOW, "UTC")) == ["Hike"]
+
+
 async def test_input_of_an_empty_diary(client, db_session, mine):
     _, diary_id = mine
     assert (await db_session.get(Diary, diary_id)) is not None
@@ -354,6 +396,14 @@ class TestSuggest:
         assert ai[0].calls == []
         assert await tries(db_session) == 0
 
+    async def test_rules_already_catch_everything(self, client, db_session, ready, ai):
+        """Nothing is left to learn from, so nothing is sent and no try is used."""
+        await add_rule(db_session, ready[1], leaf("title", "not_contains", "zzzz"))
+        r = await client.post(url(ready[1]), headers=ready[0])
+        assert (r.status_code, r.json()) == (200, {"suggestions": []})
+        assert ai[0].calls == []
+        assert await tries(db_session) == 0
+
     async def test_the_reply_is_checked_off_the_event_loop(self, client, ready, monkeypatch):
         """Matching thousands of events must not hold up other people's requests."""
         real, threads = rule_suggestions.check_reply, []
@@ -450,6 +500,28 @@ class TestTries:
 
         monkeypatch.setattr(rules_router, "datetime", Tomorrow)
         assert (await client.post(url(diary_id), headers=auth)).status_code == 200
+
+    @pytest.mark.parametrize("redis_up", [True, False])
+    async def test_no_events_are_loaded_without_a_try(self, client, ready, monkeypatch, redis_up):
+        for _ in range(5):
+            await client.post(url(ready[1]), headers=ready[0])
+        loaded = []
+
+        async def spy(*args):
+            loaded.append(args)
+            return await load_input(*args)
+
+        monkeypatch.setattr(rules_router, "load_input", spy)
+        if not redis_up:
+
+            class Down:
+                async def get(self, key):
+                    raise RedisConnectionError
+
+            monkeypatch.setattr(rule_suggestions, "get_redis", Down)
+        r = await client.post(url(ready[1]), headers=ready[0])
+        assert r.status_code == (429 if redis_up else 502)
+        assert loaded == []
 
     async def test_the_count_goes_away_by_itself(self, client, db_session, ready):
         await client.post(url(ready[1]), headers=ready[0])

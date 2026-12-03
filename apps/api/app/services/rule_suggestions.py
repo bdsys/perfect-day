@@ -122,21 +122,34 @@ async def count_published(db: AsyncSession, diary_id: uuid.UUID) -> int:
     return result.scalar_one()
 
 
-async def _sent(db: AsyncSession, diary_id: uuid.UUID) -> list[dict]:
-    rows = await db.execute(
-        select(Event.payload["summary"].astext, Event.payload["location"].astext)
+async def _sent(db: AsyncSession, diary_id: uuid.UUID, conditions: list[dict]) -> list[dict]:
+    """Title and place of the newest events, without those a rule in *conditions* catches:
+    the AI would only suggest what the diary already has."""
+    rows = await db.stream(
+        select(Event.payload)
         .join(Entry, Event.entry_id == Entry.id)
         .where(*_published(diary_id))
         .order_by(Event.occurred_at.desc().nulls_last(), Event.id)
         .limit(MAX_RECENT)
+        .execution_options(yield_per=200)
     )
     pairs: dict[tuple[str, str], None] = {}  # a dict keeps the order
-    for title, place in rows:
-        pair = (tidy(tidy(title or "")[:MAX_FIELD]), tidy(tidy(place or "")[:MAX_FIELD]))
-        if any(pair):
+    try:
+        # In parts: one part's payloads are in memory, and others get a turn in between.
+        async for payload in rows.scalars():
+            payload = payload or {}
+            title, place = (
+                tidy(tidy(str(payload.get(key) or ""))[:MAX_FIELD])
+                for key in ("summary", "location")
+            )
+            pair = (title, place)
+            if not any(pair) or pair in pairs or any(match_event(c, payload) for c in conditions):
+                continue
             pairs[pair] = None
-        if len(pairs) == MAX_SENT:
-            break
+            if len(pairs) == MAX_SENT:
+                break
+    finally:
+        await rows.close()
     return [{"summary": title, "location": place} for title, place in pairs]
 
 
@@ -162,11 +175,12 @@ async def load_input(
             )
         )
     ).all()
+    conditions = [condition for condition, enabled in rules if enabled]
     return SuggestionInput(
         published=await count_published(db, diary_id),
-        sent=await _sent(db, diary_id),
+        sent=await _sent(db, diary_id, conditions),
         recent=list(recent.scalars()),
-        conditions=[condition for condition, enabled in rules if enabled],
+        conditions=conditions,
         off_conditions=[condition for condition, enabled in rules if not enabled],
         timezone=timezone,
     )
@@ -311,6 +325,16 @@ async def take_try(owner_id: uuid.UUID, now: datetime) -> bool:
         return True
     await get_redis().decr(key)
     return False
+
+
+async def has_try(owner_id: uuid.UUID, now: datetime) -> bool:
+    """Whether one of the day's tries is left. Only take_try decides: two can ask at once."""
+    try:
+        used = await get_redis().get(_count_key(owner_id, now))
+    except RedisError as exc:
+        log.warning("rule_suggestions_redis_failed", error_type=type(exc).__name__)
+        raise SuggestionsFailed from None
+    return int(used or 0) < TRIES_PER_DAY
 
 
 async def give_back_try(owner_id: uuid.UUID, now: datetime) -> None:

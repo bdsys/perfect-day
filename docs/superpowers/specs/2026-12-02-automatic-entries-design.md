@@ -149,7 +149,7 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - Added rules are marked AI-suggested.
 
 **My calls (new here)**
-- **What is sent:** the newest 100 distinct title-and-place pairs from Google Calendar events attached to this diary's published, undeleted entries, each field cut to 200 characters, and wrapped as data the way drafts are (`design/04-llm-integration.md`, Prompt-injection defenses).
+- **What is sent:** the newest 100 distinct title-and-place pairs from Google Calendar events attached to this diary's published, undeleted entries, without events a rule that is on already catches (added 2026-12-03, Andrew agreed), each field cut to 200 characters, and wrapped as data the way drafts are (`design/04-llm-integration.md`, Prompt-injection defenses).
 - **What may come back:** at most 5 suggestions. Each is one condition: title or location; "contains the word" or "equals"; a value of 2 to 100 characters.
 - **The app checks each one** before showing it: the shape, that the value matches at least one event that was sent, that it matches at least one of the diary's stored events that ended in the last 90 days (the same set the count uses), that no rule (on or off) has the same condition, and that no single rule that is on already matches all of those 90-day events (2026-12-03: a rule that is off makes no drafts, so it hides only the same suggestion). Failures are dropped without a message.
 - **Nothing left:** *No new rules to suggest right now.*

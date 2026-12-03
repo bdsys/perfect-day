@@ -24,6 +24,7 @@ from app.services.rule_suggestions import (
     SuggestionLimitReached,
     SuggestionsFailed,
     count_published,
+    has_try,
     load_input,
     suggest,
 )
@@ -314,12 +315,14 @@ async def suggest_rules(
     await ensure_diary_writable(db, diary)
 
     now = datetime.now(tz=UTC)
-    data = await load_input(db, diary_id, now, diary.timezone)
-    if data.published < MIN_PUBLISHED:
+    if await count_published(db, diary_id) < MIN_PUBLISHED:
         raise HTTPException(status_code=409, detail={"code": "not_enough_entries"})
-    # The AI can take a minute: hold no database connection meanwhile.
-    await db.close()
     try:
+        if not await has_try(user.id, now):  # before the events are loaded
+            raise SuggestionLimitReached
+        data = await load_input(db, diary_id, now, diary.timezone)
+        # The AI can take a minute: hold no database connection meanwhile.
+        await db.close()
         found = await suggest(user.id, data, now)
     except SuggestionLimitReached:
         raise HTTPException(status_code=429, detail={"code": "suggestion_limit"}) from None
