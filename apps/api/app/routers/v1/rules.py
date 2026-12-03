@@ -13,8 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.models import AutoCreationRule, Diary, Event, User
+from app.models import AutoCreationRule, Diary, Entry, Event, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.routers.v1.entries import _get_entry_or_404
+from app.services.always_rule import always_title
 from app.services.read_only import ensure_diary_writable
 from app.services.tier import ensure_backfill_allowed
 from app.workers.rules import tidy
@@ -88,6 +90,10 @@ class ApplyBody(BaseModel):
     days: int = Field(ge=1, le=365)
 
 
+class AlwaysAskOut(BaseModel):
+    title: str | None  # None: nothing to ask
+
+
 # ---------------------------------------------------------------------------
 # Condition tree validator
 # ---------------------------------------------------------------------------
@@ -157,6 +163,15 @@ async def _get_rule_or_404(
     # Verify the requesting user has access to the diary this rule belongs to.
     diary, _ = await _get_diary_or_404(rule.diary_id, user, db, require_owner=True)
     return rule, diary
+
+
+async def _get_own_entry_or_404(
+    entry_id: uuid.UUID, user: User, db: AsyncSession
+) -> tuple[Entry, Diary]:
+    """An entry in a diary the caller owns. Anyone else who can see the entry gets 403."""
+    entry, diary, _ = await _get_entry_or_404(entry_id, user, db)
+    await _get_diary_or_404(diary.id, user, db, require_owner=True)
+    return entry, diary
 
 
 # ---------------------------------------------------------------------------
@@ -370,3 +385,17 @@ async def apply_rule(
         )
 
     return {"queued": True}
+
+
+@router.get(
+    "/entries/{entry_id}/always-rule",
+    response_model=AlwaysAskOut,
+)
+async def get_always_rule(
+    entry_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> AlwaysAskOut:
+    """The title to ask "Always add ...?" about, after a manual pick. Owner only."""
+    entry, diary = await _get_own_entry_or_404(entry_id, user, db)
+    return AlwaysAskOut(title=await always_title(db, entry, diary))

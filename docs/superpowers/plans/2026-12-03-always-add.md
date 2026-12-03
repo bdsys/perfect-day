@@ -25,7 +25,7 @@
 2. **The rule is named** `Events called Soccer practice`, next to the name rule's `Events that mention Emma`.
 3. **Yes sends back the title the card showed.** If the event was renamed meanwhile, no rule is made and the card asks about the new title.
 4. **Reloading the page after "No" asks again.** Nothing is saved, as the spec says.
-5. **Learned rules don't stop the name rule (needs Andrew's yes).** Today a diary that has any rule never gets the name rule. Then tapping "Yes, always" in a diary with no name would stop the name rule for good. Only rules the owner wrote (`source='user'`) and AI rules count; `auto_learned` ones don't.
+5. **Learned rules don't stop the name rule (Andrew: yes, 2026-12-03).** Today a diary that has any rule never gets the name rule. Then tapping "Yes, always" in a diary with no name would stop the name rule for good. Only rules the owner wrote (`source='user'`) and AI rules count; `auto_learned` ones don't.
 
 ## Review Focus
 
