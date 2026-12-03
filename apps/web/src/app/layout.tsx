@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { AuthProvider } from '@/lib/auth-context'
 import ThemeWatcher from '@/components/ThemeWatcher'
-import { THEME_SCRIPT } from '@/lib/theme'
+import { THEME_SCRIPT } from '@/lib/themeScript'
 import './globals.css'
 
 export const metadata: Metadata = {

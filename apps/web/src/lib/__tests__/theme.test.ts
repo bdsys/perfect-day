@@ -1,3 +1,5 @@
+import { THEME_SCRIPT } from '../themeScript'
+
 /** Each test gets a fresh copy of the module: the current choice lives in it. */
 type ThemeModule = typeof import('../theme')
 
@@ -19,9 +21,9 @@ function setDevice(dark: boolean) {
 
 const shown = () => document.documentElement.getAttribute('data-theme')
 
-function runScript(mod: ThemeModule) {
+function runScript() {
   // The page runs this text from a <script> tag in its head.
-  new Function(mod.THEME_SCRIPT)()
+  new Function(THEME_SCRIPT)()
 }
 
 beforeEach(() => {
@@ -153,25 +155,25 @@ describe('the script that runs before the page is drawn', () => {
   ] as const)('stored %s, device dark=%s: %s', (stored, dark, expected) => {
     if (stored) localStorage.setItem('pd-theme', stored)
     deviceDark = dark
-    runScript(load())
+    runScript()
     expect(shown()).toBe(expected)
   })
 
   it('follows the device when storage is blocked', () => {
     jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     deviceDark = true
-    runScript(load())
+    runScript()
     expect(shown()).toBe('dark')
   })
 
   it('shows light with no matchMedia', () => {
     window.matchMedia = undefined as unknown as typeof window.matchMedia
-    runScript(load())
+    runScript()
     expect(shown()).toBe('light')
   })
 
   it('cannot end its own script tag', () => {
-    expect(load().THEME_SCRIPT).not.toContain('<')
+    expect(THEME_SCRIPT).not.toContain('<')
   })
 })
 

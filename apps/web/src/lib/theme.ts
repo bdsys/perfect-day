@@ -1,18 +1,10 @@
 import { useSyncExternalStore } from 'react'
+import { DARK_DEVICE, THEME_KEY } from './themeScript'
 
 /** Light or dark. The choice is kept in this browser; a signed-in person's account has its own copy. */
 export const THEMES = ['system', 'light', 'dark'] as const
 export type Theme = (typeof THEMES)[number]
 export type ShownTheme = 'light' | 'dark'
-
-export const THEME_KEY = 'pd-theme'
-const DARK_DEVICE = '(prefers-color-scheme: dark)'
-
-/**
- * Runs in the page head, before anything is drawn, so a dark choice never flashes white.
- * Must match shownTheme() below.
- */
-export const THEME_SCRIPT = `(function(){var t=null;try{t=localStorage.getItem('${THEME_KEY}')}catch(e){}var d=t==='dark'||(t!=='light'&&!!window.matchMedia&&matchMedia('${DARK_DEVICE}').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light')})()`
 
 export function isTheme(v: unknown): v is Theme {
   return (THEMES as readonly unknown[]).includes(v)
