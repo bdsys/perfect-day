@@ -510,7 +510,7 @@ function EntryDetailPageInner() {
           </div>
         ) : (
           <>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0.5rem 0 1rem' }}>
+            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0.5rem 0 1rem', overflowWrap: 'anywhere' }}>
               {entry.title ?? <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>(no title yet)</span>}
             </h1>
 
@@ -595,7 +595,7 @@ function EntryDetailPageInner() {
               <div
                 className="card"
                 data-testid="entry-body"
-                style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '0.95rem' }}
+                style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '0.95rem', overflowWrap: 'anywhere' }}
               >
                 {entry.body_markdown}
               </div>
@@ -694,7 +694,7 @@ function EntryDetailPageInner() {
                 </summary>
                 <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
                   {entry.events.map((event) => (
-                    <li key={event.id} style={{ padding: '0.4rem 0', borderTop: '1px solid var(--border)' }}>
+                    <li key={event.id} style={{ padding: '0.4rem 0', borderTop: '1px solid var(--border)', overflowWrap: 'anywhere' }}>
                       <div style={{ fontWeight: '500' }}>
                         {formatEventTime(event, entry.tz_override ?? undefined)} — {event.summary || '(no title)'}
                       </div>
