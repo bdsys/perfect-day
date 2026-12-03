@@ -719,3 +719,5 @@ input:focus {
 .icon-choice:focus-within, .icon-choice:focus-visible, .upload-label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .icon-choice:disabled { opacity: 0.6; cursor: default; }
 .profile-helper { font-size: 0.875rem; color: var(--text-muted); margin-top: 0.5rem; }
+.guest-theme { padding-top: 1rem; padding-bottom: 2rem; font-size: 0.875rem; color: var(--text-muted); }
+.guest-theme h2 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.35rem; }
