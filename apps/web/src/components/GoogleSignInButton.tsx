@@ -1,7 +1,8 @@
 'use client'
 
 import Script from 'next/script'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTheme } from '@/lib/theme'
 
 // Loaded here, not in the root layout, so pages whose URL is a secret (/p/{token})
 // never load Google's script. Next loads a <Script> src once however often it mounts.
@@ -15,12 +16,14 @@ export default function GoogleSignInButton({ onCredential }: GoogleSignInButtonP
   const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
   const divRef = useRef<HTMLDivElement>(null)
   const onCredentialRef = useRef(onCredential)
-  const renderedRef = useRef(false)
+  const readyRef = useRef(false)
+  const [ready, setReady] = useState(false)
+  const { shown } = useTheme()
   useEffect(() => { onCredentialRef.current = onCredential }, [onCredential])
 
-  // Renders Google's button once window.google is there; true when it has.
-  const tryRender = useCallback((): boolean => {
-    if (renderedRef.current) return true
+  // Sets Google up once window.google is there; true when it has.
+  const trySetUp = useCallback((): boolean => {
+    if (readyRef.current) return true
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const google = (window as any).google
     if (!clientId || !divRef.current || !google?.accounts?.id) return false
@@ -30,15 +33,25 @@ export default function GoogleSignInButton({ onCredential }: GoogleSignInButtonP
         onCredentialRef.current(response.credential)
       },
     })
-    google.accounts.id.renderButton(divRef.current, {
+    readyRef.current = true
+    setReady(true)
+    return true
+  }, [clientId])
+
+  // Draws the button, and draws it again when the theme changes.
+  useEffect(() => {
+    const holder = divRef.current
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const google = (window as any).google
+    if (!ready || !holder || !google?.accounts?.id) return
+    holder.innerHTML = ''
+    google.accounts.id.renderButton(holder, {
       type: 'standard',
-      theme: 'outline',
+      theme: shown === 'dark' ? 'filled_black' : 'outline',
       size: 'large',
       text: 'continue_with',
     })
-    renderedRef.current = true
-    return true
-  }, [clientId])
+  }, [ready, shown])
 
   useEffect(() => {
     if (!clientId) return
@@ -50,17 +63,17 @@ export default function GoogleSignInButton({ onCredential }: GoogleSignInButtonP
 
     const timer = setInterval(() => {
       elapsed += intervalMs
-      if (tryRender() || elapsed >= maxWaitMs) clearInterval(timer)
+      if (trySetUp() || elapsed >= maxWaitMs) clearInterval(timer)
     }, intervalMs)
 
     return () => clearInterval(timer)
-  }, [clientId, tryRender])
+  }, [clientId, trySetUp])
 
   if (!clientId) return null
 
   return (
     <>
-      <Script src={GSI_SRC} strategy="afterInteractive" onReady={() => { tryRender() }} />
+      <Script src={GSI_SRC} strategy="afterInteractive" onReady={() => { trySetUp() }} />
       <div ref={divRef} style={{ width: '100%' }} />
     </>
   )

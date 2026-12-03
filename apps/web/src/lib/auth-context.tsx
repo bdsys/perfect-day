@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import RestoreAccountScreen from '@/components/RestoreAccountScreen'
 import { api, refreshAccessToken, setAccessToken, setPendingDeletionHandler, type UserProfile } from '@/lib/api'
+import { isTheme, setTheme } from '@/lib/theme'
 
 interface AuthState {
   user: UserProfile | null
@@ -57,6 +58,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const applyProfile = useCallback(
     async (me: UserProfile | null) => {
       const token = ++tokenRef.current
+      // The account's choice wins over the browser's, which then keeps it: signing out changes nothing.
+      if (isTheme(me?.theme)) setTheme(me.theme)
       let url: string | null = null
       if (me?.avatar?.kind === 'photo') {
         try {

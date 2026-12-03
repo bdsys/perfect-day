@@ -249,7 +249,7 @@ export default function CalendarPickPage() {
                     cursor: creating !== null ? 'not-allowed' : 'pointer',
                     opacity: creating === ev.id ? 0.5 : 1,
                     border: 'none',
-                    background: 'var(--card-bg)',
+                    background: 'var(--surface)',
                     marginBottom: '0.5rem',
                   }}
                   disabled={creating !== null}

@@ -99,6 +99,7 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     hard_delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     temperature_unit: Mapped[str] = mapped_column(CHAR(1), nullable=False, server_default="F")
+    theme: Mapped[str] = mapped_column(String(6), nullable=False, server_default="system")
     avatar_icon: Mapped[str | None] = mapped_column(Text)
     avatar_s3_key: Mapped[str | None] = mapped_column(Text)
     avatar_dek_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
@@ -130,6 +131,7 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
             name="ck_users_subscription_tier",
         ),
         CheckConstraint("temperature_unit IN ('F','C')", name="ck_users_temperature_unit"),
+        CheckConstraint("theme IN ('system','light','dark')", name="ck_users_theme"),
         CheckConstraint(
             "avatar_icon IN (" + ",".join(f"'{n}'" for n in AVATAR_ICONS) + ")",
             name="ck_users_avatar_icon",

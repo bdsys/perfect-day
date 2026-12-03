@@ -42,8 +42,8 @@ export function SuggestionBox({
       aria-labelledby="suggestion-heading"
       style={{
         marginTop: '1rem',
-        background: '#f4f7fe',
-        border: '1px solid #c7d6f7',
+        background: 'var(--suggest-bg)',
+        border: '1px solid var(--suggest-border)',
         borderRadius: 8,
         padding: '1rem 1.25rem',
         display: 'flex',
@@ -52,26 +52,26 @@ export function SuggestionBox({
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1d4ed8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 20h9" />
           <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
         </svg>
-        <h2 id="suggestion-heading" style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: '#1e3a8a' }}>
+        <h2 id="suggestion-heading" style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--suggest-heading)' }}>
           The AI suggests a new version
         </h2>
-        <span style={{ fontSize: '0.8rem', color: '#4b5563' }}>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
           · {SOURCE_LABEL[suggestion.body_source]} · {timeAgo(suggestion.created_at)}
         </span>
       </div>
 
       {flagged.length > 0 && (
-        <div style={{ background: '#fffbeb', border: '1px solid #f59e0b', borderRadius: 6, padding: '0.5rem 0.75rem', fontSize: '0.8rem', color: '#92400e' }}>
+        <div style={{ background: 'var(--draft-bg)', border: '1px solid var(--warn-border)', borderRadius: 6, padding: '0.5rem 0.75rem', fontSize: '0.8rem', color: 'var(--draft-text)' }}>
           <strong>Check before accepting:</strong> this version mentions{' '}
           <strong>{flagged.join(', ')}</strong>, which are not in your calendar or your text.
         </div>
       )}
 
-      <div style={{ background: '#fff', border: '1px solid #c7d6f7', borderRadius: 6, padding: '1rem', userSelect: 'text', cursor: 'text' }}>
+      <div style={{ background: 'var(--surface)', border: '1px solid var(--suggest-border)', borderRadius: 6, padding: '1rem', userSelect: 'text', cursor: 'text' }}>
         {suggestion.title && (
           <p style={{ margin: '0 0 0.5rem', fontWeight: 700, fontSize: '1.05rem' }}>{suggestion.title}</p>
         )}
@@ -87,7 +87,7 @@ export function SuggestionBox({
         <button className="btn btn-secondary" style={{ minHeight: 44 }} onClick={onDismiss} disabled={busy || readOnly}>
           Dismiss
         </button>
-        <span style={{ fontSize: '0.8rem', color: '#4b5563' }}>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
           Accept replaces your title and text. Or select any part above and copy it.
         </span>
       </div>

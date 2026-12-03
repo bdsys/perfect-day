@@ -17,7 +17,7 @@ from app.models import AVATAR_ICONS, User
 from app.routers.v1.photos import read_capped_body
 from app.services.avatar import delete_avatar_object, load_avatar, make_avatar_jpeg, store_avatar
 from app.services.photo_ingest import UnsupportedPhoto
-from app.services.profile import UserProfile, user_profile
+from app.services.profile import Theme, UserProfile, user_profile
 
 router = APIRouter(prefix="/auth", tags=["profile"])
 
@@ -26,6 +26,7 @@ class ProfilePatch(BaseModel):
     model_config = {"extra": "forbid"}
 
     temperature_unit: Literal["F", "C"] | None = None
+    theme: Theme | None = None
     # The name a shared wish list shows ("shared by"). Cannot be blank or null.
     display_name: str | None = None
     # Absent: no change. Explicit null: use my initial.
@@ -43,6 +44,13 @@ class ProfilePatch(BaseModel):
     def _unit_not_null(cls, v: object) -> object:
         if v is None:
             raise ValueError("temperature_unit cannot be null")
+        return v
+
+    @field_validator("theme", mode="before")
+    @classmethod
+    def _theme_not_null(cls, v: object) -> object:
+        if v is None:
+            raise ValueError("theme cannot be null")
         return v
 
     @field_validator("display_name")
@@ -83,6 +91,8 @@ async def patch_me(
         user.avatar_icon = body.avatar_icon
     if "temperature_unit" in fields and body.temperature_unit is not None:
         user.temperature_unit = body.temperature_unit
+    if "theme" in fields and body.theme is not None:
+        user.theme = body.theme
     if "display_name" in fields and body.display_name is not None:
         user.display_name = body.display_name
     await _commit_then_delete(db, old_key)

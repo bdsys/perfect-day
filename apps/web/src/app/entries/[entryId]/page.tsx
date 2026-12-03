@@ -507,7 +507,7 @@ function EntryDetailPageInner() {
             </h1>
 
             {entry.can_edit && entry.rule_matches && entry.rule_matches.length > 0 && (
-              <div style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: '#555' }}>
+              <div style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                 Captured by rule{entry.rule_matches.length !== 1 ? 's' : ''}:{' '}
                 {entry.rule_matches.map((m, i) => (
                   <span key={m.rule_id}>
@@ -521,7 +521,7 @@ function EntryDetailPageInner() {
             )}
 
             {entry.can_edit && entry.body_source === 'fallback' && (
-              <p style={{ fontStyle: 'italic', color: '#888', marginBottom: '1rem', fontSize: '0.85rem' }}>
+              <p style={{ fontStyle: 'italic', color: 'var(--text-muted)', marginBottom: '1rem', fontSize: '0.85rem' }}>
                 Generated from calendar events — LLM draft was not available. Edit or regenerate.
               </p>
             )}
@@ -530,13 +530,13 @@ function EntryDetailPageInner() {
 
             {entry.status === 'draft' && entry.flagged_tokens && entry.flagged_tokens.length > 0 && (
               <div style={{
-                background: '#fffbeb',
-                border: '1px solid #f59e0b',
+                background: 'var(--draft-bg)',
+                border: '1px solid var(--warn-border)',
                 borderRadius: 6,
                 padding: '0.75rem 1rem',
                 marginBottom: '1rem',
                 fontSize: '0.875rem',
-                color: '#92400e',
+                color: 'var(--draft-text)',
               }}>
                 <strong>⚠ Verify before publishing:</strong> This draft mentions{' '}
                 <strong>{entry.flagged_tokens.join(', ')}</strong>. Make sure these match
@@ -681,20 +681,20 @@ function EntryDetailPageInner() {
             {/* Owner and editors only: viewers read the entry, not what it was made from (Andrew, 2026-11-23). */}
             {entry.can_edit && entry.events && entry.events.length > 0 && (
               <details open style={{ marginTop: '1.5rem' }}>
-                <summary style={{ cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem', color: '#555', marginBottom: '0.5rem' }}>
+                <summary style={{ cursor: 'pointer', fontWeight: '600', fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: '0.5rem' }}>
                   Source events ({entry.events.length})
                 </summary>
                 <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
                   {entry.events.map((event) => (
-                    <li key={event.id} style={{ padding: '0.4rem 0', borderTop: '1px solid #eee' }}>
+                    <li key={event.id} style={{ padding: '0.4rem 0', borderTop: '1px solid var(--border)' }}>
                       <div style={{ fontWeight: '500' }}>
                         {formatEventTime(event, entry.tz_override ?? undefined)} — {event.summary || '(no title)'}
                       </div>
                       {event.location && (
-                        <div style={{ fontSize: '0.8rem', color: '#888' }}>{event.location}</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{event.location}</div>
                       )}
                       {event.attendees && event.attendees.length > 0 && (
-                        <div style={{ fontSize: '0.8rem', color: '#888' }}>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                           {event.attendees.length} attendee{event.attendees.length !== 1 ? 's' : ''}
                         </div>
                       )}

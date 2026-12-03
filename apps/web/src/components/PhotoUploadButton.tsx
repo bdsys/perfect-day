@@ -55,7 +55,7 @@ export function PhotoUploadButton({ onUploaded, className, label = "Upload photo
         style={{ display: "none" }}
       />
       {error && (
-        <span role="alert" style={{ marginLeft: "0.5rem", color: "var(--error)" }}>
+        <span role="alert" style={{ marginLeft: "0.5rem", color: "var(--danger)" }}>
           {error}
         </span>
       )}

@@ -156,8 +156,8 @@ export default function RulesListPage() {
                         fontSize: '0.75rem',
                         padding: '0.2rem 0.5rem',
                         borderRadius: 4,
-                        background: rule.enabled ? '#dcfce7' : '#f3f4f6',
-                        color: rule.enabled ? '#166534' : '#6b7280',
+                        background: rule.enabled ? 'var(--published-bg)' : 'var(--neutral-bg)',
+                        color: rule.enabled ? 'var(--published-text)' : 'var(--text-muted)',
                         fontWeight: 500,
                         whiteSpace: 'nowrap',
                       }}>
@@ -198,7 +198,7 @@ export default function RulesListPage() {
                 </div>
 
                 {/* Apply to past N days */}
-                <div style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem', borderTop: '1px solid #eee', paddingTop: '0.75rem' }}>
+                <div style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem', borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Apply to past</span>
                   <select
                     value={applyDays[rule.id] ?? 30}
@@ -218,7 +218,7 @@ export default function RulesListPage() {
                     {applying === rule.id ? 'Queuing…' : 'Apply'}
                   </button>
                   {applySuccess === rule.id && (
-                    <span style={{ fontSize: '0.8rem', color: '#166534' }}>Queued ✓</span>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--published-text)' }}>Queued ✓</span>
                   )}
                 </div>
               </div>

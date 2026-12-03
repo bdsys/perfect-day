@@ -1,3 +1,5 @@
+import type { Theme } from './theme'
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 
 export type TokenPair = { access_token: string }
@@ -203,6 +205,7 @@ export interface UserProfile {
   is_admin: boolean
   email_verified_at: string | null
   temperature_unit: TemperatureUnit
+  theme: Theme
   avatar: AvatarChoice
   deletion_scheduled_for: string | null
 }
@@ -787,6 +790,7 @@ export const api = {
     async updateProfile(p: {
       display_name?: string
       temperature_unit?: TemperatureUnit
+      theme?: Theme
       avatar_icon?: AvatarIconName | null
     }): Promise<UserProfile> {
       return apiFetch('/v1/auth/me', { method: 'PATCH', body: JSON.stringify(p) })

@@ -30,6 +30,7 @@ users ──┬──< social_identities
 - `subscription_tier` text NOT NULL DEFAULT `'free'`  *(`free | plus | family`)*
 - `stripe_customer_id` text NULL  *(placeholder, not used in PoC)*
 - `is_admin` boolean NOT NULL DEFAULT false
+- `theme` varchar(6) NOT NULL DEFAULT `'system'`  *(`system | light | dark`, check `ck_users_theme`; migration 0028. The web app copies it into the browser, and it wins over the browser's own choice. Guests' choices are never sent here.)*
 - `deleted_at` timestamptz NULL
 - `hard_delete_after` timestamptz NULL  *(set on account deletion request; 7-day grace)*
 
