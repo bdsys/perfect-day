@@ -38,6 +38,7 @@
   --limit-yellow: #8a5a00; /* dark amber: text and border */
   --limit-yellow-bg: #fff3cd; /* pale amber fill keeps the badge visibly yellow */
   --limit-red: #c62828;
+  --backdrop: rgba(0, 0, 0, 0.5); /* behind a pop-up */
 }
 
 /* The --accent-fill, --danger-fill and --on-fill colours are the same in both.
@@ -72,6 +73,7 @@
   --limit-yellow: #ffd666;
   --limit-yellow-bg: #3a2e08;
   --limit-red: #ff8a80;
+  --backdrop: rgba(0, 0, 0, 0.7);
 }
 
 body {

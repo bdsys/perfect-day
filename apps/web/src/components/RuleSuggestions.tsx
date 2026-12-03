@@ -194,7 +194,7 @@ function SuggestionsDialog({
       // Keeps the focus in the pop-up.
       onMouseDown={(e) => { if (e.target === e.currentTarget) e.preventDefault() }}
       style={{
-        position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.5)',
+        position: 'fixed', inset: 0, zIndex: 100, background: 'var(--backdrop)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem',
       }}
     >
