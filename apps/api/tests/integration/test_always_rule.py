@@ -182,7 +182,8 @@ class TestYes:
         [rule] = await rules(client, *mine)
         assert rule == r.json()
         assert rule["name"] == "Events called Soccer practice"
-        assert rule["condition"] == leaf("Soccer practice")
+        # a group, as the rule form makes: its Edit page can add conditions
+        assert rule["condition"] == {"op": "AND", "children": [leaf("Soccer practice")]}
         assert rule["options"] == OPTIONS
         assert rule["enabled"] is True
         assert rule["source"] == "auto_learned"

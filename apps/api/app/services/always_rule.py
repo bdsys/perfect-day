@@ -14,7 +14,8 @@ from app.workers.rules import match_event, tidy
 
 
 def always_condition(title: str) -> dict:
-    return {"field": "title", "op": "equals", "value": title}
+    # A group, as the rule form makes: its Edit page can add conditions to a group.
+    return {"op": "AND", "children": [{"field": "title", "op": "equals", "value": title}]}
 
 
 async def always_title(db: AsyncSession, entry: Entry, diary: Diary) -> str | None:
