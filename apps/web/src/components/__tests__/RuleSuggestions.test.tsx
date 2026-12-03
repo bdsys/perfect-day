@@ -242,6 +242,17 @@ describe('the pop-up', () => {
     expect(onAdded).toHaveBeenCalledWith({ id: 'r1' })
   })
 
+  it('says so when it is closed before the save fails', async () => {
+    let fail: (e: unknown) => void = () => {}
+    create.mockReturnValue(new Promise((_, r) => { fail = r }))
+    await open()
+    await tap(inItem('Events called Swim', 'Add'))
+    await tap(screen.getByRole('button', { name: 'Close' }))
+    await act(async () => fail(new Error('down')))
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn\'t add "Events called Swim".')
+    expect(onAdded).not.toHaveBeenCalled()
+  })
+
   it('a late save does not mark the next list', async () => {
     let saved: (v: unknown) => void = () => {}
     create.mockReturnValueOnce(new Promise((r) => { saved = r }))
@@ -268,6 +279,20 @@ describe('the pop-up', () => {
     fireEvent.keyDown(dialog(), { key: 'Tab', shiftKey: true })
     expect(last).toHaveFocus()
     await act(async () => { fireEvent.keyDown(last, { key: 'Escape' }) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(button()).toHaveFocus()
+  })
+
+  it('keeps the keyboard when the dark area is tapped or the focus gets out', async () => {
+    await open()
+    // Not prevented, the browser would move the focus to the page behind.
+    expect(fireEvent.mouseDown(dialog().parentElement as HTMLElement)).toBe(false)
+    expect(fireEvent.mouseDown(screen.getByText('Events called Swim'))).toBe(true)
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    expect(within(dialog()).getAllByRole('button')[0]).toHaveFocus()
+    ;(document.activeElement as HTMLElement).blur()
+    await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }) })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(button()).toHaveFocus()
   })

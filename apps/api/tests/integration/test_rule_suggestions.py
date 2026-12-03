@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -344,6 +345,28 @@ class TestSuggest:
         assert ai[0].calls == []
         assert await tries(db_session) == 0
 
+    async def test_no_recent_events(self, client, db_session, mine, ai):
+        """Every suggestion would be dropped, so nothing is sent."""
+        for title in ("A1", "B2", "C3"):
+            await publish(db_session, mine[1], title, days_ago=200)
+        r = await client.post(url(mine[1]), headers=mine[0])
+        assert (r.status_code, r.json()) == (200, {"suggestions": []})
+        assert ai[0].calls == []
+        assert await tries(db_session) == 0
+
+    async def test_the_reply_is_checked_off_the_event_loop(self, client, ready, monkeypatch):
+        """Matching thousands of events must not hold up other people's requests."""
+        real, threads = rule_suggestions.check_reply, []
+
+        def spy(raw, data):
+            threads.append(threading.current_thread())
+            return real(raw, data)
+
+        monkeypatch.setattr(rule_suggestions, "check_reply", spy)
+        r = await client.post(url(ready[1]), headers=ready[0])
+        assert len(r.json()["suggestions"]) == 1
+        assert threads[0] is not threading.current_thread()
+
     async def test_no_database_connection_while_waiting(self, client, ready, ai):
         import app.core.database as db_module
 
@@ -506,7 +529,15 @@ class TestTries:
         assert rule_suggestions.TRIES_PER_DAY == 5
 
     async def test_a_bad_answer_is_counted(self, client, db_session, ready, ai):
-        ai[0].answer = "no rules today"
+        ai[:] = [FakeProvider("no rules today"), FakeProvider(name="gemini")]
+        r = await client.post(url(ready[1]), headers=ready[0])
+        assert r.status_code == 502
+        assert r.json()["detail"]["code"] == "suggestions_failed"
+        assert ai[1].calls == []
+        assert await tries(db_session) == 1
+
+    async def test_an_empty_answer_is_counted(self, client, db_session, ready, ai):
+        ai[0].answer = '{"suggestions": []}'
         r = await client.post(url(ready[1]), headers=ready[0])
         assert (r.status_code, r.json()) == (200, {"suggestions": []})
         assert await tries(db_session) == 1

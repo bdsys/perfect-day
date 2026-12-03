@@ -8,9 +8,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.models import Event
+from app.services import rule_suggestions
 from app.services.rule_suggestions import (
     MAX_SUGGESTIONS,
     SuggestionInput,
+    SuggestionsFailed,
     build_prompt,
     check_reply,
 )
@@ -124,11 +126,6 @@ def test_reply_with_text_around_it():
 @pytest.mark.parametrize(
     "raw",
     [
-        "no rules, sorry",
-        "[]",
-        "{}",
-        '{"suggestions": "x"}',
-        '{"suggestions": null}',
         reply("soccer"),
         reply(None),
         reply(leaf("description", "contains_word", "soccer")),
@@ -147,6 +144,52 @@ def test_reply_with_text_around_it():
 )
 def test_reply_dropped(raw):
     assert check_reply(raw, data()) == []
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "no rules, sorry",
+        "[]",
+        "{}",
+        '{"suggestions": "x"}',
+        '{"suggestions": null}',
+        '{"suggestions": [{"field": "title", "op": "equals", "val',
+        '{"suggestions": ' + "[" * 100_000,
+        '{"suggestions": [' + "9" * 5000 + "]}",
+    ],
+)
+def test_an_unreadable_reply_is_a_failure(raw):
+    with pytest.raises(SuggestionsFailed):
+        check_reply(raw, data())
+
+
+def test_an_empty_list_is_not_a_failure():
+    assert check_reply(reply(), data()) == []
+
+
+def test_only_the_first_twenty_items_are_looked_at():
+    good = leaf("title", "equals", "Swim")
+    assert len(check_reply(reply(*["bad"] * 19, good), data())) == 1
+    assert check_reply(reply(*["bad"] * 20, good), data()) == []
+
+
+def test_a_repeated_item_is_not_matched_again(monkeypatch):
+    calls = []
+    real = rule_suggestions.match_event
+
+    def counted(condition, payload):
+        calls.append(condition)
+        return real(condition, payload)
+
+    monkeypatch.setattr(rule_suggestions, "match_event", counted)
+    swim = leaf("title", "equals", "Swim")
+    check_reply(reply(swim), data())
+    once = len(calls)
+    calls.clear()
+    check_reply(reply(*[swim] * 15, leaf("title", "equals", " SWIM ")), data())
+    assert len(calls) == once
 
 
 def test_value_length():

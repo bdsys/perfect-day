@@ -35,6 +35,7 @@ MIN_PUBLISHED = 3
 MAX_SENT = 100
 MAX_FIELD = 200
 MAX_SUGGESTIONS = 5
+MAX_ITEMS = 20  # of a reply that are looked at: each is matched against every recent event
 MAX_EXAMPLES = 3
 MIN_VALUE, MAX_VALUE = 2, 100
 DAYS = 90
@@ -240,16 +241,26 @@ def check_reply(raw: str, data: SuggestionInput) -> list[Suggestion]:
 
     Each must match something that was sent and a recent event, and catch at least one
     recent event that each rule that is on misses. A rule that is off makes no entries, so it
-    drops only the same suggestion.
+    drops only the same suggestion. Raises SuggestionsFailed when the reply can't be read.
     """
-    items = (_parse_json_reply(raw) or {}).get("suggestions")
+    try:
+        items = (_parse_json_reply(raw) or {}).get("suggestions")
+    except (ValueError, RecursionError):  # a huge number; deep nesting
+        items = None
     if not isinstance(items, list):
-        return []
+        raise SuggestionsFailed
     found: list[Suggestion] = []
+    looked_at: set[tuple[str, str, str]] = set()
     seen: set[frozenset[int]] = set()
-    for item in items:
+    for item in items[:MAX_ITEMS]:
         leaf = _leaf(item)
-        if leaf is None or not any(match_event(leaf, pair) for pair in data.sent):
+        if leaf is None:
+            continue
+        key = (leaf["field"], leaf["op"], leaf["value"].casefold())
+        if key in looked_at:
+            continue
+        looked_at.add(key)
+        if not any(match_event(leaf, pair) for pair in data.sent):
             continue
         matched = [i for i, e in enumerate(data.recent) if match_event(leaf, e.payload or {})]
         if not matched or frozenset(matched) in seen:
@@ -350,8 +361,8 @@ async def suggest(owner_id: uuid.UUID, data: SuggestionInput, now: datetime) -> 
 
     Takes up to TOTAL_SECONDS: the caller must hold no database connection.
     """
-    if not data.sent:
-        return []
+    if not data.sent or not data.recent:
+        return []  # no suggestion could be shown, so nothing is sent
     try:
         if not await take_try(owner_id, now):
             raise SuggestionLimitReached
@@ -366,6 +377,11 @@ async def suggest(owner_id: uuid.UUID, data: SuggestionInput, now: datetime) -> 
         raise SuggestionsFailed from None
     except LLMUnusableResponseError:
         raise SuggestionsFailed from None  # it was paid for, so the try stays counted
-    found = check_reply(raw, data)
+    try:
+        # In a thread: thousands of events are matched, and this must not hold up others.
+        found = await asyncio.to_thread(check_reply, raw, data)
+    except SuggestionsFailed:
+        log.warning("rule_suggestions_unreadable")
+        raise  # it was paid for, so the try stays counted
     log.info("rule_suggestions_shown", shown=len(found))
     return found

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api, ApiError, type Rule, type RuleCondition, type RuleSuggestion } from '@/lib/api'
 import { formatShortDate } from '@/lib/date'
 import { limitMessage } from '@/lib/plan'
@@ -97,6 +97,7 @@ export function RuleSuggestions({
           suggestions={shown}
           aiDraftsLimit={aiDraftsLimit}
           onAdded={onAdded}
+          onFailedAfterClose={setError}
           onClose={close}
         />
       )}
@@ -109,21 +110,29 @@ function SuggestionsDialog({
   suggestions,
   aiDraftsLimit,
   onAdded,
+  onFailedAfterClose,
   onClose,
 }: {
   diaryId: string
   suggestions: RuleSuggestion[]
   aiDraftsLimit: number | null
   onAdded: (rule: Rule) => void
+  /** A save failed when the pop-up, where it would say so, was already closed. */
+  onFailedAfterClose: (message: string) => void
   onClose: () => void
 }) {
   const [states, setStates] = useState<Record<string, AddState>>({})
   const [skipped, setSkipped] = useState<string[]>([])
   const dialogRef = useRef<HTMLDivElement>(null)
+  const closedRef = useRef(false)
   const headingId = useId()
   const left = suggestions.filter((s) => !skipped.includes(s.name))
 
-  useEffect(() => { dialogRef.current?.focus() }, [])
+  useEffect(() => {
+    closedRef.current = false
+    dialogRef.current?.focus()
+    return () => { closedRef.current = true }
+  }, [])
 
   async function add(s: RuleSuggestion) {
     if (states[s.name] === 'adding') return
@@ -135,6 +144,10 @@ function SuggestionsDialog({
       dialogRef.current?.focus()
       onAdded(rule)
     } catch (e: unknown) {
+      if (closedRef.current) {
+        onFailedAfterClose(`Couldn't add "${s.name}". ${limitMessage(e) ?? ''}`.trim())
+        return
+      }
       const message = limitMessage(e) ?? "Couldn't add it. Try again."
       setStates((prev) => ({ ...prev, [s.name]: { error: message } }))
     }
@@ -149,29 +162,37 @@ function SuggestionsDialog({
     dialogRef.current?.focus()
   }
 
-  function onKeyDown(e: KeyboardEvent) {
-    if (e.key === 'Escape') {
-      onClose()
-      return
+  // On the window: the keyboard must not be lost when the focus is not in the pop-up.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (e.key !== 'Tab') return
+      const buttons = dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled])')
+      if (!buttons || buttons.length === 0) return
+      const first = buttons[0]
+      const last = buttons[buttons.length - 1]
+      const at = document.activeElement
+      const outside = !dialogRef.current?.contains(at)
+      if (e.shiftKey && (outside || at === first || at === dialogRef.current)) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && (outside || at === last)) {
+        e.preventDefault()
+        first.focus()
+      }
     }
-    if (e.key !== 'Tab') return
-    const buttons = dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled])')
-    if (!buttons || buttons.length === 0) return
-    const first = buttons[0]
-    const last = buttons[buttons.length - 1]
-    const at = document.activeElement
-    if (e.shiftKey && (at === first || at === dialogRef.current)) {
-      e.preventDefault()
-      last.focus()
-    } else if (!e.shiftKey && at === last) {
-      e.preventDefault()
-      first.focus()
-    }
-  }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   return (
     // No closing on a tap outside: it would lose the list, and a try with it.
     <div
+      // Keeps the focus in the pop-up.
+      onMouseDown={(e) => { if (e.target === e.currentTarget) e.preventDefault() }}
       style={{
         position: 'fixed', inset: 0, zIndex: 100, background: 'rgba(0,0,0,0.5)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem',
@@ -183,7 +204,6 @@ function SuggestionsDialog({
         aria-modal="true"
         aria-labelledby={headingId}
         tabIndex={-1}
-        onKeyDown={onKeyDown}
         className="card"
         style={{ width: '100%', maxWidth: 560, maxHeight: '100%', overflowY: 'auto', outline: 'none', overflowWrap: 'anywhere' }}
       >
