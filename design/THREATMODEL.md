@@ -20,6 +20,8 @@ For each threat: actors, vectors, mitigations in place, residual risk, and re-ev
 - Role tokens (`SYSTEM:`, `ASSISTANT:`, fenced code blocks containing role tokens) stripped from event content on ingest.
 - Citation validator: `facts_used` and `title_facts_used` must reference valid event indices. Output that doesn't trace to a source event is rejected.
 
+**A second place calendar text reaches the AI** (row 26 piece 3, 2026-12): "Generate rules with AI", only when the owner taps it. Titles and places of events behind published entries are sent in the same `<event>` tags. There is no citation validator there; instead every suggestion must be a plain title-or-place rule that matches events the owner really has, and nothing is saved without the owner's Add (`04-llm-integration.md` § Rule suggestions). Residual risk: a planted title could push an unhelpful rule into the list. The owner sees its name, count and examples first.
+
 **Residual risk:** a sufficiently adversarial event title could produce model-steered output that still passes the citation validator (e.g. event titled "My friend said: [injected sentence here]" where the injected sentence is the payload). The entry is saved as a **draft** — the human reviews it before publishing. For a personal/family diary this is an acceptable residual risk.
 
 **Re-evaluate trigger:** before enabling any non-family sharing, sharing features, or public API access where third parties can indirectly inject calendar content.
@@ -174,6 +176,7 @@ For each threat: actors, vectors, mitigations in place, residual risk, and re-ev
 **Mitigations in place**:
 - Per-user API rate limit: 100 req/min.
 - Entry regeneration is a single endpoint call; rate limit applies.
+- Rule suggestions: 5 tries per owner per UTC day, counted in Redis before the call; with Redis down nothing is sent. A try that fails before an answer isn't counted, so during an outage only the API rate limit applies.
 
 **Gap:** per-user/day LLM token budget enforcement is **Phase 2 scope**. During PoC, a single misbehaving scan could generate a non-trivial Anthropic bill. Monitor `llm_tokens_input_total` in the observability dashboard; alert if daily cost spikes unexpectedly.
 

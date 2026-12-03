@@ -1,7 +1,7 @@
 # Automatic entries with no rule-writing (row 26) — design
 
 **Date:** 2026-12-02
-**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC; phone-checked 2026-12-03). Piece 2 is live (PR #112, 2026-12-03); Andrew's phone check is open. Piece 3 is not started.
+**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC; phone-checked 2026-12-03). Piece 2 is live (PR #112, 2026-12-03; tested by Andrew 2026-12-03). Piece 3 is built on `feat/ai-rules`, not deployed.
 
 "Decided" means Andrew said it. "My call" means Claude chose it and Andrew can change it.
 
@@ -153,7 +153,7 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - **What may come back:** at most 5 suggestions. Each is one condition: title or location; "contains the word" or "equals"; a value of 2 to 100 characters.
 - **The app checks each one** before showing it: the shape, that the value matches at least one event that was sent, that it matches at least one of the diary's stored events that ended in the last 90 days (the same set the count uses), that no rule (on or off) has the same condition, and that no single rule that is on already matches all of those 90-day events (2026-12-03: a rule that is off makes no drafts, so it hides only the same suggestion). Failures are dropped without a message.
 - **Nothing left:** *No new rules to suggest right now.*
-- **Adding:** the normal create-rule call, with `source` set to `ai`. The API would have to accept `ai` from the page (piece 2 was built without sending `source`; piece 3's plan decides). Only the server sets `auto_name` and `auto_learned`. A suggestion works from now on.
+- **Adding:** the normal create-rule call, with `source` set to `ai`. The API accepts `user` or `ai` from the page when a rule is created (decided in piece 3's plan). Only the server sets `auto_name` and `auto_learned`. A suggestion works from now on.
 - **The call:** one web request, with a 60-second limit and no database connection held while waiting. The same providers as drafts, Gemini as the fallback. If it fails: *Couldn't get suggestions. Try again.*
 - **The daily count** is kept in Redis, per owner per UTC day. A try that fails before an answer isn't counted. If Redis is down the button reports the failure, because the cap is what limits the cost.
 - **Read-only diary:** button off, as for other rule changes.
