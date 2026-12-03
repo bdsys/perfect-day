@@ -97,11 +97,12 @@ def test_up_and_down(scratch_db_url):
             assert _choice(conn, user_rule) == (None, None)
             after = _add_diary(conn, "after", source="auto_name")  # as after a rollback
             assert _choice(conn, after) == (None, None)
-        for half in ("past_until = now()", "past_picks = '[]'"):
+        for half in (
+            "UPDATE auto_creation_rules SET past_until = now() WHERE id = :id",
+            "UPDATE auto_creation_rules SET past_picks = '[]' WHERE id = :id",
+        ):
             with pytest.raises(IntegrityError), engine.begin() as conn:
-                conn.execute(
-                    sa.text(f"UPDATE auto_creation_rules SET {half} WHERE id = :id"), {"id": after}
-                )
+                conn.execute(sa.text(half), {"id": after})
         command.downgrade(cfg, "0028")
         columns = {c["name"] for c in sa.inspect(engine).get_columns("auto_creation_rules")}
         assert not columns & {"past_until", "past_picks"}

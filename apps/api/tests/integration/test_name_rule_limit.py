@@ -18,6 +18,8 @@ from tests.integration.test_name_rule import MINE, OPTIONS, name_condition
 
 ANYTHING = {"op": "AND", "children": [{"field": "title", "op": "contains", "value": "a"}]}
 QUEUE = "app.workers.tasks.run_name_rule_task.delay"
+# A name rule whose diary was scanned long ago: no event here is past (test_name_rule_cap.py).
+SCANNED = {"past_until": datetime(1970, 1, 1, tzinfo=UTC), "past_picks": []}
 
 
 def _ago(days: float) -> datetime:
@@ -108,7 +110,9 @@ async def diary(db_session) -> Diary:
 
 @pytest.fixture
 async def name_rule(db_session, diary) -> AutoCreationRule:
-    return await _add_rule(db_session, diary, name_condition("Emma"), source="auto_name")
+    return await _add_rule(
+        db_session, diary, name_condition("Emma"), source="auto_name", **SCANNED
+    )
 
 
 class TestLimit:
@@ -165,7 +169,12 @@ class TestLimit:
 
     async def test_an_edited_name_rule_keeps_the_limit(self, db_session, diary):
         await _add_rule(
-            db_session, diary, ANYTHING, source="auto_name", conditions_edited_at=_ago(1)
+            db_session,
+            diary,
+            ANYTHING,
+            source="auto_name",
+            conditions_edited_at=_ago(1),
+            **SCANNED,
         )
         old = await _add_event(db_session, diary, 31)
         recent = await _add_event(db_session, diary, 29)

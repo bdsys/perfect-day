@@ -125,6 +125,22 @@ def _past_name_limit(event: Event, now: datetime) -> bool:
     return over is not None and over < now - timedelta(days=NAME_RULE_DAYS)
 
 
+def name_rule_may_take(rule: AutoCreationRule, event: Event, now: datetime) -> bool:
+    """True when the name rule may make an entry from this event, which is over.
+
+    A pick, always. Any other event only if it ended (with no end: started) in the last
+    NAME_RULE_DAYS and after the rule chose its picks. One with no time at all, always.
+    """
+    if str(event.id) in (rule.past_picks or []):
+        return True
+    over = event.ends_at or event.occurred_at
+    if over is None:
+        return True
+    if _past_name_limit(event, now):
+        return False
+    return rule.past_until is not None and over > rule.past_until
+
+
 async def evaluate_event_against_rules(
     event_id: str,
     diary_id: str,
@@ -139,7 +155,7 @@ async def evaluate_event_against_rules(
     that entry; when they disagree about grouping, the oldest rule decides.
     An event that has not ended yet is left alone, to be evaluated later.
 
-    The name rule skips events older than NAME_RULE_DAYS unless *lift_name_limit*.
+    The name rule takes only what name_rule_may_take allows unless *lift_name_limit*.
     With *only_rule_id*, only that rule runs.
 
     Queues the draft (``enqueue_entry_draft``) after commit, once per entry that needs it.
@@ -160,6 +176,21 @@ async def evaluate_event_against_rules(
     if diary is not None and await is_diary_read_only(db, diary):
         log.info("diary_read_only_skip", diary_id=diary_id, where="rules")
         return
+
+    # The name rule first, then the event: pick_past_matches locks in that order too. A
+    # shared lock, so the picks can't change between here and the commit.
+    name_rule: AutoCreationRule | None = None
+    if not lift_name_limit:
+        name_rule = (
+            await db.execute(
+                select(AutoCreationRule)
+                .where(
+                    AutoCreationRule.diary_id == diary_uuid,
+                    AutoCreationRule.source == "auto_name",
+                )
+                .with_for_update(read=True)
+            )
+        ).scalar_one_or_none()
 
     # Row lock: two evaluations of one event must not both create an entry.
     result = await db.execute(select(Event).where(Event.id == event_uuid).with_for_update())
@@ -188,7 +219,7 @@ async def evaluate_event_against_rules(
     )
     if only_rule_id is not None:
         rules_query = rules_query.where(AutoCreationRule.id == only_rule_id)
-    if not lift_name_limit and _past_name_limit(event, now):
+    if name_rule is not None and not name_rule_may_take(name_rule, event, now):
         rules_query = rules_query.where(AutoCreationRule.source != "auto_name")
     rules_result = await db.execute(rules_query)
     payload = event.payload or {}
