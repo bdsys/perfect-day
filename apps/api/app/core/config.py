@@ -54,7 +54,7 @@ class Settings(BaseSettings):
 
     # Gemini (optional — used as LLM fallback when Anthropic fails)
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     # CORS
     cors_origins: list[str] = ["http://localhost:3000"]

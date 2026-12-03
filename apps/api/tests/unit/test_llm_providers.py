@@ -310,3 +310,36 @@ class TestGeminiProviderGenerate:
         call_kwargs = mock_client.aio.models.generate_content.call_args.kwargs
         config = call_kwargs["config"]
         assert config.thinking_config is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "model, level, budget",
+        [
+            ("gemini-2.5-flash", None, 0),
+            ("gemini-2.5-flash-lite", None, 0),
+            ("gemini-3.5-flash-lite", "MINIMAL", None),  # refuses a budget of 0 (400)
+            ("gemini-3.8-flash", None, None),  # refuses MINIMAL (400)
+        ],
+    )
+    async def test_thinking_setting_per_model(self, model, level, budget):
+        mock_client = self._mock_genai("hello")
+
+        with (
+            patch("app.workers.llm_providers.get_settings") as mock_settings,
+            patch("google.genai.Client", return_value=mock_client),
+        ):
+            mock_settings.return_value.gemini_api_key = "AIzaSy-abc"
+            mock_settings.return_value.gemini_model = model
+            await GeminiProvider().generate("sys", "ctx", "data")
+
+        call_kwargs = mock_client.aio.models.generate_content.call_args.kwargs
+        thinking = call_kwargs["config"].thinking_config
+        got_level = thinking.thinking_level.name if thinking and thinking.thinking_level else None
+        assert got_level == level
+        assert (thinking.thinking_budget if thinking else None) == budget
+
+    def test_the_default_model_is_one_google_still_offers(self):
+        """gemini-2.5-flash answers 404 to new keys (2026-12-03)."""
+        from app.core.config import Settings
+
+        assert Settings.model_fields["gemini_model"].default == "gemini-3.5-flash-lite"

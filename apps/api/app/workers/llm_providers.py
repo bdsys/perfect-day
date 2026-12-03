@@ -160,11 +160,15 @@ class GeminiProvider:
             "system_instruction": system,
             "max_output_tokens": 2048,
         }
-        # 2.5 Flash supports thinking_budget=0 to disable thinking entirely.
-        # 2.5 Pro does not — its minimum is 128 and passing 0 returns HTTP 400.
-        # Conditioning on "flash" covers gemini-2.5-flash and gemini-2.5-flash-lite;
-        # Pro and unknown models get the API's default (dynamic thinking).
-        if "flash" in model_id.lower():
+        # As little thinking as each model allows: it counts against max_output_tokens.
+        # A setting the model doesn't know is a 400, so others get the API's default.
+        # Tried on 2026-12-03: 3.5-flash-lite refuses a budget of 0, 3.8-flash refuses MINIMAL.
+        name = model_id.lower()
+        if name.startswith("gemini-3.5-flash-lite"):
+            config_kwargs["thinking_config"] = genai_types.ThinkingConfig(
+                thinking_level=genai_types.ThinkingLevel.MINIMAL
+            )
+        elif name.startswith("gemini-2.5-flash"):
             config_kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
 
         try:
