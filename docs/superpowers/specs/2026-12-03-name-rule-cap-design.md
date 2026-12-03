@@ -13,8 +13,8 @@ The name rule (row 26 piece 1, live since 2026-12-03 UTC) makes one draft per ma
 
 | Situation | Drafts from past events |
 |---|---|
-| First scan after connecting a calendar | The newest 5 matches from the last 30 days |
-| The diary's name is added or changed | The newest 5 matches for the new name |
+| First scan after connecting a calendar | The newest 5 matches from the last 30 days (3 on Free) |
+| The diary's name is added or changed | The newest 5 matches for the new name (3 on Free). New capitals are not a new name; going back to a name counts what it already drafted |
 | An event happens after that | A draft for each match, as today |
 | A backfill, or "Apply to past days" | No limit: the owner asked for it |
 | A rule the owner wrote | No limit, as today |

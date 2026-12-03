@@ -81,12 +81,18 @@ async def _transfer_one(diary_id: uuid.UUID, departing_user_id: uuid.UUID) -> bo
             return False
         # Lock order (the same as the sharing and diary endpoints):
         #   1. the diary's advisory share lock (accept, revoke and new-link take it first);
+        #   1b. the name rule (a rule check locks it, then needs the diary and event rows);
         #   2. the diary row (decline and remove_member take it before a permission row);
         #   3. the recipient's permission row;
         #   4. the recipient's user row, FOR SHARE (their own account delete waits);
         #   5. the recipient's per-user creation lock (create_diary and restore_diary
         #      take it and then touch only the recipient's own diaries, never this one).
         await lock_diary_sharing(db, diary)
+        await db.execute(
+            select(AutoCreationRule.id)
+            .where(AutoCreationRule.diary_id == diary_id, AutoCreationRule.source == "auto_name")
+            .with_for_update(key_share=True)
+        )
         diary = (
             await db.execute(
                 select(Diary)

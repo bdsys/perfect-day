@@ -6,6 +6,7 @@ test_hard_delete_photos.py does: copy_object is exercised for real.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, date, datetime
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from unittest.mock import patch
 import pytest
 import structlog
 from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from structlog.testing import capture_logs
 
 from app.models import (
@@ -171,6 +173,44 @@ async def test_a_handed_over_diary_chooses_its_past_events_again(client, db_sess
         )
     )
     assert [tuple(row) for row in rows] == [(None, None), (None, None)]
+
+
+async def test_a_handover_locks_the_name_rule_before_the_diary(client, db_session, db_engine):
+    """As a rule check does: it locks the rule, then needs the diary's row for an entry."""
+    from app.workers.handover import transfer_chosen_diaries
+
+    owner, did = await _owner_with_diary(client, "t7lock@example.com")
+    await _add_member(client, owner, did, "t7lock-m@example.com")
+    m = await _user(db_session, "t7lock-m@example.com")
+    diary_id = uuid.UUID(str(did))
+    db_session.add(
+        AutoCreationRule(
+            diary_id=diary_id,
+            name="R",
+            condition={"op": "AND", "children": []},
+            options={},
+            source="auto_name",
+        )
+    )
+    await db_session.commit()
+    await _delete_account(client, owner, {did: m.id})
+    owner_id = (await _user(db_session, "t7lock@example.com")).id
+    await db_session.commit()
+
+    session = async_sessionmaker(db_engine, class_=AsyncSession)
+    async with session() as check, session() as other:
+        await check.execute(
+            select(AutoCreationRule)
+            .where(AutoCreationRule.diary_id == diary_id)
+            .with_for_update(read=True)
+        )
+        handover = asyncio.create_task(transfer_chosen_diaries(owner_id))
+        await asyncio.sleep(0.5)
+        assert not handover.done()
+        await other.execute(select(Diary).where(Diary.id == diary_id).with_for_update(nowait=True))
+        await other.rollback()
+        await check.rollback()
+        assert await handover == [diary_id]
 
 
 async def test_handover_gives_diary_and_photos_to_recipient(

@@ -262,6 +262,26 @@ class TestChoosing:
         assert await _drafted_days(db_session, events) == [1, 2, 3, 4, 5]
         assert await _entry_count(db_session, diary) == 5
 
+    async def test_choosing_sees_a_choice_made_while_it_waited(
+        self, db_session, diary, db_engine
+    ):
+        """It locks the rule before it reads what was chosen."""
+        rule = await _name_rule(db_session, diary)
+        events = await _matches(db_session, diary, range(1, 8))
+        async with async_sessionmaker(db_engine, class_=AsyncSession)() as other:
+            await other.execute(
+                update(AutoCreationRule)
+                .where(AutoCreationRule.id == rule.id)
+                .values(past_until=datetime.now(tz=UTC), past_picks=[str(events[7].id)])
+            )
+            choice = asyncio.create_task(_choose(diary))
+            await asyncio.sleep(0.5)
+            assert not choice.done()
+            await other.commit()
+            await choice
+        assert (await _rule(db_session, rule)).past_picks == [str(events[7].id)]
+        assert await _drafted_days(db_session, events) == []
+
     async def test_a_failed_pick_is_made_by_the_next_sweep(self, db_session, diary):
         await _name_rule(db_session, diary)
         events = await _matches(db_session, diary, range(1, 12))
@@ -632,6 +652,40 @@ class TestScan:
             "day-1", "day-2", "day-2.5", "day-4", "day-5",
         }  # fmt: skip
 
+    @pytest.mark.parametrize("oldest_first", [False, True])
+    async def test_free_spots_wait_until_the_scans_events_are_stored(
+        self, db_session, scanning, oldest_first
+    ):
+        await _name_rule(db_session, scanning)
+        series = await _add_rule(db_session, scanning, name_condition("soccer"))
+        if oldest_first:
+            series.options = {**OPTIONS, "recurring": "per_series"}
+        await db_session.commit()
+        await self._scan(db_session, scanning, [], past_days=1)
+        _, queue = await self._scan(db_session, scanning, [_google(d) for d in range(1, 20)])
+        assert queue.event_ids == []
+        assert await self._drafted(db_session, scanning) == self.NEWEST
+
+    async def test_a_name_saved_while_the_calendar_is_read_is_left_to_its_look_back(
+        self, db_session, scanning
+    ):
+        rule = await _name_rule(db_session, scanning, **SCANNED)
+
+        async def saved_meanwhile(*args, **kwargs):
+            await db_session.execute(
+                update(AutoCreationRule)
+                .where(AutoCreationRule.id == rule.id)
+                .values(past_until=None, past_picks=None)
+            )
+            await db_session.commit()
+            return 0
+
+        with patch("app.workers.calendar_sync.sync_calendar", saved_meanwhile):
+            await self._scan(db_session, scanning, [])
+        assert (await _rule(db_session, rule)).past_until is None
+        await self._scan(db_session, scanning, [_google(d) for d in range(1, 20)])
+        assert await self._drafted(db_session, scanning) == self.NEWEST
+
     async def test_one_event_that_cant_be_stored_is_queued(self, db_session, scanning):
         await _name_rule(db_session, scanning)
         real = tasks._ingest_calendar_event
@@ -758,6 +812,51 @@ class TestNewName:
         await self._task(diary)
         assert await _drafted_days(db_session, zoe) == [1, 2, 3, 4, 5]
         assert await _drafted_days(db_session, mia) == [1, 2, 3, 4, 5]
+
+    @pytest.mark.parametrize(("tier", "made"), [("free", 3), ("plus", 5)])
+    async def test_new_capitals_are_not_a_new_name(self, db_session, diary, emma, tier, made):
+        (await db_session.get(User, diary.owner_user_id)).subscription_tier = tier
+        await self._rename(db_session, diary, "zoë")
+        events = await _matches(db_session, diary, range(1, 20), title="Zoë swims")
+        await self._task(diary)
+        for name in ("Zoë", "ZOË", "Zoë"):
+            assert not await self._rename(db_session, diary, name)
+            await self._task(diary)
+            await _choose(diary)
+        assert await _drafted_days(db_session, events) == list(range(1, made + 1))
+        assert (await _rule(db_session, emma)).condition == name_condition("Zoë")
+
+    @pytest.mark.parametrize(("tier", "made"), [("free", 3), ("plus", 5)])
+    async def test_going_back_to_a_name_adds_none(self, db_session, diary, emma, tier, made):
+        (await db_session.get(User, diary.owner_user_id)).subscription_tier = tier
+        await self._rename(db_session, diary, "Zoë")
+        events = await _matches(db_session, diary, range(1, 20), title="Zoë swims")
+        await self._task(diary)
+        entry = await db_session.get(Entry, (await _stored(db_session, events[2])).entry_id)
+        entry.deleted_at = datetime.now(tz=UTC)  # in the trash it still counts
+        await db_session.commit()
+        for name in ("Zoe", "Zoë"):
+            assert await self._rename(db_session, diary, name)
+            await self._task(diary)
+            await _choose(diary)
+        late = await _matches(db_session, diary, (0.5,), title="Zoë swims")  # no spot is free
+        await _choose(diary)
+        assert await _drafted_days(db_session, events | late) == list(range(1, made + 1))
+
+    async def test_going_back_drafts_the_newer_events_the_typo_missed(
+        self, db_session, diary, emma
+    ):
+        await self._rename(db_session, diary, "Zoë")
+        events = await _matches(db_session, diary, range(5, 15), title="Zoë swims")
+        await self._task(diary)
+        await self._rename(db_session, diary, "Zoe")
+        missed = await _matches(db_session, diary, (1, 2), title="Zoë swims")
+        await self._task(diary)
+        await _choose(diary)
+        await self._rename(db_session, diary, "Zoë")
+        await self._task(diary)
+        assert await _drafted_days(db_session, missed) == [1, 2]
+        assert await _drafted_days(db_session, events) == [5, 6, 7, 8, 9]
 
     async def test_a_retry_adds_none(self, db_session, diary, emma):
         await self._rename(db_session, diary, "Zoë")

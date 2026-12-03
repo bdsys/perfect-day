@@ -407,6 +407,15 @@ class TestTask:
         assert result.successful()
         run.assert_awaited_once_with(uuid.UUID(self.DIARY))
 
+    def test_a_job_the_release_before_queued_still_runs(self):
+        run = AsyncMock(return_value=tasks.NameRuleRun(set(), set()))
+        with patch("app.workers.tasks.look_back_for_new_name", run):
+            result = tasks.run_name_rule_task.apply(
+                args=(self.DIARY, 30), kwargs={"until": "2026-12-03T00:00:00+00:00"}, throw=False
+            )
+        assert result.successful()
+        run.assert_awaited_once_with(uuid.UUID(self.DIARY))
+
     @pytest.mark.parametrize("made", [set(), {uuid.uuid4()}])  # every event failed, or some
     def test_a_failed_event_is_tried_again(self, made):
         failed = tasks.NameRuleRun(made, {uuid.uuid4()})

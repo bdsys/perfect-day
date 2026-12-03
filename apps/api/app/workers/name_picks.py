@@ -11,28 +11,47 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 
-from app.models import AutoCreationRule, Diary, Event, User
+from app.models import AutoCreationRule, Diary, EntryRuleMatch, Event, User
 from app.services.tier import limits_for
 from app.workers.rules import NAME_RULE_DAYS, match_event
 from app.workers.utils import db_session
 
 if TYPE_CHECKING:
+    from sqlalchemy import ColumnElement
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from app.workers.tasks import NameRuleRun
 
 
-async def name_rule_waiting(diary_id: uuid.UUID) -> bool:
-    """True when the diary's name rule has not chosen its past events yet."""
-    async with db_session() as db:
-        rule_id = await db.execute(
-            select(AutoCreationRule.id).where(
-                AutoCreationRule.diary_id == diary_id,
-                AutoCreationRule.source == "auto_name",
-                AutoCreationRule.past_until.is_(None),
-            )
+async def _free_spots(db: AsyncSession, rule: AutoCreationRule, now: datetime) -> int:
+    """How many more past events the rule may choose; 0 once no past event is recent enough."""
+    if rule.past_until is not None and rule.past_until <= now - timedelta(days=NAME_RULE_DAYS):
+        return 0
+    tier = (
+        await db.execute(
+            select(User.subscription_tier)
+            .join(Diary, Diary.owner_user_id == User.id)
+            .where(Diary.id == rule.diary_id)
         )
-        return rule_id.scalar_one_or_none() is not None
+    ).scalar_one()
+    return max(0, limits_for(tier).name_rule_past_drafts - len(rule.past_picks or []))
+
+
+async def name_rule_waiting(diary_id: uuid.UUID) -> bool:
+    """True when the diary's name rule may still choose past events."""
+    async with db_session() as db:
+        rule = (
+            await db.execute(
+                select(AutoCreationRule).where(
+                    AutoCreationRule.diary_id == diary_id, AutoCreationRule.source == "auto_name"
+                )
+            )
+        ).scalar_one_or_none()
+        if rule is None:
+            return False
+        return rule.past_until is None or await _free_spots(db, rule, datetime.now(tz=UTC)) > 0
 
 
 async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
@@ -42,7 +61,9 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
     took uses no spot. *synced* says the calendar was just read. When it was not, nothing is
     chosen unless there is a match to choose, so a failed first scan is not the choice.
 
-    A spot left free goes to a past event stored since, newest first.
+    The first choice is the newest matches, with those this rule drafted before (the owner
+    went back to an earlier name) among them. A spot left free goes to a past event stored
+    since, newest first.
     """
     async with db_session() as db:
         # Row lock on the rule, and only then (below) on events: the order evaluation uses.
@@ -62,35 +83,32 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
             return
 
         now = datetime.now(tz=UTC)
-        oldest = now - timedelta(days=NAME_RULE_DAYS)
-        chosen = rule.past_picks or []
         first = rule.past_until is None
         if not rule.enabled:
             if first and synced:
                 # Turned on later, it makes drafts from what happens after that.
                 rule.past_until, rule.past_picks = now, []
             return
-
-        tier = (
-            await db.execute(
-                select(User.subscription_tier)
-                .join(Diary, Diary.owner_user_id == User.id)
-                .where(Diary.id == diary_id)
-            )
-        ).scalar_one()
-        free = limits_for(tier).name_rule_past_drafts - len(chosen)
-        boundary = rule.past_until or now
-        if free <= 0 or boundary <= oldest:
+        free = await _free_spots(db, rule, now)
+        if free == 0:
             return
 
+        chosen = rule.past_picks or []
+        boundary = rule.past_until or now
         over = func.coalesce(Event.ends_at, Event.occurred_at)
-        query = (
+        usable: ColumnElement[bool] = Event.entry_id.is_(None)
+        if first:
+            drafted = select(EntryRuleMatch.entry_id).where(EntryRuleMatch.rule_id == rule.id)
+            usable = or_(usable, Event.entry_id.in_(drafted))
+        else:
+            usable = and_(usable, Event.created_at > boundary)
+        candidates = await db.execute(
             select(Event.id, Event.payload)
             .where(
                 Event.diary_id == diary_id,
-                Event.entry_id.is_(None),
-                over >= oldest,
+                over >= now - timedelta(days=NAME_RULE_DAYS),
                 over <= boundary,
+                usable,
             )
             .order_by(
                 Event.occurred_at.desc().nulls_last(),
@@ -98,10 +116,8 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
                 Event.id,
             )
         )
-        if not first:
-            query = query.where(Event.created_at > boundary)
         picks: list[uuid.UUID] = []
-        for event_id, payload in (await db.execute(query)).all():
+        for event_id, payload in candidates.all():
             if len(picks) == free:
                 break
             if str(event_id) not in chosen and match_event(rule.condition, payload or {}):
@@ -111,14 +127,11 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
             if not picks and not synced:
                 return
             rule.past_until = now
-            rule.past_picks = []
-        if not picks:
-            return
         rule.past_picks = [*chosen, *(str(event_id) for event_id in picks)]
         # Not checked any more, so any sweep makes the drafts if this process stops here.
         await db.execute(
             update(Event)
-            .where(Event.id.in_(picks))
+            .where(Event.id.in_(picks), Event.entry_id.is_(None))
             .values(rules_evaluated_at=None)
             .execution_options(synchronize_session=False)
         )

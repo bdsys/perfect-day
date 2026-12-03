@@ -156,6 +156,9 @@ async def _scan_diary(
         errors = []
         calendar_events_count = 0
         synced = False
+        # The name rule chooses past events below. They must all be stored by then, so a
+        # rule that starts waiting during the read is left to its look-back.
+        choosing = await name_picks.name_rule_waiting(diary_id)
 
         # Calendar sync. An owner who never connected Google has nothing to
         # scan and is not warned; a connection that exists but cannot be read
@@ -191,9 +194,7 @@ async def _scan_diary(
                         diary_id=diary_id,
                         access_token=access_token,
                         diary_timezone=diary.timezone,
-                        # The name rule chooses its past events below, so they must all
-                        # be stored by then.
-                        store_now=await name_picks.name_rule_waiting(diary_id),
+                        store_now=choosing,
                         **kwargs,
                     )
                     synced = True
@@ -218,7 +219,8 @@ async def _scan_diary(
         entry_ids: set[uuid.UUID] = set()
         try:
             entry_ids = await evaluate_due_events(diary_id)
-            await name_picks.pick_past_matches(diary_id, synced=synced)
+            if choosing:
+                await name_picks.pick_past_matches(diary_id, synced=synced)
             entry_ids |= (await name_picks.run_past_picks(diary_id)).entry_ids
         except Exception as e:
             log.error("evaluate_due_events_error", diary_id=diary_id_str, error=str(e))
@@ -727,8 +729,13 @@ async def run_name_rule(diary_id: uuid.UUID, start: datetime, end: datetime) -> 
 
 
 @celery_app.task(name="app.workers.tasks.run_name_rule_task", bind=True, max_retries=3)
-def run_name_rule_task(self, diary_id: str) -> None:
-    """The diary's name was added or changed: look back for events that mention it."""
+def run_name_rule_task(
+    self, diary_id: str, days: int | None = None, until: str | None = None
+) -> None:
+    """The diary's name was added or changed: look back for events that mention it.
+
+    *days* and *until* are ignored: a job queued by the release before 0029 has them.
+    """
     try:
         run = run_sync(look_back_for_new_name(uuid.UUID(diary_id)))
         if run.failed:
