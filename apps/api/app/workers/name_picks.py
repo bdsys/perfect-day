@@ -1,0 +1,158 @@
+"""Which past events the name rule makes drafts from: the newest few, chosen once.
+
+Without this a new diary's first calendar scan, or a new name, makes a draft for every
+matching event of the last 30 days. See rules.name_rule_may_take for what the choice allows.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
+
+from sqlalchemy import func, select, update
+
+from app.models import AutoCreationRule, Diary, Event
+from app.workers.rules import NAME_RULE_DAYS, match_event
+from app.workers.utils import db_session
+
+if TYPE_CHECKING:
+    from app.workers.tasks import NameRuleRun
+
+# How many past events the name rule may make drafts from, for each name.
+NAME_RULE_PAST_DRAFTS = 5
+
+
+async def name_rule_waiting(diary_id: uuid.UUID) -> bool:
+    """True when the diary's name rule has not chosen its past events yet."""
+    async with db_session() as db:
+        rule_id = await db.execute(
+            select(AutoCreationRule.id).where(
+                AutoCreationRule.diary_id == diary_id,
+                AutoCreationRule.source == "auto_name",
+                AutoCreationRule.past_until.is_(None),
+            )
+        )
+        return rule_id.scalar_one_or_none() is not None
+
+
+async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
+    """Choose the past events the name rule may use, or fill spots left free before.
+
+    Call it when the diary's stored events have had their rules run: an event another rule
+    took uses no spot. *synced* says the calendar was just read. When it was not, nothing is
+    chosen unless there is a match to choose, so a failed first scan is not the choice.
+
+    A spot left free goes to a past event stored since, newest first.
+    """
+    async with db_session() as db:
+        # Row lock on the rule, and only then (below) on events: the order evaluation uses.
+        rule = (
+            await db.execute(
+                select(AutoCreationRule)
+                .join(Diary, Diary.id == AutoCreationRule.diary_id)
+                .where(
+                    AutoCreationRule.diary_id == diary_id,
+                    AutoCreationRule.source == "auto_name",
+                    Diary.deleted_at.is_(None),
+                )
+                .with_for_update(key_share=True, of=AutoCreationRule)
+            )
+        ).scalar_one_or_none()
+        if rule is None:
+            return
+
+        now = datetime.now(tz=UTC)
+        oldest = now - timedelta(days=NAME_RULE_DAYS)
+        chosen = rule.past_picks or []
+        first = rule.past_until is None
+        if not rule.enabled:
+            if first and synced:
+                # Turned on later, it makes drafts from what happens after that.
+                rule.past_until, rule.past_picks = now, []
+            return
+
+        free = NAME_RULE_PAST_DRAFTS - len(chosen)
+        boundary = rule.past_until or now
+        if free <= 0 or boundary <= oldest:
+            return
+
+        over = func.coalesce(Event.ends_at, Event.occurred_at)
+        query = (
+            select(Event.id, Event.payload)
+            .where(
+                Event.diary_id == diary_id,
+                Event.entry_id.is_(None),
+                over >= oldest,
+                over <= boundary,
+            )
+            .order_by(
+                Event.occurred_at.desc().nulls_last(),
+                Event.ends_at.desc().nulls_last(),
+                Event.id,
+            )
+        )
+        if not first:
+            query = query.where(Event.created_at > boundary)
+        picks: list[uuid.UUID] = []
+        for event_id, payload in (await db.execute(query)).all():
+            if len(picks) == free:
+                break
+            if str(event_id) not in chosen and match_event(rule.condition, payload or {}):
+                picks.append(event_id)
+
+        if first:
+            if not picks and not synced:
+                return
+            rule.past_until = now
+            rule.past_picks = []
+        if not picks:
+            return
+        rule.past_picks = [*chosen, *(str(event_id) for event_id in picks)]
+        # Not checked any more, so any sweep makes the drafts if this process stops here.
+        await db.execute(
+            update(Event)
+            .where(Event.id.in_(picks))
+            .values(rules_evaluated_at=None)
+            .execution_options(synchronize_session=False)
+        )
+
+
+async def run_past_picks(diary_id: uuid.UUID) -> NameRuleRun:
+    """Run the rules on the chosen events that have not been checked since.
+
+    In the diary's order. An event it fails on is logged and skipped; the next scan's sweep
+    tries it again.
+    """
+    import app.workers.tasks as tasks
+
+    async with db_session() as db:
+        picks = (
+            await db.execute(
+                select(AutoCreationRule.past_picks).where(
+                    AutoCreationRule.diary_id == diary_id,
+                    AutoCreationRule.source == "auto_name",
+                )
+            )
+        ).scalar_one_or_none()
+        if not picks:
+            return tasks.NameRuleRun(set(), set())
+        started = (await db.execute(select(func.now()))).scalar_one()
+        result = await db.execute(
+            select(Event.id)
+            .where(
+                Event.id.in_([uuid.UUID(pick) for pick in picks]),
+                Event.entry_id.is_(None),
+                Event.rules_evaluated_at.is_(None),
+            )
+            .order_by(await tasks._event_order(db, diary_id), Event.id)
+        )
+        event_ids = result.scalars().all()
+
+    made, failed = await tasks._evaluate_events(
+        diary_id,
+        [(event_id, {}) for event_id in event_ids],
+        started,
+        failure_log="name_rule_event_failed",
+    )
+    return tasks.NameRuleRun(made, failed)
