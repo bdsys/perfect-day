@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import BaseModel
 
@@ -24,6 +24,9 @@ class AvatarInitial(BaseModel):
     kind: Literal["initial"]
 
 
+Theme = Literal["system", "light", "dark"]
+
+
 class UserProfile(BaseModel):
     id: uuid.UUID
     email: str
@@ -32,6 +35,7 @@ class UserProfile(BaseModel):
     is_admin: bool
     email_verified_at: datetime | None
     temperature_unit: Literal["F", "C"]
+    theme: Theme
     avatar: AvatarPhoto | AvatarIcon | AvatarInitial
     # The exact moment the account is deleted, while it is pending deletion; else None.
     deletion_scheduled_for: datetime | None = None
@@ -56,6 +60,7 @@ def user_profile(user: User) -> UserProfile:
         is_admin=user.is_admin,
         email_verified_at=user.email_verified_at,
         temperature_unit="C" if user.temperature_unit == "C" else "F",
+        theme=cast(Theme, user.theme),
         avatar=_avatar(user),
         deletion_scheduled_for=user.hard_delete_after if user.deleted_at is not None else None,
     )

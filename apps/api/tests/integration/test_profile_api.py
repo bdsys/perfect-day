@@ -19,6 +19,7 @@ async def test_me_defaults(client: AsyncClient) -> None:
     headers = await register_and_login(client, "profile-defaults@example.com")
     body = (await client.get(ME, headers=headers)).json()
     assert body["temperature_unit"] == "F"
+    assert body["theme"] == "system"
     assert body["avatar"] == {"kind": "initial"}
     assert body["deletion_scheduled_for"] is None
 
@@ -29,6 +30,33 @@ async def test_patch_unit(client: AsyncClient) -> None:
     assert r.status_code == 200, r.text
     assert r.json()["temperature_unit"] == "C"
     assert (await client.get(ME, headers=headers)).json()["temperature_unit"] == "C"
+
+
+@pytest.mark.parametrize("theme", ["system", "light", "dark"])
+async def test_patch_theme(client: AsyncClient, theme: str) -> None:
+    headers = await register_and_login(client, f"profile-theme-{theme}@example.com")
+    if theme == "system":
+        await client.patch(ME, json={"theme": "dark"}, headers=headers)
+    before = (await client.get(ME, headers=headers)).json()
+    r = await client.patch(ME, json={"theme": theme}, headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json() == {**before, "theme": theme}
+    assert (await client.get(ME, headers=headers)).json() == {**before, "theme": theme}
+
+
+@pytest.mark.parametrize("theme", [None, "", "blue", "Dark", 1])
+async def test_patch_theme_rejects(client: AsyncClient, theme: object) -> None:
+    headers = await register_and_login(client, "profile-theme-bad@example.com")
+    r = await client.patch(ME, json={"theme": theme}, headers=headers)
+    assert r.status_code == 422, r.text
+    assert (await client.get(ME, headers=headers)).json()["theme"] == "system"
+
+
+async def test_patch_unit_keeps_theme(client: AsyncClient) -> None:
+    headers = await register_and_login(client, "profile-theme-kept@example.com")
+    await client.patch(ME, json={"theme": "dark"}, headers=headers)
+    r = await client.patch(ME, json={"temperature_unit": "C"}, headers=headers)
+    assert r.json()["theme"] == "dark"
 
 
 async def test_patch_display_name(client: AsyncClient) -> None:
