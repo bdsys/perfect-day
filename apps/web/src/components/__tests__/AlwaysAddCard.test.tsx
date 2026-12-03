@@ -12,8 +12,8 @@ const makeAlways = api.rules.makeAlways as jest.Mock
 const yes = () => screen.getByRole('button', { name: 'Yes, always' })
 const no = () => screen.getByRole('button', { name: 'No' })
 
-async function show() {
-  const view = render(<AlwaysAddCard entryId="e1" diaryId="d1" />)
+async function show(aiDraftsLimit: number | null = null) {
+  const view = render(<AlwaysAddCard entryId="e1" diaryId="d1" aiDraftsLimit={aiDraftsLimit} />)
   await act(async () => {})
   return view
 }
@@ -121,6 +121,19 @@ describe('AlwaysAddCard', () => {
     change()
     await tap(yes())
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('says what each entry uses on a plan with a monthly AI limit, until it is answered', async () => {
+    await show(5)
+    const note = screen.getByText('Each new entry uses 1 of your 5 AI drafts a month.')
+    expect(screen.getByRole('button', { name: 'Yes, always' })).toHaveAccessibleDescription(note.textContent!)
+    await tap(yes())
+    expect(screen.queryByText(/AI drafts/)).not.toBeInTheDocument()
+  })
+
+  it('says nothing about AI drafts on a plan without a limit', async () => {
+    await show(null)
+    expect(screen.queryByText(/AI drafts/)).not.toBeInTheDocument()
   })
 
   it('wraps a long title with no spaces', async () => {

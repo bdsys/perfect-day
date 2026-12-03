@@ -446,7 +446,7 @@ function EntryDetailPageInner() {
         {/* Hidden while editing, not removed, so it doesn't ask again. */}
         {fromPick && entry.can_edit && (
           <div hidden={editing}>
-            <AlwaysAddCard entryId={entryId} diaryId={entry.diary_id} />
+            <AlwaysAddCard entryId={entryId} diaryId={entry.diary_id} aiDraftsLimit={plan?.ai_drafts_limit ?? null} />
           </div>
         )}
 

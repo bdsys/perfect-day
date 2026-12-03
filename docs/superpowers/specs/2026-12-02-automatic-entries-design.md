@@ -128,6 +128,7 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - The rule is named *Events called Soccer practice*.
 - Yes sends the title the card showed. If the event was renamed meanwhile, no rule is made and the card asks about the new title.
 - Reloading the page after "No" asks again.
+- On a plan with a monthly AI limit (Free), the card also says: *Each new entry uses 1 of your 5 AI drafts a month.* (Andrew, 2026-12-03). The rule itself has no limit.
 - These rules don't stop a diary from getting its name rule later (Andrew, 2026-12-03).
 
 ---

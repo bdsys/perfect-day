@@ -654,6 +654,16 @@ describe('entry page: "Always add ...?" after a pick', () => {
     expect(getAlways).toHaveBeenCalledWith('e1')
   })
 
+  it.each([
+    ['Free', freePlan(), 1],
+    ['Plus', freePlan({ tier: 'plus', plan_name: 'Plus', ai_drafts_limit: null, ai_drafts_left: null }), 0],
+  ])('on %s, says what each entry uses only when AI drafts are limited', async (_, plan, times) => {
+    get.mockResolvedValue(withPlan(plan))
+    render(<EntryDetailPage />)
+    await screen.findByText('Always add "Soccer practice"?')
+    expect(screen.queryAllByText('Each new entry uses 1 of your 5 AI drafts a month.')).toHaveLength(times)
+  })
+
   it('does not ask on any other visit', async () => {
     search.delete('fromPick')
     render(<EntryDetailPage />)

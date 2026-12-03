@@ -137,10 +137,17 @@ test.describe('Always add', () => {
     const { id } = await post<{ id: string }>(`/v1/diaries/${diaryId}/entries/from-event`, {
       event_id: seedEvent(diaryId, LONG),
     })
+    // As on Free: the user here is on Family, for the diaries.
+    await page.route(`${API}/v1/entries/${id}`, async (route) => {
+      const response = await route.fetch()
+      const entry = await response.json()
+      await route.fulfill({ response, json: { ...entry, plan: { ...entry.plan, ai_drafts_limit: 5, ai_drafts_left: 4 } } })
+    })
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       await page.goto(`/entries/${id}?fromPick=1`)
       await expect(question(page, LONG)).toBeVisible()
+      await expect(page.getByText('Each new entry uses 1 of your 5 AI drafts a month.')).toBeVisible()
       const box = await question(page, LONG).boundingBox()
       expect(box!.x + box!.width).toBeLessThanOrEqual(390)
       await page.screenshot({ path: `test-results/always-add-${colorScheme}.png` })
