@@ -415,11 +415,10 @@ async def patch_diary(
     await db.refresh(diary, with_for_update={"key_share": True} if name_sent else None)
     if name_sent and await sync_name_rule(db, diary):
         await db.commit()  # so the worker sees it
-        from app.workers.rules import NAME_RULE_DAYS
         from app.workers.tasks import run_name_rule_task
 
         try:
-            run_name_rule_task.delay(str(diary.id), NAME_RULE_DAYS)
+            run_name_rule_task.delay(str(diary.id))
         except Exception:
             import logging
 
@@ -491,6 +490,7 @@ async def restore_diary(
     diary.hard_delete_after = None
     diary.scan_enabled = True
     await db.flush()
-    # A diary in the trash when migration 0027 ran has no name rule yet. No look-back.
+    # A diary in the trash when migration 0027 ran has no name rule yet. The next
+    # scan chooses its past events.
     await sync_name_rule(db, diary)
     return (await _diaries_out(db, [diary], user))[0]

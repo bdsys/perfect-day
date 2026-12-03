@@ -1195,6 +1195,11 @@ class AutoCreationRule(TimestampMixin, Base):
     source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="user")
     # when the owner last changed the condition; null until then
     conditions_edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Name rule only (workers/name_picks.py). Events over by past_until are past: the rule
+    # makes drafts from those in past_picks (event ids) alone. Both null: not chosen yet, and
+    # every event that is over counts as past.
+    past_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    past_picks: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
 
     @property
     def conditions_edited(self) -> bool:
@@ -1213,6 +1218,10 @@ class AutoCreationRule(TimestampMixin, Base):
         CheckConstraint(
             "source IN ('user','auto_name','auto_learned','ai')",
             name="ck_auto_creation_rules_source",
+        ),
+        CheckConstraint(
+            "(past_until IS NULL) = (past_picks IS NULL)",
+            name="ck_auto_creation_rules_past_picks",
         ),
         Index(
             "uq_auto_creation_rules_name_rule",

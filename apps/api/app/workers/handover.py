@@ -23,6 +23,7 @@ from app.core.auth import deletion_state
 from app.core.photo_crypto import unwrap_dek, wrap_dek
 from app.models import (
     AuditLog,
+    AutoCreationRule,
     BackfillRun,
     Diary,
     DiaryCalendarFilter,
@@ -80,12 +81,18 @@ async def _transfer_one(diary_id: uuid.UUID, departing_user_id: uuid.UUID) -> bo
             return False
         # Lock order (the same as the sharing and diary endpoints):
         #   1. the diary's advisory share lock (accept, revoke and new-link take it first);
+        #   1b. the name rule (a rule check locks it, then needs the diary and event rows);
         #   2. the diary row (decline and remove_member take it before a permission row);
         #   3. the recipient's permission row;
         #   4. the recipient's user row, FOR SHARE (their own account delete waits);
         #   5. the recipient's per-user creation lock (create_diary and restore_diary
         #      take it and then touch only the recipient's own diaries, never this one).
         await lock_diary_sharing(db, diary)
+        await db.execute(
+            select(AutoCreationRule.id)
+            .where(AutoCreationRule.diary_id == diary_id, AutoCreationRule.source == "auto_name")
+            .with_for_update(key_share=True)
+        )
         diary = (
             await db.execute(
                 select(Diary)
@@ -149,6 +156,13 @@ async def _transfer_one(diary_id: uuid.UUID, departing_user_id: uuid.UUID) -> bo
         )
         # Events not in any entry came from the old owner's calendar.
         await db.execute(delete(Event).where(Event.diary_id == diary.id, Event.entry_id.is_(None)))
+        # The new owner connects a calendar of their own: its first scan has the name rule's
+        # limit on past events, as any first scan does (workers/name_picks.py).
+        await db.execute(
+            update(AutoCreationRule)
+            .where(AutoCreationRule.diary_id == diary.id, AutoCreationRule.source == "auto_name")
+            .values(past_until=None, past_picks=None)
+        )
         await db.execute(
             update(ScanJob)
             .where(ScanJob.diary_id == diary.id)

@@ -1,6 +1,6 @@
 # Dark mode (row 73) — design
 
-**Date:** 2026-12-03 (UTC). **Status:** Andrew asked for it to be designed and built (2026-12-02) and answered the three questions. The design was shown in chat before building. Deploy needs Andrew's OK.
+**Date:** 2026-12-03 (UTC). **Status:** Andrew asked for it to be designed and built (2026-12-02) and answered the three questions. The design was shown in chat before building. Live since 2026-12-03 05:35 UTC (PRs #109, #110); phone-checked by Andrew 2026-12-03.
 
 "Decided" is Andrew's. "My call" is Claude's and can change.
 

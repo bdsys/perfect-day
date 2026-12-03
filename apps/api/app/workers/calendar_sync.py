@@ -42,7 +42,14 @@ async def sync_calendar(
     diary_timezone: str,
     past_days: int | None = None,
     future_days: int | None = None,
+    *,
+    store_now: bool = False,
 ) -> int:
+    """Read the diary's calendars and hand each event to ingestion; returns how many.
+
+    With *store_now*, events that have started are stored before this returns, and are left
+    for the caller's sweep (evaluate_due_events) to run the rules on. The rest are queued.
+    """
     # Giving either window argument makes this a windowed fetch: no sync token is
     # sent (Google ignores timeMin/timeMax when one is) and the stored cursor is
     # left alone, so the next plain scan resumes its incremental sync.
@@ -51,7 +58,11 @@ async def sync_calendar(
 
     from app.models import DiaryCalendarFilter, ScanJob
     from app.workers.rules import oldest_first
-    from app.workers.tasks import cancel_calendar_event, ingest_calendar_event
+    from app.workers.tasks import (
+        _ingest_calendar_event,
+        cancel_calendar_event,
+        ingest_calendar_event,
+    )
 
     async with db_session() as db:
         job_result = await db.execute(select(ScanJob).where(ScanJob.diary_id == diary_id))
@@ -107,8 +118,22 @@ async def sync_calendar(
                 filtered_events.append((occurred_at, ev))
 
         filtered_events.sort(key=lambda pair: pair[0], reverse=newest_first)
-        for _, event in filtered_events:
+        for occurred_at, event in filtered_events:
             total_events += 1
+            if store_now and occurred_at <= datetime.now(tz=UTC):
+                try:
+                    await _ingest_calendar_event(
+                        event, diary_id, diary_timezone, queue_evaluation=False
+                    )
+                    continue
+                except Exception as exc:
+                    # Never the event's text or the error message: both can carry
+                    # calendar details. Queued below instead.
+                    log.warning(
+                        "calendar_event_store_failed",
+                        event_id=event.get("id"),
+                        error_class=type(exc).__name__,
+                    )
             ingest_calendar_event.delay(event, str(diary_id), diary_timezone)
 
         if new_sync_token and not windowed:

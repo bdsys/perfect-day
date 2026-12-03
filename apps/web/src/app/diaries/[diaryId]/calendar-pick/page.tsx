@@ -29,6 +29,9 @@ function buildMonthDays(monthStart: Date): Date[] {
   })
 }
 
+// The most events the API lists at once, so a busy month shows all of its events.
+const MONTH_LIMIT = 1000
+
 // ── Event helpers ─────────────────────────────────────────────────────────────
 
 function formatOccurredAt(event: CalendarEventSummary): string {
@@ -103,7 +106,7 @@ export default function CalendarPickPage() {
     const gridDays = buildMonthDays(cursorMonth)
     const from = ymd(gridDays[0])
     const to = ymd(gridDays[gridDays.length - 1])
-    api.calendarEvents.list(diaryId, { attached: false, from, to })
+    api.calendarEvents.list(diaryId, { attached: false, from, to, limit: MONTH_LIMIT })
       .then(data => setEvents(data))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Failed to load events'))
       .finally(() => setLoading(false))
@@ -139,6 +142,7 @@ export default function CalendarPickPage() {
             attached: false,
             from: ymd(gridDays[0]),
             to: ymd(gridDays[gridDays.length - 1]),
+            limit: MONTH_LIMIT,
           })
           setEvents(refreshed)
         } catch {

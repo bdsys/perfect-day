@@ -1,7 +1,7 @@
 # Automatic entries with no rule-writing (row 26) — design
 
 **Date:** 2026-12-02
-**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC). Pieces 2 and 3 are not started.
+**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC; phone-checked 2026-12-03). Pieces 2 and 3 are not started.
 
 "Decided" means Andrew said it. "My call" means Claude chose it and Andrew can change it.
 

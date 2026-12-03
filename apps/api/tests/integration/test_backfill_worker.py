@@ -593,6 +593,7 @@ async def _diary_with_name_rule(db_session):
         AutoCreationRule(
             diary_id=diary.id, name="Emma", enabled=True, condition=NAME_RULE,
             options=PER_INSTANCE, source="auto_name",
+            past_until=datetime(1970, 1, 1, tzinfo=UTC), past_picks=[],  # scanned long ago
         )
     )
     await db_session.commit()

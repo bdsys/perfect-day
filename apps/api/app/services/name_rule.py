@@ -55,8 +55,8 @@ def _generated_word(condition: dict) -> str | None:
 async def sync_name_rule(db: AsyncSession, diary: Diary) -> bool:
     """Make the diary's name rule, or have it follow the diary's name.
 
-    Returns True when an enabled rule was made or its word changed. The caller
-    commits.
+    Returns True when an enabled rule was made or its word changed, other than in
+    its capitals. The caller commits.
     """
     word = name_rule_word(diary.subject_name, diary.subject_relation)
     if word is None:
@@ -85,7 +85,11 @@ async def sync_name_rule(db: AsyncSession, diary: Diary) -> bool:
     if rule.name == _title(old_word):
         rule.name = _title(word)
     rule.condition = _condition(word)
-    return rule.enabled
+    if not rule.enabled or old_word.casefold() == word.casefold():
+        return False  # off, or it matches what it did before: matching ignores case
+    # The new name chooses its own past events (workers/name_picks.py).
+    rule.past_until = rule.past_picks = None
+    return True
 
 
 async def _make(db: AsyncSession, diary: Diary, word: str) -> bool:

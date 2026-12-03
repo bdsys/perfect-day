@@ -18,6 +18,8 @@ from tests.integration.test_name_rule import MINE, OPTIONS, name_condition
 
 ANYTHING = {"op": "AND", "children": [{"field": "title", "op": "contains", "value": "a"}]}
 QUEUE = "app.workers.tasks.run_name_rule_task.delay"
+# A name rule whose diary was scanned long ago: no event here is past (test_name_rule_cap.py).
+SCANNED = {"past_until": datetime(1970, 1, 1, tzinfo=UTC), "past_picks": []}
 
 
 def _ago(days: float) -> datetime:
@@ -108,7 +110,9 @@ async def diary(db_session) -> Diary:
 
 @pytest.fixture
 async def name_rule(db_session, diary) -> AutoCreationRule:
-    return await _add_rule(db_session, diary, name_condition("Emma"), source="auto_name")
+    return await _add_rule(
+        db_session, diary, name_condition("Emma"), source="auto_name", **SCANNED
+    )
 
 
 class TestLimit:
@@ -165,7 +169,12 @@ class TestLimit:
 
     async def test_an_edited_name_rule_keeps_the_limit(self, db_session, diary):
         await _add_rule(
-            db_session, diary, ANYTHING, source="auto_name", conditions_edited_at=_ago(1)
+            db_session,
+            diary,
+            ANYTHING,
+            source="auto_name",
+            conditions_edited_at=_ago(1),
+            **SCANNED,
         )
         old = await _add_event(db_session, diary, 31)
         recent = await _add_event(db_session, diary, 29)
@@ -389,32 +398,37 @@ class TestTask:
 
     def _run(self, outcomes):
         run = AsyncMock(side_effect=outcomes)
-        with patch("app.workers.tasks.run_name_rule", run):
-            result = tasks.run_name_rule_task.apply(args=(self.DIARY, 30), throw=False)
+        with patch("app.workers.tasks.look_back_for_new_name", run):
+            result = tasks.run_name_rule_task.apply(args=(self.DIARY,), throw=False)
         return run, result
 
-    def test_looks_back_from_now(self):
+    def test_looks_back_once(self):
         run, result = self._run([tasks.NameRuleRun(set(), set())])
         assert result.successful()
-        run.assert_awaited_once()
-        called_for, start, end = run.await_args.args
-        assert str(called_for) == self.DIARY
-        assert end - start == timedelta(days=30)
-        assert abs(datetime.now(tz=UTC) - end) < timedelta(minutes=1)
+        run.assert_awaited_once_with(uuid.UUID(self.DIARY))
+
+    def test_a_job_the_release_before_queued_still_runs(self):
+        run = AsyncMock(return_value=tasks.NameRuleRun(set(), set()))
+        with patch("app.workers.tasks.look_back_for_new_name", run):
+            result = tasks.run_name_rule_task.apply(
+                args=(self.DIARY, 30), kwargs={"until": "2026-12-03T00:00:00+00:00"}, throw=False
+            )
+        assert result.successful()
+        run.assert_awaited_once_with(uuid.UUID(self.DIARY))
 
     @pytest.mark.parametrize("made", [set(), {uuid.uuid4()}])  # every event failed, or some
-    def test_a_failed_event_is_tried_again_with_the_same_dates(self, made):
+    def test_a_failed_event_is_tried_again(self, made):
         failed = tasks.NameRuleRun(made, {uuid.uuid4()})
         run, result = self._run([failed, tasks.NameRuleRun(set(), set())])
         assert result.successful()
-        first, second = [call.args for call in run.await_args_list]
-        assert first == second
+        assert run.await_count == 2
 
-    def test_an_error_is_tried_again_with_the_same_dates(self):
-        run, result = self._run([ConnectionError("db"), tasks.NameRuleRun(set(), set())])
+    @pytest.mark.parametrize("error", [ConnectionError("db"), "scan"])
+    def test_an_error_or_a_running_scan_is_tried_again(self, error):
+        error = tasks.ScanRunning("d") if error == "scan" else error
+        run, result = self._run([error, tasks.NameRuleRun(set(), set())])
         assert result.successful()
-        first, second = [call.args for call in run.await_args_list]
-        assert first == second
+        assert run.await_count == 2
 
     def test_gives_up_after_three_retries(self):
         run, result = self._run([tasks.NameRuleRun(set(), {uuid.uuid4()})] * 9)
@@ -538,19 +552,19 @@ class TestSavingSettings:
         diary = await self._create(client, auth)
         with patch(QUEUE) as queue:
             await self._save(client, auth, diary, subject_name="Emma")
-        queue.assert_called_once_with(diary["id"], 30)
+        queue.assert_called_once_with(diary["id"])
 
     async def test_changing_the_name_queues_one(self, client, auth):
         diary = await self._create(client, auth, "Emma")
         with patch(QUEUE) as queue:
             await self._save(client, auth, diary, subject_name="Zoë")
-        queue.assert_called_once_with(diary["id"], 30)
+        queue.assert_called_once_with(diary["id"])
 
     async def test_the_change_is_saved_before_it_is_queued(self, client, auth, sync_engine):
         diary = await self._create(client, auth, "Emma")
         seen = []
 
-        def queued(diary_id, days):
+        def queued(diary_id):
             with sync_engine.connect() as conn:
                 seen.append(
                     conn.execute(
@@ -605,7 +619,7 @@ class TestSavingSettings:
             patch("app.workers.tasks.refresh_diary_locations.delay") as home,
         ):
             await self._save(client, auth, diary, subject_name="Zoë", lat=47.98, lon=-122.2)
-        queue.assert_called_once_with(diary["id"], 30)
+        queue.assert_called_once_with(diary["id"])
         home.assert_called_once_with(diary["id"])
 
     async def test_a_queue_failure_does_not_fail_the_save(self, client, auth, caplog):
