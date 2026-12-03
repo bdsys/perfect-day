@@ -112,6 +112,18 @@ Built 2026-11-11 as follow-up 25.2; decisions in [`docs/superpowers/specs/2026-1
 - **Measured cost:** about **$0.006 per draft** for a single-event entry at $4 / $20 per million tokens. Three live calls on 2026-11-11 used 509 to 611 input tokens and 183 to 208 output tokens (thinking included). Entries with many events will cost more; that has not been measured.
 - **Not decided:** which model fabricates least on this prompt. Nobody has measured it. Before moving to a cheaper model, run the same 20 to 30 real calendar days through each candidate and count flagged words.
 
+## Rule suggestions
+
+"Generate rules with AI" on the rules page (row 26 piece 3, `app/services/rule_suggestions.py`). Nothing is sent until the owner taps it.
+
+- **Sent:** the newest 100 distinct title-and-place pairs from Google Calendar events on the diary's published, undeleted entries, without events a rule that is on already catches (Andrew, 2026-12-03: the AI would only suggest the same rule again), each field cut to 200 characters, in `<event>` tags with the tags neutralized as for drafts. Never entry text, guests, descriptions, rules, the diary's name or the child's name (a name inside a title is sent with the title).
+- **Back:** `{"suggestions": [{field, op, value}]}`. The app drops, without a message, any that isn't `title` or `location` with `contains_word` or `equals` and a value of 2 to 100 characters; matches nothing that was sent; matches no calendar event that ended in the last 90 days; is covered by a rule that is on (one rule matching all the same events); is the same as a rule that is off; or matches the same events as one above it. At most 5 are shown, and only the first 20 items of a reply are looked at. A reply with no readable list is a failure (502), not "nothing to suggest". A steered reply can therefore only produce a plain rule about the owner's own events, and only the owner's **Add** saves it.
+- **The call:** the drafts' providers, unchanged. Not made, and no try used, when nothing is left to send or the diary has no calendar event that ended in the last 90 days. 60 seconds in all; the first provider gets 40, so Gemini has time when Anthropic hangs. No database connection is held meanwhile. No retry: the owner can tap again.
+- **The daily count:** 5 tries per owner per UTC day, in Redis (`rule_suggestions:{owner}:{date}`, kept 2 days). An outage isn't counted; a useless or declined answer is, because it was paid for. If Redis is down nothing is sent.
+- **Not counted** as one of the month's AI drafts, and not written to `llm_generations`. Logs hold the model, tokens, counts and error types, never titles, places or an error's text.
+- **Measured cost:** about **$0.01 per tap** (2026-12-03, `claude-opus-5-5`, $4 / $20 per million tokens): 30 pairs, 1,056 input and 217 output tokens, 2.9 seconds, one run. 100 pairs would cost more; that has not been measured.
+- **With rules already on** (same day, three runs, made-up events, 4 rules on), before caught events were left out: 5 suggestions came back each time and 4, 4 and 3 were shown. The others were already covered.
+
 ## Failure handling
 
 | Failure | Behavior |

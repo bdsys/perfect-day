@@ -265,7 +265,7 @@ INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_da
 - `condition` jsonb NOT NULL  *(an AND/OR tree; a leaf has `field`, `op` and `value`, and `op` is `contains`, `contains_word`, `equals` or `not_contains`)*
 - `options` jsonb NOT NULL  *(`recurring`: `per_instance | per_series`; `multi_day`: `per_day | spanning`)*
 - `last_applied_at` timestamptz NULL
-- `source` varchar(20) NOT NULL DEFAULT `'user'`  *(where the rule came from: `user | auto_name | auto_learned | ai`. CHECK `ck_auto_creation_rules_source`. Only the server sets `auto_name` and `auto_learned`; the API never takes `source` from a client.)*
+- `source` varchar(20) NOT NULL DEFAULT `'user'`  *(where the rule came from: `user | auto_name | auto_learned | ai`. CHECK `ck_auto_creation_rules_source`. Only the server sets `auto_name` and `auto_learned`; a client may send `user` or `ai` when it creates a rule, and can't change it later.)*
 - `conditions_edited_at` timestamptz NULL  *(set when the owner saves a condition that differs from the stored one. It stops the name rule from following the diary's name. Never cleared.)*
 - `past_until` timestamptz NULL, `past_picks` jsonb NULL  *(name rule only: which past events it may make drafts from, at most 5 event ids. Both null until chosen; CHECK `ck_auto_creation_rules_past_picks` keeps them null together. See [06-scan-worker.md](06-scan-worker.md) § The name rule.)*
 - Index `ix_auto_creation_rules_diary_enabled` on (`diary_id`, `enabled`).

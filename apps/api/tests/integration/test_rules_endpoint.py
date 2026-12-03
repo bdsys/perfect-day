@@ -135,11 +135,13 @@ class TestConditionValues:
         )
         assert r.status_code == 200
 
-    async def test_source_in_the_body_is_ignored(self, client: AsyncClient):
+    async def test_only_the_server_sets_an_auto_source(self, client: AsyncClient):
         leaf = {"field": "title", "op": "contains", "value": "emma"}
-        r, auth = await self._create(
-            client, "rules-source@example.com", leaf, source="auto_name"
+        r, _ = await self._create(
+            client, "rules-auto-source@example.com", leaf, source="auto_name"
         )
+        assert r.status_code == 422
+        r, auth = await self._create(client, "rules-source@example.com", leaf)
         assert r.status_code == 201
         assert r.json()["source"] == "user"
         assert r.json()["conditions_edited"] is False

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -18,6 +19,15 @@ from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import _get_entry_or_404
 from app.services.always_rule import always_title, make_always_rule
 from app.services.read_only import ensure_diary_writable
+from app.services.rule_suggestions import (
+    MIN_PUBLISHED,
+    SuggestionLimitReached,
+    SuggestionsFailed,
+    count_published,
+    has_try,
+    load_input,
+    suggest,
+)
 from app.services.tier import ensure_backfill_allowed
 from app.workers.rules import tidy
 
@@ -49,6 +59,8 @@ class RuleCreate(BaseModel):
     condition: dict  # validated as condition tree
     options: RuleOptions = Field(default_factory=RuleOptions)
     enabled: bool = True
+    # "ai": an AI suggestion the owner added. Only the server sets the auto kinds.
+    source: Literal["user", "ai"] = "user"
 
 
 class RulePatch(BaseModel):
@@ -96,6 +108,23 @@ class AlwaysAskOut(BaseModel):
 
 class AlwaysRuleBody(BaseModel):
     title: str  # the title the owner was shown
+
+
+class SuggestionsReadyOut(BaseModel):
+    ready: bool  # enough published entries made from calendar events
+
+
+class SuggestionOut(BaseModel):
+    name: str
+    condition: dict
+    matched_count: int  # in the last 90 days
+    examples: list[dict]  # up to 3 of those events, newest first
+
+    model_config = {"from_attributes": True}
+
+
+class SuggestionsOut(BaseModel):
+    suggestions: list[SuggestionOut]
 
 
 # ---------------------------------------------------------------------------
@@ -223,17 +252,83 @@ async def create_rule(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    condition = clean_condition(body.condition)
+    if body.source == "ai":
+        # A repeated tap gets the rule the first one made. Row lock on the diary: two taps at
+        # once must not both make one. FOR NO KEY UPDATE, as in make_always_rule.
+        await db.execute(
+            select(Diary.id).where(Diary.id == diary_id).with_for_update(key_share=True)
+        )
+        made = await db.execute(
+            select(AutoCreationRule)
+            .where(
+                AutoCreationRule.diary_id == diary_id,
+                AutoCreationRule.source == "ai",
+                AutoCreationRule.enabled.is_(body.enabled),
+                AutoCreationRule.condition == condition,
+            )
+            .limit(1)
+        )
+        existing = made.scalar_one_or_none()
+        if existing is not None:
+            return RuleOut.model_validate(existing)
+
     rule = AutoCreationRule(
         diary_id=diary_id,
         name=body.name,
-        condition=clean_condition(body.condition),
+        condition=condition,
         options=body.options.model_dump(),
         enabled=body.enabled,
+        source=body.source,
     )
     db.add(rule)
     await db.commit()
     await db.refresh(rule)
     return RuleOut.model_validate(rule)
+
+
+@router.get(
+    "/diaries/{diary_id}/rules/suggestions",
+    response_model=SuggestionsReadyOut,
+)
+async def suggestions_ready(
+    diary_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SuggestionsReadyOut:
+    """Whether the AI has enough to learn from. Owner only. Sends nothing to it."""
+    await _get_diary_or_404(diary_id, user, db, require_owner=True)
+    return SuggestionsReadyOut(ready=await count_published(db, diary_id) >= MIN_PUBLISHED)
+
+
+@router.post(
+    "/diaries/{diary_id}/rules/suggestions",
+    response_model=SuggestionsOut,
+)
+async def suggest_rules(
+    diary_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SuggestionsOut:
+    """Rules the AI suggests from events behind published entries. Owner only; saves nothing."""
+    diary, _ = await _get_diary_or_404(diary_id, user, db, require_owner=True)
+    await ensure_diary_writable(db, diary)
+
+    now = datetime.now(tz=UTC)
+    if await count_published(db, diary_id) < MIN_PUBLISHED:
+        raise HTTPException(status_code=409, detail={"code": "not_enough_entries"})
+    try:
+        if not await has_try(user.id, now):  # before the events are loaded
+            raise SuggestionLimitReached
+        data = await load_input(db, diary_id, now, diary.timezone)
+        # The AI can take a minute: hold no database connection meanwhile.
+        await db.close()
+        found = await suggest(user.id, data, now)
+    except SuggestionLimitReached:
+        raise HTTPException(status_code=429, detail={"code": "suggestion_limit"}) from None
+    except SuggestionsFailed:
+        raise HTTPException(status_code=502, detail={"code": "suggestions_failed"}) from None
+    return SuggestionsOut(suggestions=[SuggestionOut.model_validate(s) for s in found])
 
 
 @router.get(

@@ -156,7 +156,9 @@ Every rule endpoint is owner-only (403 for anyone else, `design/code-review-2026
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/diaries/{id}/rules` | The diary's rules, oldest first. |
-| POST | `/v1/diaries/{id}/rules` | Create a rule. `{name, condition, options, enabled}`. The rule's `source` is `user`; a client cannot set it. |
+| POST | `/v1/diaries/{id}/rules` | Create a rule. `{name, condition, options, enabled, source}`. `source` is `user` (the default) or `ai` (a suggestion the owner added); anything else is 422. Adding an `ai` rule with the same condition as one that is on (or off, if `enabled` is false) returns that rule. |
+| GET | `/v1/diaries/{id}/rules/suggestions` | `{ready}`: whether the diary has 3 published entries made from calendar events. Sends nothing to the AI. |
+| POST | `/v1/diaries/{id}/rules/suggestions` | Ask the AI for rules: `{suggestions: [{name, condition, matched_count, examples}]}`, at most 5, none saved. Can take 60 seconds. 409 `not_enough_entries`, 429 `suggestion_limit` (5 tries per owner per UTC day), 502 `suggestions_failed`. See [04-llm-integration.md](04-llm-integration.md) § Rule suggestions. |
 | GET | `/v1/rules/{id}` | One rule. |
 | PATCH | `/v1/rules/{id}` | Change `name`, `condition`, `options` or `enabled`. |
 | DELETE | `/v1/rules/{id}` | Delete the rule. |

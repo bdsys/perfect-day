@@ -211,6 +211,11 @@ A guest's RSVP secret is kept out of all of them by design. It is in the URL fra
 - **Abuse limits.** Strangers can upload, so: 50 MB a file, photos only (the type is sniffed from the bytes); 20 per sender, 200 per link, 500 waiting per diary; 200 uploads an hour per IP, and the same for making a sender (a "busy" 503 does not count); at most 3 uploads held in memory per API process, each checked for a live link and its sender's secret before its body is read, and given 5 minutes for the body to arrive (408 after that); one re-encode at a time across all workers (Redis lock, which expires after 10 minutes if a worker dies). A non-JPEG over 60 MP, a progressive or multi-scan JPEG over 72 million samples (24 MP RGB, 18 MP CMYK), and any lossless JPEG (which no phone or camera makes, and which cannot be decoded at reduced scale) are refused from the header before any decode. Baseline JPEGs are decoded at reduced scale. Measured worst-case peaks, one at a time: about 644 MB (60 MP PNG with alpha), 450 MB (a baseline JPEG just under 8192 px square that cannot be reduced), 230 to 270 MB (a progressive JPEG at the cap).
 - **Logs and edge.** As for wish lists. The new request shapes (a body up to 50 MB, `X-Photo-Secret`) are in the edge checklists: `deploy/cloudflare.md` and `deploy/nuc.md` § Public pages.
 
+## What goes to the AI
+
+- **Drafts:** an entry's calendar events, its weather, and the text being polished ([04-llm-integration.md](04-llm-integration.md)).
+- **Rule suggestions:** only when the owner taps "Generate rules with AI", and the page says so first: titles and places of events behind published entries. Nothing else, and nothing that comes back is stored unless the owner adds it.
+
 ## GDPR/CCPA posture
 
 | Item | PoC status | Pre-public action required |

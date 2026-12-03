@@ -5,7 +5,7 @@ import { BACKFILL_LIMIT_NOTE, readOnlyBanner } from '@/lib/plan'
 
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
-  return { ...actual, api: { diaries: { get: jest.fn() }, rules: { list: jest.fn(), patch: jest.fn(), delete: jest.fn(), apply: jest.fn() } } }
+  return { ...actual, api: { diaries: { get: jest.fn() }, rules: { list: jest.fn(), patch: jest.fn(), delete: jest.fn(), apply: jest.fn(), suggestionsReady: jest.fn(), suggest: jest.fn(), create: jest.fn() } } }
 })
 jest.mock('@/lib/auth-context', () => {
   const value = { user: { id: 'u1', email: 'a@b.com' }, loading: false }
@@ -24,6 +24,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   ;(api.rules.list as jest.Mock).mockResolvedValue([rule])
   ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'd1', subject_name: 'Emma' })
+  ;(api.rules.suggestionsReady as jest.Mock).mockResolvedValue({ ready: true })
 })
 
 const withSource = (source: string) => ({ ...rule, name: `R-${source}`, source })
@@ -118,4 +119,60 @@ it('a refused Apply (backfill) shows the backfill note, never the raw code', asy
   fireEvent.click(await screen.findByRole('button', { name: 'Apply' }))
   expect(await screen.findByText(BACKFILL_LIMIT_NOTE)).toBeInTheDocument()
   expect(screen.queryByText(/tier_limit/)).toBeNull()
+})
+
+describe('rules from the AI', () => {
+  const button = { name: 'Generate rules with AI' }
+  const suggestion = { name: 'Events called Swim', condition: { op: 'AND', children: [] }, matched_count: 2, examples: [] }
+
+  it('an added rule joins the list, marked AI-suggested', async () => {
+    ;(api.rules.suggest as jest.Mock).mockResolvedValue({ suggestions: [suggestion] })
+    ;(api.rules.create as jest.Mock).mockResolvedValue({ ...rule, id: 'r9', name: 'Events called Swim', source: 'ai' })
+    render(<RulesListPage />)
+    fireEvent.click(await screen.findByRole('button', button))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Events called Swim' }))
+    expect(await screen.findByText('AI-suggested')).toBeInTheDocument()
+    expect(api.rules.create).toHaveBeenCalledWith('d1', { name: 'Events called Swim', condition: suggestion.condition, source: 'ai' })
+  })
+
+  it('a rule the server already had is not listed twice', async () => {
+    ;(api.rules.list as jest.Mock).mockResolvedValue([{ ...rule, source: 'ai' }])
+    ;(api.rules.suggest as jest.Mock).mockResolvedValue({ suggestions: [suggestion] })
+    ;(api.rules.create as jest.Mock).mockResolvedValue({ ...rule, source: 'ai' })
+    render(<RulesListPage />)
+    fireEvent.click(await screen.findByRole('button', button))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Events called Swim' }))
+    await screen.findByText('Added')
+    expect(screen.getAllByText('AI-suggested')).toHaveLength(1)
+  })
+
+  it('is gray in a read-only diary', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'd1', subject_name: 'Emma', plan: { read_only: true, plan_name: 'Free', ai_drafts_limit: 5 } })
+    render(<RulesListPage />)
+    expect(await screen.findByRole('button', button)).toBeDisabled()
+    expect(screen.getByText(readOnlyBanner('Free'))).toBeInTheDocument()
+  })
+
+  it('shows the plan\'s AI drafts line', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'd1', subject_name: 'Emma', plan: { read_only: false, plan_name: 'Free', ai_drafts_limit: 5 } })
+    ;(api.rules.suggest as jest.Mock).mockResolvedValue({ suggestions: [suggestion] })
+    render(<RulesListPage />)
+    fireEvent.click(await screen.findByRole('button', button))
+    expect(await screen.findByText('Each new entry uses 1 of your 5 AI drafts a month.')).toBeInTheDocument()
+  })
+
+  it('the rest of the page works without it', async () => {
+    ;(api.rules.suggestionsReady as jest.Mock).mockRejectedValue(new Error('down'))
+    render(<RulesListPage />)
+    expect(await screen.findByText('Soccer')).toBeInTheDocument()
+    expect(screen.queryByRole('button', button)).toBeNull()
+  })
+
+  it('is not there for people who are not the owner', async () => {
+    ;(api.rules.list as jest.Mock).mockRejectedValue(new ApiError(403, 'forbidden'))
+    render(<RulesListPage />)
+    await screen.findByText('Only the diary owner can set up auto-creation rules.')
+    expect(screen.queryByRole('button', button)).toBeNull()
+    expect(api.rules.suggestionsReady).not.toHaveBeenCalled()
+  })
 })
