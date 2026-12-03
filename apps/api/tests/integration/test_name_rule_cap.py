@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app.workers.tasks as tasks
+from app.core.dependencies import get_redis
 from app.models import (
     AutoCreationRule,
     Diary,
@@ -23,6 +24,7 @@ from app.models import (
     ScanJob,
     ScanRun,
 )
+from app.services.name_rule import sync_name_rule
 from app.workers.name_picks import pick_past_matches, run_past_picks
 from tests.fixtures.factories import make_diary, make_entry, make_user
 from tests.integration.sharing_helpers import register
@@ -668,3 +670,98 @@ class TestScan:
         assert (await _rule(db_session, rule)).past_until is None
         await self._scan(db_session, scanning, [])
         assert await self._drafted(db_session, scanning) == self.NEWEST
+
+
+class TestNewName:
+    """The look-back when the diary's name is added or changed."""
+
+    @pytest.fixture
+    async def emma(self, db_session, diary) -> AutoCreationRule:
+        diary.subject_name, diary.subject_relation = "Emma", "child"
+        diary.name_rule_made_at = datetime.now(tz=UTC)
+        await db_session.commit()
+        return await _name_rule(db_session, diary, **SCANNED)
+
+    async def _rename(self, db, diary, name) -> bool:
+        await db.refresh(diary)
+        diary.subject_name = name
+        changed = await sync_name_rule(db, diary)
+        await db.commit()
+        return changed
+
+    async def _task(self, diary) -> set[uuid.UUID]:
+        return (await tasks.look_back_for_new_name(diary.id)).failed
+
+    async def test_a_changed_name_gives_the_newest_five_for_it(self, db_session, diary, emma):
+        mine = await _matches(db_session, diary, range(1, 4), checked=None)
+        events = await _matches(db_session, diary, range(1, 30), title="Zoë swims")
+        await tasks.evaluate_due_events(diary.id)
+        assert await self._rename(db_session, diary, "Zoë")
+        await self._task(diary)
+        assert await _drafted_days(db_session, events) == [1, 2, 3, 4, 5]
+        assert await _drafted_days(db_session, mine) == [1, 2, 3]
+
+    async def test_each_new_name_gets_its_own_five(self, db_session, diary, emma):
+        await self._rename(db_session, diary, "Zoë")
+        zoe = await _matches(db_session, diary, range(1, 9), title="Zoë swims")
+        await self._task(diary)
+        await self._rename(db_session, diary, "Mia")
+        mia = await _matches(db_session, diary, range(1, 9), title="Mia swims")
+        await self._task(diary)
+        assert await _drafted_days(db_session, zoe) == [1, 2, 3, 4, 5]
+        assert await _drafted_days(db_session, mia) == [1, 2, 3, 4, 5]
+
+    async def test_a_retry_adds_none(self, db_session, diary, emma):
+        await self._rename(db_session, diary, "Zoë")
+        events = await _matches(db_session, diary, range(1, 12), title="Zoë swims")
+        await self._task(diary)
+        await self._task(diary)
+        assert await _drafted_days(db_session, events) == [1, 2, 3, 4, 5]
+
+    async def test_a_failed_event_is_made_by_the_retry(self, db_session, diary, emma):
+        await self._rename(db_session, diary, "Zoë")
+        events = await _matches(db_session, diary, range(1, 12), title="Zoë swims")
+        with _failing(events[1]):
+            assert await self._task(diary) == {events[1].id}
+        assert await self._task(diary) == set()
+        assert await _drafted_days(db_session, events) == [1, 2, 3, 4, 5]
+
+    async def test_a_name_saved_before_the_first_scan_chooses_nothing(self, db_session, diary):
+        rule = await _name_rule(db_session, diary)
+        await self._task(diary)
+        assert (await _rule(db_session, rule)).past_until is None
+
+    async def test_a_name_with_no_match_waits_for_the_next_scan(self, db_session, diary, emma):
+        await self._rename(db_session, diary, "Zoë")
+        await self._task(diary)
+        assert (await _rule(db_session, emma)).past_until is None
+        await _choose(diary)  # the next scan
+        assert (await _rule(db_session, emma)).past_until is not None
+
+    async def test_a_name_saved_while_a_scan_runs_waits(self, db_session, diary, emma):
+        await self._rename(db_session, diary, "Zoë")
+        events = await _matches(db_session, diary, range(1, 9), title="Zoë swims")
+        redis = get_redis()
+        await redis.set(f"scan_lock:{diary.id}", "1")
+        try:
+            with pytest.raises(tasks.ScanRunning):
+                await self._task(diary)
+        finally:
+            await redis.delete(f"scan_lock:{diary.id}")
+        assert (await _rule(db_session, emma)).past_until is None
+        await self._task(diary)
+        assert await _drafted_days(db_session, events) == [1, 2, 3, 4, 5]
+
+    async def test_a_new_word_on_a_rule_that_is_off_keeps_its_choice(self, db_session, diary, emma):
+        emma.enabled = False
+        await db_session.commit()
+        assert not await self._rename(db_session, diary, "Zoë")
+        stored = await _rule(db_session, emma)
+        assert stored.condition == name_condition("Zoë")
+        assert (stored.past_until, stored.past_picks) == tuple(SCANNED.values())
+
+    @pytest.mark.parametrize("name", ["Emma", "Emma Rose", None, "J"])
+    async def test_no_new_word_keeps_its_choice(self, db_session, diary, emma, name):
+        assert not await self._rename(db_session, diary, name)
+        stored = await _rule(db_session, emma)
+        assert (stored.past_until, stored.past_picks) == tuple(SCANNED.values())

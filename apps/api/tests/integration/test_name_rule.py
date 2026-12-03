@@ -140,7 +140,7 @@ class TestMaking:
         assert rule["condition"] == name_condition("Emma")
         assert rule["source"] == "auto_name"
         assert await _made_at(db_session, diary) is not None
-        queue.assert_called_once_with(diary["id"], 30)
+        queue.assert_called_once_with(diary["id"])
 
     @pytest.mark.parametrize("changes", [{"scan_enabled": False}, {"tone_hint": "plain"}])
     async def test_a_patch_without_the_name_makes_none(self, client, db_session, auth, changes):
@@ -294,7 +294,7 @@ class TestFollowing:
         rule = await _only_rule(client, auth, diary)
         assert rule["name"] == "Events that mention Mia"
         assert rule["condition"] == name_condition("Mia")
-        queue.assert_called_once_with(diary["id"], 30)
+        queue.assert_called_once_with(diary["id"])
 
     @pytest.mark.parametrize("changes", [{"scan_enabled": False}, {"tone_hint": "plain"}])
     async def test_a_patch_without_the_name_leaves_a_rule_behind(

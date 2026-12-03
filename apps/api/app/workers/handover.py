@@ -23,6 +23,7 @@ from app.core.auth import deletion_state
 from app.core.photo_crypto import unwrap_dek, wrap_dek
 from app.models import (
     AuditLog,
+    AutoCreationRule,
     BackfillRun,
     Diary,
     DiaryCalendarFilter,
@@ -149,6 +150,13 @@ async def _transfer_one(diary_id: uuid.UUID, departing_user_id: uuid.UUID) -> bo
         )
         # Events not in any entry came from the old owner's calendar.
         await db.execute(delete(Event).where(Event.diary_id == diary.id, Event.entry_id.is_(None)))
+        # The new owner connects a calendar of their own: its first scan has the name rule's
+        # limit on past events, as any first scan does (workers/name_picks.py).
+        await db.execute(
+            update(AutoCreationRule)
+            .where(AutoCreationRule.diary_id == diary.id, AutoCreationRule.source == "auto_name")
+            .values(past_until=None, past_picks=None)
+        )
         await db.execute(
             update(ScanJob)
             .where(ScanJob.diary_id == diary.id)

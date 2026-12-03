@@ -666,8 +666,12 @@ class NameRuleIncomplete(Exception):
     """The look-back could not be run on some events."""
 
 
+class ScanRunning(Exception):
+    """A scan or backfill of this diary is running."""
+
+
 async def run_name_rule(diary_id: uuid.UUID, start: datetime, end: datetime) -> NameRuleRun:
-    """Run the name rule alone, without its 30-day limit, over events already checked.
+    """For a backfill: run the name rule alone, without its limits, over events already checked.
 
     In the diary's order (_event_order), over events in the dates
     (_event_in_dates) that are over and have no entry (one in the trash still
@@ -723,20 +727,29 @@ async def run_name_rule(diary_id: uuid.UUID, start: datetime, end: datetime) -> 
 
 
 @celery_app.task(name="app.workers.tasks.run_name_rule_task", bind=True, max_retries=3)
-def run_name_rule_task(self, diary_id: str, days: int, until: str | None = None) -> None:
-    """The diary's name was added or changed: look back over the last *days* days.
-
-    A retry passes *until*, so it looks at the same dates as the first try.
-    """
-    from datetime import timedelta
-
-    end = datetime.fromisoformat(until) if until else datetime.now(tz=UTC)
+def run_name_rule_task(self, diary_id: str) -> None:
+    """The diary's name was added or changed: look back for events that mention it."""
     try:
-        run = run_sync(run_name_rule(uuid.UUID(diary_id), end - timedelta(days=days), end))
+        run = run_sync(look_back_for_new_name(uuid.UUID(diary_id)))
         if run.failed:
             raise NameRuleIncomplete(f"{len(run.failed)} events failed")
     except Exception as exc:
-        raise self.retry(exc=exc, args=(diary_id, days), kwargs={"until": end.isoformat()})
+        raise self.retry(exc=exc)
+
+
+async def look_back_for_new_name(diary_id: uuid.UUID) -> NameRuleRun:
+    """Choose the new name's past events and make their drafts (workers/name_picks.py).
+
+    Raises ScanRunning while a scan or backfill holds the diary: its events may not all be
+    stored yet. With no match stored nothing is chosen, and the next scan chooses.
+    """
+    from app.core.dependencies import get_redis
+    from app.workers import name_picks
+
+    if await get_redis().exists(f"scan_lock:{diary_id}"):
+        raise ScanRunning(str(diary_id))
+    await name_picks.pick_past_matches(diary_id, synced=False)
+    return await name_picks.run_past_picks(diary_id)
 
 
 async def _evaluate_events(

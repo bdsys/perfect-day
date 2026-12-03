@@ -7,7 +7,7 @@ test_hard_delete_photos.py does: copy_object is exercised for real.
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +17,7 @@ from structlog.testing import capture_logs
 
 from app.models import (
     AuditLog,
+    AutoCreationRule,
     BackfillRun,
     Diary,
     DiaryCalendarFilter,
@@ -139,6 +140,39 @@ def _storage_down():
 
 
 @pytest.mark.asyncio
+async def test_a_handed_over_diary_chooses_its_past_events_again(client, db_session):
+    """The new owner connects a calendar of their own (row 79)."""
+    from app.workers.handover import transfer_chosen_diaries
+
+    owner, did = await _owner_with_diary(client, "t7cap@example.com")
+    await _add_member(client, owner, did, "t7cap-m@example.com")
+    m = await _user(db_session, "t7cap-m@example.com")
+    chosen = {"past_until": datetime(2026, 12, 1, tzinfo=UTC), "past_picks": []}
+    for source, extra in (("auto_name", chosen), ("user", {})):
+        db_session.add(
+            AutoCreationRule(
+                diary_id=uuid.UUID(str(did)),
+                name=source,
+                condition={"op": "AND", "children": []},
+                options={},
+                source=source,
+                **extra,
+            )
+        )
+    await db_session.commit()
+    await _delete_account(client, owner, {did: m.id})
+    owner_id = (await _user(db_session, "t7cap@example.com")).id
+
+    assert await transfer_chosen_diaries(owner_id) == [uuid.UUID(str(did))]
+
+    rows = await db_session.execute(
+        select(AutoCreationRule.past_until, AutoCreationRule.past_picks).where(
+            AutoCreationRule.diary_id == uuid.UUID(str(did))
+        )
+    )
+    assert [tuple(row) for row in rows] == [(None, None), (None, None)]
+
+
 async def test_handover_gives_diary_and_photos_to_recipient(
     client, db_session, s3_client, photos_bucket
 ):

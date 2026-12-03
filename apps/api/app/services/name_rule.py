@@ -85,6 +85,9 @@ async def sync_name_rule(db: AsyncSession, diary: Diary) -> bool:
     if rule.name == _title(old_word):
         rule.name = _title(word)
     rule.condition = _condition(word)
+    if rule.enabled:
+        # The new name chooses its own past events (workers/name_picks.py).
+        rule.past_until = rule.past_picks = None
     return rule.enabled
 
 
