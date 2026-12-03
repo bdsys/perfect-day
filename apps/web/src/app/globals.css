@@ -377,6 +377,11 @@ input[type='password'] {
   color: var(--text);
 }
 
+::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
 input:focus {
   outline: none;
   border-color: var(--accent);

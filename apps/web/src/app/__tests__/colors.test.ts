@@ -107,3 +107,10 @@ it('every variable used exists', () => {
   }
   expect([...used].filter((n) => !(n in light))).toEqual([])
 })
+
+it('hint text in empty fields uses a colour that can be read', () => {
+  // Chrome draws unstyled fields on #3b3b3b in the dark set.
+  expect(css).toMatch(/::placeholder\s*\{\s*color: var\(--text-muted\);\s*opacity: 1;\s*\}/)
+  expect(contrast(themes.dark['--text-muted'], '#3b3b3b')).toBeGreaterThanOrEqual(4.5)
+  expect(contrast(themes.light['--text-muted'], '#ffffff')).toBeGreaterThanOrEqual(4.5)
+})
