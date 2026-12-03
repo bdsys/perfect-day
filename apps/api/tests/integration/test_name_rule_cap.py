@@ -1,4 +1,4 @@
-"""The name rule makes at most 5 drafts from past events (row 79)."""
+"""The name rule makes at most 5 drafts from past events, 3 on Free (row 79)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from app.models import (
     OAuthToken,
     ScanJob,
     ScanRun,
+    User,
 )
 from app.services.name_rule import sync_name_rule
 from app.workers.name_picks import pick_past_matches, run_past_picks
@@ -318,6 +319,53 @@ class TestChoosing:
         assert await _drafted_days(db_session, events) == []
 
 
+class TestPlans:
+    """Free gets 3: its month has 5 AI drafts, and a first scan must leave some."""
+
+    @pytest.fixture
+    async def set_plan(self, db_session, diary):
+        async def _set(tier):
+            owner = await db_session.get(User, diary.owner_user_id)
+            owner.subscription_tier = tier
+            await db_session.commit()
+
+        return _set
+
+    @pytest.mark.parametrize(("tier", "made"), [("free", 3), ("plus", 5), ("family", 5)])
+    async def test_how_many_each_plan_gets(self, db_session, diary, set_plan, tier, made):
+        await set_plan(tier)
+        await _name_rule(db_session, diary)
+        events = await _matches(db_session, diary, range(1, 12))
+        await _choose(diary)
+        assert await _drafted_days(db_session, events) == list(range(1, made + 1))
+
+    async def test_an_upgrade_opens_spots_for_past_events_stored_since(
+        self, db_session, diary, set_plan
+    ):
+        await set_plan("free")
+        await _name_rule(db_session, diary)
+        events = await _matches(db_session, diary, range(1, 12))
+        await _choose(diary)
+        await set_plan("plus")
+        await _choose(diary)
+        assert await _drafted_days(db_session, events) == [1, 2, 3]  # the skipped stay skipped
+        late = await _matches(db_session, diary, (15, 16, 17))
+        await _choose(diary)
+        assert await _drafted_days(db_session, late) == [15, 16]
+
+    async def test_a_downgrade_takes_nothing_away_and_adds_nothing(
+        self, db_session, diary, set_plan
+    ):
+        await set_plan("plus")
+        await _name_rule(db_session, diary)
+        events = await _matches(db_session, diary, range(1, 5))
+        await _choose(diary)
+        await set_plan("free")
+        late = await _matches(db_session, diary, (9,))
+        await _choose(diary)
+        assert await _drafted_days(db_session, events | late) == [1, 2, 3, 4]
+
+
 class TestWhetherToChoose:
     async def test_no_choice_when_the_calendar_was_not_read(self, db_session, diary):
         rule = await _name_rule(db_session, diary)
@@ -409,14 +457,14 @@ async def test_skipped_matches_are_in_the_event_picker(client, db_session):
     await _choose(diary)
 
     r = await client.get(f"/v1/diaries/{diary.id}/calendar-events", headers=auth)
-    assert {e["id"] for e in r.json()} == {str(events[day].id) for day in range(6, 30)}
+    assert {e["id"] for e in r.json()} == {str(events[day].id) for day in range(4, 30)}
     r = await client.post(
         f"/v1/diaries/{diary.id}/entries/from-event",
-        json={"event_id": str(events[6].id)},
+        json={"event_id": str(events[4].id)},
         headers=auth,
     )
     assert r.status_code == 201, r.text
-    assert await _drafted_days(db_session, events) == [1, 2, 3, 4, 5, 6]
+    assert await _drafted_days(db_session, events) == [1, 2, 3, 4]  # 3 on Free, and that one
 
 
 def _google(day: float, *, title="Emma swims", id_=None, **extra) -> dict:

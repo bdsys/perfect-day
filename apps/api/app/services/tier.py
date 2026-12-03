@@ -32,6 +32,7 @@ class PlanLimits:
     editors: bool  # may the owner give someone the editor role
     parties_per_month: int | None  # invitations made per month; None = unlimited
     open_photo_requests: int  # "Ask for photos" links working at once
+    name_rule_past_drafts: int  # past events the name rule may draft, for each name
 
 
 # Ordered cheapest first: required_tier() returns the first plan that fits.
@@ -46,6 +47,8 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         editors=False,
         parties_per_month=1,
         open_photo_requests=1,
+        # Fewer than the month's AI drafts, so a first scan leaves some for new events.
+        name_rule_past_drafts=3,
     ),
     "plus": PlanLimits(
         diaries=2,
@@ -57,6 +60,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         editors=False,
         parties_per_month=None,
         open_photo_requests=5,
+        name_rule_past_drafts=5,
     ),
     "family": PlanLimits(
         diaries=4,
@@ -68,6 +72,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         editors=True,
         parties_per_month=None,
         open_photo_requests=10,
+        name_rule_past_drafts=5,
     ),
 }
 

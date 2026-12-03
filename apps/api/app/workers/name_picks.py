@@ -1,7 +1,8 @@
 """Which past events the name rule makes drafts from: the newest few, chosen once.
 
 Without this a new diary's first calendar scan, or a new name, makes a draft for every
-matching event of the last 30 days. See rules.name_rule_may_take for what the choice allows.
+matching event of the last 30 days. PlanLimits.name_rule_past_drafts says how many it may
+make; rules.name_rule_may_take says what the choice allows.
 """
 
 from __future__ import annotations
@@ -12,15 +13,13 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select, update
 
-from app.models import AutoCreationRule, Diary, Event
+from app.models import AutoCreationRule, Diary, Event, User
+from app.services.tier import limits_for
 from app.workers.rules import NAME_RULE_DAYS, match_event
 from app.workers.utils import db_session
 
 if TYPE_CHECKING:
     from app.workers.tasks import NameRuleRun
-
-# How many past events the name rule may make drafts from, for each name.
-NAME_RULE_PAST_DRAFTS = 5
 
 
 async def name_rule_waiting(diary_id: uuid.UUID) -> bool:
@@ -72,7 +71,14 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
                 rule.past_until, rule.past_picks = now, []
             return
 
-        free = NAME_RULE_PAST_DRAFTS - len(chosen)
+        tier = (
+            await db.execute(
+                select(User.subscription_tier)
+                .join(Diary, Diary.owner_user_id == User.id)
+                .where(Diary.id == diary_id)
+            )
+        ).scalar_one()
+        free = limits_for(tier).name_rule_past_drafts - len(chosen)
         boundary = rule.past_until or now
         if free <= 0 or boundary <= oldest:
             return

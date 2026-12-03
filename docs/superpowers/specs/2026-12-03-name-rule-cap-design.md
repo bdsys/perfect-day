@@ -19,6 +19,7 @@ The name rule (row 26 piece 1, live since 2026-12-03 UTC) makes one draft per ma
 | A backfill, or "Apply to past days" | No limit: the owner asked for it |
 | A rule the owner wrote | No limit, as today |
 
+- On Free, 3 instead of 5 (Andrew, 2026-12-03: "yeah make it 3 on Free"). Free includes 5 AI drafts a month, and 5 at once would use the whole month on day one. Plus and Family keep 5.
 - Matches that don't make the 5 stay in the event picker, to be added by hand. Later scans don't turn them into drafts.
 - A retry or a second scan can't add another 5.
 - A deleted draft doesn't free a spot.

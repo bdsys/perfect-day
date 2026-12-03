@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Limit: `NAME_RULE_PAST_DRAFTS = 5`. Look-back: `NAME_RULE_DAYS = 30`, unchanged.
+- Limit: `PlanLimits.name_rule_past_drafts`: 3 on Free, 5 on Plus and Family (Andrew, 2026-12-03, after the build began; it replaced the constant `NAME_RULE_PAST_DRAFTS = 5` named below). Look-back: `NAME_RULE_DAYS = 30`, unchanged.
 - Never limited: a backfill inside its dates, "Apply to past days" on the name rule, and rules the owner wrote.
 - A match that is not chosen stays in the event picker. A later scan must not draft it.
 - A retry or a second scan can't add another 5. A deleted draft doesn't free a spot.
