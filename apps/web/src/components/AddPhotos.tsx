@@ -203,7 +203,7 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
                     {it.status === "done" && <span>Added</span>}
                     {it.status === "error" && (
                       <>
-                        <span role="alert" style={{ color: "var(--error)" }}>{it.error}</span>
+                        <span role="alert" style={{ color: "var(--danger)" }}>{it.error}</span>
                         {it.file.size <= MAX_BYTES && (
                         <button
                           type="button"

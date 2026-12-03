@@ -33,7 +33,7 @@ function EntryCard({ entry, aiStalled, showStatus }: { entry: Entry; aiStalled: 
         <div className="entry-date">{formatDateRange(entry.entry_date, entry.entry_end_date)}</div>
         <div className="entry-title">{entry.title ?? '(no title yet)'}</div>
         {firstEventSummary ? (
-          <div style={{ fontStyle: 'italic', color: '#888', fontSize: '0.85rem', marginTop: '0.25rem' }}>
+          <div style={{ fontStyle: 'italic', color: 'var(--text-muted)', fontSize: '0.85rem', marginTop: '0.25rem' }}>
             {firstEventSummary}{entry.events.length > 1 ? `, +${entry.events.length - 1} more` : ''}
           </div>
         ) : (
@@ -43,7 +43,7 @@ function EntryCard({ entry, aiStalled, showStatus }: { entry: Entry; aiStalled: 
           {showStatus && <span className={`status-badge status-${entry.status}`}>{entry.status}</span>}
           <AiStatusBadge status={entry.ai_status ?? null} stalled={aiStalled} />
           {entry.events && entry.events.length > 0 && (
-            <span style={{ fontSize: '0.75rem', color: '#888' }}>• {entry.events.length} event{entry.events.length !== 1 ? 's' : ''}</span>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>• {entry.events.length} event{entry.events.length !== 1 ? 's' : ''}</span>
           )}
         </div>
       </div>

@@ -11,7 +11,7 @@ export function AiStatusBadge({ status, stalled = false }: { status: AiStatus | 
     <span
       role="status"
       data-testid="ai-status"
-      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: '#555' }}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}
     >
       {stalled ? null : status === 'writing' ? (
         <span className="spinner" aria-hidden="true" style={{ width: 12, height: 12 }} />

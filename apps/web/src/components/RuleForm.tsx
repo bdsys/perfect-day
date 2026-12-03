@@ -56,7 +56,7 @@ function ConditionNode({
 }) {
   if (isGroup(node)) {
     return (
-      <div style={{ border: '1px solid #ddd', borderRadius: 6, padding: '0.75rem', marginBottom: '0.5rem', background: depth % 2 === 0 ? '#fafafa' : '#fff' }}>
+      <div style={{ border: '1px solid var(--border)', borderRadius: 6, padding: '0.75rem', marginBottom: '0.5rem', background: depth % 2 === 0 ? 'var(--bg)' : 'var(--surface)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
           <select
             value={node.op}
@@ -250,26 +250,26 @@ export function RuleForm({ diaryId, initialName = '', initialCondition, initialO
       </div>
 
       {/* Live preview pane */}
-      <div className="card" style={{ marginBottom: '1.5rem', background: '#f9fafb', minHeight: 60 }}>
-        <div style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem', color: '#555' }}>
+      <div className="card" style={{ marginBottom: '1.5rem', background: 'var(--bg)', minHeight: 60 }}>
+        <div style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem', color: 'var(--text-muted)' }}>
           Preview against last 90 days
         </div>
         {preview ? (
           <div style={{ opacity: previewing ? 0.6 : 1, transition: 'opacity 120ms ease' }}>
             {preview.threshold_exceeded && (
               <div style={{
-                background: '#fffbeb', border: '1px solid #f59e0b', borderRadius: 4,
-                padding: '0.5rem 0.75rem', marginBottom: '0.5rem', fontSize: '0.85rem', color: '#92400e',
+                background: 'var(--draft-bg)', border: '1px solid var(--warn-border)', borderRadius: 4,
+                padding: '0.5rem 0.75rem', marginBottom: '0.5rem', fontSize: '0.85rem', color: 'var(--draft-text)',
               }}>
                 ⚠ This rule would match ~{preview.matched_count} events. Make sure the condition is specific enough.
               </div>
             )}
-            <div style={{ fontSize: '0.85rem', color: '#555', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               {preview.matched_count} of {preview.total_evaluated} recent events match
               {previewing && <span style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>updating…</span>}
             </div>
             {preview.sample.length > 0 && (
-              <ul style={{ margin: '0.4rem 0 0', padding: '0 0 0 1.2rem', fontSize: '0.8rem', color: '#666' }}>
+              <ul style={{ margin: '0.4rem 0 0', padding: '0 0 0 1.2rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                 {preview.sample.slice(0, 3).map((s, i) => (
                   <li key={i}>{s.summary || '(no title)'}{s.location ? ` · ${s.location}` : ''}</li>
                 ))}
