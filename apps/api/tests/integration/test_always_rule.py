@@ -1,15 +1,21 @@
-"""After a manual pick: whether to ask "Always add ...?"."""
+"""After a manual pick: whether to ask "Always add ...?", and the rule a Yes makes."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.orm import selectinload
+from structlog.testing import capture_logs
 
 from app.models import AutoCreationRule, Diary, Entry, Event
+from app.services.always_rule import make_always_rule
+from app.workers import tasks
 from tests.fixtures.factories import make_event
 from tests.integration.sharing_helpers import (
     accept,
@@ -158,7 +164,133 @@ class TestAsk:
         assert await asked(client, mine[0], entry_id) is None
 
 
-@pytest.mark.parametrize("method", ["GET"])
+async def say_yes(client, auth, entry_id, title="Soccer practice"):
+    return await client.post(
+        f"/v1/entries/{entry_id}/always-rule", json={"title": title}, headers=auth
+    )
+
+
+async def rules(client, auth, diary_id) -> list[dict]:
+    return (await client.get(f"/v1/diaries/{diary_id}/rules", headers=auth)).json()
+
+
+class TestYes:
+    async def test_yes_makes_the_rule(self, client, db_session, mine):
+        entry_id = await pick(client, db_session, *mine, summary=" Soccer  practice")
+        r = await say_yes(client, mine[0], entry_id)
+        assert r.status_code == 201, r.text
+        [rule] = await rules(client, *mine)
+        assert rule == r.json()
+        assert rule["name"] == "Events called Soccer practice"
+        assert rule["condition"] == leaf("Soccer practice")
+        assert rule["options"] == OPTIONS
+        assert rule["enabled"] is True
+        assert rule["source"] == "auto_learned"
+        assert rule["conditions_edited"] is False
+        assert await asked(client, mine[0], entry_id) is None
+
+    async def test_the_next_one_becomes_a_draft(self, client, db_session, mine):
+        auth, diary_id = mine
+        over = datetime.now(tz=UTC) - timedelta(hours=2)
+
+        async def event(title, **extra) -> uuid.UUID:
+            made = await make_event(
+                db_session,
+                diary_id=diary_id,
+                payload={"summary": title, "start": {"dateTime": over.isoformat()}, "end": {}},
+                occurred_at=over,
+                ends_at=over,
+                **extra,
+            )
+            return made.id
+
+        entry_id = await pick(client, db_session, auth, diary_id)
+        checked = await event("Soccer practice", rules_evaluated_at=over)
+        assert (await say_yes(client, auth, entry_id)).status_code == 201
+        following = await event("soccer practice")
+        away = await event("Soccer practice (away)")
+        await tasks.evaluate_due_events(diary_id)
+        found = await db_session.execute(
+            select(Event.id).where(
+                Event.id.in_([checked, following, away]), Event.entry_id.is_not(None)
+            )
+        )
+        assert list(found.scalars()) == [following]
+
+    async def test_two_taps_make_one_rule(self, client, db_session, db_engine, mine):
+        """The second tap waits for the first to be saved, then gets its rule."""
+        entry_id = uuid.UUID(await pick(client, db_session, *mine))
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+
+        async def tap(db) -> AutoCreationRule | None:
+            entry = await db.get(Entry, entry_id, options=[selectinload(Entry.events)])
+            diary = await db.get(Diary, mine[1])
+            rule = await make_always_rule(db, entry, diary, "Soccer practice")
+            await db.flush()
+            return rule
+
+        async with factory() as first, factory() as second:
+            made = await tap(first)
+            waiting = asyncio.create_task(tap(second))
+            await asyncio.sleep(0.5)
+            assert not waiting.done()
+            await first.commit()
+            assert (await waiting).id == made.id
+            await second.commit()
+        assert len(await rules(client, *mine)) == 1
+
+    async def test_a_repeat_returns_the_same_rule(self, client, db_session, mine):
+        entry_id = await pick(client, db_session, *mine)
+        first = await say_yes(client, mine[0], entry_id)
+        again = await say_yes(client, mine[0], entry_id)
+        assert again.status_code == 201
+        assert again.json() == first.json()
+
+    async def test_a_repeat_after_it_was_turned_off_is_not_offered(
+        self, client, db_session, mine
+    ):
+        entry_id = await pick(client, db_session, *mine)
+        rule = (await say_yes(client, mine[0], entry_id)).json()
+        await client.patch(f"/v1/rules/{rule['id']}", json={"enabled": False}, headers=mine[0])
+        assert (await say_yes(client, mine[0], entry_id)).status_code == 409
+
+    async def test_a_renamed_event_is_not_offered(self, client, db_session, mine):
+        entry_id = await pick(client, db_session, *mine)
+        await db_session.execute(
+            update(Event)
+            .where(Event.entry_id == uuid.UUID(entry_id))
+            .values(payload={"summary": "Soccer game"})
+        )
+        await db_session.commit()
+        r = await say_yes(client, mine[0], entry_id)
+        assert (r.status_code, r.json()["error"]["message"]) == (409, "not_offered")
+        assert await rules(client, *mine) == []
+        assert await asked(client, mine[0], entry_id) == "Soccer game"
+
+    @pytest.mark.parametrize("case", UNASKABLE)
+    async def test_not_offered(self, client, db_session, mine, case):
+        entry_id = await unaskable(client, db_session, *mine, case)
+        before = await rules(client, *mine)
+        shown = {"description": "Swim", "empty": "", "spaces": " ", "none": ""}
+        r = await say_yes(client, mine[0], entry_id, shown.get(case, "Soccer practice"))
+        assert (r.status_code, r.json()["error"]["message"]) == (409, "not_offered")
+        assert await rules(client, *mine) == before
+
+    async def test_a_read_only_diary_is_refused(self, client, db_session, mine):
+        entry_id = await read_only_entry(client, db_session, mine[0])
+        r = await say_yes(client, mine[0], entry_id)
+        assert r.status_code == 403
+        assert r.json()["detail"]["code"] == "tier_limit"
+
+    async def test_no_title_in_logs(self, client, db_session, mine, caplog):
+        entry_id = await pick(client, db_session, *mine)
+        with capture_logs() as logs, caplog.at_level("DEBUG"):
+            assert (await say_yes(client, mine[0], entry_id)).status_code == 201
+        ours = [r for r in caplog.records if not r.name.startswith(("sqlalchemy", "aiosqlite"))]
+        assert "Soccer" not in str(logs) + " ".join(r.getMessage() for r in ours)
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
 class TestOwnerOnly:
     async def _call(self, client, method, entry_id, auth=None):
         body = {"json": {"title": "Soccer practice"}} if method == "POST" else {}

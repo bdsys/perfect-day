@@ -16,7 +16,7 @@ from app.core.database import get_db
 from app.models import AutoCreationRule, Diary, Entry, Event, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import _get_entry_or_404
-from app.services.always_rule import always_title
+from app.services.always_rule import always_title, make_always_rule
 from app.services.read_only import ensure_diary_writable
 from app.services.tier import ensure_backfill_allowed
 from app.workers.rules import tidy
@@ -92,6 +92,10 @@ class ApplyBody(BaseModel):
 
 class AlwaysAskOut(BaseModel):
     title: str | None  # None: nothing to ask
+
+
+class AlwaysRuleBody(BaseModel):
+    title: str  # the title the owner was shown
 
 
 # ---------------------------------------------------------------------------
@@ -399,3 +403,26 @@ async def get_always_rule(
     """The title to ask "Always add ...?" about, after a manual pick. Owner only."""
     entry, diary = await _get_own_entry_or_404(entry_id, user, db)
     return AlwaysAskOut(title=await always_title(db, entry, diary))
+
+
+@router.post(
+    "/entries/{entry_id}/always-rule",
+    response_model=RuleOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_always_rule(
+    entry_id: uuid.UUID,
+    body: AlwaysRuleBody,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> RuleOut:
+    """Yes to "Always add ...?": make the rule for that title. Owner only."""
+    entry, diary = await _get_own_entry_or_404(entry_id, user, db)
+    await ensure_diary_writable(db, diary)
+
+    rule = await make_always_rule(db, entry, diary, body.title)
+    if rule is None:
+        raise HTTPException(status_code=409, detail="not_offered")
+    await db.commit()
+    await db.refresh(rule)
+    return RuleOut.model_validate(rule)

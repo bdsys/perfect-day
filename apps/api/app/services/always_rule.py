@@ -35,3 +35,41 @@ async def always_title(db: AsyncSession, entry: Entry, diary: Diary) -> str | No
     if any(match_event(condition, payload) for condition in conditions.scalars()):
         return None
     return title
+
+
+async def make_always_rule(
+    db: AsyncSession, entry: Entry, diary: Diary, title: str
+) -> AutoCreationRule | None:
+    """Make the rule for the title the owner was shown, or None when it isn't offered.
+
+    A repeated tap gets the rule the first one made. The caller commits.
+    """
+    title = tidy(title)
+    # Row lock on the diary: two taps at once must not both make a rule.
+    # FOR NO KEY UPDATE: does not wait on rows being inserted that point at the diary.
+    await db.execute(select(Diary.id).where(Diary.id == diary.id).with_for_update(key_share=True))
+    made = await db.execute(
+        select(AutoCreationRule)
+        .where(
+            AutoCreationRule.diary_id == diary.id,
+            AutoCreationRule.source == "auto_learned",
+            AutoCreationRule.enabled.is_(True),
+            AutoCreationRule.condition == always_condition(title),
+        )
+        .limit(1)
+    )
+    rule = made.scalar_one_or_none()
+    if rule is not None:
+        return rule
+    if await always_title(db, entry, diary) != title:
+        return None
+    rule = AutoCreationRule(
+        diary_id=diary.id,
+        name=f"Events called {title}",
+        enabled=True,
+        condition=always_condition(title),
+        options={"recurring": "per_instance", "multi_day": "per_day"},
+        source="auto_learned",
+    )
+    db.add(rule)
+    return rule
