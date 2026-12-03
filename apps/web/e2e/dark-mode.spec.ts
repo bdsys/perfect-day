@@ -140,6 +140,30 @@ test.describe('Dark mode', () => {
     await ctx.close()
   })
 
+  test('the theme stays when something changes the page before React starts', async ({ browser }) => {
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+    await page.addInitScript(() => {
+      localStorage.setItem('pd-theme', 'dark')
+      new MutationObserver((_, o) => {
+        if (!document.body) return
+        o.disconnect()
+        // What a browser extension or a translator does. React then builds <html> again,
+        // which drops attributes it doesn't know: the mark shows that it did.
+        document.documentElement.setAttribute('data-mark', 'before')
+        document.body.prepend(document.createElement('div'))
+      }).observe(document, { childList: true, subtree: true })
+    })
+    // /plans shows no Google button and no choice, so only ThemeWatcher is at work.
+    for (const path of ['/plans', '/p/not-a-real-link']) {
+      await page.goto(path)
+      await expect(html(page)).not.toHaveAttribute('data-mark', 'before')
+      await expect(html(page)).toHaveAttribute('data-theme', 'dark')
+      expect(await background(page)).toBe(DARK_BG)
+    }
+    await ctx.close()
+  })
+
   test('the choices fit a 360px phone', async ({ browser }) => {
     const { email } = await register('phone')
     const ctx = await browser.newContext({ viewport: { width: 360, height: 740 } })
