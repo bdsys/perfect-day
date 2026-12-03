@@ -1,7 +1,8 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react'
 import ProfilePage from '../page'
 import { api, ApiError } from '@/lib/api'
 import { navigateTo } from '@/lib/navigate'
+import { getTheme, setTheme } from '@/lib/theme'
 
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
@@ -335,5 +336,100 @@ describe('ProfilePage, row 61: settings follow the signed-in user', () => {
     rerender(<ProfilePage />)
     expect(screen.getByRole('radio', { name: '° C' })).toBeChecked()
     expect(screen.getByRole('button', { name: 'panda' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+describe('Appearance', () => {
+  const FAILED = "Couldn't save your appearance setting. Try again."
+  const shown = () => document.documentElement.getAttribute('data-theme')
+  beforeEach(() => act(() => setTheme('system')))
+
+  function deferred() {
+    let resolve!: (v?: unknown) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+
+  it('shows the choice in use', async () => {
+    act(() => setTheme('dark'))
+    await renderPage()
+    expect(screen.getByRole('heading', { name: 'Appearance' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Dark')).toBeChecked()
+  })
+
+  it('changes the page at once and saves it to the account', async () => {
+    const save = deferred()
+    a.auth.updateProfile.mockReturnValue(save.promise)
+    await renderPage()
+    fireEvent.click(screen.getByLabelText('Dark'))
+    expect(shown()).toBe('dark')
+    expect(screen.getByLabelText('Dark')).toBeChecked()
+    expect(a.auth.updateProfile).toHaveBeenCalledWith({ theme: 'dark' })
+    await act(async () => save.resolve({}))
+    expect(getTheme()).toBe('dark')
+    expect(screen.queryByText(FAILED)).toBeNull()
+  })
+
+  it('puts the old choice back and says so when the save fails', async () => {
+    act(() => setTheme('light'))
+    a.auth.updateProfile.mockRejectedValue(new Error('down'))
+    await renderPage()
+    fireEvent.click(screen.getByLabelText('Dark'))
+    expect(await screen.findByText(FAILED)).toBeInTheDocument()
+    expect(getTheme()).toBe('light')
+    expect(shown()).toBe('light')
+    expect(screen.getByLabelText('Light')).toBeChecked()
+    a.auth.updateProfile.mockResolvedValue({})
+    fireEvent.click(screen.getByLabelText('Dark'))
+    await waitFor(() => expect(screen.queryByText(FAILED)).toBeNull())
+    expect(getTheme()).toBe('dark')
+  })
+
+  it('saves the last of several fast choices, one save at a time', async () => {
+    const first = deferred()
+    const second = deferred()
+    a.auth.updateProfile.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    await renderPage()
+    fireEvent.click(screen.getByLabelText('Dark'))
+    fireEvent.click(screen.getByLabelText('Match my device'))
+    fireEvent.click(screen.getByLabelText('Light'))
+    expect(a.auth.updateProfile).toHaveBeenCalledTimes(1)
+    await act(async () => first.resolve({}))
+    expect(a.auth.updateProfile.mock.calls.map((c) => c[0])).toEqual([{ theme: 'dark' }, { theme: 'light' }])
+    await act(async () => second.resolve({}))
+    expect(getTheme()).toBe('light')
+    expect(a.auth.updateProfile).toHaveBeenCalledTimes(2)
+  })
+
+  it('goes back to the last choice that was saved, not the one before it', async () => {
+    const first = deferred()
+    const second = deferred()
+    a.auth.updateProfile.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    await renderPage()
+    fireEvent.click(screen.getByLabelText('Dark'))
+    fireEvent.click(screen.getByLabelText('Light'))
+    await act(async () => first.resolve({}))
+    await act(async () => second.reject(new Error('down')))
+    expect(getTheme()).toBe('dark')
+    expect(screen.getByText(FAILED)).toBeInTheDocument()
+  })
+
+  it('a profile read that started before the save does not undo it', async () => {
+    const save = deferred()
+    a.auth.updateProfile.mockReturnValue(save.promise)
+    await renderPage()
+    fireEvent.click(screen.getByLabelText('Dark'))
+    act(() => setTheme('system')) // what an older /me answer would apply
+    await act(async () => save.resolve({}))
+    expect(getTheme()).toBe('dark')
+  })
+
+  it('works while another setting is being saved', async () => {
+    a.auth.updateProfile.mockReturnValue(new Promise(() => {}))
+    await renderPage()
+    fireEvent.click(screen.getByLabelText('° C'))
+    fireEvent.click(screen.getByLabelText('Dark'))
+    expect(a.auth.updateProfile).toHaveBeenLastCalledWith({ theme: 'dark' })
   })
 })

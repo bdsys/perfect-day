@@ -1,6 +1,7 @@
 import React, { useLayoutEffect } from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { AuthProvider, useAuth } from "../auth-context";
+import { getTheme, setTheme } from "../theme";
 import { api, refreshAccessToken, setPendingDeletionHandler } from "@/lib/api";
 
 jest.mock("@/lib/api", () => ({
@@ -233,5 +234,58 @@ describe("AuthProvider", () => {
       blob.resolve(new Blob(["y"]));
     });
     expect(ctx.avatarUrl).toBe("blob:2");
+  });
+});
+
+describe("the account's light or dark choice", () => {
+  beforeEach(() => act(() => setTheme("light")));
+
+  it("replaces the browser's when the account loads, and is kept for next time", async () => {
+    me.mockResolvedValue(profile({ theme: "dark" }));
+    mount();
+    await waitFor(() => expect(ctx.user).not.toBeNull());
+    expect(getTheme()).toBe("dark");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(localStorage.getItem("pd-theme")).toBe("dark");
+  });
+
+  it.each([undefined, null, "blue"])("leaves the browser's alone when the server sends %s", async (theme) => {
+    me.mockResolvedValue(profile({ theme }));
+    mount();
+    await waitFor(() => expect(ctx.user).not.toBeNull());
+    expect(getTheme()).toBe("light");
+  });
+
+  it("leaves the browser's alone when nobody is signed in", async () => {
+    (refreshAccessToken as jest.Mock).mockResolvedValue(false);
+    mount();
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(getTheme()).toBe("light");
+  });
+
+  it("stays after signing out, until the next person signs in", async () => {
+    (api.auth as unknown as Record<string, jest.Mock>).logout = jest.fn().mockResolvedValue(undefined);
+    me.mockResolvedValue(profile({ theme: "dark" }));
+    mount();
+    await waitFor(() => expect(ctx.user).not.toBeNull());
+    await act(() => ctx.logout());
+    expect(ctx.user).toBeNull();
+    expect(getTheme()).toBe("dark");
+    me.mockResolvedValue(profile({ id: "u2", theme: "system" }));
+    await act(() => ctx.refreshUser());
+    expect(getTheme()).toBe("system");
+  });
+
+  it("is applied at once, not after the profile photo arrives", async () => {
+    avatar.mockReturnValue(new Promise(() => {}));
+    me.mockResolvedValue(profile({ theme: "dark", avatar: { kind: "photo" } }));
+    mount();
+    await waitFor(() => expect(getTheme()).toBe("dark"));
+  });
+
+  it("is applied on the screen for an account waiting to be deleted", async () => {
+    me.mockResolvedValue(profile({ theme: "dark", deletion_scheduled_for: "2026-12-10T00:00:00Z" }));
+    mount();
+    await waitFor(() => expect(getTheme()).toBe("dark"));
   });
 });

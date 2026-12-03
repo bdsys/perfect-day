@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import Avatar from '@/components/Avatar'
+import ThemeChoice from '@/components/ThemeChoice'
 import {
   api, ApiError, setAccessToken, type AvatarChoice, type AvatarIconName, type HandoverOption, type Integration, type TemperatureUnit,
 } from '@/lib/api'
@@ -12,6 +13,8 @@ import { useAuth } from '@/lib/auth-context'
 import { AVATAR_ICONS, TONES } from '@/lib/avatarIcons'
 import { googleStatusMessage } from '@/lib/googleStatus'
 import { navigateTo } from '@/lib/navigate'
+import { useTheme } from '@/lib/theme'
+import { useAccountTheme } from '@/lib/useAccountTheme'
 
 const ICON_ERROR = "Couldn't save your icon. Try again."
 
@@ -62,6 +65,8 @@ export default function ProfilePage() {
       setUnit(user.temperature_unit)
     }
   }
+  const { theme } = useTheme()
+  const { choose: chooseTheme, failed: themeFailed } = useAccountTheme()
   const [busy, setBusy] = useState<string | null>(null)
   const [iconError, setIconError] = useState('')
   const [unitError, setUnitError] = useState('')
@@ -305,6 +310,12 @@ export default function ProfilePage() {
             ))}
           </div>
           {iconError && <p className="error-message" role="alert">{iconError}</p>}
+        </section>
+
+        <section className="card profile-section" aria-labelledby="appearance-h">
+          <h2 id="appearance-h">Appearance</h2>
+          <ThemeChoice labelledBy="appearance-h" value={theme} onChange={chooseTheme} />
+          {themeFailed && <p className="error-message" role="alert">Couldn&apos;t save your appearance setting. Try again.</p>}
         </section>
 
         <section className="card profile-section" aria-labelledby="temp-h">
