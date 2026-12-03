@@ -515,7 +515,7 @@ function EntryDetailPageInner() {
             </h1>
 
             {entry.can_edit && entry.rule_matches && entry.rule_matches.length > 0 && (
-              <div style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              <div style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
                 Captured by rule{entry.rule_matches.length !== 1 ? 's' : ''}:{' '}
                 {entry.rule_matches.map((m, i) => (
                   <span key={m.rule_id}>

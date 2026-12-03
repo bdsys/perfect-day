@@ -70,7 +70,25 @@ describe('AlwaysAddCard', () => {
     expect(yes()).toBeDisabled()
     expect(no()).toBeDisabled()
     await act(async () => finish({ id: 'r1' }))
-    expect(screen.getByRole('status')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Added\./)
+  })
+
+  it('is one group named by the question, and moves the keyboard to the answer', async () => {
+    await show()
+    expect(screen.getByRole('group', { name: 'Always add "Soccer practice"?' })).toContainElement(yes())
+    const status = screen.getByRole('status') // there before its text, so it is read out
+    expect(status).toBeEmptyDOMElement()
+    yes().focus()
+    await tap(yes())
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveFocus()
+  })
+
+  it.each([403, 404])('hides on a %i, which trying again cannot fix', async (code) => {
+    makeAlways.mockRejectedValueOnce(new ApiError(code, 'no'))
+    const { container } = await show()
+    await tap(yes())
+    expect(container).toBeEmptyDOMElement()
   })
 
   it('a failed Yes can be tried again', async () => {
@@ -79,7 +97,7 @@ describe('AlwaysAddCard', () => {
     await tap(yes())
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't add it. Try again.")
     await tap(yes())
-    expect(screen.getByRole('status')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Added\./)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 

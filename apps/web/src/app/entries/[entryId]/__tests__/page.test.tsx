@@ -626,6 +626,15 @@ describe('entry page: Source events', () => {
   })
 })
 
+it('entry page: a long rule name wraps', async () => {
+  ;(api.integrations.list as jest.Mock).mockResolvedValue([])
+  listForEntry.mockResolvedValue([])
+  const name = `Events called ${'x'.repeat(300)}`
+  get.mockResolvedValue({ ...entry([]), rule_matches: [{ rule_id: 'r1', rule_name: name, matched_at: '' }] })
+  render(<EntryDetailPage />)
+  expect((await screen.findByText(/^Captured by rule/)).closest('div')).toHaveStyle({ overflowWrap: 'anywhere' })
+})
+
 describe('entry page: "Always add ...?" after a pick', () => {
   const getAlways = api.rules.getAlways as jest.Mock
   const search = useSearchParams() as unknown as URLSearchParams

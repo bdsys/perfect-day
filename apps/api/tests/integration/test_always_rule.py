@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from structlog.testing import capture_logs
 
 from app.models import AutoCreationRule, Diary, Entry, Event
-from app.services.always_rule import make_always_rule
+from app.services.always_rule import always_condition, make_always_rule
 from app.workers import tasks
 from tests.fixtures.factories import make_event
 from tests.integration.sharing_helpers import (
@@ -246,6 +246,20 @@ class TestYes:
         again = await say_yes(client, mine[0], entry_id)
         assert again.status_code == 201
         assert again.json() == first.json()
+
+    async def test_the_same_title_in_two_diaries_makes_two_rules(self, client, db_session, mine):
+        first = await say_yes(client, mine[0], await pick(client, db_session, *mine))
+        other, other_diary = await make_shared_diary(client, "always-two@example.com")
+        entry_id = await pick(client, db_session, other, uuid.UUID(other_diary))
+        second = await say_yes(client, other, entry_id)
+        assert second.status_code == 201
+        assert second.json()["diary_id"] == other_diary
+        assert second.json()["id"] != first.json()["id"]
+
+    async def test_a_rule_the_owner_wrote_is_not_returned(self, client, db_session, mine):
+        entry_id = await pick(client, db_session, *mine)
+        await add_rule(db_session, mine[1], always_condition("Soccer practice"))
+        assert (await say_yes(client, mine[0], entry_id)).status_code == 409
 
     async def test_a_repeat_after_it_was_turned_off_is_not_offered(
         self, client, db_session, mine

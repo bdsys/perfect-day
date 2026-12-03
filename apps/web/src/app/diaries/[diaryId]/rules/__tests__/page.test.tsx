@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import RulesListPage from '../page'
 import { api, ApiError, type Rule } from '@/lib/api'
 import { BACKFILL_LIMIT_NOTE, readOnlyBanner } from '@/lib/plan'
@@ -26,9 +26,9 @@ beforeEach(() => {
   ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'd1', subject_name: 'Emma' })
 })
 
-describe('where a rule came from', () => {
-  const withSource = (source: string) => ({ ...rule, name: `R-${source}`, source })
+const withSource = (source: string) => ({ ...rule, name: `R-${source}`, source })
 
+describe('where a rule came from', () => {
   it('labels auto and AI rules, and nothing for the owner\'s own', async () => {
     ;(api.rules.list as jest.Mock).mockResolvedValue(
       ['user', 'auto_name', 'auto_learned', 'ai'].map(withSource).map((r, i) => ({ ...r, id: `r${i}` })),
@@ -51,6 +51,26 @@ describe('the link to settings', () => {
     expect(await screen.findByText(SENTENCE)).toBeInTheDocument()
     expect(screen.getByText(/Add a name in/)).toBeInTheDocument()
     expect(link()).toHaveAttribute('href', '/diaries/d1/settings')
+  })
+
+  it('shows above rules made by "Always add ...?", which don\'t stop the name rule', async () => {
+    ;(api.rules.list as jest.Mock).mockResolvedValue([withSource('auto_learned')])
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'd1', subject_name: null })
+    render(<RulesListPage />)
+    expect(await screen.findByText(SENTENCE)).toBeInTheDocument()
+    expect(link()).toHaveAttribute('href', '/diaries/d1/settings')
+    expect(screen.getByText('Auto-created')).toBeInTheDocument()
+  })
+
+  it.each(['user', 'ai', 'auto_name'] as const)('does not show next to a rule that is %s', async (source) => {
+    ;(api.rules.list as jest.Mock).mockResolvedValue(
+      ['auto_learned' as const, source].map(withSource).map((r, i) => ({ ...r, id: `r${i}` })),
+    )
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'd1', subject_name: null })
+    render(<RulesListPage />)
+    await screen.findByText('Auto-Creation Rules')
+    await act(async () => {})
+    expect(screen.queryByText(SENTENCE)).not.toBeInTheDocument()
   })
 
   it('shows for a null name too', async () => {

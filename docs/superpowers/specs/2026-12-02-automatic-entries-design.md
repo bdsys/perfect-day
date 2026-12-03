@@ -65,9 +65,9 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - A name that is also a common word ("Will", "May") will match ordinary events. The app can't tell the difference. The new-diary form and the diary settings form therefore show what will be looked for, under the name field: *New calendar events with "Emma" in the title or description become drafts.* In settings the sentence shows only while the name rule exists, is on and hasn't been edited.
 - Changing the rule's title or turning it off isn't "editing its conditions". The rule still follows a name change and keeps its on/off state.
 - Clearing the name leaves the rule as it is.
-- Adding a name later makes the rule only if the diary never had one and has no rules.
+- Adding a name later makes the rule only if the diary never had one and has no rules (since piece 2, rules made by "Always add ...?" don't count).
 - If a name change leaves nothing usable (under 2 letters), the rule stays as it is.
-- The rules page shows a link to the diary settings when the diary has no name and no rules: *Add a name in settings, and events that mention it become drafts by themselves.*
+- The rules page shows a link to the diary settings when the diary has no name and no rules (or only "Always add ...?" rules): *Add a name in settings, and events that mention it become drafts by themselves.*
 - Hand-over: the rule goes with the diary, as rules do today.
 
 ### The 30-day limit
