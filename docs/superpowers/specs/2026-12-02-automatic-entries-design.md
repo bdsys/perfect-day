@@ -1,7 +1,7 @@
 # Automatic entries with no rule-writing (row 26) — design
 
 **Date:** 2026-12-02
-**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC; phone-checked 2026-12-03). Piece 2 is built on `feat/always-add`, not deployed. Piece 3 is not started.
+**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC; phone-checked 2026-12-03). Piece 2 is live (PR #112, 2026-12-03); Andrew's phone check is open. Piece 3 is not started.
 
 "Decided" means Andrew said it. "My call" means Claude chose it and Andrew can change it.
 
