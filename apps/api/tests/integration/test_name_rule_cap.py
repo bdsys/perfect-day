@@ -765,3 +765,27 @@ class TestNewName:
         assert not await self._rename(db_session, diary, name)
         stored = await _rule(db_session, emma)
         assert (stored.past_until, stored.past_picks) == tuple(SCANNED.values())
+
+
+async def test_the_picker_can_list_a_busy_month(client, db_session):
+    auth = await register(client, f"cap-{uuid.uuid4().hex[:8]}@example.com")
+    r = await client.post("/v1/diaries", json={"name": "D", "timezone": "UTC"}, headers=auth)
+    diary_id = uuid.UUID(r.json()["id"])
+    db_session.add_all(
+        Event(
+            diary_id=diary_id,
+            source="google_calendar",
+            external_id=str(n),
+            occurred_at=_ago(1 + n / 10),
+            ends_at=_ago(1 + n / 10),
+            payload={"summary": "Standup"},
+        )
+        for n in range(250)
+    )
+    await db_session.commit()
+    url = f"/v1/diaries/{diary_id}/calendar-events"
+    r = await client.get(url, params={"limit": 1000}, headers=auth)
+    assert r.status_code == 200, r.text
+    assert len(r.json()) == 250
+    r = await client.get(url, params={"limit": 1001}, headers=auth)
+    assert r.status_code == 422

@@ -50,6 +50,23 @@ describe('calendar pick page', () => {
     expect(screen.queryByText(/Google Calendar isn.t connected/)).not.toBeInTheDocument()
   })
 
+  it('asks for the whole month, also when the list is refreshed', async () => {
+    const now = new Date()
+    const noon = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-15T12:00:00`
+    ;(api.diaries.getScanConfig as jest.Mock).mockResolvedValue(scanConfig('connected'))
+    ;(api.calendarEvents.list as jest.Mock).mockResolvedValue([
+      { id: 'ev-1', summary: 'Swim', occurred_at: noon, start: { dateTime: noon }, end: {}, attendees: [] },
+    ])
+    ;(api.calendarEvents.createFromEvent as jest.Mock).mockRejectedValue(new Error('event_already_attached'))
+    const { container } = render(<CalendarPickPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Swim' }))
+    fireEvent.click(container.querySelector('.entry-card')!)
+    await waitFor(() => expect(api.calendarEvents.list).toHaveBeenCalledTimes(2))
+    for (const call of (api.calendarEvents.list as jest.Mock).mock.calls) {
+      expect(call[1]).toEqual(expect.objectContaining({ attached: false, limit: 1000 }))
+    }
+  })
+
   it('row 61: moving to the next month shows Loading, then that month', async () => {
     ;(api.diaries.getScanConfig as jest.Mock).mockResolvedValue(scanConfig('connected'))
     render(<CalendarPickPage />)
