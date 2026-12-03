@@ -1,7 +1,7 @@
 # The name rule makes at most 5 drafts the first time (row 79) — design
 
 **Date:** 2026-12-03 UTC
-**Status:** approved by Andrew, 2026-12-02 evening Pacific ("yes the 5-draft design is right"). Not planned, not built. Deploying needs its own OK.
+**Status:** approved by Andrew, 2026-12-02 evening Pacific ("yes the 5-draft design is right"). Plan approved 2026-12-03 (`docs/superpowers/plans/2026-12-03-name-rule-cap.md`); being built. Deploying needs its own OK.
 
 "Decided" means Andrew said it or approved it in the design he was shown. "Builder" means left to the plan.
 
