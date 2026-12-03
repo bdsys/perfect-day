@@ -6,14 +6,23 @@ import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app.workers.tasks as tasks
-from app.models import AutoCreationRule, Diary, Entry, Event
+from app.models import (
+    AutoCreationRule,
+    Diary,
+    DiaryCalendarFilter,
+    Entry,
+    Event,
+    OAuthToken,
+    ScanJob,
+    ScanRun,
+)
 from app.workers.name_picks import pick_past_matches, run_past_picks
 from tests.fixtures.factories import make_diary, make_entry, make_user
 from tests.integration.sharing_helpers import register
@@ -406,3 +415,256 @@ async def test_skipped_matches_are_in_the_event_picker(client, db_session):
     )
     assert r.status_code == 201, r.text
     assert await _drafted_days(db_session, events) == [1, 2, 3, 4, 5, 6]
+
+
+def _google(day: float, *, title="Emma swims", id_=None, **extra) -> dict:
+    """An hour-long event as Google sends it, that ended this many days ago."""
+    return {
+        "id": id_ or f"day-{day}",
+        "summary": title,
+        "start": {"dateTime": (_ago(day) - timedelta(hours=1)).isoformat()},
+        "end": {"dateTime": _ago(day).isoformat()},
+        **extra,
+    }
+
+
+class _Queue:
+    """Jobs the scan queued, run by hand, as a worker would later."""
+
+    def __init__(self, ingest, evaluate):
+        self.ingest, self.evaluate = ingest, evaluate
+
+    async def run(self):
+        for call in self.ingest.call_args_list:
+            event, diary_id, timezone = call.args
+            with patch("app.workers.tasks.evaluate_rules_for_event.delay", self.evaluate):
+                await tasks._ingest_calendar_event(dict(event), uuid.UUID(diary_id), timezone)
+        for call in self.evaluate.call_args_list:
+            await tasks._evaluate_rules_for_event(*call.args)
+
+    @property
+    def event_ids(self) -> list[str]:
+        return [call.args[0]["id"] for call in self.ingest.call_args_list]
+
+
+class TestScan:
+    @pytest.fixture
+    async def scanning(self, db_session, diary) -> Diary:
+        db_session.add(
+            OAuthToken(
+                user_id=diary.owner_user_id,
+                provider="google",
+                access_token_ciphertext=b"not-a-real-ciphertext",
+                scopes_granted=["calendar.readonly"],
+            )
+        )
+        await db_session.commit()
+        return diary
+
+    async def _scan(self, db, diary, answer, **window) -> tuple[ScanRun, _Queue]:
+        """One scan, whose calendars answer with these events, or raise."""
+        await db.execute(
+            update(ScanJob).where(ScanJob.diary_id == diary.id).values(next_scan_after=None)
+        )
+        await db.commit()
+
+        async def fetch(calendar_id, *args, **kwargs):
+            result = answer[calendar_id] if isinstance(answer, dict) else answer
+            if isinstance(result, Exception):
+                raise result
+            return [dict(event) for event in result], "token"
+
+        with (
+            patch(
+                "app.workers.token_refresh.ensure_fresh_access_token", AsyncMock(return_value="t")
+            ),
+            patch("app.workers.calendar_sync._fetch_events", fetch),
+            patch("app.workers.tasks.ingest_calendar_event.delay") as ingest,
+            patch("app.workers.tasks.evaluate_rules_for_event.delay") as evaluate,
+        ):
+            await tasks._scan_diary(str(diary.id), **window)
+        run = (
+            await db.execute(
+                select(ScanRun)
+                .where(ScanRun.diary_id == diary.id)
+                .order_by(ScanRun.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one()
+        return run, _Queue(ingest, evaluate)
+
+    async def _drafted(self, db, diary) -> set[str]:
+        rows = await db.execute(
+            select(Event.external_id).where(
+                Event.diary_id == diary.id, Event.entry_id.is_not(None)
+            )
+        )
+        return set(rows.scalars())
+
+    NEWEST = {f"day-{day}" for day in range(1, 6)}
+
+    async def test_a_first_scan_of_thirty_matches_drafts_the_newest_five(
+        self, db_session, scanning, drafts
+    ):
+        await _name_rule(db_session, scanning)
+        # As Google sends them: oldest first, with the future too.
+        run, queue = await self._scan(
+            db_session, scanning, [_google(day) for day in (*range(30, 0, -1), *range(-1, -6, -1))]
+        )
+        assert await self._drafted(db_session, scanning) == self.NEWEST
+        assert run.entries_created == 5
+        assert run.status == "success"
+        assert drafts.delay.call_count == 5
+        assert set(queue.event_ids) == {f"day-{day}" for day in range(-5, 0)}
+
+    async def test_a_second_scan_adds_none(self, db_session, scanning):
+        await _name_rule(db_session, scanning)
+        events = [_google(day) for day in range(1, 30)]
+        await self._scan(db_session, scanning, events)
+        run, queue = await self._scan(db_session, scanning, events)
+        await queue.run()
+        await self._scan(db_session, scanning, [])
+        assert run.entries_created == 0
+        assert await self._drafted(db_session, scanning) == self.NEWEST
+
+    async def test_a_match_after_the_first_scan_is_drafted(self, db_session, scanning):
+        await _name_rule(db_session, scanning)
+        await self._scan(db_session, scanning, [_google(day) for day in range(1, 9)])
+        await db_session.execute(
+            update(AutoCreationRule)
+            .where(AutoCreationRule.diary_id == scanning.id)
+            .values(past_until=_ago(0.5))
+        )
+        await db_session.commit()
+        _, queue = await self._scan(db_session, scanning, [_google(0.1, id_="soon")])
+        assert queue.event_ids == ["soon"]
+        await queue.run()
+        assert await self._drafted(db_session, scanning) == self.NEWEST | {"soon"}
+
+    async def test_the_newest_five_across_two_calendars(self, db_session, scanning):
+        await _name_rule(db_session, scanning)
+        for calendar_id in ("one", "two"):
+            db_session.add(
+                DiaryCalendarFilter(
+                    diary_id=scanning.id, google_calendar_id=calendar_id, enabled=True
+                )
+            )
+        await db_session.commit()
+        await self._scan(
+            db_session,
+            scanning,
+            {
+                "one": [_google(day) for day in range(4, 20)],
+                "two": [_google(day) for day in range(1, 4)],
+            },
+        )
+        assert await self._drafted(db_session, scanning) == self.NEWEST
+
+    async def test_a_calendar_that_fails_first_then_works(self, db_session, scanning):
+        rule = await _name_rule(db_session, scanning)
+        run, _ = await self._scan(db_session, scanning, ConnectionError("down"))
+        assert run.status == "partial"
+        assert (await _rule(db_session, rule)).past_until is None
+        await self._scan(db_session, scanning, [_google(day) for day in range(1, 30)])
+        assert await self._drafted(db_session, scanning) == self.NEWEST
+
+    async def test_past_days_3_then_a_normal_scan(self, db_session, scanning):
+        await _name_rule(db_session, scanning)
+        await self._scan(
+            db_session, scanning, [_google(day) for day in (1, 2, 2.5)], past_days=3
+        )
+        _, queue = await self._scan(
+            db_session, scanning, [_google(day) for day in (1, 2, 2.5, *range(4, 30))]
+        )
+        await queue.run()
+        await self._scan(db_session, scanning, [])  # the jobs may finish after their scan
+        assert await self._drafted(db_session, scanning) == {
+            "day-1", "day-2", "day-2.5", "day-4", "day-5",
+        }  # fmt: skip
+
+    async def test_one_event_that_cant_be_stored_is_queued(self, db_session, scanning):
+        await _name_rule(db_session, scanning)
+        real = tasks._ingest_calendar_event
+
+        async def ingest(event, *args, **kwargs):
+            if event["id"] == "day-2":
+                raise RuntimeError("Emma swims")
+            return await real(event, *args, **kwargs)
+
+        with (
+            patch("app.workers.tasks._ingest_calendar_event", ingest),
+            patch("app.workers.calendar_sync.log") as log,
+        ):
+            run, queue = await self._scan(
+                db_session, scanning, [_google(day) for day in range(1, 4)]
+            )
+        assert queue.event_ids == ["day-2"]
+        assert run.status == "success"
+        log.warning.assert_called_once_with(
+            "calendar_event_store_failed", event_id="day-2", error_class="RuntimeError"
+        )
+        await queue.run()
+        await self._scan(db_session, scanning, [])
+        assert await self._drafted(db_session, scanning) == {"day-1", "day-2", "day-3"}
+
+    async def test_an_owners_rule_is_not_limited(self, db_session, scanning):
+        await _name_rule(db_session, scanning)
+        await _add_rule(db_session, scanning, name_condition("soccer"))
+        run, _ = await self._scan(
+            db_session,
+            scanning,
+            [_google(day, title="soccer", id_=f"soccer-{day}") for day in range(1, 30)]
+            + [_google(day) for day in range(1, 30)],
+        )
+        drafted = await self._drafted(db_session, scanning)
+        assert drafted == self.NEWEST | {f"soccer-{day}" for day in range(1, 30)}
+        assert run.entries_created == 34
+
+    async def test_an_event_an_owners_rule_also_matches_uses_no_spot(self, db_session, scanning):
+        await _name_rule(db_session, scanning)
+        await _add_rule(db_session, scanning, name_condition("soccer"))
+        await self._scan(
+            db_session,
+            scanning,
+            [_google(1, title="Emma soccer"), *(_google(day) for day in range(2, 20))],
+        )
+        assert await self._drafted(db_session, scanning) == {f"day-{day}" for day in range(1, 7)}
+
+    async def test_a_scanned_diary_still_queues_its_events(self, db_session, scanning):
+        await _name_rule(db_session, scanning, **SCANNED)
+        _, queue = await self._scan(db_session, scanning, [_google(2), _google(1)])
+        assert queue.event_ids == ["day-1", "day-2"]
+        await queue.run()
+        assert await self._drafted(db_session, scanning) == {"day-1", "day-2"}
+
+    async def test_a_diary_without_a_name_rule_still_queues_its_events(self, db_session, scanning):
+        _, queue = await self._scan(db_session, scanning, [_google(2), _google(1)])
+        assert queue.event_ids == ["day-1", "day-2"]
+
+    async def test_a_per_series_rule_still_dates_its_entry_from_the_oldest_event(
+        self, db_session, scanning
+    ):
+        await _name_rule(db_session, scanning)
+        rule = await _add_rule(db_session, scanning, name_condition("soccer"))
+        rule.options = {**OPTIONS, "recurring": "per_series"}
+        await db_session.commit()
+        await self._scan(
+            db_session,
+            scanning,
+            [_google(day, title="soccer", recurringEventId="weekly") for day in (10, 60, 20)],
+        )
+        dates = await db_session.execute(
+            select(Entry.entry_date).where(Entry.diary_id == scanning.id)
+        )
+        assert list(dates.scalars()) == [(_ago(60) - timedelta(hours=1)).date()]
+
+    async def test_a_rules_error_is_recorded_and_the_next_scan_chooses(self, db_session, scanning):
+        rule = await _name_rule(db_session, scanning)
+        with patch("app.workers.name_picks.pick_past_matches", side_effect=RuntimeError("x")):
+            run, _ = await self._scan(
+                db_session, scanning, [_google(day) for day in range(1, 9)]
+            )
+        assert [e["source"] for e in run.errors] == ["rules"]
+        assert (await _rule(db_session, rule)).past_until is None
+        await self._scan(db_session, scanning, [])
+        assert await self._drafted(db_session, scanning) == self.NEWEST
