@@ -47,12 +47,13 @@ RECENT = [
 ]
 
 
-def data(sent=None, recent=None, conditions=()) -> SuggestionInput:
+def data(sent=None, recent=None, conditions=(), off=()) -> SuggestionInput:
     return SuggestionInput(
         published=3,
         sent=SENT if sent is None else sent,
         recent=RECENT if recent is None else recent,
         conditions=list(conditions),
+        off_conditions=list(off),
     )
 
 
@@ -193,6 +194,47 @@ def test_existing_rule_may_match_by_description():
     recent = [event(1, "Swim", description="with Emma")]
     d = data(recent=recent, conditions=[leaf("description", "contains_word", "emma")])
     assert check_reply(reply(leaf("title", "equals", "Swim")), d) == []
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        leaf("title", "contains_word", "soccer"),
+        {"op": "AND", "children": [leaf("title", "contains_word", "soccer")]},
+        {"op": "OR", "children": [leaf("title", "contains_word", "soccer")]},
+        {
+            "op": "AND",
+            "children": [{"op": "OR", "children": [leaf("title", "contains_word", " SOCCER ")]}],
+        },
+    ],
+)
+def test_a_rule_that_is_off_drops_only_the_same_one(condition):
+    raw = reply(
+        leaf("title", "contains_word", "soccer"), leaf("title", "equals", "Soccer practice")
+    )
+    got = check_reply(raw, data(off=[condition]))
+    assert [s.name for s in got] == ["Events called Soccer practice"]
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        leaf("title", "contains", "soccer"),
+        leaf("title", "contains_word", "soccer practice"),
+        leaf("description", "contains_word", "soccer"),
+        {"op": "AND", "children": []},
+        {
+            "op": "AND",
+            "children": [
+                leaf("title", "contains_word", "soccer"),
+                leaf("location", "contains_word", "park"),
+            ],
+        },
+    ],
+)
+def test_a_different_rule_that_is_off_drops_nothing(condition):
+    raw = reply(leaf("title", "contains_word", "soccer"))
+    assert len(check_reply(raw, data(off=[condition]))) == 1
 
 
 def test_rules_that_match_only_some_keep_it():
