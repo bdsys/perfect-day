@@ -1,0 +1,123 @@
+"""Send photos to another parent (tracker row 72): the sender's endpoints."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth import get_current_user
+from app.core.database import get_db
+from app.models import Entry, PhotoShare, PhotoShareItem, User
+from app.routers.v1.diaries import _get_diary_or_404
+from app.services.photo_shares import (
+    SHARE_DAYS,
+    PhotoShareCreate,
+    PhotoShareOut,
+    check_photos_on_entry,
+    ensure_photo_share_allowed,
+    new_share,
+    photo_share_out,
+)
+from app.services.public_links import create_link, ensure_owner_display_name, revoke_links
+from app.services.read_only import ensure_diary_writable
+
+router = APIRouter(tags=["photo-shares"])
+
+
+def _now() -> datetime:
+    """The clock for this router; tests replace it."""
+    return datetime.now(tz=UTC)
+
+
+async def _entry_for_manager(db: AsyncSession, entry_id: uuid.UUID, user: User):
+    """The live entry and its diary, if *user* is its owner or an acting editor; else 404/403."""
+    entry = (
+        await db.execute(select(Entry).where(Entry.id == entry_id, Entry.deleted_at.is_(None)))
+    ).scalar_one_or_none()
+    if entry is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    diary, role = await _get_diary_or_404(entry.diary_id, user, db)
+    if role == "viewer":
+        raise HTTPException(status_code=403, detail="forbidden")
+    return entry, diary, role
+
+
+@router.post(
+    "/entries/{entry_id}/photo-shares",
+    response_model=PhotoShareOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def send_photos(
+    entry_id: uuid.UUID,
+    body: PhotoShareCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PhotoShareOut:
+    entry, diary, role = await _entry_for_manager(db, entry_id, user)
+    now = _now()
+    await ensure_diary_writable(db, diary)
+    await ensure_owner_display_name(db, diary, caller_is_owner=role is None)
+    await check_photos_on_entry(db, entry, body.photo_ids)
+    await ensure_photo_share_allowed(db, diary, now)
+    share = new_share(entry, user, now)
+    db.add(share)
+    await db.flush()
+    db.add_all(
+        PhotoShareItem(share_id=share.id, position=i, photo_id=photo_id)
+        for i, photo_id in enumerate(body.photo_ids)
+    )
+    await create_link(db, diary_id=diary.id, kind="photo_share", target_id=share.id)
+    await db.flush()
+    out = await photo_share_out(db, share, now)
+    await db.commit()
+    return out
+
+
+@router.get("/entries/{entry_id}/photo-shares", response_model=list[PhotoShareOut])
+async def list_photo_shares(
+    entry_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[PhotoShareOut]:
+    """Links made from this entry in the last week, newest first, opened ones included."""
+    entry, _, _ = await _entry_for_manager(db, entry_id, user)
+    now = _now()
+    shares = (
+        (
+            await db.execute(
+                select(PhotoShare)
+                .where(
+                    PhotoShare.entry_id == entry.id,
+                    PhotoShare.created_at > now - timedelta(days=SHARE_DAYS),
+                )
+                .order_by(PhotoShare.created_at.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [await photo_share_out(db, s, now) for s in shares]
+
+
+@router.delete("/photo-shares/{share_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def turn_off_photo_share(
+    share_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """Turn the link off. Photos already handed over stay with the person who has them."""
+    share = (
+        await db.execute(select(PhotoShare).where(PhotoShare.id == share_id))
+    ).scalar_one_or_none()
+    if share is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    _, role = await _get_diary_or_404(share.diary_id, user, db)
+    if role == "viewer":
+        raise HTTPException(status_code=403, detail="forbidden")
+    await revoke_links(db, kind="photo_share", target_id=share.id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
