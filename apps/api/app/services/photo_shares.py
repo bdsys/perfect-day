@@ -264,8 +264,8 @@ async def available_photo_ids(db: AsyncSession, share: PhotoShare) -> list[uuid.
     return list(
         (
             await db.execute(
-                select(PhotoShareItem.photo_id)
-                .join(Photo, Photo.id == PhotoShareItem.photo_id)
+                select(Photo.id)
+                .join(PhotoShareItem, PhotoShareItem.photo_id == Photo.id)
                 .join(
                     EntryPhoto,
                     (EntryPhoto.photo_id == PhotoShareItem.photo_id)
@@ -486,7 +486,12 @@ async def add_received(
         raise ValueError("add_received needs exactly one of entry_id or entry_date")
     row = await _own_received(db, received_id, user)
     mine = await db.get(Photo, row.photo_id) if row.photo_id else None
-    if row.status != "ready" or mine is None or mine.deleted_at is not None:
+    if (
+        row.status != "ready"
+        or mine is None
+        or mine.deleted_at is not None
+        or mine.dek_ciphertext is None
+    ):
         raise HTTPException(status_code=409, detail="not_ready")
     owner = await db.get(User, diary.owner_user_id)
     assert owner is not None
