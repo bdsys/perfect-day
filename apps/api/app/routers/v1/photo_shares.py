@@ -13,8 +13,11 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import Entry, PhotoShare, PhotoShareItem, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services import photo_shares as shares
 from app.services.photo_shares import (
     SHARE_DAYS,
+    ClaimIn,
+    ClaimOut,
     PhotoShareCreate,
     PhotoShareOut,
     check_photos_on_entry,
@@ -121,3 +124,20 @@ async def turn_off_photo_share(
     await revoke_links(db, kind="photo_share", target_id=share.id)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/photo-shares/claim", response_model=ClaimOut)
+async def claim_photo_share(
+    body: ClaimIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> ClaimOut:
+    """Open a share link while signed in: its photos become this account's own copies.
+
+    The token comes in the body, so it never appears in an access-log path.
+    """
+    received, of, ids = await shares.claim_share(db, body.token, user, _now())
+    await db.commit()
+    for rid in ids:
+        shares.queue_shared_photo(rid)
+    return ClaimOut(received=received, of=of)

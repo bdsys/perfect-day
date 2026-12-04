@@ -7,34 +7,10 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select, update
 
-from app.models import Diary, Entry, Photo, PhotoShare, PublicLink, User
-from tests.fixtures.factories import make_entry, make_entry_photo, make_photo
+from app.models import PhotoShare, PublicLink, User
 from tests.integration.party_helpers import _member, _owner, _set_display_name
+from tests.integration.photo_share_helpers import entry_with_photos, send
 from tests.integration.sharing_helpers import register
-
-
-async def entry_with_photos(db, did: str, n: int = 2) -> tuple[Entry, list[Photo]]:
-    """An entry in the diary with *n* of the owner's photos on it."""
-    diary = (await db.execute(select(Diary).where(Diary.id == uuid.UUID(did)))).scalar_one()
-    owner = await db.get(User, diary.owner_user_id)
-    entry = await make_entry(db, diary)
-    photos = []
-    for i in range(n):
-        photo = await make_photo(db, user=owner)
-        await make_entry_photo(db, entry=entry, photo=photo, position=i)
-        photos.append(photo)
-    await db.commit()
-    return entry, photos
-
-
-async def send(client, headers, entry, photos, expect=201) -> dict:
-    r = await client.post(
-        f"/v1/entries/{entry.id}/photo-shares",
-        json={"photo_ids": [str(p.id) for p in photos]},
-        headers=headers,
-    )
-    assert r.status_code == expect, r.text
-    return r.json()
 
 
 async def test_owner_sends_two_photos_and_gets_a_link(client, db_session):

@@ -17,18 +17,38 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
-from app.models import Diary, Entry, EntryPhoto, Photo, PhotoShare, PublicLink, User
-from app.services.public_links import active_link, link_token
+from app.models import (
+    Diary,
+    Entry,
+    EntryPhoto,
+    Photo,
+    PhotoShare,
+    PhotoShareItem,
+    PublicLink,
+    ReceivedPhoto,
+    User,
+)
+from app.services.public_links import active_link, link_token, resolve_link
 from app.services.tier import limits_for, tier_limit_error
 
 SHARE_DAYS = 7
 MAX_PHOTOS = 20
+BOX_MAX = 500  # photos in one account's Shared-with-you box (processing or ready)
 
 ShareState = Literal["open", "opened", "off", "expired"]
 
 
 class PhotoShareCreate(BaseModel):
     photo_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_PHOTOS)
+
+
+class ClaimIn(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+
+
+class ClaimOut(BaseModel):
+    received: int
+    of: int
 
 
 class PhotoShareOut(BaseModel):
@@ -139,8 +159,6 @@ async def share_state(db: AsyncSession, share: PhotoShare, now: datetime) -> Sha
 
 
 async def photo_share_out(db: AsyncSession, share: PhotoShare, now: datetime) -> PhotoShareOut:
-    from app.models import PhotoShareItem
-
     state = await share_state(db, share, now)
     token = None
     if state == "open":
@@ -167,3 +185,162 @@ async def photo_share_out(db: AsyncSession, share: PhotoShare, now: datetime) ->
         opened_by_name=opened_by,
         opened_at=share.claimed_at,
     )
+
+
+def queue_shared_photo(received_photo_id: uuid.UUID | str) -> None:
+    """Queue the copy job for one received photo; the stuck-row sweep catches any lost."""
+    from app.workers.shared_photos import queue_copy
+
+    queue_copy(received_photo_id)
+
+
+def _inactive() -> HTTPException:
+    from app.services.public_links import LINK_INACTIVE
+
+    return HTTPException(status_code=404, detail=LINK_INACTIVE)
+
+
+def _conflict(code: str) -> HTTPException:
+    return HTTPException(status_code=409, detail=code)
+
+
+async def share_for_link(db: AsyncSession, link: PublicLink, *, lock: bool = False) -> PhotoShare:
+    """The share behind a live link (404 `link_inactive` for any other kind)."""
+    if link.kind != "photo_share":
+        raise _inactive()
+    query = select(PhotoShare).where(PhotoShare.id == link.target_id)
+    if lock:
+        query = query.with_for_update()
+    share = (await db.execute(query)).scalar_one_or_none()
+    if share is None:
+        raise _inactive()
+    return share
+
+
+async def share_live(db: AsyncSession, share: PhotoShare, now: datetime) -> bool:
+    """An unclaimed share may still be opened: in its week, entry there, sender still may send."""
+    if share.expires_at <= now or share.entry_id is None:
+        return False
+    entry = (
+        await db.execute(
+            select(Entry).where(Entry.id == share.entry_id, Entry.deleted_at.is_(None))
+        )
+    ).scalar_one_or_none()
+    if entry is None:
+        return False
+    return await sender_can_send(db, share)
+
+
+async def sender_name(db: AsyncSession, share: PhotoShare) -> str | None:
+    """Who the link says sent the photos: the sender's display name, else the owner's.
+
+    Never an email address.
+    """
+    from app.services.wish_lists import shared_by_name
+
+    if share.created_by_user_id is not None:
+        sender = await db.get(User, share.created_by_user_id)
+        name = ((sender.display_name if sender else None) or "").strip()
+        if name:
+            return name
+    return await shared_by_name(db, share.diary_id)
+
+
+async def item_count(db: AsyncSession, share: PhotoShare) -> int:
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(PhotoShareItem)
+            .where(PhotoShareItem.share_id == share.id)
+        )
+    ).scalar_one()
+
+
+async def available_photo_ids(db: AsyncSession, share: PhotoShare) -> list[uuid.UUID]:
+    """The ticked photos still on the entry and not deleted, in the order they were ticked."""
+    return list(
+        (
+            await db.execute(
+                select(PhotoShareItem.photo_id)
+                .join(Photo, Photo.id == PhotoShareItem.photo_id)
+                .join(
+                    EntryPhoto,
+                    (EntryPhoto.photo_id == PhotoShareItem.photo_id)
+                    & (EntryPhoto.entry_id == share.entry_id),
+                )
+                .where(PhotoShareItem.share_id == share.id, Photo.deleted_at.is_(None))
+                .order_by(PhotoShareItem.position)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def box_count(db: AsyncSession, user_id: uuid.UUID) -> int:
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(ReceivedPhoto)
+            .where(
+                ReceivedPhoto.user_id == user_id,
+                ReceivedPhoto.status.in_(("processing", "ready")),
+            )
+        )
+    ).scalar_one()
+
+
+async def public_share_view(
+    db: AsyncSession, token: str, now: datetime
+) -> tuple[str | None, int, Literal["open", "opened"]]:
+    """What the signed-out page may show: who sent it, how many, and whether it was opened."""
+    link, _ = await resolve_link(db, token)
+    share = await share_for_link(db, link)
+    if share.claimed_at is None and not await share_live(db, share, now):
+        raise _inactive()
+    state: Literal["open", "opened"] = "opened" if share.claimed_at is not None else "open"
+    return await sender_name(db, share), await item_count(db, share), state
+
+
+async def claim_share(
+    db: AsyncSession, token: str, user: User, now: datetime
+) -> tuple[int, int, list[uuid.UUID]]:
+    """Give the share's photos to *user*: (received, of, received-photo ids).
+
+    The share row is locked, so of two people opening it at once only one gets the
+    photos. Refusals leave the link unclaimed, except `already_*`. Does not commit.
+    """
+    link, _ = await resolve_link(db, token)
+    share = await share_for_link(db, link, lock=True)
+    if share.claimed_at is not None:
+        raise _conflict(
+            "already_yours" if share.claimed_by_user_id == user.id else "already_opened"
+        )
+    if not await share_live(db, share, now):
+        raise _inactive()
+    if share.created_by_user_id == user.id:
+        raise _conflict("own_link")
+    photo_ids = await available_photo_ids(db, share)
+    of = await item_count(db, share)
+    if not photo_ids:
+        raise _conflict("nothing_left")
+    # Lock the recipient too, so two links opened at once cannot both overfill the box.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    if await box_count(db, user.id) + len(photo_ids) > BOX_MAX:
+        raise _conflict("box_full")
+    from_name = await sender_name(db, share) or "Someone"
+    rows = [
+        ReceivedPhoto(
+            user_id=user.id,
+            share_id=share.id,
+            source_photo_id=photo_id,
+            from_name=from_name,
+            status="processing",
+        )
+        for photo_id in photo_ids
+    ]
+    db.add_all(rows)
+    share.claimed_by_user_id = user.id
+    share.claimed_at = now
+    await db.flush()
+    return len(rows), of, [row.id for row in rows]
