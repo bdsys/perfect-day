@@ -96,7 +96,7 @@ test.describe('The name rule', () => {
     await page.getByRole('button', { name: 'My child' }).click()
     await page.getByLabel(/their name/i).fill('Emma Rose')
     await expect(
-      page.getByText('When a calendar event mentions "Emma", we\'ll start a draft for you. You can change this anytime.'),
+      page.getByText('When a calendar event mentions "Emma", we\'ll start a draft for you. You can change this on the rules page.'),
     ).toBeVisible()
     await expect(page.getByRole('switch', { name: 'Start drafts from my calendar' })).toBeChecked()
     await page.getByRole('button', { name: 'Create diary' }).click()

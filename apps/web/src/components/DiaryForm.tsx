@@ -167,8 +167,10 @@ export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }:
         )}
         {ruleWord && (
           <p id="diary-name-rule" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.3rem', overflowWrap: 'anywhere' }}>
-            {`When a calendar event mentions "${ruleWord}", we'll start a draft for you. ` +
-              (mode === 'create' ? 'You can change this anytime.' : 'You can change this on the rules page.')}
+            {(mode === 'create' && !nameRuleOn
+              ? `We won't start drafts when a calendar event mentions "${ruleWord}".`
+              : `When a calendar event mentions "${ruleWord}", we'll start a draft for you.`) +
+              ' You can change this on the rules page.'}
           </p>
         )}
       </div>

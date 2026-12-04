@@ -95,7 +95,10 @@ async def unaskable(client, db, auth, diary_id, case) -> str:
     if case == "rule_on":
         await add_rule(db, diary_id, leaf("SOCCER  practice"))
     elif case == "rule_off":
-        await add_rule(db, diary_id, leaf("soccer", op="contains"), enabled=False)
+        # Off, and the very rule a Yes would make (once made and turned off).
+        await add_rule(db, diary_id, always_condition("soccer  PRACTICE"), enabled=False)
+    elif case == "rule_off_bare":
+        await add_rule(db, diary_id, leaf("Soccer practice"), enabled=False)
     elif case == "description":
         entry_id = await pick(client, db, auth, diary_id, summary="Swim", description="Emma's")
         await add_rule(db, diary_id, leaf("Emma", "description", "contains_word"))
@@ -121,6 +124,7 @@ UNASKABLE = [
     "none",
     "rule_on",
     "rule_off",
+    "rule_off_bare",
     "description",
     "rule",
     "manual",
@@ -152,6 +156,27 @@ class TestAsk:
         await add_rule(db_session, mine[1], leaf("Dentist"))
         entry_id = await pick(client, db_session, *mine)
         assert await asked(client, mine[0], entry_id) == "Soccer practice"
+
+    @pytest.mark.parametrize(
+        ("condition", "source"),
+        [
+            (leaf("soccer", op="contains"), "user"),
+            # The name rule, switched off on the new diary page (row 80).
+            (leaf("Soccer", op="contains_word"), "auto_name"),
+            (
+                {"op": "OR", "children": [leaf("Soccer practice"), leaf("Dentist")]},
+                "user",
+            ),
+            ({"op": "AND", "children": [leaf("Soccer practice", op="contains")]}, "user"),
+        ],
+    )
+    async def test_an_off_rule_that_is_not_the_same_still_asks(
+        self, client, db_session, mine, condition, source
+    ):
+        await add_rule(db_session, mine[1], condition, enabled=False, source=source)
+        entry_id = await pick(client, db_session, *mine)
+        assert await asked(client, mine[0], entry_id) == "Soccer practice"
+        assert (await say_yes(client, mine[0], entry_id)).status_code == 201
 
     async def test_a_rule_in_another_diary_still_asks(self, client, db_session, mine):
         _, other = await make_shared_diary(client, "always-other@example.com")

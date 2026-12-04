@@ -119,7 +119,7 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - The rule is: title equals the event's title. Equal is safer than contains: picking "Dentist" shouldn't add everyone's "Dentist for …".
 - It works from now on, like a rule written by hand.
 - One entry per event and per day, the same defaults as the rule form.
-- Not asked when the title is empty, when any rule (on or off) already matches the event, or when the diary is read-only.
+- Not asked when the title is empty, when any rule (on or off) already matches the event, or when the diary is read-only. (Changed by row 80, 2026-12-03: a rule that is off stops the question only when it is the very rule a Yes would make.)
 - "No" and ignoring it do the same thing: nothing is saved. Picking the same title later asks again.
 - After Yes: *Added. You can change it on the rules page*, with a link.
 

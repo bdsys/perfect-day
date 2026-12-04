@@ -156,7 +156,9 @@ const typeName = (value: string) =>
 
 describe('DiaryForm — name rule switch (create)', () => {
   const text = (word: string) =>
-    `When a calendar event mentions "${word}", we'll start a draft for you. You can change this anytime.`
+    `When a calendar event mentions "${word}", we'll start a draft for you. You can change this on the rules page.`
+  const offText = (word: string) =>
+    `We won't start drafts when a calendar event mentions "${word}". You can change this on the rules page.`
   const LABEL = 'Start drafts from my calendar'
   const theSwitch = () => screen.getByRole('switch', { name: LABEL })
   const noSwitch = () => {
@@ -209,8 +211,12 @@ describe('DiaryForm — name rule switch (create)', () => {
     expect(save().name_rule_enabled).toBe(true)
     fireEvent.click(screen.getByText(LABEL))
     expect(theSwitch()).not.toBeChecked()
-    expect(screen.getByText(text('Emma'))).toBeInTheDocument()
+    expect(screen.getByText(offText('Emma'))).toBeInTheDocument()
+    expect(theSwitch()).toHaveAccessibleDescription(offText('Emma'))
+    expect(screen.getByLabelText(/their name/i)).toHaveAccessibleDescription(offText('Emma'))
     expect(save().name_rule_enabled).toBe(false)
+    fireEvent.click(theSwitch())
+    expect(screen.getByText(text('Emma'))).toBeInTheDocument()
   })
 
   it('stays off when the name is changed, or cleared and typed again', () => {
@@ -219,6 +225,7 @@ describe('DiaryForm — name rule switch (create)', () => {
     fireEvent.click(theSwitch())
     typeName('Zoe')
     expect(theSwitch()).not.toBeChecked()
+    expect(screen.getByText(offText('Zoe'))).toBeInTheDocument()
     typeName('')
     noSwitch()
     typeName('Emma')
