@@ -501,8 +501,8 @@ def _google(day: float, *, title="Emma swims", id_=None, **extra) -> dict:
 class _Queue:
     """Jobs the scan queued, run by hand, as a worker would later."""
 
-    def __init__(self, ingest, evaluate):
-        self.ingest, self.evaluate = ingest, evaluate
+    def __init__(self, ingest, evaluate, stored):
+        self.ingest, self.evaluate, self.stored_by_scan = ingest, evaluate, stored
 
     async def run(self):
         for call in self.ingest.call_args_list:
@@ -514,7 +514,13 @@ class _Queue:
 
     @property
     def event_ids(self) -> list[str]:
+        """Events queued: only ones the scan failed to store (row 31)."""
         return [call.args[0]["id"] for call in self.ingest.call_args_list]
+
+    @property
+    def stored_ids(self) -> list[str]:
+        """Events the scan stored itself, in order."""
+        return [call.args[0]["id"] for call in self.stored_by_scan.call_args_list]
 
 
 class TestScan:
@@ -551,6 +557,10 @@ class TestScan:
             patch("app.workers.calendar_sync._fetch_events", fetch),
             patch("app.workers.tasks.ingest_calendar_event.delay") as ingest,
             patch("app.workers.tasks.evaluate_rules_for_event.delay") as evaluate,
+            patch(
+                "app.workers.tasks._ingest_calendar_event",
+                AsyncMock(side_effect=tasks._ingest_calendar_event),
+            ) as stored,
         ):
             await tasks._scan_diary(str(diary.id), **window)
         run = (
@@ -561,7 +571,7 @@ class TestScan:
                 .limit(1)
             )
         ).scalar_one()
-        return run, _Queue(ingest, evaluate)
+        return run, _Queue(ingest, evaluate, stored)
 
     async def _drafted(self, db, diary) -> set[str]:
         rows = await db.execute(
@@ -585,7 +595,9 @@ class TestScan:
         assert run.entries_created == 5
         assert run.status == "success"
         assert drafts.delay.call_count == 5
-        assert set(queue.event_ids) == {f"day-{day}" for day in range(-5, 0)}
+        # The future is stored by the scan too, not queued (row 31).
+        assert queue.event_ids == []
+        assert {f"day-{day}" for day in range(-5, 0)} <= set(queue.stored_ids)
 
     async def test_a_second_scan_adds_none(self, db_session, scanning):
         await _name_rule(db_session, scanning)
@@ -606,9 +618,9 @@ class TestScan:
             .values(past_until=_ago(0.5))
         )
         await db_session.commit()
-        _, queue = await self._scan(db_session, scanning, [_google(0.1, id_="soon")])
-        assert queue.event_ids == ["soon"]
-        await queue.run()
+        run, queue = await self._scan(db_session, scanning, [_google(0.1, id_="soon")])
+        assert queue.event_ids == []
+        assert run.entries_created == 1
         assert await self._drafted(db_session, scanning) == self.NEWEST | {"soon"}
 
     async def _turn_on(self, db, diary):
@@ -780,16 +792,16 @@ class TestScan:
         )
         assert await self._drafted(db_session, scanning) == {f"day-{day}" for day in range(1, 7)}
 
-    async def test_a_scanned_diary_still_queues_its_events(self, db_session, scanning):
+    async def test_a_scanned_diary_still_drafts_its_events(self, db_session, scanning):
         await _name_rule(db_session, scanning, **SCANNED)
-        _, queue = await self._scan(db_session, scanning, [_google(2), _google(1)])
-        assert queue.event_ids == ["day-1", "day-2"]
-        await queue.run()
+        run, queue = await self._scan(db_session, scanning, [_google(2), _google(1)])
+        assert queue.stored_ids == ["day-1", "day-2"]
+        assert run.entries_created == 2
         assert await self._drafted(db_session, scanning) == {"day-1", "day-2"}
 
-    async def test_a_diary_without_a_name_rule_still_queues_its_events(self, db_session, scanning):
+    async def test_a_diary_without_a_name_rule_still_stores_its_events(self, db_session, scanning):
         _, queue = await self._scan(db_session, scanning, [_google(2), _google(1)])
-        assert queue.event_ids == ["day-1", "day-2"]
+        assert queue.stored_ids == ["day-1", "day-2"]
 
     async def test_a_per_series_rule_still_dates_its_entry_from_the_oldest_event(
         self, db_session, scanning
