@@ -52,3 +52,17 @@ def test_migration_0027_picks_the_same_words():
     spec.loader.exec_module(migration)
     for name, relation, _ in NAMES:
         assert migration._word(name, relation) == name_rule_word(name, relation), (name, relation)
+
+
+# Row 77: a mark at the end of a name stays. Kept out of NAMES: migration 0027's
+# frozen copy, compared against NAMES above, has already run with the old trim.
+MARK_NAMES = [
+    ("मीरा", "child", "मीरा"),
+    ("मी", "child", "मी"),
+    ("मीरा!", "child", "मीरा"),
+]
+
+
+@pytest.mark.parametrize(("name", "relation", "word"), MARK_NAMES)
+def test_a_mark_at_the_end_stays(name, relation, word):
+    assert name_rule_word(name, relation) == word

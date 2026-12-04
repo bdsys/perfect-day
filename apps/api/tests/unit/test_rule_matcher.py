@@ -303,3 +303,37 @@ def test_same_as_ignores_apostrophe_style():
 
     leaf = {"field": "title", "op": "contains_word", "value": "o'neil"}
     assert same_as({"field": "title", "op": "contains_word", "value": "O’Neil"}, leaf)
+
+
+# Row 77: a mark is part of the word; names in scripts without spaces match inside text.
+
+
+def _word(value: str, text: str) -> bool:
+    condition = {"field": "title", "op": "contains_word", "value": value}
+    return match_event(condition, _payload(summary=text))
+
+
+def test_a_mark_is_part_of_the_word():
+    assert _word("मीरा", "मीरा का दिन")
+    assert not _word("मीर", "मीरी का दिन")
+    assert not _word("मीर", "मीरा का दिन")
+    assert not _word("मीरा", "मीरां का दिन")
+
+
+def test_names_inside_text_without_spaces():
+    assert _word("李明", "今天李明去公园")
+    assert _word("さくら", "きょうはさくらとこうえん")
+
+
+def test_a_mixed_script_name_keeps_whole_words():
+    assert _word("李明 Kim", "李明 Kim's day")
+    assert not _word("李明 Kim", "李明 Kimberly")
+
+
+def test_latin_whole_words_unchanged():
+    assert not _word("Ann", "Planning")
+    assert _word("Ann", "Ann's party")
+
+
+def test_korean_still_needs_a_whole_word():
+    assert not _word("지우", "지우개")

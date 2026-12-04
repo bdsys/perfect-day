@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -93,6 +92,48 @@ def same_as(condition: dict, leaf: dict) -> bool:
     ) == fold(leaf["value"])
 
 
+# Scripts that put no spaces between words (row 77): a name in one matches anywhere.
+_WITHOUT_SPACES = (
+    "CJK UNIFIED IDEOGRAPH",
+    "CJK COMPATIBILITY IDEOGRAPH",
+    "HIRAGANA",
+    "KATAKANA",
+    "HALFWIDTH KATAKANA",
+    "THAI",
+    "LAO",
+    "KHMER",
+    "MYANMAR",
+)
+
+
+def _word_char(ch: str) -> bool:
+    """Part of a word: a letter, digit or underscore, as `\\w`, or a combining mark."""
+    return ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")
+
+
+def _without_spaces(value: str) -> bool:
+    """Whether every letter of *value* is in a script written without spaces."""
+    letters = [ch for ch in value if ch.isalpha()]
+    return bool(letters) and all(
+        unicodedata.name(ch, "").startswith(_WITHOUT_SPACES) for ch in letters
+    )
+
+
+def _contains_word(field_value: str, value: str) -> bool:
+    """*value* in *field_value* with no word character joined on either side."""
+    if _without_spaces(value):
+        return value in field_value
+    at = field_value.find(value)
+    while at != -1:
+        end = at + len(value)
+        before = field_value[at - 1] if at else ""
+        after = field_value[end] if end < len(field_value) else ""
+        if not (before and _word_char(before)) and not (after and _word_char(after)):
+            return True
+        at = field_value.find(value, at + 1)
+    return False
+
+
 def _match_string(field_value: str, op: str, value: str) -> bool:
     field_value = fold(field_value)
     value = fold(value)
@@ -101,7 +142,7 @@ def _match_string(field_value: str, op: str, value: str) -> bool:
     if op == "contains":
         return value in field_value
     if op == "contains_word":
-        return re.search(rf"(?<!\w){re.escape(value)}(?!\w)", field_value) is not None
+        return _contains_word(field_value, value)
     if op == "equals":
         return field_value == value
     if op == "not_contains":

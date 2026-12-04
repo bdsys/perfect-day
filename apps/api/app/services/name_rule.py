@@ -6,6 +6,8 @@ the name until the owner edits its conditions. Deleted, it never comes back.
 
 from __future__ import annotations
 
+import unicodedata
+
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,8 +18,9 @@ from app.workers.rules import tidy
 def name_rule_word(subject_name: str | None, subject_relation: str) -> str | None:
     """What the name rule looks for, or None when the name gives nothing usable.
 
-    The whole name for a family, else the first word; letters only at its ends;
-    at least two characters. Migration 0027 holds a frozen copy.
+    The whole name for a family, else the first word; it starts with a letter and ends
+    with a letter or a combining mark (row 77); at least two characters. Migration 0027
+    holds a frozen copy of the version before marks were kept.
     """
     text = tidy(subject_name or "")
     if subject_relation != "family":
@@ -25,7 +28,9 @@ def name_rule_word(subject_name: str | None, subject_relation: str) -> str | Non
     start, end = 0, len(text)
     while start < end and not text[start].isalpha():
         start += 1
-    while end > start and not text[end - 1].isalpha():
+    while end > start and not (
+        text[end - 1].isalpha() or unicodedata.category(text[end - 1]).startswith("M")
+    ):
         end -= 1
     word = text[start:end]
     return word if len(word) >= 2 else None
