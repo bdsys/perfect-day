@@ -51,7 +51,7 @@ beforeEach(() => {
 })
 
 describe('DiarySettingsPage — name rule text', () => {
-  const NAME_TEXT = 'New calendar events with "Emma" in the title or description become drafts.'
+  const NAME_TEXT = 'When a calendar event mentions "Emma", we\'ll start a draft for you. You can change this on the rules page.'
   const nameRule = { id: 'r1', source: 'auto_name', enabled: true, conditions_edited: false }
 
   async function loaded() {
@@ -64,7 +64,7 @@ describe('DiarySettingsPage — name rule text', () => {
     await loaded()
     expect(await screen.findByText(NAME_TEXT)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText(/their name/i), { target: { value: 'Zoe Kim' } })
-    expect(screen.getByText(/with "Zoe" in the title/)).toBeInTheDocument()
+    expect(screen.getByText(/mentions "Zoe"/)).toBeInTheDocument()
   })
 
   it.each([
@@ -76,14 +76,14 @@ describe('DiarySettingsPage — name rule text', () => {
     ;(api.rules.list as jest.Mock).mockResolvedValue(rules)
     await loaded()
     await waitFor(() => expect(api.rules.list).toHaveBeenCalled())
-    expect(screen.queryByText(/become drafts/)).toBeNull()
+    expect(screen.queryByText(/calendar event mentions/)).toBeNull()
   })
 
   it('hides the text and keeps working when the rules call fails (403 for non-owners)', async () => {
     ;(api.rules.list as jest.Mock).mockRejectedValue(new ApiError(403, 'forbidden', 'forbidden'))
     await loaded()
     await waitFor(() => expect(api.rules.list).toHaveBeenCalled())
-    expect(screen.queryByText(/become drafts/)).toBeNull()
+    expect(screen.queryByText(/calendar event mentions/)).toBeNull()
     expect(screen.getByRole('button', { name: /save changes/i })).toBeEnabled()
   })
 })

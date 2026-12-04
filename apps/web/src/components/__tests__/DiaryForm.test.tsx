@@ -151,23 +151,39 @@ describe('DiaryForm — edit mode pre-fill', () => {
   })
 })
 
-describe('DiaryForm — name rule text', () => {
-  const text = (word: string) =>
-    `New calendar events with "${word}" in the title or description become drafts.`
-  const typeName = (value: string) =>
-    fireEvent.change(screen.getByLabelText(/their name/i), { target: { value } })
+const typeName = (value: string) =>
+  fireEvent.change(screen.getByLabelText(/their name/i), { target: { value } })
 
-  it('follows the name as it is typed', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} showNameRule />)
-    expect(screen.queryByText(/become drafts/)).toBeNull()
+describe('DiaryForm — name rule switch (create)', () => {
+  const text = (word: string) =>
+    `When a calendar event mentions "${word}", we'll start a draft for you. You can change this anytime.`
+  const LABEL = 'Start drafts from my calendar'
+  const theSwitch = () => screen.getByRole('switch', { name: LABEL })
+  const noSwitch = () => {
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByText(/mentions/)).toBeNull()
+  }
+  const form = (props = {}) => (
+    <DiaryForm mode="create" saving={false} onSave={defaultSave} showNameRule {...props} />
+  )
+  function save(): DiaryFormValues {
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'D' } })
+    fireEvent.click(screen.getByRole('button', { name: /create diary/i }))
+    return defaultSave.mock.calls[defaultSave.mock.calls.length - 1][0]
+  }
+
+  it('is on by default and follows the name as it is typed', () => {
+    render(form())
+    noSwitch()
     typeName('Emma Rose')
+    expect(theSwitch()).toBeChecked()
     expect(screen.getByText(text('Emma'))).toBeInTheDocument()
     typeName('Zoe')
     expect(screen.getByText(text('Zoe'))).toBeInTheDocument()
   })
 
   it('uses the whole name for a family and counts no relation as self', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} showNameRule />)
+    render(form())
     typeName('The  Lasses')
     expect(screen.getByText(text('The'))).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /my family/i }))
@@ -176,25 +192,80 @@ describe('DiaryForm — name rule text', () => {
     expect(screen.getByText(text('The'))).toBeInTheDocument()
   })
 
-  it('is absent when the name gives no usable word', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} showNameRule />)
-    typeName('J')
-    expect(screen.queryByText(/become drafts/)).toBeNull()
-  })
-
-  it('describes the name field while it shows', () => {
-    render(<DiaryForm mode="create" saving={false} onSave={noop} showNameRule />)
+  it('the text describes the switch and the name field', () => {
+    render(form())
     const field = screen.getByLabelText(/their name/i)
     expect(field).not.toHaveAttribute('aria-describedby')
     typeName('Emma')
+    expect(theSwitch()).toHaveAccessibleDescription(text('Emma'))
     expect(field).toHaveAccessibleDescription(text('Emma'))
     typeName('J')
     expect(field).not.toHaveAttribute('aria-describedby')
   })
 
+  it('sends on, and off after a tap on its label', () => {
+    render(form())
+    typeName('Emma')
+    expect(save().name_rule_enabled).toBe(true)
+    fireEvent.click(screen.getByText(LABEL))
+    expect(theSwitch()).not.toBeChecked()
+    expect(screen.getByText(text('Emma'))).toBeInTheDocument()
+    expect(save().name_rule_enabled).toBe(false)
+  })
+
+  it('stays off when the name is changed, or cleared and typed again', () => {
+    render(form())
+    typeName('Emma')
+    fireEvent.click(theSwitch())
+    typeName('Zoe')
+    expect(theSwitch()).not.toBeChecked()
+    typeName('')
+    noSwitch()
+    typeName('Emma')
+    expect(theSwitch()).not.toBeChecked()
+    expect(save().name_rule_enabled).toBe(false)
+  })
+
+  it('stays off through a save', () => {
+    const { rerender } = render(form())
+    typeName('Emma')
+    fireEvent.click(theSwitch())
+    rerender(form({ saving: true }))
+    rerender(form())
+    expect(theSwitch()).not.toBeChecked()
+  })
+
+  it.each(['', 'J', '!!'])('is absent, and nothing is sent, with the name "%s"', (name) => {
+    render(form())
+    typeName('Emma')
+    fireEvent.click(theSwitch())
+    typeName(name)
+    noSwitch()
+    expect(save()).not.toHaveProperty('name_rule_enabled')
+  })
+})
+
+describe('DiaryForm — name rule text (edit)', () => {
+  const text = (word: string) =>
+    `When a calendar event mentions "${word}", we'll start a draft for you. You can change this on the rules page.`
+  const form = (showNameRule: boolean) => (
+    <DiaryForm mode="edit" saving={false} onSave={defaultSave} showNameRule={showNameRule}
+      initialValues={{ name: 'D', subject_name: 'Emma' }} />
+  )
+
+  it('says what the rule does, with no switch, and sends nothing about it', () => {
+    render(form(true))
+    expect(screen.getByText(text('Emma'))).toBeInTheDocument()
+    expect(screen.getByLabelText(/their name/i)).toHaveAccessibleDescription(text('Emma'))
+    expect(screen.queryByRole('switch')).toBeNull()
+    typeName('Zoe Kim')
+    expect(screen.getByText(text('Zoe'))).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }))
+    expect(defaultSave.mock.calls[0][0]).not.toHaveProperty('name_rule_enabled')
+  })
+
   it('is absent when showNameRule is false', () => {
-    render(<DiaryForm mode="edit" saving={false} onSave={noop} showNameRule={false}
-      initialValues={{ subject_name: 'Emma' }} />)
-    expect(screen.queryByText(/become drafts/)).toBeNull()
+    render(form(false))
+    expect(screen.queryByText(/mentions/)).toBeNull()
   })
 })

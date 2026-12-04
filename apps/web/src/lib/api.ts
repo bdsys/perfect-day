@@ -1035,6 +1035,7 @@ export const api = {
       voice_override?: string | null
       tone_hint?: string
       scan_interval_minutes?: number
+      name_rule_enabled?: boolean
     }): Promise<Diary> {
       return apiFetch('/v1/diaries', { method: 'POST', body: JSON.stringify(data) })
     },
