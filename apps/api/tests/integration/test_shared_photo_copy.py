@@ -160,3 +160,26 @@ async def test_copying_twice_makes_one_photo(client, db_session):
         .all()
     )
     assert len(count) == 1
+
+
+async def test_a_recipient_being_deleted_gets_no_copy(client, db_session):
+    row, _, _ = await received_photo(client, db_session, "copy-leaving@example.com")
+    rid = row.id
+    recipient = (
+        await db_session.execute(select(User).where(User.email == "copy-leaving@example.com"))
+    ).scalar_one()
+    uid = recipient.id
+    now = datetime.now(tz=UTC)
+    await db_session.execute(
+        update(User)
+        .where(User.id == uid)
+        .values(deleted_at=now, hard_delete_after=now + timedelta(days=7))
+    )
+    await db_session.commit()
+    await copy_now(rid)
+    db_session.expire_all()
+    photos = (
+        (await db_session.execute(select(Photo.id).where(Photo.user_id == uid))).scalars().all()
+    )
+    assert photos == []
+    assert (await db_session.get(ReceivedPhoto, rid)).photo_id is None

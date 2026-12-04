@@ -18,6 +18,7 @@ from botocore.exceptions import ClientError
 from cryptography.exceptions import InvalidTag
 from sqlalchemy import select, update
 
+from app.core.auth import deletion_state
 from app.core.photo_crypto import PURPOSE_DISPLAY, PURPOSE_FULL, decrypt_stream, unwrap_dek
 from app.services.guest_photos import reencode_guest_photo
 from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
@@ -152,15 +153,14 @@ async def _store(received_photo_id: uuid.UUID, jpeg: bytes, taken_at: datetime |
     async with db_session() as db:
         row = (
             await db.execute(
-                select(ReceivedPhoto)
-                .where(ReceivedPhoto.id == received_photo_id)
-                .with_for_update()
+                select(ReceivedPhoto).where(ReceivedPhoto.id == received_photo_id).with_for_update()
             )
         ).scalar_one_or_none()
         if row is None or row.status != "processing":
             return
         owner = await db.get(User, row.user_id)
-        if owner is None:
+        if owner is None or deletion_state(owner) != "active":
+            # Being deleted or blocked: storing now could outlive the account's scrub.
             return
         photo = await ingest_photo(
             db, owner=owner, data=jpeg, source="shared", taken_at_fallback=taken_at

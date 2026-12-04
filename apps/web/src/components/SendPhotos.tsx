@@ -1,8 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { api, type PhotoShare } from '@/lib/api'
+import { api, ApiError, type PhotoShare } from '@/lib/api'
+import { useAuth } from '@/lib/auth-context'
 import { limitMessage } from '@/lib/plan'
+import DisplayNameForm from './DisplayNameForm'
 import { PhotoThumbnail } from './PhotoThumbnail'
 
 /** At most this many photos in one link (the API refuses more). */
@@ -44,7 +46,11 @@ function linkFor(token: string): string {
 /** "Send photos" on an entry (tracker row 72): a link for one other parent. */
 export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props) {
   const [open, setOpen] = useState(false)
-  const [ticked, setTicked] = useState<Set<string>>(() => new Set(photoIds.slice(0, MAX_SEND)))
+  const { refreshUser } = useAuth()
+  // Nothing ticked to start: sending is permanent and leaves the family, so each photo
+  // is a deliberate pick (design/00-vision.md point 3).
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set())
+  const [needsName, setNeedsName] = useState(false)
   const [shares, setShares] = useState<PhotoShare[]>([])
   const [made, setMade] = useState<PhotoShare | null>(null)
   const [busy, setBusy] = useState(false)
@@ -85,11 +91,31 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
       setCopied(false)
       setShares((cur) => [share, ...cur.filter((s) => s.id !== share.id)])
       setOpen(false)
+      setNeedsName(false)
     } catch (e: unknown) {
-      setError(limitMessage(e, plan) ?? 'Something went wrong. Please try again.')
+      if (e instanceof ApiError && e.code === 'display_name_required') {
+        // The link says who sent the photos, so the sender needs a name first.
+        setNeedsName(true)
+      } else {
+        setError(limitMessage(e, plan) ?? 'Something went wrong. Please try again.')
+      }
     } finally {
       setBusy(false)
     }
+  }
+
+  async function saveNameAndMake(name: string) {
+    setError('')
+    setBusy(true)
+    try {
+      await api.auth.updateProfile({ display_name: name })
+      refreshUser().catch(() => undefined)
+    } catch {
+      setError('Something went wrong. Please try again.')
+      setBusy(false)
+      return
+    }
+    await makeLink()
   }
 
   async function turnOff(id: string) {
@@ -144,6 +170,9 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
           <button type="button" className="btn btn-primary" disabled={busy || ticked.size === 0} onClick={makeLink}>
             Make link
           </button>
+          {needsName && (
+            <DisplayNameForm submitLabel="Save and make link" busy={busy} onSubmit={saveNameAndMake} />
+          )}
         </div>
       )}
 
@@ -169,6 +198,11 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
             <li key={s.id} style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginBottom: '0.25rem' }}>
               <span>{s.photo_count === 1 ? '1 photo' : `${s.photo_count} photos`}</span>
               <span style={{ color: 'var(--text-muted)' }}>{shareStatus(s)}</span>
+              {s.state === 'open' && s.url_token && s.id !== made?.id && (
+                <button type="button" className="btn btn-secondary" onClick={() => copy(linkFor(s.url_token as string))}>
+                  Copy link
+                </button>
+              )}
               {s.state === 'open' && (
                 <button type="button" className="btn btn-secondary" onClick={() => turnOff(s.id)}>
                   Turn off

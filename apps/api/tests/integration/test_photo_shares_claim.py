@@ -78,7 +78,8 @@ async def test_a_second_account_sees_already_opened(client, db_session):
     r = await _claim(client, kim, out["url_token"])
     assert (r.status_code, _message(r)) == (409, "already_opened")
     page = await client.get(f"/v1/public/{out['url_token']}")
-    assert page.json()["photo_share"]["state"] == "opened"
+    # Once opened, a forwarded link tells nobody who sent what.
+    assert page.json()["photo_share"] == {"shared_by": None, "photo_count": 0, "state": "opened"}
     assert await _rows(db_session, "claim-second@example.com") == []
 
 

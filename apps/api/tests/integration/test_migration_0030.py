@@ -57,6 +57,18 @@ def _insert_one_of_each(url: str) -> None:
                 ),
                 {"id": photo_id, "u": user_id, "k": f"k/{photo_id}"},
             )
+            entry_id = uuid.uuid4()
+            conn.execute(
+                sa.text(
+                    "INSERT INTO entries (id, diary_id, entry_date, status, created_by) "
+                    "VALUES (:id, :d, '2026-12-04', 'draft', 'manual')"
+                ),
+                {"id": entry_id, "d": diary_id},
+            )
+            conn.execute(
+                sa.text("INSERT INTO entry_photos (entry_id, photo_id) VALUES (:e, :p)"),
+                {"e": entry_id, "p": photo_id},
+            )
             conn.execute(
                 sa.text(
                     "INSERT INTO photo_shares (id, diary_id, created_by_user_id, expires_at) "
@@ -125,9 +137,11 @@ def test_upgrade_creates_share_tables_and_downgrade_is_clean(scratch_db_url):
                 sa.text("SELECT count(*) FROM public_links WHERE kind = 'photo_share'")
             ).scalar_one()
             sources = conn.execute(
-                sa.text("SELECT count(*) FROM photos WHERE source = 'shared'")
-            ).scalar_one()
-        assert (kinds, sources) == (0, 0)
+                sa.text("SELECT source, count(*) FROM photos GROUP BY source")
+            ).all()
+            attached = conn.execute(sa.text("SELECT count(*) FROM entry_photos")).scalar_one()
+        # A rollback keeps every photo, diary photos made from a box included.
+        assert (kinds, [tuple(r) for r in sources], attached) == (0, [("guest", 1)], 1)
     finally:
         engine.dispose()
     command.upgrade(cfg, "head")

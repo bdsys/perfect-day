@@ -64,6 +64,7 @@ test('send photos: one person gets them, signed in first', async ({ browser, pag
   await signIn(page, ownerEmail)
   await page.goto(`/entries/${entryId}`)
   await page.getByRole('button', { name: 'Send photos' }).click()
+  await page.getByRole('checkbox', { name: 'Photo 1' }).check() // nothing is ticked to start
   await page.getByRole('button', { name: 'Make link' }).click()
   const linkBox = page.getByLabel('Link')
   await expect(linkBox).toHaveValue(/\/s\//)

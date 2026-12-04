@@ -7,12 +7,28 @@ jest.mock('../PhotoThumbnail', () => ({
 }))
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
-  return { ...actual, api: { photoShares: { list: jest.fn(), create: jest.fn(), turnOff: jest.fn() } } }
+  return {
+    ...actual,
+    api: {
+      photoShares: { list: jest.fn(), create: jest.fn(), turnOff: jest.fn() },
+      auth: { updateProfile: jest.fn() },
+    },
+  }
 })
+jest.mock('@/lib/auth-context', () => ({ useAuth: () => ({ refreshUser: () => Promise.resolve() }) }))
 
 const list = api.photoShares.list as jest.Mock
 const create = api.photoShares.create as jest.Mock
 const turnOff = api.photoShares.turnOff as jest.Mock
+const updateProfile = api.auth.updateProfile as jest.Mock
+
+/** Open the panel and tick the first *n* photos. */
+async function pick(n: number) {
+  fireEvent.click(screen.getByRole('button', { name: 'Send photos' }))
+  const boxes = await screen.findAllByRole('checkbox')
+  boxes.slice(0, n).forEach((b) => fireEvent.click(b))
+  return boxes
+}
 
 const share = (over = {}) => ({
   id: 's1', url_token: 'tok', photo_count: 2, expires_at: '2026-12-11T10:00:00Z',
@@ -27,10 +43,18 @@ beforeEach(() => {
 })
 
 describe('SendPhotos', () => {
-  it('more_than_twenty_cannot_be_ticked', async () => {
-    render(<SendPhotos entryId="e1" photoIds={ids(22)} readOnly={false} plan={null} />)
+  it('nothing_is_ticked_to_start', async () => {
+    // Sending is permanent and leaves the family: every photo is a deliberate pick.
+    render(<SendPhotos entryId="e1" photoIds={ids(3)} readOnly={false} plan={null} />)
     fireEvent.click(screen.getByRole('button', { name: 'Send photos' }))
     const boxes = await screen.findAllByRole('checkbox')
+    expect(boxes.filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Make link' })).toBeDisabled()
+  })
+
+  it('more_than_twenty_cannot_be_ticked', async () => {
+    render(<SendPhotos entryId="e1" photoIds={ids(22)} readOnly={false} plan={null} />)
+    const boxes = await pick(20)
     expect(boxes).toHaveLength(22)
     expect(boxes.filter((b) => (b as HTMLInputElement).checked)).toHaveLength(20)
     expect(boxes[21]).toBeDisabled()
@@ -42,18 +66,36 @@ describe('SendPhotos', () => {
   it('makes_link_and_shows_copy_url', async () => {
     create.mockResolvedValue(share())
     render(<SendPhotos entryId="e1" photoIds={ids(2)} readOnly={false} plan={null} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Send photos' }))
+    await pick(2)
     fireEvent.click(screen.getByRole('button', { name: 'Make link' }))
     await waitFor(() => expect(create).toHaveBeenCalledWith('e1', ['p1', 'p2']))
     expect(await screen.findByDisplayValue(`${window.location.origin}/s/tok`)).toBeInTheDocument()
     expect(screen.getByText('For one person. Whoever opens it first gets the photos.')).toBeInTheDocument()
   })
 
-  it('nothing_ticked_cannot_make_a_link', async () => {
+  it('an_open_link_can_be_copied_again_after_a_reload', async () => {
+    list.mockResolvedValue([share({ url_token: 'old' })])
+    const writeText = jest.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    render(<SendPhotos entryId="e1" photoIds={ids(2)} readOnly={false} plan={null} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy link' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/s/old`))
+  })
+
+  it('asks_for_a_name_then_makes_the_link', async () => {
+    create
+      .mockRejectedValueOnce(new ApiError(409, 'display_name_required', 'display_name_required', { caller_is_owner: true }))
+      .mockResolvedValueOnce(share())
+    updateProfile.mockResolvedValue({})
     render(<SendPhotos entryId="e1" photoIds={ids(1)} readOnly={false} plan={null} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Send photos' }))
-    fireEvent.click(screen.getByRole('checkbox'))
-    expect(screen.getByRole('button', { name: 'Make link' })).toBeDisabled()
+    await pick(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Make link' }))
+    const name = await screen.findByLabelText('Your name, as people with the link will see it')
+    fireEvent.change(name, { target: { value: 'Andrew' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and make link' }))
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledWith({ display_name: 'Andrew' }))
+    expect(await screen.findByDisplayValue(`${window.location.origin}/s/tok`)).toBeInTheDocument()
+    expect(create).toHaveBeenCalledTimes(2)
   })
 
   it('shows_opened_by', async () => {
@@ -78,7 +120,7 @@ describe('SendPhotos', () => {
   it('the_plan_limit_is_said_plainly', async () => {
     create.mockRejectedValue(new ApiError(403, 'tier_limit', 'tier_limit', { source: 'photo_share', limit: 3 }))
     render(<SendPhotos entryId="e1" photoIds={ids(1)} readOnly={false} plan={null} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Send photos' }))
+    await pick(1)
     fireEvent.click(screen.getByRole('button', { name: 'Make link' }))
     expect(await screen.findByText(
       'Your plan keeps 3 unopened photo links at a time. Turn one off, or wait for one to be opened.',

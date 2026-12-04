@@ -61,15 +61,35 @@ async def test_received_photos_are_not_in_the_library(client, db_session):
     assert r.json() == []
 
 
-async def test_delete_removes_my_copy(client, db_session):
+def _keys_under(s3_client, bucket, prefix) -> list[str]:
+    resp = s3_client.list_objects_v2(Bucket=bucket, Prefix=prefix)
+    return sorted(o["Key"] for o in resp.get("Contents", []))
+
+
+async def test_delete_removes_my_copy(client, db_session, s3_client, photos_bucket):
     row, headers = await _ready(client, db_session, "box-delete@example.com")
+    me = await _user(db_session, "box-delete@example.com")
+    prefix = f"{me.id}/{row.photo_id}"
+    assert _keys_under(s3_client, photos_bucket, prefix)
     r = await client.delete(f"/v1/received-photos/{row.id}", headers=headers)
     assert r.status_code == 204
     db_session.expire_all()
     assert await db_session.get(ReceivedPhoto, row.id) is None
-    photo = await db_session.get(Photo, row.photo_id)
-    assert photo is None or photo.deleted_at is not None
+    # Gone for good: the row and every stored object, as the confirm promises.
+    assert await db_session.get(Photo, row.photo_id) is None
+    assert _keys_under(s3_client, photos_bucket, prefix) == []
     assert (await client.get(f"/v1/photos/{row.photo_id}", headers=headers)).status_code == 404
+
+
+async def test_a_box_photo_cannot_be_attached_directly(client, db_session):
+    row, headers = await _ready(client, db_session, "box-direct@example.com")
+    r = await client.post("/v1/diaries", json={"name": "Mine", "timezone": "UTC"}, headers=headers)
+    diary = await db_session.get(Diary, uuid.UUID(r.json()["id"]))
+    entry_id = (await make_entry(db_session, diary)).id
+    r = await client.post(
+        f"/v1/entries/{entry_id}/photos", json={"photo_id": str(row.photo_id)}, headers=headers
+    )
+    assert r.status_code == 404
 
 
 async def test_someone_else_cannot_delete_mine(client, db_session):
@@ -134,8 +154,7 @@ async def test_add_to_a_diary_i_edit_makes_the_owners_copy(client, db_session):
     db_session.expire_all()
     copy = await db_session.get(Photo, uuid.UUID(r.json()["photo_id"]))
     assert copy.user_id == owner_id
-    old = await db_session.get(Photo, row.photo_id)
-    assert old is None or old.deleted_at is not None
+    assert await db_session.get(Photo, row.photo_id) is None
     assert await db_session.get(ReceivedPhoto, row.id) is None
 
 

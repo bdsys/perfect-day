@@ -32,8 +32,40 @@ async def test_owner_sends_two_photos_and_gets_a_link(client, db_session):
 async def test_editor_on_family_can_send(client, db_session):
     owner, did = await _owner(client, "share-fam@example.com", tier="family")
     editor = await _member(client, owner, did, "share-fam-ed@example.com", role="editor")
+    await _set_display_name("share-fam-ed@example.com", "Alex")
     entry, photos = await entry_with_photos(db_session, did)
     await send(client, editor, entry, photos)
+
+
+async def test_an_editor_without_a_name_is_asked_for_one(client, db_session):
+    """The link names who sent it; an editor's link must not name the owner instead."""
+    owner, did = await _owner(client, "share-noname@example.com", tier="family")
+    editor = await _member(client, owner, did, "share-noname-ed@example.com", role="editor")
+    entry, photos = await entry_with_photos(db_session, did)
+    r = await client.post(
+        f"/v1/entries/{entry.id}/photo-shares",
+        json={"photo_ids": [str(photos[0].id)]},
+        headers=editor,
+    )
+    assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "display_name_required"
+    assert r.json()["detail"]["details"] == {"caller_is_owner": True}
+
+
+async def test_a_deleted_entrys_link_frees_its_slot(client, db_session):
+    from app.models import Entry
+
+    owner, did = await _owner(client, "share-slot@example.com")
+    entry, photos = await entry_with_photos(db_session, did, 1)
+    for _ in range(3):
+        await send(client, owner, entry, photos)
+    entry_id = entry.id
+    await db_session.execute(
+        update(Entry).where(Entry.id == entry_id).values(deleted_at=datetime.now(tz=UTC))
+    )
+    await db_session.commit()
+    other, more = await entry_with_photos(db_session, did, 1)
+    await send(client, owner, other, more)
 
 
 async def test_viewer_cannot_send(client, db_session):

@@ -91,9 +91,10 @@ def downgrade() -> None:
     op.drop_table("received_photos")
     op.drop_table("photo_share_items")
     op.drop_table("photo_shares")
-    # Rows the narrower checks would refuse go first.
+    # Rows the narrower checks would refuse. Links go; photos stay, relabelled as coming
+    # from someone else: some are diary photos now, and deleting them would empty entries.
     op.execute("DELETE FROM public_links WHERE kind = 'photo_share'")
-    op.execute("DELETE FROM photos WHERE source = 'shared'")
+    op.execute("UPDATE photos SET source = 'guest' WHERE source = 'shared'")
     op.drop_constraint("ck_public_links_kind", "public_links", type_="check")
     op.create_check_constraint(
         "ck_public_links_kind", "public_links", "kind IN ('wish_list','party','photo_request')"

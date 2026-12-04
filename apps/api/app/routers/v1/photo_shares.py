@@ -27,7 +27,7 @@ from app.services.photo_shares import (
     new_share,
     photo_share_out,
 )
-from app.services.public_links import create_link, ensure_owner_display_name, revoke_links
+from app.services.public_links import create_link, revoke_links
 from app.services.read_only import ensure_diary_writable
 
 router = APIRouter(tags=["photo-shares"])
@@ -65,7 +65,12 @@ async def send_photos(
     entry, diary, role = await _entry_for_manager(db, entry_id, user)
     now = _now()
     await ensure_diary_writable(db, diary)
-    await ensure_owner_display_name(db, diary, caller_is_owner=role is None)
+    # The link names who sent it, so the sender (owner or editor) needs a name of their own.
+    if not (user.display_name or "").strip():
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "display_name_required", "details": {"caller_is_owner": True}},
+        )
     await check_photos_on_entry(db, entry, body.photo_ids)
     await ensure_photo_share_allowed(db, diary, now)
     share = new_share(entry, user, now)

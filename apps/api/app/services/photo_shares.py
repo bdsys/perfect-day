@@ -101,6 +101,8 @@ async def ensure_photo_share_allowed(db: AsyncSession, diary: Diary, now: dateti
             select(func.count())
             .select_from(PhotoShare)
             .join(Diary, Diary.id == PhotoShare.diary_id)
+            # A link whose entry is gone can't be opened (or reached to turn off): no slot.
+            .join(Entry, Entry.id == PhotoShare.entry_id)
             .join(
                 PublicLink,
                 (PublicLink.kind == "photo_share") & (PublicLink.target_id == PhotoShare.id),
@@ -108,6 +110,7 @@ async def ensure_photo_share_allowed(db: AsyncSession, diary: Diary, now: dateti
             .where(
                 Diary.owner_user_id == owner.id,
                 Diary.deleted_at.is_(None),
+                Entry.deleted_at.is_(None),
                 PublicLink.revoked_at.is_(None),
                 PhotoShare.claimed_at.is_(None),
                 PhotoShare.expires_at > now,
@@ -298,8 +301,10 @@ async def public_share_view(
     share = await share_for_link(db, link)
     if share.claimed_at is None and not await share_live(db, share, now):
         raise _inactive()
-    state: Literal["open", "opened"] = "opened" if share.claimed_at is not None else "open"
-    return await sender_name(db, share), await item_count(db, share), state
+    if share.claimed_at is not None:
+        # Once opened, a forwarded link tells nobody who sent what.
+        return None, 0, "opened"
+    return await sender_name(db, share), await item_count(db, share), "open"
 
 
 async def claim_share(
@@ -369,9 +374,7 @@ async def sweep_received_photos(db: AsyncSession, now: datetime | None = None) -
             requeued += 1
             continue
         row = (
-            await db.execute(
-                select(ReceivedPhoto).where(ReceivedPhoto.id == rid).with_for_update()
-            )
+            await db.execute(select(ReceivedPhoto).where(ReceivedPhoto.id == rid).with_for_update())
         ).scalar_one_or_none()
         if row is not None and row.status == "processing":
             row.status = "failed"
@@ -430,21 +433,30 @@ async def _own_received(db: AsyncSession, received_id: uuid.UUID, user: User) ->
     return row
 
 
-async def _drop(db: AsyncSession, row: ReceivedPhoto, now: datetime) -> None:
-    """Forget the box row, and the recipient's copy with it (soft delete, as for any photo)."""
-    photo_id = row.photo_id
+async def _drop(db: AsyncSession, row: ReceivedPhoto) -> None:
+    """Delete the box row and the recipient's copy for good: its stored objects first, then
+    the rows. A box copy is on no entry (it can't be attached), so nothing else uses it. A
+    storage error is raised and the rows stay, so the delete can be tried again."""
+    import asyncio
+
+    from app.services.photos import delete_object
+
+    photo = await db.get(Photo, row.photo_id) if row.photo_id else None
+    if photo is not None:
+        loop = asyncio.get_running_loop()
+        for key in (photo.s3_key, photo.thumbnail_s3_key, photo.display_s3_key):
+            if key:
+                await loop.run_in_executor(None, delete_object, key)
     await db.delete(row)
+    if photo is not None:
+        await db.delete(photo)
     await db.flush()
-    if photo_id is not None:
-        photo = await db.get(Photo, photo_id)
-        if photo is not None and photo.deleted_at is None:
-            photo.deleted_at = now
 
 
 async def delete_received(db: AsyncSession, received_id: uuid.UUID, user: User) -> None:
     """Delete a photo from the box. Does not commit."""
     row = await _own_received(db, received_id, user)
-    await _drop(db, row, _now())
+    await _drop(db, row)
 
 
 async def add_received(
@@ -518,7 +530,7 @@ async def add_received(
         except UnsupportedPhoto:
             raise HTTPException(status_code=422, detail="unsupported_photo") from None
         del data
-        await _drop(db, row, _now())
+        await _drop(db, row)
     db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, position=None))
     await db.flush()
     return entry, photo
