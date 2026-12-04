@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import structlog
 
+from app.core.redact import safe_error_text
 from app.workers.celery_app import celery_app
 from app.workers.utils import run_sync
 
@@ -203,13 +204,13 @@ async def _scan_diary(
                 else:
                     errors.append(dict(_CALENDAR_UNAVAILABLE))
             except Exception as e:
-                log.error("calendar_sync_error", diary_id=diary_id_str, error=str(e))
+                log.error("calendar_sync_error", diary_id=diary_id_str, error=e)
                 errors.append(
                     {
                         "source": "google_calendar",
                         "error_class": type(e).__name__,
                         "message": "Couldn't read Google Calendar. We'll try again at the next scan.",
-                        "detail": str(e),
+                        "detail": safe_error_text(e),
                         "retried_count": 0,
                     }
                 )
@@ -223,14 +224,14 @@ async def _scan_diary(
                 await name_picks.pick_past_matches(diary_id, synced=synced)
             entry_ids |= (await name_picks.run_past_picks(diary_id)).entry_ids
         except Exception as e:
-            log.error("evaluate_due_events_error", diary_id=diary_id_str, error=str(e))
+            log.error("evaluate_due_events_error", diary_id=diary_id_str, error=e)
             errors.append(
                 {
                     "source": "rules",
                     "error_class": type(e).__name__,
                     "message": "Couldn't check your rules against new events. "
                     "We'll try again at the next scan.",
-                    "detail": str(e),
+                    "detail": safe_error_text(e),
                     "retried_count": 0,
                 }
             )
@@ -278,7 +279,7 @@ async def _scan_diary(
                 )
 
     except Exception as e:
-        log.error("scan_diary_error", diary_id=diary_id_str, error=str(e))
+        log.error("scan_diary_error", diary_id=diary_id_str, error=e)
         async with db_session() as db:
             # Close any open ScanRun so no zombie rows remain
             if scan_run_id is not None:
@@ -294,7 +295,7 @@ async def _scan_diary(
                                 "error_class": type(e).__name__,
                                 "message": "The scan stopped unexpectedly. "
                                 "It will run again later.",
-                                "detail": str(e),
+                                "detail": safe_error_text(e),
                             }
                         ]
                 except Exception:
@@ -1144,7 +1145,7 @@ async def _generate_entry_draft(
             log.warning(
                 "enrichment_weather_skipped_due_to_error",
                 entry_id=entry_id_str,
-                error=str(exc),
+                error=exc,
             )
         await generate_draft_for_entry(entry_uuid, trigger=why, reservation_key=reservation_key)
     finally:

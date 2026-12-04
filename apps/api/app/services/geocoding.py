@@ -176,7 +176,7 @@ async def place_from_event_text(text: str) -> Place | None:
     try:
         results = await search_places(query, country_code="US")
     except GeocodingUnavailable as exc:
-        log.warning("geocoding_unavailable", error=str(exc))
+        log.warning("geocoding_unavailable", error=exc)
         return None  # not cached: try again next time
 
     place = next((r for r in results if _is_the_named_place(r, kind, query, state)), None)
@@ -204,7 +204,7 @@ async def _cache_get(key: str) -> str | None:
         cached = await get_redis().get(key)
         return cached.decode() if isinstance(cached, bytes) else cached
     except Exception as exc:  # a cache problem must not stop the lookup
-        log.warning("geocode_cache_unavailable", error=str(exc))
+        log.warning("geocode_cache_unavailable", error=exc)
         return None
 
 
@@ -212,4 +212,4 @@ async def _cache_set(key: str, value: str) -> None:
     try:
         await get_redis().set(key, value, ex=_CACHE_SECONDS)
     except Exception as exc:
-        log.warning("geocode_cache_unavailable", error=str(exc))
+        log.warning("geocode_cache_unavailable", error=exc)

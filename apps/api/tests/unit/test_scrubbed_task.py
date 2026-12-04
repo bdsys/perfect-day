@@ -98,5 +98,20 @@ def test_results_not_kept_and_every_task_scrubs():
 
 
 @pytest.fixture(autouse=True)
+def _loggers_enabled():
+    """Alembic's fileConfig (run by the integration fixtures) disables loggers that
+    already exist; these tests read uvicorn's and Celery's."""
+    from app.core.redact import SCRUBBED_LOGGERS
+
+    loggers = [logging.getLogger(name) for name in SCRUBBED_LOGGERS]
+    saved = [lg.disabled for lg in loggers]
+    for lg in loggers:
+        lg.disabled = False
+    yield
+    for lg, was in zip(loggers, saved, strict=True):
+        lg.disabled = was
+
+
+@pytest.fixture(autouse=True)
 def _tasks_loaded():
     celery_app.loader.import_default_modules()

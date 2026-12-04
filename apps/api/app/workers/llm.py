@@ -13,6 +13,7 @@ from typing import Literal
 
 import structlog
 
+from app.core.redact import safe_error_text
 from app.services.temperature import TemperatureUnit, enrichment_line, enrichment_source_text
 from app.workers.llm_providers import (
     AnthropicProvider,
@@ -800,12 +801,12 @@ async def _generate_draft(
                     entry_id=str(entry_id),
                     provider=provider.name,
                     attempt=attempt,
-                    error=str(e),
+                    error=e,
                 )
                 if attempt < MAX_ATTEMPTS - 1:
                     await asyncio.sleep(4**attempt)
                 else:
-                    error_msg = str(e)
+                    error_msg = safe_error_text(e)
 
             except LLMUnusableResponseError as e:
                 # Cut off or declined. Not a provider outage, so no retry and no
@@ -814,9 +815,9 @@ async def _generate_draft(
                     "llm_unusable_response",
                     entry_id=str(entry_id),
                     provider=provider.name,
-                    error=str(e),
+                    error=e,
                 )
-                error_msg = str(e)
+                error_msg = safe_error_text(e)
                 llm_result = None
                 leave_entry_unchanged = True
                 break
@@ -826,13 +827,13 @@ async def _generate_draft(
                     "llm_permanent_error",
                     entry_id=str(entry_id),
                     provider=provider.name,
-                    error=str(e),
+                    error=e,
                 )
-                error_msg = str(e)
+                error_msg = safe_error_text(e)
                 break  # don't retry within this provider
 
             except Exception as e:
-                error_msg = str(e)
+                error_msg = safe_error_text(e)
                 llm_result = None
                 break
 
