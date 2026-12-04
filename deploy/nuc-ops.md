@@ -465,6 +465,18 @@ The script:
 
 Update logs land in `/var/log/perfect-day/update-<timestamp>.log`.
 
+**One-time step with the update that brings row 78 (2026-12): Postgres writes no error lines.** Postgres's own log would print a failing row's values (its `DETAIL` line, and data errors' first lines). `docker-compose.yml` now starts Postgres with `log_min_messages=log`, but `40-update.sh` does not recreate Postgres (`--no-deps`). So apply the setting to the running database once, with no restart:
+
+```bash
+sudo docker exec -i perfect-day-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA' <<'SQL'
+ALTER SYSTEM SET log_min_messages = 'log';
+SELECT pg_reload_conf();
+SHOW log_min_messages;
+SQL
+```
+
+The last line must print `log`. The next start of `perfect-day.service` (a reboot) recreates the Postgres container with the new command: the data is on its volume and is untouched, and the old Postgres log goes with the old container.
+
 ## B-Storage — photo storage (Garage) and how it moved
 
 Photos live in Garage (`dxflrs/garage`, the `garage` service, data in the

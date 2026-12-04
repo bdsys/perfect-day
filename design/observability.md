@@ -49,6 +49,9 @@ All services (FastAPI, Celery worker, Celery beat) emit **structured JSON to std
 - File paths or object keys that expose user IDs in context (log `photo_id`, not `{user_id}/{uuid}.enc`)
 - OAuth `access_token` or `refresh_token` values
 - JWT tokens or cookie values
+- Calendar text (event titles, places, descriptions) or any other saved value, including inside an error message
+
+**How error messages are kept safe (tracker row 78, `docs/superpowers/specs/2026-12-04-off-rule-apply-and-log-privacy-design.md`).** Outside `ENV=dev` and `ENV=test`, every error in a log is cut down by `safe_error_text` and `safe_traceback` (`apps/api/app/core/redact.py`): the error's type, the chain of causes and the traceback's files and lines stay; a database error keeps its first line only for integrity errors (the others keep their SQLSTATE and the names of the table, column and constraint); URLs lose their query string. structlog does it in a processor, stdlib handlers (uvicorn, Celery, SQLAlchemy) through `SafeExceptionFilter`, and Celery tasks through `ScrubbedTask`. Celery keeps no task results, the engine hides parameters, and Postgres writes no `ERROR` lines to its own log. Saved errors (`scan_runs.errors[].detail`, `llm_generations.error`) use the same text in every mode. Pass the error itself to the logger (`error=e`), never `str(e)` (`tests/unit/test_no_raw_error_text.py`).
 
 **Acceptable to log:**
 - `user_id` (UUIDv4 — not human-readable without a DB lookup)

@@ -76,3 +76,9 @@ def test_no_minio_anywhere():
 
 def test_app_does_not_wait_on_garage():
     assert "garage" not in _services()["api"].get("depends_on", {})
+
+
+def test_postgres_logs_no_error_lines():
+    """Row 78: Postgres's own log would print a failing row's values (its DETAIL line and
+    data errors' first lines); the app logs every database error it meets, scrubbed."""
+    assert "log_min_messages=log" in _services()["postgres"]["command"]
