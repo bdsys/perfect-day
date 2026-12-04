@@ -46,7 +46,9 @@ The share link joins the link-only pages in `design/00-vision.md` point 3. This 
   - a week has passed since it was made;
   - the sender turns it off;
   - the photos' diary is deleted;
-  - the sender's account is being deleted or is blocked (the same rule as the other public links, `public_links.resolve_link`).
+  - the diary owner's account is being deleted or is blocked (the rule of the other public links, `public_links.resolve_link`);
+  - the entry is deleted *(my call, from the builder check)*;
+  - the person who sent it can no longer send. Their own account is being deleted or is blocked, they are no longer an editor of the diary, or the owner is no longer on a plan that lets editors see the diary's photos (`_readable_photo` in `routers/v1/photos.py`). This is checked when the link is opened, not only when the role changes *(my call, from the builder check)*.
 
 ## How it is built *(my call; Andrew handed the how to me)*
 
@@ -60,14 +62,16 @@ The share link joins the link-only pages in `design/00-vision.md` point 3. This 
 - **Claim:** `POST /v1/shares/{token}/claim` (signed in).
   - It locks the share row (`FOR UPDATE`) and checks that the link is active and not yet claimed, so two accounts opening at once cannot both get it.
   - It sets `claimed_by_user_id` and `claimed_at`, then queues one Celery job per photo. The job decrypts the sender's photo, re-makes it, and stores a new `Photo` row owned by the recipient (`source = 'shared'`, a new `ck_photos_source` value).
-  - A photo the sender deleted before the claim is skipped. The page then says how many arrived ("2 of 3 photos; one was removed by the sender").
+  - **What goes is decided when the link is opened** *(my call, from the builder check)*: a ticked photo goes only if it is still on that entry and not deleted. Photo and entry deletes are soft and taking a photo off an entry only removes its `entry_photos` row, so `ON DELETE SET NULL` never fires for these. The claim checks for them explicitly. If some were removed, the page says how many arrived ("2 of 3 photos; the sender removed one"). If none are left, nothing is claimed and the link says "These photos aren't available any more."
   - The re-encodes run one at a time across workers, under the guest-photo Redis lock, because the NUC is small.
 - **`received_photos`** table (the Shared-with-you box):
   - `id`, `user_id` (cascade), `photo_id` (cascade), `share_id` (set null);
   - `from_name` (the sender's display name at claim time), `received_at`;
   - `status` (`processing` | `ready` | `failed`).
-  - Adding a photo to a diary links the same `Photo` to the entry and diary (`entry_photos`, `diary_photos`), and removes the `received_photos` row.
-- **Limits** *(my call; Andrew to confirm, as with photo requests)*:
+  - **Adding a photo to a diary** works like the waiting pile's add (`guest_photos.add_to_entry`) *(my call, from the builder check)*. It makes the diary's own copy, owned by the diary's owner, and links it through `entry_photos` (`diary_photos` is deprecated). Then it removes the `received_photos` row and the recipient's copy. The diary keeps the photo if the recipient later leaves it or deletes their account, as with guest photos.
+  - **Photos in Shared with you are not in the photo library** (`GET /v1/photos`), so they can't be attached to an entry by any path other than "add".
+  - `received_photos.photo_id` is null while the photo is still being made, and the row points back to its share item.
+- **Limits** *(my call; Andrew to confirm, as with photo requests)*. They are counted against the diary owner's plan, across the owner's diaries, as "Ask for photos" does (`routers/v1/photo_requests.py`):
   - **Open share links at once:** Free 3, Plus 20, Family 20 (a new `LimitSource` `"photo_share"` and a `COMPETITION.md` row). Sending is how other parents find Perfect Day, so Free is not kept to 1.
   - **Waiting in one account's Shared-with-you box:** at most 500 photos. Past that, a claim is refused with "Your Shared with you box is full. Add or delete some photos first."
   - **Per link:** 20 photos.
@@ -123,6 +127,19 @@ The share link joins the link-only pages in `design/00-vision.md` point 3. This 
 4. Open the link again from a third account: "already opened".
 5. On the entry, the link shows "Opened by …".
 6. From the second account, add one photo to a new diary's entry.
+
+## Builder check (2026-12-04)
+
+A fresh reader checked the design against the code. It raised three questions, settled above as my calls:
+- what goes when photos or the entry change before the link is opened;
+- whose account and role stop an editor's link;
+- who owns a photo added to someone else's diary.
+
+It also confirmed some points from the code:
+- the plan count follows "Ask for photos";
+- `diary_photos` is deprecated;
+- sign-in returns to the link through `lib/nextPath.ts`, including with Google;
+- `reencode_guest_photo` handles the sender's originals, with the JPEG display copy as a fallback if it refuses one.
 
 ## Left to the builder
 
