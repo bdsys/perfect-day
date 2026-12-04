@@ -119,11 +119,18 @@ The share link joins the link-only pages in `design/00-vision.md` point 3. This 
 - **Private (3):** nothing before sign-in, one account, no location data, and a week-long link that the sender can turn off. The cost: once opened, the copy is the other parent's, and the sender can't take it back. That is Andrew's choice, and the same as texting a photo.
 - **True (4):** unaffected.
 
+## Before real parents get a link
+
+**Google sign-in may still be for test users only** (from a side check, 2026-12-04). Tracker row 35 mentions the Google project's test-user list and 100-user cap. While its publishing status is "Testing", only listed people can sign in with Google, and anyone else sees "Access blocked". Email sign-up still works. So:
+- The link page offers "Create an account" (email) as plainly as Google.
+- Andrew checks the publishing status (Google Cloud console → Google Auth Platform → Audience, or "OAuth consent screen" in older consoles) before sending a real link.
+- The phone check below includes an email sign-up.
+
 ## How we'll know it works (phone check for Andrew)
 
 1. On an entry, send 2 photos and copy the link.
 2. Open it in a private window: you see your name, "2 photos", and the sign-in message, and no pictures.
-3. Create a second account through the link: the photos appear in Shared with you. Download one and check it has no location.
+3. Create a second account through the link **with email**: the photos appear in Shared with you. Download one and check it has no location.
 4. Open the link again from a third account: "already opened".
 5. On the entry, the link shows "Opened by …".
 6. From the second account, add one photo to a new diary's entry.

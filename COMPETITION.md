@@ -104,6 +104,7 @@ Replaces the Free / Tier 1 / Tier 2 structure in `docs/archive/OPUS_INITIAL_PLAN
 | Auto recaps & year-in-review | No | Yes | Yes |
 | Invitations (party pages with RSVP) | 1/month | Unlimited | Unlimited |
 | Ask for photos (open at a time) | 1 | 5 | 10 |
+| Send photos (links not yet opened, at a time; row 72) | 3 | 20 | 20 |
 | People who can read | 3 per diary | 10 per diary | Unlimited |
 | Editors | — | — | ✓ |
 | PDF export | No | Yes | Yes |

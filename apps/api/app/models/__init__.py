@@ -341,7 +341,8 @@ class PublicLink(TimestampMixin, Base):
 
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('wish_list','party','photo_request')", name="ck_public_links_kind"
+            "kind IN ('wish_list','party','photo_request','photo_share')",
+            name="ck_public_links_kind",
         ),
         # One active link per target; also serves the active-link lookup.
         Index(
@@ -622,6 +623,81 @@ class PhotoRequest(TimestampMixin, Base):
     __table_args__ = (Index("ix_photo_requests_diary_id", "diary_id"),)
 
 
+class PhotoShare(TimestampMixin, Base):
+    """Photos sent from an entry to one other parent through a sign-in-first link (row 72).
+
+    The link works for a week and for one claim; the photos are copied to the claimer then.
+    """
+
+    __tablename__ = "photo_shares"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    diary_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), nullable=False
+    )
+    entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entries.id", ondelete="SET NULL")
+    )
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    claimed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("ix_photo_shares_diary_id", "diary_id"),)
+
+
+class PhotoShareItem(Base):
+    """One photo the sender ticked. Checked again when the link is opened."""
+
+    __tablename__ = "photo_share_items"
+
+    share_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photo_shares.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    photo_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photos.id", ondelete="SET NULL")
+    )
+
+
+class ReceivedPhoto(Base):
+    """A photo in someone's "Shared with you" box: their own copy, made after they claimed it."""
+
+    __tablename__ = "received_photos"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    share_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photo_shares.id", ondelete="SET NULL")
+    )
+    source_photo_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photos.id", ondelete="SET NULL")
+    )
+    # The recipient's own copy; NULL while it is being made.
+    photo_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("photos.id", ondelete="CASCADE")
+    )
+    from_name: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('processing','ready','failed')", name="ck_received_photos_status"
+        ),
+        Index("ix_received_photos_user_id_status", "user_id", "status"),
+    )
+
+
 class GuestPhotoSender(Base):
     """Someone who sent photos through a party or photo-request link. Their private
     link carries a secret; only its hash is kept."""
@@ -872,7 +948,9 @@ class Photo(TimestampMixin, SoftDeleteMixin, Base):
             unique=True,
             postgresql_where=text("external_id IS NOT NULL AND deleted_at IS NULL"),
         ),
-        CheckConstraint("source IN ('google_photos','upload','guest')", name="ck_photos_source"),
+        CheckConstraint(
+            "source IN ('google_photos','upload','guest','shared')", name="ck_photos_source"
+        ),
     )
 
 

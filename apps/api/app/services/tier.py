@@ -18,6 +18,7 @@ LimitSource = Literal[
     "editor",
     "party",
     "photo_request",
+    "photo_share",
 ]
 
 
@@ -32,6 +33,7 @@ class PlanLimits:
     editors: bool  # may the owner give someone the editor role
     parties_per_month: int | None  # invitations made per month; None = unlimited
     open_photo_requests: int  # "Ask for photos" links working at once
+    open_photo_shares: int  # "Send photos" links not yet opened, at once (row 72)
     name_rule_past_drafts: int  # past events the name rule may draft, for each name
 
 
@@ -47,6 +49,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         editors=False,
         parties_per_month=1,
         open_photo_requests=1,
+        open_photo_shares=3,
         # Fewer than the month's AI drafts, so a first scan leaves some for new events.
         name_rule_past_drafts=3,
     ),
@@ -60,6 +63,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         editors=False,
         parties_per_month=None,
         open_photo_requests=5,
+        open_photo_shares=20,
         name_rule_past_drafts=5,
     ),
     "family": PlanLimits(
@@ -72,6 +76,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         editors=True,
         parties_per_month=None,
         open_photo_requests=10,
+        open_photo_shares=20,
         name_rule_past_drafts=5,
     ),
 }
@@ -101,6 +106,8 @@ def _limit_for_source(limits: PlanLimits, source: LimitSource) -> int | None:
         return limits.parties_per_month
     if source == "photo_request":
         return limits.open_photo_requests
+    if source == "photo_share":
+        return limits.open_photo_shares
     return limits.photos_per_entry
 
 

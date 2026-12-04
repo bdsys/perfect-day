@@ -44,7 +44,7 @@ async def ingest_photo(
     *,
     owner: User,
     data: bytes,
-    source: Literal["upload", "google_photos", "guest"],
+    source: Literal["upload", "google_photos", "guest", "shared"],
     external_id: str | None = None,
     taken_at_fallback: datetime | None = None,
 ) -> Photo:

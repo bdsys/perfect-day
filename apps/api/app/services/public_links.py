@@ -20,7 +20,7 @@ from app.core.auth import deletion_state
 from app.core.security import decrypt_secret, encrypt_secret, hash_token
 from app.models import Diary, PublicLink, User
 
-LinkKind = Literal["wish_list", "party", "photo_request"]
+LinkKind = Literal["wish_list", "party", "photo_request", "photo_share"]
 LINK_INACTIVE = "link_inactive"
 LINK_GRACE_DAYS = 7
 
