@@ -40,6 +40,8 @@ const MARK_NAMES: [string, string, string | null][] = [
   ['मीरा', 'child', 'मीरा'],
   ['मी', 'child', 'मी'],
   ['मीरा!', 'child', 'मीरा'],
+  ['Emma❤️', 'child', 'Emma'], // an emoji's variation selector is not a letter's mark
+  ['Emma1️⃣', 'child', 'Emma'],
 ]
 
 it.each(MARK_NAMES)('%j with relation %s keeps its mark: %j', (name, relation, word) => {

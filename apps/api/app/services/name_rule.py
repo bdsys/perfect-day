@@ -15,6 +15,17 @@ from app.models import AutoCreationRule, Diary
 from app.workers.rules import tidy
 
 
+def _ends_in_letter(text: str) -> bool:
+    """Whether *text* ends with a letter, or with combining marks on a letter (row 77).
+
+    An emoji's variation selector is a mark too, but not on a letter.
+    """
+    i = len(text) - 1
+    while i >= 0 and unicodedata.category(text[i]).startswith("M"):
+        i -= 1
+    return i >= 0 and text[i].isalpha()
+
+
 def name_rule_word(subject_name: str | None, subject_relation: str) -> str | None:
     """What the name rule looks for, or None when the name gives nothing usable.
 
@@ -28,9 +39,7 @@ def name_rule_word(subject_name: str | None, subject_relation: str) -> str | Non
     start, end = 0, len(text)
     while start < end and not text[start].isalpha():
         start += 1
-    while end > start and not (
-        text[end - 1].isalpha() or unicodedata.category(text[end - 1]).startswith("M")
-    ):
+    while end > start and not _ends_in_letter(text[start:end]):
         end -= 1
     word = text[start:end]
     return word if len(word) >= 2 else None

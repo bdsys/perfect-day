@@ -77,7 +77,8 @@ _APOSTROPHES = str.maketrans(dict.fromkeys("\u2019\u2018\u201b\u02bc\uff07`\u00b
 
 def fold(text: str) -> str:
     """Text as rules compare it: tidied, case-folded, and with one kind of apostrophe."""
-    return tidy(text).casefold().translate(_APOSTROPHES)
+    # Turkish capital İ case-folds to "i" plus a combining dot: compare it as "i".
+    return tidy(text).casefold().replace("i\u0307", "i").translate(_APOSTROPHES)
 
 
 def same_as(condition: dict, leaf: dict) -> bool:
@@ -96,6 +97,8 @@ def same_as(condition: dict, leaf: dict) -> bool:
 _WITHOUT_SPACES = (
     "CJK UNIFIED IDEOGRAPH",
     "CJK COMPATIBILITY IDEOGRAPH",
+    "IDEOGRAPHIC ITERATION MARK",  # 々, as in 佐々木
+    "IDEOGRAPHIC CLOSING MARK",  # 〆
     "HIRAGANA",
     "KATAKANA",
     "HALFWIDTH KATAKANA",
@@ -106,9 +109,23 @@ _WITHOUT_SPACES = (
 )
 
 
-def _word_char(ch: str) -> bool:
-    """Part of a word: a letter, digit or underscore, as `\\w`, or a combining mark."""
-    return ch.isalnum() or ch == "_" or unicodedata.category(ch).startswith("M")
+# Marks that make an emoji: text/emoji presentation selectors and the keycap.
+_EMOJI_MARKS = frozenset("\ufe0e\ufe0f\u20e3")
+
+
+def _is_mark(ch: str) -> bool:
+    return unicodedata.category(ch).startswith("M")
+
+
+def _word_char(text: str, i: int) -> bool:
+    """Whether text[i] is part of a word: a letter, digit or underscore, as `\\w`, or a
+    combining mark on one. A mark on anything else (an emoji's variation selector, a
+    keycap) is not."""
+    while 0 <= i < len(text) and _is_mark(text[i]):
+        if text[i] in _EMOJI_MARKS:
+            return False  # "1️⃣" is an emoji, not the digit 1
+        i -= 1
+    return 0 <= i < len(text) and (text[i].isalnum() or text[i] == "_")
 
 
 def _without_spaces(value: str) -> bool:
@@ -126,9 +143,9 @@ def _contains_word(field_value: str, value: str) -> bool:
     at = field_value.find(value)
     while at != -1:
         end = at + len(value)
-        before = field_value[at - 1] if at else ""
-        after = field_value[end] if end < len(field_value) else ""
-        if not (before and _word_char(before)) and not (after and _word_char(after)):
+        joined_before = at > 0 and _word_char(field_value, at - 1)
+        joined_after = end < len(field_value) and _word_char(field_value, end)
+        if not joined_before and not joined_after:
             return True
         at = field_value.find(value, at + 1)
     return False

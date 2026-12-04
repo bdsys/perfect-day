@@ -60,6 +60,8 @@ MARK_NAMES = [
     ("मीरा", "child", "मीरा"),
     ("मी", "child", "मी"),
     ("मीरा!", "child", "मीरा"),
+    ("Emma❤️", "child", "Emma"),  # an emoji's variation selector is not a letter's mark
+    ("Emma1️⃣", "child", "Emma"),
 ]
 
 
