@@ -465,17 +465,15 @@ The script:
 
 Update logs land in `/var/log/perfect-day/update-<timestamp>.log`.
 
-**One-time step with the update that brings row 78 (2026-12): Postgres writes no error lines.** Postgres's own log would print a failing row's values (its `DETAIL` line, and data errors' first lines). `docker-compose.yml` now starts Postgres with `log_min_messages=log`, but `40-update.sh` does not recreate Postgres (`--no-deps`). So apply the setting to the running database once, with no restart:
+**A deploy recreates Postgres or Redis when their compose settings changed.** Step 5's `docker compose run --rm api alembic upgrade head` starts the API's dependencies, and Compose recreates one whose settings in `docker-compose.yml` changed (only `up --no-deps` skips them). The data is on its volume and is untouched, but the database restarts for a few seconds during the deploy, and that container's old log goes with it. Seen on 2026-12-04: the deploy of row 78 (PR #115) recreated Postgres with its new `log_min_messages=log` command, and the row counts matched before and after. So when a release changes the `postgres` or `redis` service, the deploy applies it, and the database restart falls inside the deploy.
+
+Row 78's Postgres setting (`log_min_messages=log`: Postgres's own log writes no `ERROR` lines, which could print a failing row's values) is therefore applied by the deploy. Check it with:
 
 ```bash
-sudo docker exec -i perfect-day-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA' <<'SQL'
-ALTER SYSTEM SET log_min_messages = 'log';
-SELECT pg_reload_conf();
-SHOW log_min_messages;
-SQL
+sudo docker exec perfect-day-postgres-1 sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SHOW log_min_messages"'   # log
 ```
 
-The last line must print `log`. The next start of `perfect-day.service` (a reboot) recreates the Postgres container with the new command: the data is on its volume and is untouched, and the old Postgres log goes with the old container.
+(On 2026-12-04 it was also saved with `ALTER SYSTEM SET log_min_messages = 'log'` before this was known; harmless, as the command line sets the same value. `ALTER SYSTEM RESET log_min_messages; SELECT pg_reload_conf();` removes it.)
 
 ## B-Storage — photo storage (Garage) and how it moved
 

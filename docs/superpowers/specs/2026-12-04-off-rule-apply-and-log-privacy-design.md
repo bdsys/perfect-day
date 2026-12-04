@@ -193,7 +193,7 @@ says "every mode"):
   `terse` keeps the first line, which can hold a value (item 1).
   - It goes in the `postgres` service's `command` in `docker-compose.yml`, so dev, the e2e
     stack and new installs get it.
-  - `40-update.sh` does not recreate Postgres (`--no-deps`). So on the NUC it is applied
+  - *Correction after the deploy (2026-12-04): this was wrong. `40-update.sh`'s migration step (`docker compose run`) recreated Postgres with the new command, so the deploy applied it; see `deploy/nuc-ops.md` § B-Update.* `40-update.sh` does not recreate Postgres (`--no-deps`). So on the NUC it is applied
     once with `ALTER SYSTEM SET log_min_messages = 'log'` and `SELECT pg_reload_conf()`,
     which needs no restart. That step goes in `deploy/nuc-ops.md` and needs Andrew's OK at
     deploy time.
