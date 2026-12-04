@@ -47,10 +47,18 @@ export interface PublicPhotoRequestData {
   shared_by: string | null
 }
 
+/** All a signed-out visitor learns about sent photos (row 72): no picture, entry or place. */
+export interface PublicPhotoShareData {
+  shared_by: string | null
+  photo_count: number
+  state: 'open' | 'opened'
+}
+
 export type PublicPage =
   | { kind: 'wish_list'; wish_list: PublicWishListData }
   | { kind: 'party'; party: PublicPartyData }
   | { kind: 'photo_request'; photo_request: PublicPhotoRequestData }
+  | { kind: 'photo_share'; photo_share: PublicPhotoShareData }
 
 /** The API is busy (429), failing (5xx) or out of reach: the link may still be fine. */
 export const UNAVAILABLE = 'unavailable'

@@ -17,6 +17,7 @@ export default function AppHeader({ back }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const profileRef = useRef<HTMLAnchorElement>(null)
+  const sharedRef = useRef<HTMLAnchorElement>(null)
   const signOutRef = useRef<HTMLButtonElement>(null)
 
   const close = useCallback(() => {
@@ -44,8 +45,10 @@ export default function AppHeader({ back }: Props) {
   function onMenuKey(e: KeyboardEvent) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const onProfile = document.activeElement === profileRef.current
-    ;(onProfile ? signOutRef : profileRef).current?.focus()
+    const items = [profileRef.current, sharedRef.current, signOutRef.current]
+    const at = items.indexOf(document.activeElement as HTMLAnchorElement | HTMLButtonElement | null)
+    const step = e.key === 'ArrowDown' ? 1 : -1
+    items[(Math.max(at, 0) + step + items.length) % items.length]?.focus()
   }
 
   async function onSignOut() {
@@ -78,6 +81,9 @@ export default function AppHeader({ back }: Props) {
               <div className="app-menu" role="menu" onKeyDown={onMenuKey}>
                 <Link ref={profileRef} href="/profile" role="menuitem" className="app-menu-item" onClick={() => setOpen(false)}>
                   Profile
+                </Link>
+                <Link ref={sharedRef} href="/shared" role="menuitem" className="app-menu-item" onClick={() => setOpen(false)}>
+                  Shared with you
                 </Link>
                 <button ref={signOutRef} type="button" role="menuitem" className="app-menu-item" onClick={onSignOut}>
                   Sign out

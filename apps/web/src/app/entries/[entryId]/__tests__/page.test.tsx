@@ -15,6 +15,8 @@ jest.mock('@/lib/api', () => {
       integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
       photos: { detachFromEntry: jest.fn(), list: jest.fn() },
       rules: { getAlways: jest.fn(), makeAlways: jest.fn() },
+      // Plain functions, so clearAllMocks keeps them answering.
+      photoShares: { list: () => Promise.resolve([]) },
     },
   }
 })
@@ -576,6 +578,13 @@ describe('entry page: a viewer', () => {
     expect(screen.queryByText(/LLM draft/)).toBeNull()
     expect(screen.queryByText('published')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Remove photo from entry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Send photos' })).toBeNull()
+  })
+
+  it('an editor can send the photos to another parent (row 72)', async () => {
+    get.mockResolvedValue(entry([{ id: 'p1' }]))
+    render(<EntryDetailPage />)
+    expect(await screen.findByRole('button', { name: 'Send photos' })).toBeInTheDocument()
   })
 
   it('gets reader copy for an empty entry', async () => {
