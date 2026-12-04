@@ -115,3 +115,23 @@ def _loggers_enabled():
 @pytest.fixture(autouse=True)
 def _tasks_loaded():
     celery_app.loader.import_default_modules()
+
+
+def test_task_out_of_retries_logs_where_it_broke(monkeypatch, caplog, capsys):
+    """The retried error's own traceback (the task body's file and line) is logged, safe."""
+    import structlog
+
+    from app.core.logging import configure_logging
+
+    saved = structlog.get_config()
+    _env(monkeypatch, "production")
+    configure_logging("production")
+    try:
+        _run(retries, caplog, retries_so_far=3)
+        out = capsys.readouterr().out
+    finally:
+        structlog.reset_defaults()
+        structlog.configure(**saved)
+    assert "task_failed" in out
+    assert "test_scrubbed_task.py" in out and "in retries" in out
+    assert T not in out

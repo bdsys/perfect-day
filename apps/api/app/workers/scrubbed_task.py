@@ -16,11 +16,15 @@ from celery.exceptions import Ignore, Reject, Retry
 from app.core.config import get_settings
 from app.core.redact import ScrubbedError, safe_error_text, safe_traceback, scrubbing_on
 
-log = structlog.get_logger()
-
 
 def _scrubbing() -> bool:
     return scrubbing_on(get_settings().env)
+
+
+def _log_failure(task_name: str, exc: BaseException) -> None:
+    # Looked up per call: a logger cached before configure_logging would print with
+    # the old setup.
+    structlog.get_logger().error("task_failed", task=task_name, exception=safe_traceback(exc))
 
 
 class ScrubbedTask(Task):
@@ -32,13 +36,16 @@ class ScrubbedTask(Task):
         except ScrubbedError as exc:
             if not _scrubbing():
                 raise
-            # Celery raises a retry's `exc` with the original error as its cause, and
-            # its traceback text would print that cause: cut the chain.
+            # Celery raises a retry's `exc` (out of retries) with the original error as
+            # its cause, and its traceback text would print that cause: log where the
+            # original broke, safely, then cut the chain.
+            if exc.__cause__ is not None:
+                _log_failure(self.name, exc.__cause__)
             raise ScrubbedError(str(exc)) from None
         except Exception as exc:
             if not _scrubbing():
                 raise
-            log.error("task_failed", task=self.name, exception=safe_traceback(exc))
+            _log_failure(self.name, exc)
             raise ScrubbedError(safe_error_text(exc)) from None
 
     def retry(  # type: ignore[override]

@@ -114,3 +114,17 @@ def test_chain_and_traceback():
 
 def test_scrubbed_error_not_wrapped_twice():
     assert safe_error_text(ScrubbedError("IntegrityError: x")) == "IntegrityError: x"
+
+
+def test_empty_integrity_message_does_not_raise():
+    err = pg.UniqueViolationError.new({"M": "", "C": "23505", "S": "ERROR"})
+    assert safe_error_text(err).startswith("UniqueViolationError")
+
+
+def test_an_error_that_cannot_be_read_gives_its_type():
+    class Unreadable(Exception):
+        def __str__(self):
+            raise RuntimeError("no")
+
+    assert safe_error_text(Unreadable()) == "Unreadable"
+    assert "Unreadable" in safe_traceback(Unreadable())

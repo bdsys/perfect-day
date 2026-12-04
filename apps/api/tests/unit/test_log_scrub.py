@@ -176,3 +176,28 @@ def test_engine_hides_parameters_outside_dev_and_test(monkeypatch, env, hidden):
         assert engine.sync_engine.hide_parameters is hidden
     finally:
         monkeypatch.setattr(database, "_engine", None)
+
+
+def test_billiard_multiprocessing_handler_gets_the_filter():
+    """Celery gives billiard's `multiprocessing` logger its own handler (propagate off)."""
+    from app.core.logging import configure_logging
+
+    mp = logging.getLogger("multiprocessing")
+    handler = logging.StreamHandler(io.StringIO())
+    mp.addHandler(handler)
+    try:
+        configure_logging("production")
+        assert any(isinstance(f, SafeExceptionFilter) for f in handler.filters)
+    finally:
+        mp.removeHandler(handler)
+
+
+@pytest.mark.parametrize("env", ["dev", "test"])
+def test_laptop_and_tests_keep_the_sql_and_values(capsys, env):
+    """`error=e` shows what `str(e)` showed before: SQL and parameters too."""
+    from app.core.logging import configure_logging
+
+    configure_logging(env)
+    structlog.get_logger("scrub-test").error("save_failed", error=raised())
+    out = capsys.readouterr().out
+    assert "[SQL:" in out and "[parameters:" in out and T in out

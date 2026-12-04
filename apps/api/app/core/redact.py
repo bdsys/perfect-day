@@ -84,7 +84,8 @@ def _postgres_error(exc: BaseException) -> BaseException | None:
 def _database_text(pg: BaseException) -> str:
     sqlstate = getattr(pg, "sqlstate", "") or ""
     if sqlstate.startswith("23"):  # integrity: the first line names the rule, no values
-        return f"{type(pg).__name__}: {str(pg.args[0] if pg.args else '').splitlines()[0]}"
+        first = (str(pg.args[0] if pg.args else "").splitlines() or [""])[0]
+        return f"{type(pg).__name__}: {first}"
     parts = [type(pg).__name__, sqlstate]
     for name in ("table_name", "column_name", "constraint_name"):
         value = getattr(pg, name, None)
@@ -95,6 +96,15 @@ def _database_text(pg: BaseException) -> str:
 
 def safe_error_text(exc: BaseException) -> str:
     """`"<TypeName>: <message>"`, minus the parts that can hold saved data."""
+    # It runs inside log calls, filters and `except` blocks: it must never raise, or the
+    # raw error would ride along as the new error's context.
+    try:
+        return _safe_error_text(exc)
+    except Exception:
+        return type(exc).__name__
+
+
+def _safe_error_text(exc: BaseException) -> str:
     if isinstance(exc, ScrubbedError):
         return str(exc)
     pg = _postgres_error(exc)
@@ -116,6 +126,13 @@ def safe_error_text(exc: BaseException) -> str:
 
 def safe_traceback(exc: BaseException) -> str:
     """The traceback's frames (no local variables) for the whole chain, each error line safe."""
+    try:
+        return _safe_traceback(exc)
+    except Exception:
+        return safe_error_text(exc)
+
+
+def _safe_traceback(exc: BaseException) -> str:
     import traceback  # noqa: PLC0415
 
     chain: list[tuple[BaseException, str]] = []
@@ -196,6 +213,7 @@ SCRUBBED_LOGGERS = (
     "celery",
     "celery.app.trace",
     "celery.task",
+    "multiprocessing",  # billiard's pool logger: Celery gives it its own handler
 )
 
 

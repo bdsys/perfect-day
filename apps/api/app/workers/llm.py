@@ -13,7 +13,8 @@ from typing import Literal
 
 import structlog
 
-from app.core.redact import safe_error_text
+from app.core.config import get_settings
+from app.core.redact import safe_error_text, scrubbing_on
 from app.services.temperature import TemperatureUnit, enrichment_line, enrichment_source_text
 from app.workers.llm_providers import (
     AnthropicProvider,
@@ -740,13 +741,16 @@ async def _generate_draft(
                 raw = result.raw_text
                 parsed = _parse_json_reply(raw)
                 if parsed is None:
+                    # The reply is prose built from calendar text: only its length in
+                    # production (row 78).
+                    preview = {} if scrubbing_on(get_settings().env) else {"raw_preview": raw[:500]}
                     log.warning(
                         "llm_response_no_json",
                         entry_id=str(entry_id),
                         provider=provider.name,
                         model=model_used,
                         raw_len=len(raw),
-                        raw_preview=raw[:500],
+                        **preview,
                         input_tokens=input_tokens,
                         output_tokens=output_tokens,
                     )
