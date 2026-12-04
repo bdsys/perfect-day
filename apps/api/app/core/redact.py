@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import MutableMapping
+from typing import Any
 
 # Link-only pages are reached by a token in the path: /v1/public/{token}/...
 # Anyone holding the token can use it for months, so it must never reach a log.
@@ -139,3 +141,69 @@ def safe_traceback(exc: BaseException) -> str:
         if joiner:
             out.append(joiner)
     return "".join(out).rstrip("\n")
+
+
+def _exception_of(exc_info: object) -> BaseException | None:
+    import sys  # noqa: PLC0415
+
+    if isinstance(exc_info, BaseException):
+        return exc_info
+    if isinstance(exc_info, tuple) and len(exc_info) == 3:
+        return exc_info[1] if isinstance(exc_info[1], BaseException) else None
+    if exc_info is True:
+        return sys.exc_info()[1]
+    return None
+
+
+def _safe_value(value: object) -> object:
+    return safe_error_text(value) if isinstance(value, BaseException) else value
+
+
+def scrub_exceptions(
+    logger: object, method_name: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    """structlog processor: errors become safe text; `exc_info` becomes a safe traceback."""
+    if "exc_info" in event_dict:
+        exc = _exception_of(event_dict.pop("exc_info"))
+        if exc is not None:
+            event_dict["exception"] = safe_traceback(exc)
+    for key, value in event_dict.items():
+        event_dict[key] = _safe_value(value)
+    return event_dict
+
+
+class SafeExceptionFilter(logging.Filter):
+    """For stdlib handlers (uvicorn, Celery, SQLAlchemy): the traceback the formatter prints
+    is the safe one, and error objects among the arguments become safe text."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.exc_info and record.exc_info[1] is not None:
+            record.exc_text = safe_traceback(record.exc_info[1])
+        if isinstance(record.args, tuple):
+            record.args = tuple(_safe_value(a) for a in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {k: _safe_value(v) for k, v in record.args.items()}
+        if isinstance(record.msg, BaseException):
+            record.msg = safe_error_text(record.msg)
+        return True
+
+
+SCRUBBED_LOGGERS = (
+    "",
+    "uvicorn",
+    "uvicorn.error",
+    "uvicorn.access",
+    "celery",
+    "celery.app.trace",
+    "celery.task",
+)
+
+
+def install_safe_exception_filter() -> None:
+    """Add the filter once to every handler those loggers have now, and to the last resort."""
+    handlers = [h for name in SCRUBBED_LOGGERS for h in logging.getLogger(name).handlers]
+    if logging.lastResort is not None:
+        handlers.append(logging.lastResort)
+    for handler in handlers:
+        if not any(isinstance(f, SafeExceptionFilter) for f in handler.filters):
+            handler.addFilter(SafeExceptionFilter())

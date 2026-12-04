@@ -7,7 +7,7 @@ from celery.schedules import crontab
 from celery.signals import after_setup_logger, after_setup_task_logger
 
 from app.core.config import get_settings
-from app.core.logging import quiet_http_loggers
+from app.core.logging import configure_logging, quiet_http_loggers
 
 
 def create_celery() -> Celery:
@@ -79,16 +79,19 @@ def create_celery() -> Celery:
 celery_app = create_celery()
 
 
-# The worker never runs configure_logging, and `--loglevel=info` sets the root
-# logger to INFO: keep httpx from logging Google base URLs after Celery has set
-# up its loggers.
+# `--loglevel=info` sets the root logger to INFO: keep httpx from logging Google base
+# URLs after Celery has set up its loggers. The worker logs as the API does: in
+# production, error text that can hold saved data is scrubbed, and the handlers Celery
+# just made get the filter (row 78).
 @after_setup_logger.connect
 def on_after_setup_logger(logger=None, **kwargs) -> None:
+    configure_logging(get_settings().env)
     quiet_http_loggers()
 
 
 @after_setup_task_logger.connect
 def on_after_setup_task_logger(logger=None, **kwargs) -> None:
+    configure_logging(get_settings().env)
     quiet_http_loggers()
 
 

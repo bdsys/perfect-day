@@ -5,6 +5,7 @@ from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
+from app.core.redact import scrubbing_on
 
 _engine = None
 _session_factory = None
@@ -17,6 +18,8 @@ def get_engine():
         _engine = create_async_engine(
             settings.database_url,
             echo=settings.env == "dev",
+            # Saved values stay out of error text outside dev and test (row 78).
+            hide_parameters=scrubbing_on(settings.env),
             pool_pre_ping=True,
             pool_size=10,
             max_overflow=20,

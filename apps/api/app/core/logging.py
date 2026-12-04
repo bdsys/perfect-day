@@ -6,7 +6,13 @@ import structlog
 import structlog.stdlib
 from structlog.types import Processor
 
-from app.core.redact import PublicTokenAccessFilter, PublicTokenArgsFilter
+from app.core.redact import (
+    PublicTokenAccessFilter,
+    PublicTokenArgsFilter,
+    install_safe_exception_filter,
+    scrub_exceptions,
+    scrubbing_on,
+)
 
 # httpx logs every request URL at INFO. Google Photos base URLs grant access to
 # a photo for an hour and picker session ids sit in request paths, so these
@@ -35,6 +41,11 @@ def configure_logging(env: str = "dev") -> None:
         structlog.processors.TimeStamper(fmt="iso"),
         structlog.processors.StackInfoRenderer(),
     ]
+
+    # Outside dev and test, error text that can hold saved data never reaches a log (row 78).
+    if scrubbing_on(env):
+        processors.append(scrub_exceptions)
+        install_safe_exception_filter()
 
     if env == "dev":
         processors.append(structlog.dev.ConsoleRenderer())
