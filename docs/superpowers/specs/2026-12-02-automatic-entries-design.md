@@ -62,7 +62,7 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 **My calls**
 - **Family diaries use the whole name.** The first word of "The Lasses" is "The". Other diary types use the first word.
 - A name shorter than 2 letters makes no rule.
-- A name that is also a common word ("Will", "May") will match ordinary events. The app can't tell the difference. The new-diary form and the diary settings form therefore show what will be looked for, under the name field: *New calendar events with "Emma" in the title or description become drafts.* In settings the sentence shows only while the name rule exists, is on and hasn't been edited.
+- A name that is also a common word ("Will", "May") will match ordinary events. The app can't tell the difference. The new-diary form and the diary settings form therefore show what will be looked for, under the name field: *New calendar events with "Emma" in the title or description become drafts.* (Reworded by row 80, 2026-12-03, which also put a switch on the new diary page.) In settings the sentence shows only while the name rule exists, is on and hasn't been edited.
 - Changing the rule's title or turning it off isn't "editing its conditions". The rule still follows a name change and keeps its on/off state.
 - Clearing the name leaves the rule as it is.
 - Adding a name later makes the rule only if the diary never had one and has no rules (since piece 2, rules made by "Always add ...?" don't count).

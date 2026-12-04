@@ -16,7 +16,7 @@
 - Text under it, exactly: `When a calendar event mentions "Emma", we'll start a draft for you. You can change this anytime.` with the word the rule looks for (`nameRuleWord`).
 - No usable name: no switch, no text.
 - Off makes the rule with `enabled: false`. It keeps following the name, and can be turned on from the rules page.
-- Turned on before the first calendar scan, it picks past events as usual. Turned on after it, it makes drafts only from events that end after that scan. (Both are today's behaviour.)
+- Turned on before the first calendar scan, it picks past events as usual. Turned on after it, it makes drafts from events that end after that scan, and from at most 5 (3 on Free) past events put in the calendar after it. (Both are today's behaviour; the second part was found while building.)
 - Settings page, proposed to Andrew, no switch: `When a calendar event mentions "Emma", we'll start a draft for you. You can change this on the rules page.` Shown only when the rule is on and unedited, as today.
 - Colours come from the variables in `globals.css`.
 - An older web page that doesn't send the field gets a rule that is on.

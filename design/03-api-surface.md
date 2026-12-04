@@ -53,7 +53,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/diaries` | Diaries the user owns or has access to. |
-| POST | `/v1/diaries` | Create diary. Tier check (free=1 / plus=2 / family=4). |
+| POST | `/v1/diaries` | Create diary. Tier check (free=1 / plus=2 / family=4). `name_rule_enabled` (default true): false makes the name rule turned off; it does nothing when the name gives no rule. |
 | GET | `/v1/diaries/{id}` | Details + permissions + scan config. The diary's home `lat`/`lon` are returned to the owner only; co-parents and viewers get null, on every diary endpoint (TR-20). |
 | PATCH | `/v1/diaries/{id}` | Owner only. Patchable fields: `name`, `slug`, `subject_name`, `subject_relation`, `voice_override`, `tone_hint`, `timezone`, `scan_interval_minutes`, `scan_enabled`, `cover_photo_id` (must be a photo owned by the diary owner), `notifications_muted`. |
 | DELETE | `/v1/diaries/{id}` | Soft delete + 30-day hard-delete schedule. Owner only. |
