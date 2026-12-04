@@ -121,6 +121,44 @@ it('a refused Apply (backfill) shows the backfill note, never the raw code', asy
   expect(screen.queryByText(/tier_limit/)).toBeNull()
 })
 
+describe('Apply on a rule that is off', () => {
+  const HINT = 'Turn this rule on to use it on past days.'
+
+  it('is gray with the reason', async () => {
+    ;(api.rules.list as jest.Mock).mockResolvedValue([{ ...rule, enabled: false }])
+    render(<RulesListPage />)
+    const apply = await screen.findByRole('button', { name: 'Apply' })
+    const picker = screen.getByRole('combobox')
+    const hint = screen.getByText(HINT)
+    expect(apply).toBeDisabled()
+    expect(picker).toBeDisabled()
+    expect(hint.id).toBeTruthy()
+    expect(apply.getAttribute('aria-describedby')).toBe(hint.id)
+    expect(picker.getAttribute('aria-describedby')).toBe(hint.id)
+  })
+
+  it('turning it on makes Apply work again', async () => {
+    ;(api.rules.list as jest.Mock).mockResolvedValue([{ ...rule, enabled: false }])
+    ;(api.rules.patch as jest.Mock).mockResolvedValue({ ...rule, enabled: true })
+    render(<RulesListPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable' }))
+    await screen.findByRole('button', { name: 'Disable' })
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+    expect(screen.getByRole('combobox')).toBeEnabled()
+    expect(screen.queryByText(HINT)).toBeNull()
+  })
+
+  it('a refused Apply because the rule is off shows the hint, never the code', async () => {
+    ;(api.rules.apply as jest.Mock).mockRejectedValue(new ApiError(409, 'rule_disabled', 'rule_disabled'))
+    render(<RulesListPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+    expect(await screen.findByText(HINT)).toBeInTheDocument()
+    expect(screen.getByText('Disabled')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+    expect(screen.queryByText(/rule_disabled/)).toBeNull()
+  })
+})
+
 describe('rules from the AI', () => {
   const button = { name: 'Generate rules with AI' }
   const suggestion = { name: 'Events called Swim', condition: { op: 'AND', children: [] }, matched_count: 2, examples: [] }

@@ -472,6 +472,9 @@ async def apply_rule(
     """Queue a backfill job to apply a rule over the past N days."""
     rule, diary = await _get_rule_or_404(rule_id, user, db)
     await ensure_diary_writable(db, diary)
+    if not rule.enabled:
+        # The worker skips a rule that is off, so nothing would come of it (row 84).
+        raise HTTPException(status_code=409, detail="rule_disabled")
     ensure_backfill_allowed(user.subscription_tier, body.days)
 
     try:

@@ -354,6 +354,36 @@ class TestApplyRule:
         assert r.json()["queued"] is True
         mock_celery_task.delay.assert_called_once()
 
+    async def test_apply_on_an_off_rule_is_refused_and_queues_nothing(
+        self, client: AsyncClient, db_session: AsyncSession
+    ):
+        """Row 84: the worker skips a rule that is off, so Apply on it is refused."""
+        _, auth, diary = await _setup(client, "rules-apply-off@example.com")
+        body = {"name": "Off rule", "condition": _SIMPLE_CONDITION}
+        created = (
+            await client.post(f"/v1/diaries/{diary['id']}/rules", json=body, headers=auth)
+        ).json()
+        r = await client.patch(f"/v1/rules/{created['id']}", json={"enabled": False}, headers=auth)
+        assert r.status_code == 200
+
+        with patch("app.workers.tasks.apply_rule_backfill") as mock_task:
+            mock_task.delay = MagicMock()
+            r = await client.post(
+                f"/v1/rules/{created['id']}/apply", json={"days": 30}, headers=auth
+            )
+        assert (r.status_code, r.json()["error"]["message"]) == (409, "rule_disabled")
+        mock_task.delay.assert_not_called()
+
+        r = await client.patch(f"/v1/rules/{created['id']}", json={"enabled": True}, headers=auth)
+        assert r.status_code == 200
+        with patch("app.workers.tasks.apply_rule_backfill") as mock_task:
+            mock_task.delay = MagicMock()
+            r = await client.post(
+                f"/v1/rules/{created['id']}/apply", json={"days": 30}, headers=auth
+            )
+        assert (r.status_code, r.json()) == (200, {"queued": True})
+        mock_task.delay.assert_called_once()
+
     async def test_apply_broker_down_still_200(
         self, client: AsyncClient, db_session: AsyncSession
     ):

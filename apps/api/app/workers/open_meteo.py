@@ -112,7 +112,7 @@ async def fetch_daily(lat: float, lon: float, target: date) -> dict[str, Any] | 
                     continue
                 return _normalize(resp.json(), target)
         except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
-            log.warning("open_meteo_fetch_failed", error=str(exc), attempt=attempt)
+            log.warning("open_meteo_fetch_failed", error=exc, attempt=attempt)
             if attempt == max_retries - 1:
                 return None
             await asyncio.sleep(4**attempt)

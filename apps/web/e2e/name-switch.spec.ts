@@ -46,8 +46,15 @@ test('switched off with the keyboard, the rule is made off and can be turned on'
   await page.goto(`/diaries/${diaryId}/rules`)
   await expect(page.getByText('Events that mention Emma', { exact: true })).toBeVisible()
   await expect(page.getByText('Disabled', { exact: true })).toBeVisible()
+  // Row 84: Apply is gray on a rule that is off, and says why.
+  const apply = page.getByRole('button', { name: 'Apply', exact: true })
+  await expect(apply).toBeDisabled()
+  await expect(page.getByText('Turn this rule on to use it on past days.')).toBeVisible()
   await page.getByRole('button', { name: 'Enable', exact: true }).click()
   await expect(page.getByText('Active', { exact: true })).toBeVisible()
+  await expect(page.getByText('Turn this rule on to use it on past days.')).toHaveCount(0)
+  await apply.click()
+  await expect(page.getByText('Queued ✓')).toBeVisible()
 })
 
 test('fits a phone with a very long name, in light and dark', async ({ page }) => {

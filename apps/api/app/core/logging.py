@@ -1,12 +1,20 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import MutableMapping
+from typing import Any
 
 import structlog
 import structlog.stdlib
 from structlog.types import Processor
 
-from app.core.redact import PublicTokenAccessFilter, PublicTokenArgsFilter
+from app.core.redact import (
+    PublicTokenAccessFilter,
+    PublicTokenArgsFilter,
+    install_safe_exception_filter,
+    scrub_exceptions,
+    scrubbing_on,
+)
 
 # httpx logs every request URL at INFO. Google Photos base URLs grant access to
 # a photo for an hour and picker session ids sit in request paths, so these
@@ -17,6 +25,15 @@ QUIET_HTTP_LOGGERS = ("httpx", "httpcore")
 def quiet_http_loggers() -> None:
     for name in QUIET_HTTP_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def _exceptions_as_text(
+    logger: object, method_name: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    for key, value in event_dict.items():
+        if isinstance(value, BaseException):
+            event_dict[key] = str(value)
+    return event_dict
 
 
 def configure_logging(env: str = "dev") -> None:
@@ -35,6 +52,15 @@ def configure_logging(env: str = "dev") -> None:
         structlog.processors.TimeStamper(fmt="iso"),
         structlog.processors.StackInfoRenderer(),
     ]
+
+    # Outside dev and test, error text that can hold saved data never reaches a log (row 78).
+    if scrubbing_on(env):
+        processors.append(scrub_exceptions)
+        install_safe_exception_filter()
+    else:
+        # Call sites pass the error itself (`error=e`): show what `str(e)` showed,
+        # SQL and parameters included, rather than its shorter repr.
+        processors.append(_exceptions_as_text)
 
     if env == "dev":
         processors.append(structlog.dev.ConsoleRenderer())

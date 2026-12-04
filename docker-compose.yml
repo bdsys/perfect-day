@@ -11,6 +11,9 @@ services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    # No ERROR or WARNING lines in Postgres's own log: they can print a failing row's
+    # values. The app logs every database error it meets, scrubbed (tracker row 78).
+    command: ["postgres", "-c", "log_min_messages=log"]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-perfectday}
       POSTGRES_USER: ${POSTGRES_USER:-perfectday}

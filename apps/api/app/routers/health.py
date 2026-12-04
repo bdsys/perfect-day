@@ -29,7 +29,7 @@ async def readiness() -> JSONResponse:
             await conn.execute(__import__("sqlalchemy", fromlist=["text"]).text("SELECT 1"))
         checks["postgres"] = "ok"
     except Exception as e:
-        log.warning("readiness_check_failed", check="postgres", error=str(e))
+        log.warning("readiness_check_failed", check="postgres", error=e)
         checks["postgres"] = "error"
         healthy = False
 
@@ -39,7 +39,7 @@ async def readiness() -> JSONResponse:
         await r.ping()
         checks["redis"] = "ok"
     except Exception as e:
-        log.warning("readiness_check_failed", check="redis", error=str(e))
+        log.warning("readiness_check_failed", check="redis", error=e)
         checks["redis"] = "error"
         healthy = False
 
@@ -60,7 +60,7 @@ async def readiness() -> JSONResponse:
             )
         checks["storage"] = "ok"
     except Exception as e:
-        log.warning("readiness_check_failed", check="storage", error=str(e))
+        log.warning("readiness_check_failed", check="storage", error=e)
         checks["storage"] = "error"
         # Storage failure is warning-level: readiness does not fail on it, so a store
         # problem never takes the API off the network. Anything that must know (the

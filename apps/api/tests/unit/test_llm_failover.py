@@ -502,7 +502,77 @@ class TestUnusableResponse:
         db = await db_session.return_value.__aenter__()
         (generation,) = [call.args[0] for call in db.add.call_args_list]
         assert generation.status == "failed"
-        assert generation.error == "stop_reason=max_tokens"
+        assert generation.error == "LLMUnusableResponseError: stop_reason=max_tokens"
+
+
+class TestSavedErrorIsSafe:
+    """Row 78: the entry page shows a failed redraft's saved error; it never holds saved data."""
+
+    async def test_an_unexpected_error_is_saved_without_its_data(self):
+        import asyncpg.exceptions as pg
+        import sqlalchemy.exc
+
+        title = "Zebra Recital Xq7"
+        orig = pg.CheckViolationError.new(
+            {"M": 'violates check constraint "ck_x"', "D": f"Failing row contains ({title})",
+             "C": "23514", "S": "ERROR"}
+        )
+        boom = sqlalchemy.exc.IntegrityError("INSERT ...", (title,), orig)
+        entry_id, entry, diary = _make_entry_and_diary()
+        anthropic_p = _make_provider(name="anthropic", side_effects=[boom])
+        ctx, _ = _db_context(entry, diary)
+
+        with (
+            patch("app.workers.llm.db_session", return_value=ctx) as db_session,
+            patch("app.workers.llm.AnthropicProvider", return_value=anthropic_p),
+            patch(
+                "app.workers.llm.GeminiProvider",
+                return_value=_make_provider(name="gemini", configured=False),
+            ),
+        ):
+            from app.workers.llm import generate_draft_for_entry
+
+            await generate_draft_for_entry(entry_id)
+
+        db = await db_session.return_value.__aenter__()
+        (generation,) = [call.args[0] for call in db.add.call_args_list]
+        assert generation.status == "failed"
+        assert title not in generation.error
+        assert "IntegrityError" in generation.error and "ck_x" in generation.error
+
+
+class TestNoReplyTextInProductionLogs:
+    """Row 78: a reply with no JSON is diary prose built from calendar text; production
+    logs only its length."""
+
+    @pytest.mark.parametrize(("env", "preview_logged"), [("production", False), ("dev", True)])
+    async def test_reply_preview_only_outside_production(self, monkeypatch, env, preview_logged):
+        from types import SimpleNamespace
+
+        import app.workers.llm as llm
+
+        monkeypatch.setattr(llm, "get_settings", lambda: SimpleNamespace(env=env), raising=False)
+        log = MagicMock()
+        monkeypatch.setattr(llm, "log", log)
+        entry_id, entry, diary = _make_entry_and_diary()
+        anthropic_p = _make_provider(
+            name="anthropic", side_effects=[_NOT_JSON_RESULT, _NOT_JSON_RESULT]
+        )
+        ctx, _ = _db_context(entry, diary)
+        with (
+            patch("app.workers.llm.db_session", return_value=ctx),
+            patch("app.workers.llm.AnthropicProvider", return_value=anthropic_p),
+            patch(
+                "app.workers.llm.GeminiProvider",
+                return_value=_make_provider(name="gemini", configured=False),
+            ),
+        ):
+            await llm.generate_draft_for_entry(entry_id)
+
+        no_json = [c for c in log.warning.call_args_list if c.args[:1] == ("llm_response_no_json",)]
+        assert no_json
+        assert all(("raw_preview" in c.kwargs) is preview_logged for c in no_json)
+        assert all(c.kwargs["raw_len"] == len(_NOT_JSON_RESULT.raw_text) for c in no_json)
 
 
 class TestInvalidJsonRetry:

@@ -90,6 +90,11 @@ export default function RulesListPage() {
       setApplySuccess(rule.id)
       setTimeout(() => setApplySuccess(null), 4000)
     } catch (e: unknown) {
+      if (e instanceof ApiError && e.code === 'rule_disabled') {
+        // Turned off elsewhere (another tab, a phone): show it off, with the reason.
+        setRules(prev => prev.map(r => r.id === rule.id ? { ...r, enabled: false } : r))
+        return
+      }
       setError(limitMessage(e) ?? (e instanceof Error ? e.message : 'Failed to apply rule'))
     } finally {
       setApplying(null)
@@ -214,12 +219,14 @@ export default function RulesListPage() {
                 </div>
 
                 {/* Apply to past N days */}
-                <div style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem', borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
+                <div style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', borderTop: '1px solid var(--border)', paddingTop: '0.75rem' }}>
                   <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Apply to past</span>
                   <select
                     value={applyDays[rule.id] ?? 30}
                     onChange={(e) => setApplyDays(prev => ({ ...prev, [rule.id]: Number(e.target.value) }))}
                     style={{ fontSize: '0.85rem', padding: '0.2rem 0.4rem' }}
+                    disabled={!rule.enabled}
+                    aria-describedby={rule.enabled ? undefined : `apply-off-${rule.id}`}
                   >
                     <option value={7}>7 days</option>
                     <option value={30}>30 days</option>
@@ -229,10 +236,16 @@ export default function RulesListPage() {
                     className="btn btn-secondary"
                     style={{ fontSize: '0.8rem', padding: '0.3rem 0.6rem' }}
                     onClick={() => handleApply(rule)}
-                    disabled={applying === rule.id}
+                    disabled={!rule.enabled || applying === rule.id}
+                    aria-describedby={rule.enabled ? undefined : `apply-off-${rule.id}`}
                   >
                     {applying === rule.id ? 'Queuing…' : 'Apply'}
                   </button>
+                  {!rule.enabled && (
+                    <span id={`apply-off-${rule.id}`} style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      Turn this rule on to use it on past days.
+                    </span>
+                  )}
                   {applySuccess === rule.id && (
                     <span style={{ fontSize: '0.8rem', color: 'var(--published-text)' }}>Queued ✓</span>
                   )}
