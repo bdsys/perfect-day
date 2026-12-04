@@ -274,3 +274,32 @@ def test_contains_word_any_attendee_email_matches():
     payload = {"attendees": [{"email": "dad@x.com"}, {"email": "emma@x.com"}]}
     assert match_event(leaf, payload) is True
     assert match_event(leaf, {"attendees": [{"email": "dad@x.com"}]}) is False
+
+
+# Row 77: straight and curly apostrophes are the same character in every comparison.
+
+
+@pytest.mark.parametrize(
+    ("rule", "text"), [("O'Neil", "Party at O’Neil’s"), ("O’Neil", "party at o'neil's")]
+)
+def test_apostrophes_match_both_ways(rule, text):
+    condition = {"field": "title", "op": "contains_word", "value": rule}
+    assert match_event(condition, _payload(summary=text))
+
+
+@pytest.mark.parametrize("ch", ["’", "‘", "‛", "ʼ", "＇", "`", "´"])
+def test_every_apostrophe_equals_a_straight_one(ch):
+    condition = {"field": "title", "op": "equals", "value": "Ann's party"}
+    assert match_event(condition, _payload(summary=f"Ann{ch}s party"))
+
+
+def test_contains_with_an_apostrophe():
+    condition = {"field": "title", "op": "contains", "value": "Ann's"}
+    assert match_event(condition, _payload(summary="Ann’s party"))
+
+
+def test_same_as_ignores_apostrophe_style():
+    from app.workers.rules import same_as
+
+    leaf = {"field": "title", "op": "contains_word", "value": "o'neil"}
+    assert same_as({"field": "title", "op": "contains_word", "value": "O’Neil"}, leaf)

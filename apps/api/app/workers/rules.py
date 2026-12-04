@@ -72,6 +72,15 @@ def tidy(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
+# Apostrophes people and phones type for the same thing (row 77): all compare as "'".
+_APOSTROPHES = str.maketrans(dict.fromkeys("\u2019\u2018\u201b\u02bc\uff07`\u00b4", "'"))
+
+
+def fold(text: str) -> str:
+    """Text as rules compare it: tidied, case-folded, and with one kind of apostrophe."""
+    return tidy(text).casefold().translate(_APOSTROPHES)
+
+
 def same_as(condition: dict, leaf: dict) -> bool:
     """Whether a rule's condition is just *leaf*, whatever its capitals, spacing and groups."""
     while condition.get("op") in ("AND", "OR"):
@@ -79,14 +88,14 @@ def same_as(condition: dict, leaf: dict) -> bool:
         if len(children) != 1:
             return False
         condition = children[0]
-    return (condition.get("field"), condition.get("op")) == (leaf["field"], leaf["op"]) and tidy(
+    return (condition.get("field"), condition.get("op")) == (leaf["field"], leaf["op"]) and fold(
         str(condition.get("value") or "")
-    ).casefold() == leaf["value"].casefold()
+    ) == fold(leaf["value"])
 
 
 def _match_string(field_value: str, op: str, value: str) -> bool:
-    field_value = tidy(field_value).casefold()
-    value = tidy(value).casefold()
+    field_value = fold(field_value)
+    value = fold(value)
     if not value:
         return False
     if op == "contains":
