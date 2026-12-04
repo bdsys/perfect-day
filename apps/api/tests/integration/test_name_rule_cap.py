@@ -611,6 +611,52 @@ class TestScan:
         await queue.run()
         assert await self._drafted(db_session, scanning) == self.NEWEST | {"soon"}
 
+    async def _turn_on(self, db, diary):
+        await db.execute(
+            update(AutoCreationRule)
+            .where(AutoCreationRule.diary_id == diary.id)
+            .values(enabled=True)
+        )
+        await db.commit()
+
+    async def test_made_off_and_turned_on_after_the_first_scan(self, db_session, scanning):
+        """The past stays out; what ends after that scan is drafted."""
+        rule = await _name_rule(db_session, scanning, enabled=False)
+        events = [_google(day) for day in range(1, 11)]
+        await self._scan(db_session, scanning, events)
+        assert await self._drafted(db_session, scanning) == set()
+
+        await self._turn_on(db_session, scanning)
+        _, queue = await self._scan(db_session, scanning, events)
+        await queue.run()
+        assert await self._drafted(db_session, scanning) == set()
+
+        await db_session.refresh(rule)
+        assert rule.past_picks == []
+        rule.past_until = _ago(0.5)  # as if the first scan was half a day ago
+        await db_session.execute(
+            update(Event).where(Event.diary_id == scanning.id).values(created_at=_ago(0.6))
+        )
+        await db_session.commit()
+        _, queue = await self._scan(db_session, scanning, [_google(0.1, id_="soon")])
+        await queue.run()
+        assert await self._drafted(db_session, scanning) == {"soon"}
+
+        # Past events put in the calendar later still take the free spots (row 79).
+        late = [_google(day, id_=f"late-{day}") for day in range(11, 18)]
+        _, queue = await self._scan(db_session, scanning, late)
+        await queue.run()
+        await self._scan(db_session, scanning, [])
+        assert await self._drafted(db_session, scanning) == {
+            "soon", *(f"late-{day}" for day in range(11, 16))
+        }
+
+    async def test_made_off_and_turned_on_before_the_first_scan(self, db_session, scanning):
+        await _name_rule(db_session, scanning, enabled=False)
+        await self._turn_on(db_session, scanning)
+        await self._scan(db_session, scanning, [_google(day) for day in range(1, 11)])
+        assert await self._drafted(db_session, scanning) == self.NEWEST
+
     async def test_the_newest_five_across_two_calendars(self, db_session, scanning):
         await _name_rule(db_session, scanning)
         for calendar_id in ("one", "two"):

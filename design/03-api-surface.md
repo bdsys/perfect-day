@@ -53,7 +53,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/diaries` | Diaries the user owns or has access to. |
-| POST | `/v1/diaries` | Create diary. Tier check (free=1 / plus=2 / family=4). |
+| POST | `/v1/diaries` | Create diary. Tier check (free=1 / plus=2 / family=4). `name_rule_enabled` (default true): false makes the name rule turned off; it does nothing when the name gives no rule. |
 | GET | `/v1/diaries/{id}` | Details + permissions + scan config. The diary's home `lat`/`lon` are returned to the owner only; co-parents and viewers get null, on every diary endpoint (TR-20). |
 | PATCH | `/v1/diaries/{id}` | Owner only. Patchable fields: `name`, `slug`, `subject_name`, `subject_relation`, `voice_override`, `tone_hint`, `timezone`, `scan_interval_minutes`, `scan_enabled`, `cover_photo_id` (must be a photo owned by the diary owner), `notifications_muted`. |
 | DELETE | `/v1/diaries/{id}` | Soft delete + 30-day hard-delete schedule. Owner only. |
@@ -167,7 +167,7 @@ Every rule endpoint is owner-only (403 for anyone else, `design/code-review-2026
 | GET | `/v1/entries/{id}/always-rule` | After a manual pick: `{title}` to ask "Always add ...?" about, or null when there is nothing to ask. |
 | POST | `/v1/entries/{id}/always-rule` | Yes to that question. `{title}` is the title the owner was shown. |
 
-**"Always add ...?"** (`services/always_rule.py`) is asked only when the entry was made by a manual pick (`creation_source = 'calendar_pick'`), has exactly one event, the event has a title, no rule (on or off) matches it, and the diary is not read-only. Yes makes an enabled rule: title equals that title, named "Events called <title>", `source` `auto_learned`, `per_instance` and `per_day`. It works from now on. A repeated Yes returns the same rule while it is on. If the title is not the one that would be asked about now (renamed, or covered by a rule), the answer is 409 `not_offered`. "No" sends nothing.
+**"Always add ...?"** (`services/always_rule.py`) is asked only when the entry was made by a manual pick (`creation_source = 'calendar_pick'`), has exactly one event, the event has a title, no rule that is on matches it, no rule that is off is the very rule a Yes would make (title equals that title, ignoring capitals, spacing and a one-condition group: `same_as`), and the diary is not read-only. Any other rule that is off, such as a name rule switched off, does not stop the question (Andrew, 2026-12-03, row 80). Yes makes an enabled rule: title equals that title, named "Events called <title>", `source` `auto_learned`, `per_instance` and `per_day`. It works from now on. A repeated Yes returns the same rule while it is on. If the title is not the one that would be asked about now (renamed, or covered by a rule), the answer is 409 `not_offered`. "No" sends nothing.
 
 A rule carries two more fields:
 - `source`: `user`, `auto_name`, `auto_learned` or `ai`. The rules page labels `auto_name` and `auto_learned` "Auto-created" and `ai` "AI-suggested". The label stays after an edit.

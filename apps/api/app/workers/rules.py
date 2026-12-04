@@ -72,6 +72,18 @@ def tidy(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
+def same_as(condition: dict, leaf: dict) -> bool:
+    """Whether a rule's condition is just *leaf*, whatever its capitals, spacing and groups."""
+    while condition.get("op") in ("AND", "OR"):
+        children = condition.get("children") or []
+        if len(children) != 1:
+            return False
+        condition = children[0]
+    return (condition.get("field"), condition.get("op")) == (leaf["field"], leaf["op"]) and tidy(
+        str(condition.get("value") or "")
+    ).casefold() == leaf["value"].casefold()
+
+
 def _match_string(field_value: str, op: str, value: str) -> bool:
     field_value = tidy(field_value).casefold()
     value = tidy(value).casefold()

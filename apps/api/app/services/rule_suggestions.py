@@ -26,7 +26,7 @@ from app.workers.llm_providers import (
     LLMProvider,
     LLMUnusableResponseError,
 )
-from app.workers.rules import match_event, tidy
+from app.workers.rules import match_event, same_as, tidy
 from app.workers.tz_utils import google_event_to_entry_date
 
 log = structlog.get_logger()
@@ -212,18 +212,6 @@ def _leaf(item: object) -> dict | None:
     return {"field": field, "op": op, "value": value}
 
 
-def _same_as(condition: dict, leaf: dict) -> bool:
-    """Whether a rule's condition is just *leaf*, whatever its capitals, spacing and groups."""
-    while condition.get("op") in ("AND", "OR"):
-        children = condition.get("children") or []
-        if len(children) != 1:
-            return False
-        condition = children[0]
-    return (condition.get("field"), condition.get("op")) == (leaf["field"], leaf["op"]) and tidy(
-        str(condition.get("value") or "")
-    ).casefold() == leaf["value"].casefold()
-
-
 def _day(event: Event, timezone: str) -> str | None:
     """The day an event is on in the diary, as its entry would have it.
 
@@ -282,7 +270,7 @@ def check_reply(raw: str, data: SuggestionInput) -> list[Suggestion]:
         payloads = [data.recent[i].payload or {} for i in matched]
         if any(all(match_event(c, p) for p in payloads) for c in data.conditions):
             continue
-        if any(_same_as(c, leaf) for c in data.off_conditions):
+        if any(same_as(c, leaf) for c in data.off_conditions):
             continue
         seen.add(frozenset(matched))
         found.append(

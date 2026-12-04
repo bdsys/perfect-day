@@ -30,12 +30,13 @@ def name_condition(word: str) -> dict:
     }
 
 
-async def _create(client, auth, subject_name=None, relation="child") -> dict:
+async def _create(client, auth, subject_name=None, relation="child", **extra) -> dict:
     body = {
         "name": "D",
         "timezone": "UTC",
         "subject_name": subject_name,
         "subject_relation": relation,
+        **extra,
     }
     r = await client.post("/v1/diaries", json=body, headers=auth)
     assert r.status_code == 201, r.text
@@ -97,6 +98,45 @@ class TestMaking:
         assert rule["source"] == "auto_name"
         assert rule["conditions_edited"] is False
         assert await _made_at(db_session, diary) is not None
+
+    @pytest.mark.parametrize("extra", [{}, {"name_rule_enabled": True}])
+    async def test_create_makes_it_on(self, client, auth, extra):
+        diary = await _create(client, auth, "Emma", **extra)
+        assert (await _only_rule(client, auth, diary))["enabled"] is True
+
+    async def test_create_with_the_switch_off_makes_it_off(self, client, db_session, auth):
+        diary = await _create(client, auth, "Emma", name_rule_enabled=False)
+        rule = await _only_rule(client, auth, diary)
+        assert rule["enabled"] is False
+        assert rule["name"] == "Events that mention Emma"
+        assert rule["condition"] == name_condition("Emma")
+        assert rule["source"] == "auto_name"
+        assert await _made_at(db_session, diary) is not None
+
+    async def test_made_off_it_follows_the_name_and_stays_off(self, client, auth):
+        diary = await _create(client, auth, "Emma", name_rule_enabled=False)
+        with patch(QUEUE) as queued:
+            await _rename(client, auth, diary, subject_name="Mia")
+        rule = await _only_rule(client, auth, diary)
+        assert rule["enabled"] is False
+        assert rule["condition"] == name_condition("Mia")
+        queued.assert_not_called()
+
+    async def test_made_off_it_can_be_turned_on(self, client, auth):
+        diary = await _create(client, auth, "Emma", name_rule_enabled=False)
+        rule = await _only_rule(client, auth, diary)
+        assert rule["enabled"] is False
+        assert (await _patch_rule(client, auth, rule, enabled=True))["enabled"] is True
+
+    @pytest.mark.parametrize("name", [None, "", "J"])
+    async def test_off_without_a_usable_name_makes_none(self, client, auth, name):
+        diary = await _create(client, auth, name, name_rule_enabled=False)
+        assert await _rules(client, auth, diary) == []
+
+    @pytest.mark.parametrize("bad", ["maybe", None])
+    async def test_the_switch_must_be_a_boolean(self, client, auth, bad):
+        body = {"name": "D", "timezone": "UTC", "name_rule_enabled": bad}
+        assert (await client.post("/v1/diaries", json=body, headers=auth)).status_code == 422
 
     async def test_create_for_a_family_uses_the_whole_name(self, client, auth):
         diary = await _create(client, auth, "The  Lasses", "family")
@@ -481,6 +521,14 @@ class TestReturnValue:
         await set_rule(enabled=False)
         assert await sync(subject_name="Mia") is False  # followed, but off
         assert (await _only_rule(client, auth, diary))["condition"] == name_condition("Mia")
+
+    async def test_made_off_is_false(self, client, db_session, auth):
+        diary = await _create(client, auth)
+        row = await db_session.get(Diary, uuid.UUID(diary["id"]))
+        row.subject_name = "Emma"
+        assert await sync_name_rule(db_session, row, enabled=False) is False
+        await db_session.commit()
+        assert (await _only_rule(client, auth, diary))["enabled"] is False
 
 
 def test_clean_condition_goes_through_every_level():

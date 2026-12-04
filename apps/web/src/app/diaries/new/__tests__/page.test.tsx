@@ -30,12 +30,25 @@ beforeEach(() => {
 })
 
 describe('NewDiaryPage', () => {
-  it('shows what the name rule will look for', () => {
+  it('shows what the name does, and sends the switch', async () => {
+    ;(api.diaries.create as jest.Mock).mockRejectedValue(new Error('Server error'))
     render(<NewDiaryPage />)
     fireEvent.change(screen.getByLabelText(/their name/i), { target: { value: 'Emma Rose' } })
     expect(
-      screen.getByText('New calendar events with "Emma" in the title or description become drafts.'),
+      screen.getByText(/^When a calendar event mentions "Emma", we'll start a draft for you/),
     ).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'D' } })
+    fireEvent.click(screen.getByRole('switch', { name: 'Start drafts from my calendar' }))
+    fireEvent.click(screen.getByRole('button', { name: /create diary/i }))
+
+    // It failed: the switch keeps its position for the next try.
+    expect(await screen.findByText(/server error/i)).toBeInTheDocument()
+    expect(screen.getByRole('switch')).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: /create diary/i }))
+    await waitFor(() => expect(api.diaries.create).toHaveBeenCalledTimes(2))
+    for (const [values] of (api.diaries.create as jest.Mock).mock.calls) {
+      expect(values).toMatchObject({ subject_name: 'Emma Rose', name_rule_enabled: false })
+    }
   })
 
   it('renders the diary form', () => {

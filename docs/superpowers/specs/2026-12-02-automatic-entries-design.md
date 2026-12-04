@@ -1,7 +1,7 @@
 # Automatic entries with no rule-writing (row 26) — design
 
 **Date:** 2026-12-02
-**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC; phone-checked 2026-12-03). Piece 2 is live (PR #112, 2026-12-03; tested by Andrew 2026-12-03). Piece 3 is built on `feat/ai-rules`, not deployed.
+**Status:** approved by Andrew, 2026-12-02, after a reviewer checked it against the code. Piece 1 is live (PR #108, 2026-12-03 UTC; phone-checked 2026-12-03). Piece 2 is live (PR #112, 2026-12-03; tested by Andrew 2026-12-03). Piece 3 is live (PR #113, 2026-12-03); Andrew's phone check is open.
 
 "Decided" means Andrew said it. "My call" means Claude chose it and Andrew can change it.
 
@@ -62,7 +62,7 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 **My calls**
 - **Family diaries use the whole name.** The first word of "The Lasses" is "The". Other diary types use the first word.
 - A name shorter than 2 letters makes no rule.
-- A name that is also a common word ("Will", "May") will match ordinary events. The app can't tell the difference. The new-diary form and the diary settings form therefore show what will be looked for, under the name field: *New calendar events with "Emma" in the title or description become drafts.* In settings the sentence shows only while the name rule exists, is on and hasn't been edited.
+- A name that is also a common word ("Will", "May") will match ordinary events. The app can't tell the difference. The new-diary form and the diary settings form therefore show what will be looked for, under the name field: *New calendar events with "Emma" in the title or description become drafts.* (Reworded by row 80, 2026-12-03, which also put a switch on the new diary page.) In settings the sentence shows only while the name rule exists, is on and hasn't been edited.
 - Changing the rule's title or turning it off isn't "editing its conditions". The rule still follows a name change and keeps its on/off state.
 - Clearing the name leaves the rule as it is.
 - Adding a name later makes the rule only if the diary never had one and has no rules (since piece 2, rules made by "Always add ...?" don't count).
@@ -119,7 +119,7 @@ Andrew's data is not evidence of how people use the app (Andrew, 2026-12-02), so
 - The rule is: title equals the event's title. Equal is safer than contains: picking "Dentist" shouldn't add everyone's "Dentist for …".
 - It works from now on, like a rule written by hand.
 - One entry per event and per day, the same defaults as the rule form.
-- Not asked when the title is empty, when any rule (on or off) already matches the event, or when the diary is read-only.
+- Not asked when the title is empty, when any rule (on or off) already matches the event, or when the diary is read-only. (Changed by row 80, 2026-12-03: a rule that is off stops the question only when it is the very rule a Yes would make.)
 - "No" and ignoring it do the same thing: nothing is saved. Picking the same title later asks again.
 - After Yes: *Added. You can change it on the rules page*, with a link.
 

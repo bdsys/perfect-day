@@ -16,6 +16,8 @@ export interface DiaryFormValues {
   location_name?: string | null
   lat?: number | null
   lon?: number | null
+  /** Create only, while the switch shows: false makes the name rule turned off. */
+  name_rule_enabled?: boolean
 }
 
 interface DiaryFormProps {
@@ -65,6 +67,7 @@ export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }:
   const [timezone, setTimezone] = useState(
     initialValues?.timezone ?? defaultTimezone()
   )
+  const [nameRuleOn, setNameRuleOn] = useState(true)
   const [showAdvanced, setShowAdvanced] = useState(false)
   // undefined = unchanged; null = removed
   const [home, setHome] = useState<{ location_name: string; lat: number; lon: number } | null | undefined>(
@@ -87,6 +90,7 @@ export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }:
       voice_override: voiceOverride || null,
       scan_interval_minutes: scanInterval,
       timezone,
+      ...(mode === 'create' && ruleWord ? { name_rule_enabled: nameRuleOn } : {}),
       ...(home === undefined
         ? {}
         : home === null
@@ -148,9 +152,25 @@ export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }:
           placeholder="e.g. Emma"
           aria-describedby={ruleWord ? 'diary-name-rule' : undefined}
         />
+        {ruleWord && mode === 'create' && (
+          <label className="switch-row">
+            <span>Start drafts from my calendar</span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              checked={nameRuleOn}
+              onChange={(e) => setNameRuleOn(e.target.checked)}
+              aria-describedby="diary-name-rule"
+            />
+          </label>
+        )}
         {ruleWord && (
-          <p id="diary-name-rule" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
-            New calendar events with &quot;{ruleWord}&quot; in the title or description become drafts.
+          <p id="diary-name-rule" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.3rem', overflowWrap: 'anywhere' }}>
+            {(mode === 'create' && !nameRuleOn
+              ? `We won't start drafts when a calendar event mentions "${ruleWord}".`
+              : `When a calendar event mentions "${ruleWord}", we'll start a draft for you.`) +
+              ' You can change this on the rules page.'}
           </p>
         )}
       </div>

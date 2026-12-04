@@ -96,8 +96,9 @@ test.describe('The name rule', () => {
     await page.getByRole('button', { name: 'My child' }).click()
     await page.getByLabel(/their name/i).fill('Emma Rose')
     await expect(
-      page.getByText('New calendar events with "Emma" in the title or description become drafts.'),
+      page.getByText('When a calendar event mentions "Emma", we\'ll start a draft for you. You can change this on the rules page.'),
     ).toBeVisible()
+    await expect(page.getByRole('switch', { name: 'Start drafts from my calendar' })).toBeChecked()
     await page.getByRole('button', { name: 'Create diary' }).click()
     await page.waitForURL(/\/diaries\/(?!new$)[^/]+$/, { timeout: 15_000 })
     const diaryId = page.url().split('/').pop() as string
@@ -108,10 +109,10 @@ test.describe('The name rule', () => {
     await expect(page.getByText('Auto-created', { exact: true })).toBeVisible()
     expect((await listRules(diaryId)).map((r) => r.source)).toEqual(['auto_name'])
 
-    // Settings shows the same sentence while the rule is on and unedited.
+    // Settings says it too, while the rule is on and unedited.
     await page.goto(`/diaries/${diaryId}/settings`)
     await expect(
-      page.getByText('New calendar events with "Emma" in the title or description become drafts.'),
+      page.getByText('When a calendar event mentions "Emma", we\'ll start a draft for you. You can change this on the rules page.'),
     ).toBeVisible()
 
     // Delete it.
@@ -138,7 +139,7 @@ test.describe('The name rule', () => {
     const diaryId = await createDiary({ name: 'Edit conditions', subject_relation: 'child', subject_name: 'Maya' })
     const [rule] = await listRules(diaryId)
     expect(rule.source).toBe('auto_name')
-    const text = 'New calendar events with "Maya" in the title or description become drafts.'
+    const text = 'When a calendar event mentions "Maya", we\'ll start a draft for you. You can change this on the rules page.'
 
     await page.goto(`/diaries/${diaryId}/settings`)
     await expect(page.getByText(text)).toBeVisible()

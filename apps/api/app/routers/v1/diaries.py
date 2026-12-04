@@ -60,6 +60,8 @@ class DiaryCreate(BaseModel):
     voice_override: VoiceOverride | None = None
     tone_hint: Annotated[str, Field(min_length=1, max_length=500)] = "warm, narrative"
     scan_interval_minutes: ScanIntervalMinutes = 60
+    # False: the name rule is made, but off. Ignored when the name gives no rule.
+    name_rule_enabled: bool = True
 
 
 class DiaryPatch(BaseModel):
@@ -348,7 +350,7 @@ async def create_diary(
 
     # Create 1:1 scan job
     db.add(ScanJob(diary_id=diary.id))
-    await sync_name_rule(db, diary)
+    await sync_name_rule(db, diary, enabled=body.name_rule_enabled)
     await db.refresh(diary)
     # Commit before returning so the row is visible to concurrent requests that
     # receive this response and immediately issue follow-up calls (e.g. DELETE).

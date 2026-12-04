@@ -52,11 +52,11 @@ def _generated_word(condition: dict) -> str | None:
     return word if isinstance(word, str) and condition == _condition(word) else None
 
 
-async def sync_name_rule(db: AsyncSession, diary: Diary) -> bool:
+async def sync_name_rule(db: AsyncSession, diary: Diary, *, enabled: bool = True) -> bool:
     """Make the diary's name rule, or have it follow the diary's name.
 
-    Returns True when an enabled rule was made or its word changed, other than in
-    its capitals. The caller commits.
+    *enabled* is for a rule made now; one that is there stays on or off. Returns True when an
+    enabled rule was made or its word changed, other than in its capitals. The caller commits.
     """
     word = name_rule_word(diary.subject_name, diary.subject_relation)
     if word is None:
@@ -73,7 +73,7 @@ async def sync_name_rule(db: AsyncSession, diary: Diary) -> bool:
         )
     ).scalar_one_or_none()
     if rule is None:
-        return await _make(db, diary, word)
+        return await _make(db, diary, word, enabled)
 
     if rule.conditions_edited_at is not None:
         return False
@@ -92,8 +92,8 @@ async def sync_name_rule(db: AsyncSession, diary: Diary) -> bool:
     return True
 
 
-async def _make(db: AsyncSession, diary: Diary, word: str) -> bool:
-    """Make the rule, once ever, and only for a diary with no rules.
+async def _make(db: AsyncSession, diary: Diary, word: str, enabled: bool) -> bool:
+    """Make the rule, once ever, and only for a diary with no rules. True when made on.
 
     Rules made by "Always add ...?" (services/always_rule.py) don't count.
     """
@@ -117,11 +117,11 @@ async def _make(db: AsyncSession, diary: Diary, word: str) -> bool:
         AutoCreationRule(
             diary_id=diary.id,
             name=_title(word),
-            enabled=True,
+            enabled=enabled,
             condition=_condition(word),
             options={"recurring": "per_instance", "multi_day": "per_day"},
             source="auto_name",
         )
     )
     await db.flush()
-    return True
+    return enabled
