@@ -34,3 +34,16 @@ it.each(NAMES)('%j with relation %s gives %j', (name, relation, word) => {
 it('counts no relation as self', () => {
   expect(nameRuleWord('Emma Rose', null)).toBe('Emma')
 })
+
+// A mark at the end stays (row 77). Mirrors MARK_NAMES in apps/api/tests/unit/test_name_rule.py.
+const MARK_NAMES: [string, string, string | null][] = [
+  ['मीरा', 'child', 'मीरा'],
+  ['मी', 'child', 'मी'],
+  ['मीरा!', 'child', 'मीरा'],
+  ['Emma❤️', 'child', 'Emma'], // an emoji's variation selector is not a letter's mark
+  ['Emma1️⃣', 'child', 'Emma'],
+]
+
+it.each(MARK_NAMES)('%j with relation %s keeps its mark: %j', (name, relation, word) => {
+  expect(nameRuleWord(name, relation)).toBe(word)
+})

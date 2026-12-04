@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -72,6 +71,16 @@ def tidy(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).split())
 
 
+# Apostrophes people and phones type for the same thing (row 77): all compare as "'".
+_APOSTROPHES = str.maketrans(dict.fromkeys("\u2019\u2018\u201b\u02bc\uff07`\u00b4", "'"))
+
+
+def fold(text: str) -> str:
+    """Text as rules compare it: tidied, case-folded, and with one kind of apostrophe."""
+    # Turkish capital İ case-folds to "i" plus a combining dot: compare it as "i".
+    return tidy(text).casefold().replace("i\u0307", "i").translate(_APOSTROPHES)
+
+
 def same_as(condition: dict, leaf: dict) -> bool:
     """Whether a rule's condition is just *leaf*, whatever its capitals, spacing and groups."""
     while condition.get("op") in ("AND", "OR"):
@@ -79,20 +88,78 @@ def same_as(condition: dict, leaf: dict) -> bool:
         if len(children) != 1:
             return False
         condition = children[0]
-    return (condition.get("field"), condition.get("op")) == (leaf["field"], leaf["op"]) and tidy(
+    return (condition.get("field"), condition.get("op")) == (leaf["field"], leaf["op"]) and fold(
         str(condition.get("value") or "")
-    ).casefold() == leaf["value"].casefold()
+    ) == fold(leaf["value"])
+
+
+# Scripts that put no spaces between words (row 77): a name in one matches anywhere.
+_WITHOUT_SPACES = (
+    "CJK UNIFIED IDEOGRAPH",
+    "CJK COMPATIBILITY IDEOGRAPH",
+    "IDEOGRAPHIC ITERATION MARK",  # 々, as in 佐々木
+    "IDEOGRAPHIC CLOSING MARK",  # 〆
+    "HIRAGANA",
+    "KATAKANA",
+    "HALFWIDTH KATAKANA",
+    "THAI",
+    "LAO",
+    "KHMER",
+    "MYANMAR",
+)
+
+
+# Marks that make an emoji: text/emoji presentation selectors and the keycap.
+_EMOJI_MARKS = frozenset("\ufe0e\ufe0f\u20e3")
+
+
+def _is_mark(ch: str) -> bool:
+    return unicodedata.category(ch).startswith("M")
+
+
+def _word_char(text: str, i: int) -> bool:
+    """Whether text[i] is part of a word: a letter, digit or underscore, as `\\w`, or a
+    combining mark on one. A mark on anything else (an emoji's variation selector, a
+    keycap) is not."""
+    while 0 <= i < len(text) and _is_mark(text[i]):
+        if text[i] in _EMOJI_MARKS:
+            return False  # "1️⃣" is an emoji, not the digit 1
+        i -= 1
+    return 0 <= i < len(text) and (text[i].isalnum() or text[i] == "_")
+
+
+def _without_spaces(value: str) -> bool:
+    """Whether every letter of *value* is in a script written without spaces."""
+    letters = [ch for ch in value if ch.isalpha()]
+    return bool(letters) and all(
+        unicodedata.name(ch, "").startswith(_WITHOUT_SPACES) for ch in letters
+    )
+
+
+def _contains_word(field_value: str, value: str) -> bool:
+    """*value* in *field_value* with no word character joined on either side."""
+    if _without_spaces(value):
+        return value in field_value
+    at = field_value.find(value)
+    while at != -1:
+        end = at + len(value)
+        joined_before = at > 0 and _word_char(field_value, at - 1)
+        joined_after = end < len(field_value) and _word_char(field_value, end)
+        if not joined_before and not joined_after:
+            return True
+        at = field_value.find(value, at + 1)
+    return False
 
 
 def _match_string(field_value: str, op: str, value: str) -> bool:
-    field_value = tidy(field_value).casefold()
-    value = tidy(value).casefold()
+    field_value = fold(field_value)
+    value = fold(value)
     if not value:
         return False
     if op == "contains":
         return value in field_value
     if op == "contains_word":
-        return re.search(rf"(?<!\w){re.escape(value)}(?!\w)", field_value) is not None
+        return _contains_word(field_value, value)
     if op == "equals":
         return field_value == value
     if op == "not_contains":

@@ -213,14 +213,14 @@ async def test_post_filter_drops_out_of_window_events():
     async def _fake_fetch_events(*args, **kwargs):
         return [in_window_event, out_of_window_event], None
 
-    ingest_mock = MagicMock()
+    ingest_mock = AsyncMock()  # the scan stores events itself (row 31)
 
     with (
         patch("app.workers.calendar_sync.db_session", _fake_db_session),
         patch("app.workers.calendar_sync._fetch_events", new=_fake_fetch_events),
+        patch("app.workers.tasks._ingest_calendar_event", ingest_mock),
         patch("app.workers.tasks.ingest_calendar_event") as ingest_task_mock,
     ):
-        ingest_task_mock.delay = ingest_mock
 
         from app.workers.calendar_sync import sync_calendar
 
@@ -234,9 +234,11 @@ async def test_post_filter_drops_out_of_window_events():
 
     # Only the in-window event should have been enqueued.
     assert total == 1, f"Expected 1 ingested event, got {total}"
-    assert ingest_mock.call_count == 1, (
-        f"ingest_calendar_event.delay called {ingest_mock.call_count} times, expected 1"
+    assert ingest_mock.await_count == 1, (
+        f"_ingest_calendar_event awaited {ingest_mock.await_count} times, expected 1"
     )
+    assert ingest_mock.call_args.kwargs == {"queue_evaluation": False}
+    ingest_task_mock.delay.assert_not_called()
     call_args = ingest_mock.call_args
     ingested_event = call_args[0][0]
     assert ingested_event["id"] == "evt-in", (
@@ -327,14 +329,14 @@ async def test_post_filter_handles_all_day_events():
     async def _fake_fetch_events(*args, **kwargs):
         return [all_day_event], None
 
-    ingest_mock = MagicMock()
+    ingest_mock = AsyncMock()  # the scan stores events itself (row 31)
 
     with (
         patch("app.workers.calendar_sync.db_session", _fake_db_session),
         patch("app.workers.calendar_sync._fetch_events", new=_fake_fetch_events),
+        patch("app.workers.tasks._ingest_calendar_event", ingest_mock),
         patch("app.workers.tasks.ingest_calendar_event") as ingest_task_mock,
     ):
-        ingest_task_mock.delay = ingest_mock
 
         from app.workers.calendar_sync import sync_calendar
 
@@ -349,9 +351,11 @@ async def test_post_filter_handles_all_day_events():
     assert total == 1, (
         f"Expected all-day event to be included (total=1), got total={total}"
     )
-    assert ingest_mock.call_count == 1, (
-        f"ingest_calendar_event.delay called {ingest_mock.call_count} times, expected 1"
+    assert ingest_mock.await_count == 1, (
+        f"_ingest_calendar_event awaited {ingest_mock.await_count} times, expected 1"
     )
+    assert ingest_mock.call_args.kwargs == {"queue_evaluation": False}
+    ingest_task_mock.delay.assert_not_called()
     ingested_event = ingest_mock.call_args[0][0]
     assert ingested_event["id"] == "evt-allday", (
         f"Wrong event ingested: {ingested_event['id']!r}"
@@ -442,7 +446,7 @@ def test_retry_after_accepts_http_date():
 
 
 @pytest.mark.asyncio
-async def test_cancelled_event_without_a_start_is_sent_to_the_cancel_task():
+async def test_cancelled_event_without_a_start_is_cancelled():
     """An incremental sync reports a deleted event as id + status only.
 
     It has no start, so it must be routed before the scan-window filter, which
@@ -475,6 +479,7 @@ async def test_cancelled_event_without_a_start_is_sent_to_the_cancel_task():
         patch("app.workers.calendar_sync._fetch_events", new=_fake_fetch_events),
         patch("app.workers.tasks.ingest_calendar_event") as ingest_task,
         patch("app.workers.tasks.cancel_calendar_event") as cancel_task,
+        patch("app.workers.tasks._cancel_calendar_event", AsyncMock()) as cancel_now,
     ):
         from app.workers.calendar_sync import sync_calendar
 
@@ -484,6 +489,8 @@ async def test_cancelled_event_without_a_start_is_sent_to_the_cancel_task():
             diary_timezone="UTC",
         )
 
-    cancel_task.delay.assert_called_once_with("evt-gone", str(diary_id))
+    # Applied in the scan, before its sweep (row 31); queued only if that fails.
+    cancel_now.assert_awaited_once_with("evt-gone", str(diary_id))
+    cancel_task.delay.assert_not_called()
     ingest_task.delay.assert_not_called()
     assert total == 0

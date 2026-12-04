@@ -218,12 +218,18 @@ async def test_a_scan_with_past_days_does_not_lift_the_limit(db_session, diary, 
         patch("app.workers.tasks.ingest_calendar_event.delay") as ingest,
         patch("app.workers.tasks.evaluate_rules_for_event.delay") as evaluate,
     ):
+        # The scan stores what it read and checks it in its own sweep (row 31).
         await tasks._scan_diary(str(diary.id), past_days=90)
-        event, diary_id, timezone = ingest.call_args.args
-        await tasks._ingest_calendar_event(event, uuid.UUID(diary_id), timezone)
-        await tasks._evaluate_rules_for_event(*evaluate.call_args.args)
+    ingest.assert_not_called()
+    evaluate.assert_not_called()
 
     assert (await _stored(db_session, waiting)).rules_evaluated_at is not None
+    checked = await db_session.execute(
+        select(Event.rules_evaluated_at).where(
+            Event.diary_id == diary.id, Event.external_id == "fetched"
+        )
+    )
+    assert checked.scalar_one() is not None
     assert await _entry_count(db_session, diary) == 0
 
 
