@@ -274,3 +274,86 @@ def test_contains_word_any_attendee_email_matches():
     payload = {"attendees": [{"email": "dad@x.com"}, {"email": "emma@x.com"}]}
     assert match_event(leaf, payload) is True
     assert match_event(leaf, {"attendees": [{"email": "dad@x.com"}]}) is False
+
+
+# Row 77: straight and curly apostrophes are the same character in every comparison.
+
+
+@pytest.mark.parametrize(
+    ("rule", "text"), [("O'Neil", "Party at O’Neil’s"), ("O’Neil", "party at o'neil's")]
+)
+def test_apostrophes_match_both_ways(rule, text):
+    condition = {"field": "title", "op": "contains_word", "value": rule}
+    assert match_event(condition, _payload(summary=text))
+
+
+@pytest.mark.parametrize("ch", ["’", "‘", "‛", "ʼ", "＇", "`", "´"])
+def test_every_apostrophe_equals_a_straight_one(ch):
+    condition = {"field": "title", "op": "equals", "value": "Ann's party"}
+    assert match_event(condition, _payload(summary=f"Ann{ch}s party"))
+
+
+def test_contains_with_an_apostrophe():
+    condition = {"field": "title", "op": "contains", "value": "Ann's"}
+    assert match_event(condition, _payload(summary="Ann’s party"))
+
+
+def test_same_as_ignores_apostrophe_style():
+    from app.workers.rules import same_as
+
+    leaf = {"field": "title", "op": "contains_word", "value": "o'neil"}
+    assert same_as({"field": "title", "op": "contains_word", "value": "O’Neil"}, leaf)
+
+
+# Row 77: a mark is part of the word; names in scripts without spaces match inside text.
+
+
+def _word(value: str, text: str) -> bool:
+    condition = {"field": "title", "op": "contains_word", "value": value}
+    return match_event(condition, _payload(summary=text))
+
+
+def test_a_mark_is_part_of_the_word():
+    assert _word("मीरा", "मीरा का दिन")
+    assert not _word("मीर", "मीरी का दिन")
+    assert not _word("मीर", "मीरा का दिन")
+    assert not _word("मीरा", "मीरां का दिन")
+
+
+def test_names_inside_text_without_spaces():
+    assert _word("李明", "今天李明去公园")
+    assert _word("さくら", "きょうはさくらとこうえん")
+
+
+def test_a_mixed_script_name_keeps_whole_words():
+    assert _word("李明 Kim", "李明 Kim's day")
+    assert not _word("李明 Kim", "李明 Kimberly")
+
+
+def test_latin_whole_words_unchanged():
+    assert not _word("Ann", "Planning")
+    assert _word("Ann", "Ann's party")
+
+
+def test_korean_still_needs_a_whole_word():
+    assert not _word("지우", "지우개")
+
+
+# Final review fixes (row 77): an emoji's variation selector or keycap is not part of a word;
+# 々 is Han; Turkish dotted capital İ still matches i.
+
+
+def test_an_emoji_next_to_a_word_does_not_join_it():
+    assert _word("Soccer", "⚽️Soccer")
+    assert _word("Emma", "❤️Emma's party")
+    assert _word("Emma", "Emma❤️ party")
+    assert _word("Emma", "1️⃣Emma")
+
+
+def test_a_han_name_with_the_iteration_mark_matches_inside_text():
+    assert _word("佐々木", "今日は佐々木さん")
+    assert _word("奈々", "きょうは奈々とこうえん")
+
+
+def test_turkish_capital_dotted_i_matches():
+    assert _word("Ali", "ALİ'NİN günü")

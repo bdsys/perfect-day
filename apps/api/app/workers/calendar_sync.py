@@ -42,13 +42,12 @@ async def sync_calendar(
     diary_timezone: str,
     past_days: int | None = None,
     future_days: int | None = None,
-    *,
-    store_now: bool = False,
 ) -> int:
-    """Read the diary's calendars and hand each event to ingestion; returns how many.
+    """Read the diary's calendars, store and cancel their events; returns how many were read.
 
-    With *store_now*, events that have started are stored before this returns, and are left
-    for the caller's sweep (evaluate_due_events) to run the rules on. The rest are queued.
+    Events are stored here, not queued, and left for the caller's sweep
+    (evaluate_due_events) to run the rules on once, so the scan counts the entries they
+    make (row 31). One that fails to store or cancel is queued instead.
     """
     # Giving either window argument makes this a windowed fetch: no sync token is
     # sent (Google ignores timeMin/timeMax when one is) and the stored cursor is
@@ -57,12 +56,8 @@ async def sync_calendar(
     from sqlalchemy import select
 
     from app.models import DiaryCalendarFilter, ScanJob
+    from app.workers import tasks
     from app.workers.rules import oldest_first
-    from app.workers.tasks import (
-        _ingest_calendar_event,
-        cancel_calendar_event,
-        ingest_calendar_event,
-    )
 
     async with db_session() as db:
         job_result = await db.execute(select(ScanJob).where(ScanJob.diary_id == diary_id))
@@ -100,7 +95,7 @@ async def sync_calendar(
                 # Routed before the window filter: an incremental sync reports a
                 # deleted event as id + status only, with no start to filter on.
                 if ev.get("id"):
-                    cancel_calendar_event.delay(ev["id"], str(diary_id))
+                    await _cancel(ev["id"], diary_id)
                 continue
             start = ev.get("start", {})
             dt_str = start.get("dateTime") or start.get("date")
@@ -120,21 +115,19 @@ async def sync_calendar(
         filtered_events.sort(key=lambda pair: pair[0], reverse=newest_first)
         for occurred_at, event in filtered_events:
             total_events += 1
-            if store_now and occurred_at <= datetime.now(tz=UTC):
-                try:
-                    await _ingest_calendar_event(
-                        event, diary_id, diary_timezone, queue_evaluation=False
-                    )
-                    continue
-                except Exception as exc:
-                    # Never the event's text or the error message: both can carry
-                    # calendar details. Queued below instead.
-                    log.warning(
-                        "calendar_event_store_failed",
-                        event_id=event.get("id"),
-                        error_class=type(exc).__name__,
-                    )
-            ingest_calendar_event.delay(event, str(diary_id), diary_timezone)
+            try:
+                await tasks._ingest_calendar_event(
+                    dict(event), diary_id, diary_timezone, queue_evaluation=False
+                )
+            except Exception as exc:
+                # Never the event's text or the error message: both can carry
+                # calendar details.
+                log.warning(
+                    "calendar_event_store_failed",
+                    event_id=event.get("id"),
+                    error_class=type(exc).__name__,
+                )
+                tasks.ingest_calendar_event.delay(event, str(diary_id), diary_timezone)
 
         if new_sync_token and not windowed:
             async with db_session() as db:
@@ -144,6 +137,21 @@ async def sync_calendar(
                     job.last_calendar_cursor = new_sync_token
 
     return total_events
+
+
+async def _cancel(external_id: str, diary_id: uuid.UUID) -> None:
+    """Apply a cancellation now, before the scan's sweep; queue it if that fails."""
+    from app.workers import tasks
+
+    try:
+        await tasks._cancel_calendar_event(external_id, str(diary_id))
+    except Exception as exc:
+        log.warning(
+            "calendar_event_cancel_failed",
+            event_id=external_id,
+            error_class=type(exc).__name__,
+        )
+        tasks.cancel_calendar_event.delay(external_id, str(diary_id))
 
 
 async def _fetch_events(

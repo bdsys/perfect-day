@@ -195,7 +195,6 @@ async def _scan_diary(
                         diary_id=diary_id,
                         access_token=access_token,
                         diary_timezone=diary.timezone,
-                        store_now=choosing,
                         **kwargs,
                     )
                     synced = True

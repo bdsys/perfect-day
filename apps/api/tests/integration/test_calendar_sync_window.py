@@ -92,7 +92,7 @@ async def test_a_first_scan_hands_over_the_newest_event_first(client, db_session
     ]
     with (
         patch("app.workers.calendar_sync._fetch_events", AsyncMock(return_value=(events, "t"))),
-        patch("app.workers.tasks.ingest_calendar_event.delay") as ingest,
+        patch("app.workers.tasks._ingest_calendar_event", AsyncMock()) as ingest,
     ):
         assert await sync_calendar(diary.id, "at", "UTC") == 3
 
@@ -103,8 +103,9 @@ SOCCER = {"op": "AND", "children": [{"field": "title", "op": "contains", "value"
 
 
 async def _hand_over_a_series(db_session, *, enabled):
-    """A first scan of a weekly series; what it hands over, and the diary."""
+    """A first scan of a weekly series; the diary, and the events in the order it stored them."""
     from app.models import AutoCreationRule
+    from app.workers import tasks
     from app.workers.calendar_sync import sync_calendar
     from tests.fixtures.factories import make_diary, make_user
 
@@ -132,30 +133,25 @@ async def _hand_over_a_series(db_session, *, enabled):
     ]
     with (
         patch("app.workers.calendar_sync._fetch_events", AsyncMock(return_value=(events, "t"))),
-        patch("app.workers.tasks.ingest_calendar_event.delay") as ingest,
+        patch(
+            "app.workers.tasks._ingest_calendar_event",
+            AsyncMock(side_effect=tasks._ingest_calendar_event),
+        ) as ingest,
     ):
         await sync_calendar(diary.id, "at", "UTC")
-    return diary, [call.args for call in ingest.call_args_list]
+    return diary, [call.args[0] for call in ingest.call_args_list]
 
 
 async def test_a_diary_with_a_per_series_rule_is_handed_over_oldest_first(client, db_session):
-    """The series entry takes its date from the first event handled."""
-    import uuid
-
+    """The series entry takes its date from the first event handled: the scan's sweep."""
     from app.models import Entry
-    from app.workers.tasks import _evaluate_rules_for_event, _ingest_calendar_event
+    from app.workers.tasks import evaluate_due_events
 
     diary, handed_over = await _hand_over_a_series(db_session, enabled=True)
-    assert [event["id"] for event, *_ in handed_over] == ["40", "20", "10"]
+    assert [event["id"] for event in handed_over] == ["40", "20", "10"]
 
-    with (
-        patch("app.workers.tasks.evaluate_rules_for_event.delay") as evaluate,
-        patch("app.workers.tasks.generate_entry_draft"),
-    ):
-        for event, diary_id, timezone in handed_over:
-            await _ingest_calendar_event(event, uuid.UUID(diary_id), timezone)
-        for call in evaluate.call_args_list:
-            await _evaluate_rules_for_event(*call.args)
+    with patch("app.workers.tasks.generate_entry_draft"):
+        await evaluate_due_events(diary.id)
 
     dates = (
         await db_session.execute(select(Entry.entry_date).where(Entry.diary_id == diary.id))
@@ -165,4 +161,4 @@ async def test_a_diary_with_a_per_series_rule_is_handed_over_oldest_first(client
 
 async def test_a_per_series_rule_turned_off_does_not_change_the_order(client, db_session):
     _, handed_over = await _hand_over_a_series(db_session, enabled=False)
-    assert [event["id"] for event, *_ in handed_over] == ["10", "20", "40"]
+    assert [event["id"] for event in handed_over] == ["10", "20", "40"]
