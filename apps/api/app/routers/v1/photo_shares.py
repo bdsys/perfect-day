@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from app.services.photo_shares import (
     ClaimOut,
     PhotoShareCreate,
     PhotoShareOut,
+    ReceivedPhotoOut,
     check_photos_on_entry,
     ensure_photo_share_allowed,
     new_share,
@@ -141,3 +143,73 @@ async def claim_photo_share(
     for rid in ids:
         shares.queue_shared_photo(rid)
     return ClaimOut(received=received, of=of)
+
+
+# ---------------------------------------------------------------------------
+# Shared with you
+# ---------------------------------------------------------------------------
+
+
+class AddReceivedIn(BaseModel):
+    diary_id: uuid.UUID
+    entry_id: uuid.UUID | None = None
+    entry_date: date | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> AddReceivedIn:
+        if (self.entry_id is None) == (self.entry_date is None):
+            raise ValueError("send exactly one of entry_id or entry_date")
+        return self
+
+
+class AddedOut(BaseModel):
+    entry_id: uuid.UUID
+    photo_id: uuid.UUID
+
+
+@router.get("/received-photos", response_model=list[ReceivedPhotoOut])
+async def list_received_photos(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[ReceivedPhotoOut]:
+    """The caller's Shared-with-you box, newest first. Images: GET /v1/photos/{photo_id}."""
+    return await shares.list_received(db, user)
+
+
+@router.delete("/received-photos/{received_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_received_photo(
+    received_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    await shares.delete_received(db, received_id, user)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/received-photos/{received_id}/add",
+    response_model=AddedOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_received_photo(
+    received_id: uuid.UUID,
+    body: AddReceivedIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> AddedOut:
+    """Put a box photo on an entry of a diary the caller owns or edits."""
+    diary, role = await _get_diary_or_404(body.diary_id, user, db)
+    if role == "viewer":
+        raise HTTPException(status_code=403, detail="forbidden")
+    await ensure_diary_writable(db, diary)
+    entry, photo = await shares.add_received(
+        db, received_id, user, diary, entry_id=body.entry_id, entry_date=body.entry_date
+    )
+    await db.commit()
+    if body.entry_date is not None:
+        # Work out the new entry's place (home place, for now) so it gets weather.
+        from app.workers.tasks import queue_location_refresh
+
+        queue_location_refresh(entry.id)
+    return AddedOut(entry_id=entry.id, photo_id=photo.id)

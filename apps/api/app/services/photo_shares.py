@@ -8,7 +8,7 @@ copy of the photos, in their "Shared with you" box. Functions here do not commit
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from fastapi import HTTPException
@@ -378,3 +378,147 @@ async def sweep_received_photos(db: AsyncSession, now: datetime | None = None) -
             failed += 1
         await db.commit()
     return {"requeued": requeued, "failed": failed}
+
+
+# ---------------------------------------------------------------------------
+# Shared with you: the recipient's box
+# ---------------------------------------------------------------------------
+
+
+class ReceivedPhotoOut(BaseModel):
+    id: uuid.UUID
+    status: Literal["processing", "ready", "failed"]
+    from_name: str
+    received_at: datetime
+    photo_id: uuid.UUID | None
+    taken_at: datetime | None
+
+
+async def list_received(db: AsyncSession, user: User) -> list[ReceivedPhotoOut]:
+    rows = (
+        await db.execute(
+            select(ReceivedPhoto, Photo.taken_at)
+            .outerjoin(Photo, Photo.id == ReceivedPhoto.photo_id)
+            .where(ReceivedPhoto.user_id == user.id)
+            .order_by(ReceivedPhoto.received_at.desc(), ReceivedPhoto.id)
+        )
+    ).all()
+    return [
+        ReceivedPhotoOut(
+            id=row.id,
+            status=row.status,
+            from_name=row.from_name,
+            received_at=row.received_at,
+            photo_id=row.photo_id,
+            taken_at=taken_at,
+        )
+        for row, taken_at in rows
+    ]
+
+
+async def _own_received(db: AsyncSession, received_id: uuid.UUID, user: User) -> ReceivedPhoto:
+    row = (
+        await db.execute(
+            select(ReceivedPhoto)
+            .where(ReceivedPhoto.id == received_id, ReceivedPhoto.user_id == user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    return row
+
+
+async def _drop(db: AsyncSession, row: ReceivedPhoto, now: datetime) -> None:
+    """Forget the box row, and the recipient's copy with it (soft delete, as for any photo)."""
+    photo_id = row.photo_id
+    await db.delete(row)
+    await db.flush()
+    if photo_id is not None:
+        photo = await db.get(Photo, photo_id)
+        if photo is not None and photo.deleted_at is None:
+            photo.deleted_at = now
+
+
+async def delete_received(db: AsyncSession, received_id: uuid.UUID, user: User) -> None:
+    """Delete a photo from the box. Does not commit."""
+    row = await _own_received(db, received_id, user)
+    await _drop(db, row, _now())
+
+
+async def add_received(
+    db: AsyncSession,
+    received_id: uuid.UUID,
+    user: User,
+    diary: Diary,
+    *,
+    entry_id: uuid.UUID | None,
+    entry_date: date | None,
+) -> tuple[Entry, Photo]:
+    """Put a box photo on an entry of *diary* (one of entry_id, entry_date), then take it
+    out of the box.
+
+    The diary's owner owns diary photos, so for someone else's diary the owner gets their
+    own copy and the recipient's goes; for the recipient's own diary the photo just moves.
+    The owner's plan decides whether the entry has room. Does not commit.
+    """
+    import asyncio
+
+    from app.core.photo_crypto import PURPOSE_FULL, decrypt_stream, unwrap_dek
+    from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
+    from app.services.photo_limits import ensure_photo_room
+    from app.services.photos import get_object_bytes
+
+    if (entry_id is None) == (entry_date is None):
+        raise ValueError("add_received needs exactly one of entry_id or entry_date")
+    row = await _own_received(db, received_id, user)
+    mine = await db.get(Photo, row.photo_id) if row.photo_id else None
+    if row.status != "ready" or mine is None or mine.deleted_at is not None:
+        raise HTTPException(status_code=409, detail="not_ready")
+    owner = await db.get(User, diary.owner_user_id)
+    assert owner is not None
+
+    if entry_id is not None:
+        entry = (
+            await db.execute(
+                select(Entry).where(
+                    Entry.id == entry_id, Entry.diary_id == diary.id, Entry.deleted_at.is_(None)
+                )
+            )
+        ).scalar_one_or_none()
+        if entry is None:
+            raise HTTPException(status_code=404, detail="not_found")
+    else:
+        entry = Entry(
+            diary_id=diary.id,
+            entry_date=entry_date,
+            body_source="llm",  # nothing a person wrote yet, as for a blank manual entry
+            status="draft",
+            created_by="manual",
+        )
+        db.add(entry)
+        await db.flush()
+    await ensure_photo_room(db, entry.id, owner)
+
+    if owner.id == user.id:
+        photo = mine
+        await db.delete(row)
+        await db.flush()
+    else:
+        loop = asyncio.get_running_loop()
+        dek = unwrap_dek(mine.dek_ciphertext, mine.user_id)
+        data = await loop.run_in_executor(
+            None, lambda: decrypt_stream(get_object_bytes(mine.s3_key), dek, PURPOSE_FULL)
+        )
+        try:
+            photo = await ingest_photo(
+                db, owner=owner, data=data, source="shared", taken_at_fallback=mine.taken_at
+            )
+        except UnsupportedPhoto:
+            raise HTTPException(status_code=422, detail="unsupported_photo") from None
+        del data
+        await _drop(db, row, _now())
+    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, position=None))
+    await db.flush()
+    return entry, photo
