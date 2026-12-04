@@ -68,6 +68,11 @@ test('fits a phone with a very long name, in light and dark', async ({ page }) =
     await page.screenshot({ path: test.info().outputPath(`on-${colorScheme}.png`) })
     await page.getByText(LABEL).click()
     await expect(toggle).not.toBeChecked()
+    // Off after a tap looks off: the focused field's blue border is also the colour of "on".
+    const colors = await toggle.evaluate((el) => [
+      getComputedStyle(el).borderTopColor, getComputedStyle(el, '::before').backgroundColor,
+    ])
+    expect(colors[0]).toBe(colors[1])
     await page.waitForTimeout(300)
     await page.screenshot({ path: test.info().outputPath(`off-${colorScheme}.png`) })
   }
