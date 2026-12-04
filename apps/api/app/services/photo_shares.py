@@ -344,3 +344,37 @@ async def claim_share(
     share.claimed_at = now
     await db.flush()
     return len(rows), of, [row.id for row in rows]
+
+
+STUCK_AFTER = timedelta(minutes=15)
+MAX_COPY_ATTEMPTS = 3
+
+
+async def sweep_received_photos(db: AsyncSession, now: datetime | None = None) -> dict[str, int]:
+    """Re-queue received photos still `processing` after 15 minutes (a lost task or a
+    killed worker); after MAX_COPY_ATTEMPTS copies started, mark them `failed`. Commits."""
+    now = now or _now()
+    requeued = failed = 0
+    stuck = (
+        await db.execute(
+            select(ReceivedPhoto.id, ReceivedPhoto.attempts).where(
+                ReceivedPhoto.status == "processing",
+                ReceivedPhoto.received_at < now - STUCK_AFTER,
+            )
+        )
+    ).all()
+    for rid, attempts in stuck:
+        if attempts < MAX_COPY_ATTEMPTS:
+            queue_shared_photo(rid)
+            requeued += 1
+            continue
+        row = (
+            await db.execute(
+                select(ReceivedPhoto).where(ReceivedPhoto.id == rid).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if row is not None and row.status == "processing":
+            row.status = "failed"
+            failed += 1
+        await db.commit()
+    return {"requeued": requeued, "failed": failed}

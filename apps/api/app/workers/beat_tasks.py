@@ -337,8 +337,13 @@ def sweep_guest_photos() -> None:
 
 async def _sweep_guest_photos() -> None:
     from app.services.guest_photos import sweep
+    from app.services.photo_shares import sweep_received_photos
     from app.workers.utils import db_session
 
     async with db_session() as db:
         done = await sweep(db)
     log.info("sweep_guest_photos", **done)
+    # Sent photos (row 72) share the re-encode lock, so they share this sweep too.
+    async with db_session() as db:
+        received = await sweep_received_photos(db)
+    log.info("sweep_received_photos", **received)
