@@ -10,6 +10,7 @@
 			request>headers>X-Rsvp-Secret delete
 			request>headers>X-Claim-Secret delete
 			request>headers>X-Photo-Secret delete
+			request>headers>Cookie delete
 			wrap json
 		}
 	}
@@ -21,6 +22,11 @@
 		# end of X-Forwarded-For is whatever the visitor sent, so it is never read.
 		# https://developers.cloudflare.com/fundamentals/reference/http-headers/
 		client_ip_headers CF-Connecting-IP
+	}
+	# The admin panel's listener (tracker row 62) trusts no hop at all: no
+	# trusted_proxies here, and its site block below passes the TCP peer itself.
+	servers :8081 {
+		name admin
 	}
 }
 
@@ -63,6 +69,30 @@
 			request>headers>X-Rsvp-Secret delete
 			request>headers>X-Claim-Secret delete
 			request>headers>X-Photo-Secret delete
+			wrap json
+		}
+	}
+}
+
+# The admin panel (tracker row 62): home network only, plain HTTP. No public name points
+# here and the FortiGate forwards only 443 to :80, so this is reached on the NUC's home
+# address. The admin service passes only the home subnet and refuses the FortiGate's
+# address. X-Forwarded-For is the connection's own peer, never a header anyone sent, so a
+# routing mistake fails closed. Row 86 (HTTPS, Cloudflare Access) changes this block.
+:8081 {
+	reverse_proxy admin:8001 {
+		header_up X-Forwarded-For {remote_host}
+		header_up -CF-Connecting-IP
+		transport http {
+			keepalive 3s
+		}
+	}
+
+	log {
+		output stdout
+		format filter {
+			request>headers>Referer delete
+			request>headers>Cookie delete
 			wrap json
 		}
 	}

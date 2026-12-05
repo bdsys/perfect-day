@@ -12,6 +12,7 @@ WORK="$(mktemp -d)"
 NET="pd-edge-test-$$"
 IMAGE="caddy:2-alpine"
 PORT=18080
+ADMIN_PORT=18081
 FAILS=0
 
 if ! docker info >/dev/null 2>&1; then
@@ -42,14 +43,14 @@ cat > "${WORK}/upstream.Caddyfile" <<'EOF'
 	admin off
 	auto_https off
 }
-:8000, :3000 {
+:8000, :3000, :8001 {
 	respond /which-connection "{remote_port}"
 	respond "{header.X-Forwarded-For}"
 }
 EOF
 
 docker network create "${NET}" >/dev/null
-docker run -d --name "${NET}-up" --network "${NET}" --network-alias api --network-alias web \
+docker run -d --name "${NET}-up" --network "${NET}" --network-alias api --network-alias web --network-alias admin \
     -v "${WORK}/upstream.Caddyfile:/etc/caddy/Caddyfile:ro" "${IMAGE}" >/dev/null
 
 # Render the real template the way the deploy does, into a scratch copy.
@@ -67,7 +68,7 @@ render() { # render <FORTIGATE_LAN_IP value>
 
 start_edge() {
     docker rm -f "${NET}-edge" >/dev/null 2>&1 || true
-    docker run -d --name "${NET}-edge" --network "${NET}" -p "127.0.0.1:${PORT}:80" \
+    docker run -d --name "${NET}-edge" --network "${NET}" -p "127.0.0.1:${PORT}:80" -p "127.0.0.1:${ADMIN_PORT}:8081" \
         -v "${WORK}/Caddyfile:/etc/caddy/Caddyfile:ro" "${IMAGE}" >/dev/null
     for _ in $(seq 1 50); do
         curl -s -o /dev/null "http://127.0.0.1:${PORT}/" && return 0
@@ -95,6 +96,19 @@ GW="$(ask "${API}")"
 check_not "without CF-Connecting-IP the backend gets the connecting address" "" "${GW}"
 check_absent "  ...and never a forged X-Forwarded-For" "198.51.100.9" "$(ask "${API}" -H 'X-Forwarded-For: 198.51.100.9')"
 
+echo "The admin panel's listener (:8081, tracker row 62) trusts no forwarded header:"
+ask_admin() { curl -s --max-time 5 "$@" "http://127.0.0.1:${ADMIN_PORT}/"; }
+# Here the gateway is a trusted hop (private_ranges), as the FortiGate is on the NUC.
+check "the admin backend gets the connecting address" "${GW}" "$(ask_admin)"
+check "  ...not CF-Connecting-IP, even from a trusted hop" "${GW}" \
+    "$(ask_admin -H 'CF-Connecting-IP: 203.0.113.9')"
+check "  ...and not a forged X-Forwarded-For" "${GW}" \
+    "$(ask_admin -H 'X-Forwarded-For: 203.0.113.9')"
+check "  ...whatever Host is sent" "${GW}" \
+    "$(ask_admin -H 'Host: perfectday-api.andrewlass.com' -H 'CF-Connecting-IP: 203.0.113.9')"
+check "the public listener never reaches the admin backend" "Not Found" \
+    "$(ask 'perfectday-admin.andrewlass.com')"
+
 echo "Idle backend connections are reused briefly, then dropped before the backend closes them (design/edge-keepalive.md):"
 # The backend answers with the port Caddy connected from: same port, same connection.
 which() { curl -s --max-time 5 -H "Host: $1" "http://127.0.0.1:${PORT}/which-connection"; }
@@ -110,6 +124,8 @@ render "192.0.2.1"
 start_edge
 check "CF-Connecting-IP from an untrusted hop is ignored" "${GW}" "$(ask "${API}" -H 'CF-Connecting-IP: 203.0.113.7')"
 check "  ...and so is a forged X-Forwarded-For" "${GW}" "$(ask "${API}" -H 'X-Forwarded-For: 198.51.100.9')"
+check "the admin listener still gets the connecting address" "${GW}" \
+    "$(ask_admin -H 'CF-Connecting-IP: 203.0.113.9')"
 
 echo "The deploy warns when FORTIGATE_LAN_IP is not the NUC's default gateway:"
 OUT="$(FORTIGATE_LAN_IP=192.0.2.1 PD_DEFAULT_GATEWAY=192.0.2.254 bash "${REPO}/scripts/nuc/render-caddyfile.sh" 2>&1)"
@@ -143,8 +159,11 @@ wait_for_log() { # wait_for_log <marker>: sets EDGE_LOG once it holds the marker
     done
     echo "  FAIL the log never showed the sentinel $1"; FAILS=$((FAILS + 1))
 }
+# The admin panel's session cookie (row 62) is a password-equivalent while it lives.
+curl -s --max-time 5 -o /dev/null -H "Cookie: pd_admin=ADMINCOOKIEVALUE1" "http://127.0.0.1:${ADMIN_PORT}/"
 ask_path "${API}" "/sentinel-phase-one-7f3a"
 wait_for_log "sentinel-phase-one-7f3a"
+check_absent "the access log never holds the admin session cookie" "ADMINCOOKIEVALUE1" "${EDGE_LOG}"
 check_absent "the access log never holds a public token" "SECRETTOKEN" "${EDGE_LOG}"
 check_absent "the access log never holds an RSVP secret header" "RSVPSECRETVALUE1" "${EDGE_LOG}"
 check_absent "the access log never holds a claim secret header" "CLAIMSECRETVALUE1" "${EDGE_LOG}"
@@ -159,8 +178,10 @@ ask_path "${API}" "/v1/public/SECRETTOKEN2/x"
 ask_secret "/v1/public/SECRETTOKEN2/rsvp" "X-Rsvp-Secret: RSVPSECRETVALUE2"
 ask_secret "/v1/public/SECRETTOKEN2/claims/abc" "X-Claim-Secret: CLAIMSECRETVALUE2"
 ask_secret "/v1/public/SECRETTOKEN2/photos/abc" "X-Photo-Secret: sentinel-photo-PHOTOSECRETVALUE2"
+curl -s --max-time 5 -o /dev/null -H "Cookie: pd_admin=ADMINCOOKIEVALUE2" "http://127.0.0.1:${ADMIN_PORT}/"
 ask_path "${API}" "/sentinel-phase-two-9c1d"
 wait_for_log "sentinel-phase-two-9c1d"
+check_absent "an upstream error never holds the admin session cookie" "ADMINCOOKIEVALUE2" "${EDGE_LOG}"
 check "the upstream errors were logged at all" "yes" "$(case "${EDGE_LOG}" in *'"level":"error"'*) echo yes ;; *) echo no ;; esac)"
 check_absent "an upstream error never holds a public token" "SECRETTOKEN2" "${EDGE_LOG}"
 check_absent "an upstream error never holds an RSVP secret header" "RSVPSECRETVALUE2" "${EDGE_LOG}"

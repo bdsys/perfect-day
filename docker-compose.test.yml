@@ -49,6 +49,20 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       PYTHONHASHSEED: "42"
 
+  # The admin panel (row 62) starts with the stack; no test drives it here. The empty
+  # deploy/dev-status folder stands in for the NUC's status folder, so nothing under
+  # /var/log is created on the test machine.
+  admin:
+    environment:
+      ENV: test
+      DATABASE_URL: postgresql+asyncpg://perfectday:perfectday@postgres:5432/perfectday_test
+      DATABASE_URL_SYNC: postgresql://perfectday:perfectday@postgres:5432/perfectday_test
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    volumes:
+      - ./deploy/dev-status:/var/log/perfect-day/status:ro
+
   web:
     # Publish to host so Playwright can drive the UI at http://localhost:3000.
     ports:
