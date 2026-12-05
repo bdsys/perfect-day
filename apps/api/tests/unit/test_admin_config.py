@@ -9,7 +9,8 @@ def test_public_app_has_no_admin_routes() -> None:
 
     public = {getattr(r, "path", "") for r in create_app().routes}
     assert not any(p.startswith("/admin") for p in public)
-    admin = {getattr(r, "path", "") for r in create_admin_app().routes} - {"/healthz"}
+    # "/" and "/healthz" are generic paths both apps answer; nothing else may be shared.
+    admin = {getattr(r, "path", "") for r in create_admin_app().routes} - {"", "/", "/healthz"}
     assert admin.isdisjoint(public)
 
 
