@@ -27,3 +27,9 @@ rpc_public_addr = "127.0.0.1:3901"
 # The region the app signs requests with (S3_REGION), so the app needs no change.
 s3_region = "us-east-1"
 api_bind_addr = "[::]:3900"
+
+[admin]
+# Garage's admin API, for the admin panel's Storage card (tracker row 62). Reachable
+# only inside the compose network: no port is published. The bearer token comes from
+# GARAGE_ADMIN_TOKEN (generated on the NUC by 40-update.sh), so none is written here.
+api_bind_addr = "[::]:3903"

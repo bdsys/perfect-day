@@ -28,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 GARAGE_TOML = REPO_ROOT / "deploy" / "garage" / "garage.toml"
 S3_TEST_ACCESS_KEY = "perfectday-test"
 S3_TEST_SECRET_KEY = "perfectday-test-secret-01"  # noqa: S105  # throwaway container
+GARAGE_TEST_ADMIN_TOKEN = "perfectday-test-admin-token"  # noqa: S105  # throwaway container
 
 
 def garage_image() -> str:
@@ -51,6 +52,12 @@ class _S3Server:
             "access_key": S3_TEST_ACCESS_KEY,
             "secret_key": S3_TEST_SECRET_KEY,
         }
+
+    def admin_url(self) -> str:
+        host = self.container.get_container_host_ip()
+        return f"http://{host}:{self.container.get_exposed_port(3903)}"
+
+    admin_token = GARAGE_TEST_ADMIN_TOKEN
 
 
 @pytest.fixture(scope="session")
@@ -102,11 +109,12 @@ def isolate_redis(redis_container):
 def s3_server():
     container = (
         DockerContainer(garage_image())
-        .with_exposed_ports(3900)
+        .with_exposed_ports(3900, 3903)
         .with_volume_mapping(str(GARAGE_TOML), "/etc/garage.toml", "ro")
         .with_env("GARAGE_DEFAULT_ACCESS_KEY", S3_TEST_ACCESS_KEY)
         .with_env("GARAGE_DEFAULT_SECRET_KEY", S3_TEST_SECRET_KEY)
         .with_env("GARAGE_RPC_SECRET", "0" * 64)
+        .with_env("GARAGE_ADMIN_TOKEN", GARAGE_TEST_ADMIN_TOKEN)
         .with_command("/garage server --single-node --default-access-key")
         .waiting_for(LogMessageWaitStrategy("S3 API server listening").with_startup_timeout(30))
     )
@@ -398,6 +406,12 @@ async def admin_client(
         "ADMIN_ALLOWED_NETWORKS": ADMIN_TEST_NETWORK,
         "FORTIGATE_LAN_IP": ADMIN_TEST_FORTIGATE,
         "ADMIN_STATUS_DIR": str(status_dir),
+        "GARAGE_ADMIN_URL": s3_server.admin_url(),
+        "GARAGE_ADMIN_TOKEN": s3_server.admin_token,
+        # Nothing listens on port 9 (discard): the API and web probes fail fast.
+        "ADMIN_API_URL": "http://127.0.0.1:9",
+        "ADMIN_WEB_URL": "http://127.0.0.1:9",
+        "ORIGIN_CERT_NOT_AFTER": "2027-11-16",
     }
     with patch.dict(os.environ, env_overrides):
         from app.admin import db as admin_db

@@ -71,6 +71,11 @@ def create_celery() -> Celery:
                 "task": "app.workers.beat_tasks.sweep_guest_photos",
                 "schedule": timedelta(minutes=10),
             },
+            "admin-heartbeat": {
+                # The admin panel's Beat check (row 62); stale after 15 minutes.
+                "task": "app.workers.beat_tasks.heartbeat",
+                "schedule": timedelta(minutes=5),
+            },
             "sweep-orphaned-photos": {
                 "task": "app.workers.beat_tasks.sweep_orphaned_photos",
                 "schedule": timedelta(hours=6),
