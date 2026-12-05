@@ -94,3 +94,13 @@ def test_worker_ping_stops_at_the_first_answer(monkeypatch) -> None:
     )
     assert sources.ping_worker() is True
     assert calls[0].get("limit") == 1
+
+
+def test_admin_redis_client_has_timeouts():
+    """PR #120 deferred minor: a hung Redis must fail a panel request in seconds, not hang
+    every one of them (redis-py waits forever by default)."""
+    from app.admin.sessions import get_redis_sync
+
+    kw = get_redis_sync().connection_pool.connection_kwargs
+    assert kw["socket_timeout"] == 3
+    assert kw["socket_connect_timeout"] == 3

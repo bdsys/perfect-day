@@ -439,3 +439,115 @@ async def test_actions_need_sign_in(admin_client, sync_engine):
         r = await admin_client.get(path)
         assert r.status_code == 303
         assert r.headers["location"] == "/login"
+
+
+# PR #120's deferred minors (2026-12-05) -------------------------------------------
+
+
+async def test_diary_hard_delete_double_click_is_not_a_500(admin_client, sync_engine, monkeypatch):
+    """The second of two fast clicks finds the diary, then the first click's delete removes
+    the row before the second marks it: the second answers not-found, never a 500."""
+    from app.services import admin_ops
+
+    make_admin(sync_engine)
+    uid = _user(sync_engine, "dbl@example.com")
+    did = _diary(sync_engine, uid, name="Twice")
+    csrf = await admin_sign_in(admin_client)
+    real = admin_ops.mark_diary_for_hard_delete
+
+    def first_click_wins(db, diary, now):
+        with Session(sync_engine) as other:
+            other.delete(other.get(Diary, did))
+            other.commit()
+        return real(db, diary, now)
+
+    monkeypatch.setattr(admin_ops, "mark_diary_for_hard_delete", first_click_wins)
+    r = await admin_client.post(
+        f"/diaries/{did}/delete", data={"csrf": csrf, "mode": "hard", "confirm": "Twice"}
+    )
+    assert r.status_code == 404
+    assert _audit(sync_engine, "admin.diary.hard_delete") == []
+
+
+async def test_user_hard_delete_double_click_is_not_a_500(admin_client, sync_engine, monkeypatch):
+    from app.services import admin_ops
+
+    make_admin(sync_engine)
+    uid = _user(sync_engine, "dbl-user@example.com")
+    csrf = await admin_sign_in(admin_client)
+    real = admin_ops.mark_user_for_hard_delete
+
+    def first_click_wins(db, user, now):
+        with Session(sync_engine) as other:
+            other.delete(other.get(User, uid))
+            other.commit()
+        return real(db, user, now)
+
+    monkeypatch.setattr(admin_ops, "mark_user_for_hard_delete", first_click_wins)
+    r = await admin_client.post(
+        f"/users/{uid}/delete",
+        data={"csrf": csrf, "mode": "hard", "confirm": "dbl-user@example.com"},
+    )
+    assert r.status_code == 404
+    assert _audit(sync_engine, "admin.user.hard_delete") == []
+
+
+async def test_panel_refuses_to_delete_the_signed_in_admin(admin_client, sync_engine):
+    """Deleting your own admin account from the panel locks you out (fixable only with
+    admin.sh), so the panel refuses; admin accounts are removed with admin.sh."""
+    me = make_admin(sync_engine)
+    csrf = await admin_sign_in(admin_client)
+    page = await admin_client.get(f"/users/{me}/delete")
+    assert page.status_code == 200
+    assert "admin.sh" in page.text
+    assert 'name="confirm"' not in page.text
+    for mode in ("soft", "hard"):
+        r = await admin_client.post(
+            f"/users/{me}/delete", data={"csrf": csrf, "mode": mode, "confirm": "op@example.com"}
+        )
+        assert r.status_code == 400
+    with Session(sync_engine) as db:
+        u = db.get(User, me)
+        assert u is not None and u.deleted_at is None and u.hard_delete_after is None
+
+
+async def test_panel_refuses_to_delete_another_admin(admin_client, sync_engine):
+    make_admin(sync_engine)
+    other = make_admin(sync_engine, email="second-admin@example.com")
+    csrf = await admin_sign_in(admin_client)
+    r = await admin_client.post(
+        f"/users/{other}/delete",
+        data={"csrf": csrf, "mode": "hard", "confirm": "second-admin@example.com"},
+    )
+    assert r.status_code == 400
+    with Session(sync_engine) as db:
+        assert db.get(User, other).deleted_at is None
+    assert _audit(sync_engine, "admin.user.hard_delete") == []
+
+
+async def test_entry_delete_page_escapes_html_title(admin_client, sync_engine):
+    make_admin(sync_engine)
+    uid = _user(sync_engine, "ed@example.com")
+    did = _diary(sync_engine, uid, name=XSS)
+    eid = _entry(sync_engine, did, title=XSS)
+    await admin_sign_in(admin_client)
+    r = await admin_client.get(f"/entries/{eid}/delete")
+    assert r.status_code == 200
+    assert XSS not in r.text
+    assert "&lt;script&gt;" in r.text
+
+
+async def test_home_overdue_line_escapes_html_diary_name(admin_client, sync_engine):
+    make_admin(sync_engine)
+    uid = _user(sync_engine, "od@example.com")
+    did = _diary(sync_engine, uid, name=XSS)
+    with Session(sync_engine) as db:
+        d = db.get(Diary, did)
+        d.deleted_at = d.hard_delete_after = datetime.now(UTC) - timedelta(hours=5)
+        db.commit()
+    await admin_sign_in(admin_client)
+    r = await admin_client.get("/")
+    assert r.status_code == 200
+    assert "Overdue" in r.text
+    assert XSS not in r.text
+    assert "&lt;script&gt;" in r.text
