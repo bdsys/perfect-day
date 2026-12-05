@@ -249,3 +249,13 @@ def test_decompression_bomb_is_unsupported(monkeypatch) -> None:
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)  # 4096 px is > 2x: an error, not a warning
     with pytest.raises(UnsupportedPhoto):
         make_avatar_jpeg(buf.getvalue())
+
+
+async def test_huge_image_in_a_small_file_is_415(client: AsyncClient) -> None:
+    """Tracker row 52: refused from the header, before any decode."""
+    buf = io.BytesIO()
+    Image.new("1", (9000, 7000)).save(buf, format="PNG")
+    h = await register_and_login(client, "avatar-huge@example.com")
+    r = await client.put(AVATAR, content=buf.getvalue(), headers={**h, "Content-Type": "image/png"})
+    assert r.status_code == 415
+    assert (await client.get(ME, headers=h)).json()["avatar"] != {"kind": "photo"}

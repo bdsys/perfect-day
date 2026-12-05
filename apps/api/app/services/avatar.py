@@ -28,6 +28,7 @@ from app.services.photos import (
     detect_mime,
     get_object_bytes,
     put_object_bytes,
+    too_many_pixels,
 )
 
 log = structlog.get_logger()
@@ -45,6 +46,8 @@ def make_avatar_jpeg(data: bytes) -> bytes:
     mime = detect_mime(data[:32])
     if mime not in ALLOWED_MIME:
         raise UnsupportedPhoto(mime or "unknown")
+    if too_many_pixels(data):
+        raise UnsupportedPhoto(mime)  # from the header, before any decode (row 52)
 
     import pillow_heif  # type: ignore[import-untyped]
     from PIL import Image, ImageOps

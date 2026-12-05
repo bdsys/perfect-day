@@ -30,6 +30,7 @@ from app.services.photos import (
     make_display_jpeg,
     parse_exif,
     put_object_bytes,
+    too_many_pixels,
 )
 
 log = structlog.get_logger()
@@ -52,6 +53,9 @@ async def ingest_photo(
     mime = detect_mime(data[:32])
     if mime not in ALLOWED_MIME:
         raise UnsupportedPhoto(mime or "unknown")
+    if too_many_pixels(data):
+        # Refused, not stored: every later view of it would decode it at full size (row 52).
+        raise UnsupportedPhoto(mime)
 
     loop = asyncio.get_running_loop()
     exif = parse_exif(data)

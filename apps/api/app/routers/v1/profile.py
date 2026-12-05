@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import AVATAR_ICONS, User
+from app.middleware.rate_limit import AVATAR_UPLOAD_LIMIT, limiter
 from app.routers.v1.photos import read_capped_body
 from app.services.avatar import delete_avatar_object, load_avatar, make_avatar_jpeg, store_avatar
 from app.services.photo_ingest import UnsupportedPhoto
@@ -100,6 +101,7 @@ async def patch_me(
 
 
 @router.put("/me/avatar", response_model=UserProfile)
+@limiter.limit(AVATAR_UPLOAD_LIMIT)
 async def put_avatar(
     request: Request,
     user: User = Depends(get_current_user),
