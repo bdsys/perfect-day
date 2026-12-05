@@ -19,6 +19,8 @@ from datetime import datetime
 from functools import lru_cache
 
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 from app.core.config import get_settings
 
@@ -42,9 +44,17 @@ class AdminSession:
     reauth_at: datetime
 
 
+REDIS_TIMEOUT = 3  # seconds: a hung Redis fails a panel request instead of hanging it
+
+
 @lru_cache
 def get_redis_sync() -> redis.Redis:
-    return redis.Redis.from_url(get_settings().redis_url)
+    return redis.Redis.from_url(
+        get_settings().redis_url,
+        socket_timeout=REDIS_TIMEOUT,
+        socket_connect_timeout=REDIS_TIMEOUT,
+        retry=Retry(NoBackoff(), 0),  # redis-py 8 retries 3 times by default
+    )
 
 
 def _hash(token: str) -> str:

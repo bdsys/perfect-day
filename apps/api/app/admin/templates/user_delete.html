@@ -7,6 +7,9 @@
   <tr><th scope="row">Entries</th><td>{{ summary.entries }}</td></tr>
   <tr><th scope="row">Photos</th><td>{{ summary.photos }}</td></tr>
 </table>
+{% if refused %}
+<p class="error" role="alert">{{ refused }}</p>
+{% else %}
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <h2>Soft delete</h2>
 <p>Marks the account, its diaries and entries deleted. Rows stay in the database.</p>
@@ -23,4 +26,5 @@
   <label>Type the account's email to confirm <input type="text" name="confirm" autocomplete="off" required></label>
   <button type="submit">Delete for good</button>
 </form>
+{% endif %}
 {% endblock %}

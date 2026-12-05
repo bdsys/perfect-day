@@ -255,7 +255,7 @@ def purge_smoke(db: Session) -> tuple[int, list[uuid.UUID]]:
             User.avatar_s3_key,
             exists().where(Photo.user_id == User.id).label("has_photo"),
             exists().where(OAuthToken.user_id == User.id).label("has_token"),
-        ).where(User.email.like("smoke%@example.com"))
+        ).where(User.email.like("smoke%@example.com"), User.is_admin.is_(False))
     ).all()
     plain: list[uuid.UUID] = []
     full: list[uuid.UUID] = []

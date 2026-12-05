@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.admin import audit
 from app.admin.db import get_sync_session
@@ -39,6 +40,10 @@ PASSWORD_MIN = 8  # the public sign-up's rule (RegisterRequest in routers/v1/aut
 HARD_DELETE_FAILED = (
     "Marked for deletion, but removing it failed. The worker's hourly job will finish it; "
     "it shows under Overdue deletes if it doesn't."
+)
+ADMIN_DELETE_REFUSED = (
+    "This is an admin account. The panel doesn't delete admin accounts, so nobody locks "
+    "themselves out; use admin.sh on the NUC (scripts/ADMIN_CLI.md)."
 )
 
 
@@ -173,7 +178,8 @@ def user_plan(
 
 
 def _user_delete_page(request, admin, db, user, error=None, status_code=200) -> Response:
-    ctx = {"target": user, "summary": admin_ops.user_summary(db, user), "error": error}
+    ctx = {"target": user, "summary": admin_ops.user_summary(db, user), "error": error,
+           "refused": ADMIN_DELETE_REFUSED if user.is_admin else None}
     return page(request, "user_delete.html", ctx, admin, status_code)
 
 
@@ -204,6 +210,8 @@ def user_delete(
     user = _get_user(db, user_id)
     if user is None:
         return _not_found(request, admin)
+    if user.is_admin:
+        return _user_delete_page(request, admin, db, user, ADMIN_DELETE_REFUSED, 400)
     require_fresh_password(admin.session, f"/users/{user.id}/delete")
     now = datetime.now(UTC)
     if mode == "soft":
@@ -216,7 +224,12 @@ def user_delete(
         error = "Type the account's email exactly to delete it for good."
         return _user_delete_page(request, admin, db, user, error, 400)
 
-    uid = admin_ops.mark_user_for_hard_delete(db, user, now)
+    try:
+        uid = admin_ops.mark_user_for_hard_delete(db, user, now)
+    except StaleDataError:
+        # A second click: the first one's delete removed the row after we read it.
+        db.rollback()
+        return _not_found(request, admin)
     audit.record(db, admin.user.id, "admin.user.hard_delete", "user", uid, {"mode": "hard"})
     db.commit()
     from app.workers.hard_delete import hard_delete_user_now
@@ -336,7 +349,11 @@ def diary_delete(
         error = "Type the diary's name exactly to delete it for good."
         return _diary_delete_page(request, admin, db, diary, error, 400)
 
-    did = admin_ops.mark_diary_for_hard_delete(db, diary, now)
+    try:
+        did = admin_ops.mark_diary_for_hard_delete(db, diary, now)
+    except StaleDataError:
+        db.rollback()  # a second click, as for users above
+        return _not_found(request, admin)
     audit.record(db, admin.user.id, "admin.diary.hard_delete", "diary", did, {"mode": "hard"})
     db.commit()
     from app.workers.hard_delete import hard_delete_diary
