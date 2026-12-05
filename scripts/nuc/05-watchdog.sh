@@ -62,12 +62,14 @@ if [ "${APPLY}" != 1 ]; then
     exit 0
 fi
 
+# The kernel layers first: they work even if the chipset timer turns out to be missing.
+sysctl -q -p "${CTL}"
 modprobe iTCO_wdt
 if [ ! -e /dev/watchdog0 ]; then
-    echo "ERROR: iTCO_wdt loaded but /dev/watchdog0 is missing; the hardware layer is off." >&2
+    echo "ERROR: iTCO_wdt loaded but /dev/watchdog0 is missing; the hardware layer is off" >&2
+    echo "  (the panic and lockup settings above are live)." >&2
     exit 1
 fi
-sysctl -q -p "${CTL}"
 systemctl daemon-reexec
 
 echo "Now:"

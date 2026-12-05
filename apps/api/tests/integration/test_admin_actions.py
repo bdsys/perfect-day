@@ -551,3 +551,17 @@ async def test_home_overdue_line_escapes_html_diary_name(admin_client, sync_engi
     assert "Overdue" in r.text
     assert XSS not in r.text
     assert "&lt;script&gt;" in r.text
+
+
+async def test_purge_smoke_never_takes_an_admin(admin_client, sync_engine):
+    """Review of PR #121: purge-smoke matched by email only; an admin account is never one
+    of the deploy's smoke accounts, whatever its address."""
+    make_admin(sync_engine)
+    odd_admin = make_admin(sync_engine, email="smoke+123@example.com")
+    smoke = _user(sync_engine, "smoke+456@example.com")
+    csrf = await admin_sign_in(admin_client)
+    r = await admin_client.post("/users/purge-smoke", data={"csrf": csrf})
+    assert r.status_code in (200, 303)
+    with Session(sync_engine) as db:
+        assert db.get(User, odd_admin) is not None
+        assert db.get(User, smoke) is None

@@ -104,3 +104,10 @@ def test_admin_redis_client_has_timeouts():
     kw = get_redis_sync().connection_pool.connection_kwargs
     assert kw["socket_timeout"] == 3
     assert kw["socket_connect_timeout"] == 3
+
+
+def test_admin_redis_client_does_not_retry():
+    """redis-py 8 retries 3 times by default, so a 3 s timeout could still be a 12 s wait."""
+    from app.admin.sessions import get_redis_sync
+
+    assert get_redis_sync().get_retry()._retries == 0

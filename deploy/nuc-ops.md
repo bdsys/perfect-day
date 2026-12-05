@@ -576,8 +576,19 @@ and stayed frozen until the power was pulled. `sudo ./scripts/nuc/05-watchdog.sh
 | Lockups panic | `kernel.softlockup_panic = 1`, `kernel.hardlockup_panic = 1` (same file) | A CPU stuck in the kernel. |
 | Hardware watchdog | `iTCO_wdt` loaded at boot (`/etc/modules-load.d/perfect-day-watchdog.conf`; Ubuntu blacklists it from loading on its own), `RuntimeWatchdogSec=60s` (`/etc/systemd/system.conf.d/90-perfect-day-watchdog.conf`) | A kernel too stuck to panic: systemd stops feeding the chipset's timer and the chipset reboots the machine after 60 s. |
 
-A hung task (waiting on a slow disk or the NAS) is deliberately not a panic. Check it:
-`sudo wdctl` (Timeout 60 seconds, Timeleft counting down and refilling) and
+A hung task (waiting on a slow disk or the NAS) is deliberately not a panic. The cost of
+the rest: a soft lockup that the kernel used to survive (a stuck NAS mount during the 03:00
+backup, a graphics driver hiccup) is now a reboot, and so is PID 1 stalling for 60 s while
+memory thrashes. Neither loops: the backup and the image build don't re-run at boot.
+
+**Not yet proven on this NUC:** that a panic or a watchdog expiry really reboots it (some
+boards ignore the chipset reset). To prove it, in a quiet moment on the shared box:
+`echo c | sudo tee /proc/sysrq-trigger` crashes the kernel on purpose; the NUC should be
+back about 10 s plus boot time later. Then check the two lines below again (systemd must
+have opened `/dev/watchdog0` after the driver loaded at boot).
+
+Check it: `sudo wdctl` (Identity iTCO_wdt, Timeout 60 seconds, Timeleft counting down and
+refilling; `kernel.nmi_watchdog` is 1, which `hardlockup_panic` needs) and
 `systemctl show -p RuntimeWatchdogUSec` (1min). After an unexpected reboot,
 `sudo journalctl --list-boots` and `sudo journalctl -b -1 -e` show how the last boot ended.
 Undo: delete the three files and reboot. A rebuilt NUC runs the script once after

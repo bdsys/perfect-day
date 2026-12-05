@@ -19,6 +19,8 @@ from datetime import datetime
 from functools import lru_cache
 
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 from app.core.config import get_settings
 
@@ -51,6 +53,7 @@ def get_redis_sync() -> redis.Redis:
         get_settings().redis_url,
         socket_timeout=REDIS_TIMEOUT,
         socket_connect_timeout=REDIS_TIMEOUT,
+        retry=Retry(NoBackoff(), 0),  # redis-py 8 retries 3 times by default
     )
 
 
