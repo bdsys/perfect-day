@@ -211,7 +211,7 @@ async def copy_shared_photo_now(received_photo_id: uuid.UUID) -> None:
         except _Unusable:
             await _mark_failed(received_photo_id)
             return
+        # Stored before the lock goes, so a duplicate waiting for it reads `ready` above.
+        await _store(received_photo_id, jpeg, taken_at)
     finally:
         await redis.eval(_RELEASE, 1, REENCODE_LOCK_KEY, token)
-
-    await _store(received_photo_id, jpeg, taken_at)

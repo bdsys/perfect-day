@@ -32,6 +32,27 @@ def test_header_check_spots_a_huge_png_without_decoding():
     assert photos.too_many_pixels(_png(4000, 3000)) is False
 
 
+def _jpeg(width: int, height: int) -> bytes:
+    buf = io.BytesIO()
+    Image.new("L", (width, height)).save(buf, format="JPEG", quality=10)
+    return buf.getvalue()
+
+
+def test_a_big_phone_jpeg_is_not_refused(monkeypatch):
+    """Review: a 108 or 200 MP phone JPEG uploaded fine before; JPEGs decode at a reduced
+    scale where it matters, so like guest uploads they are not held to the 60 MP cap."""
+    monkeypatch.setattr(photos, "MAX_PIXELS", 1_000)
+    assert photos.too_many_pixels(_jpeg(100, 100)) is False
+
+
+def test_past_pillows_bomb_limit_is_refused_not_an_error(monkeypatch):
+    """Review: Image.open raises DecompressionBombError above 2 x MAX_IMAGE_PIXELS (about
+    179 MP), which the header check treated as "not an image"; the upload then answered 500."""
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    assert photos.too_many_pixels(_jpeg(100, 100)) is True
+    assert photos.too_many_pixels(_png(100, 100)) is True
+
+
 def test_header_check_on_unreadable_bytes_is_false():
     # Not an image at all is someone else's refusal (detect_mime / the decoders).
     assert photos.too_many_pixels(b"not an image") is False
