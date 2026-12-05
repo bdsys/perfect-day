@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Delete diary{% endblock %}
+{% block content %}
+<h1>Delete diary “{{ diary.name }}”</h1>
+<table>
+  <tr><th scope="row">Entries</th><td>{{ summary.entries }}</td></tr>
+  <tr><th scope="row">Photos on its entries</th><td>{{ summary.photos }}</td></tr>
+</table>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<h2>Soft delete</h2>
+<form method="post" action="/diaries/{{ diary.id }}/delete">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="mode" value="soft">
+  <button type="submit">Soft delete</button>
+</form>
+<h2>Delete for good</h2>
+<p>Removes the diary, its entries, the photos no other diary uses (from storage too), scan state and permissions. This can't be undone.</p>
+<form method="post" action="/diaries/{{ diary.id }}/delete">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="mode" value="hard">
+  <label>Type the diary's name to confirm <input type="text" name="confirm" autocomplete="off" required></label>
+  <button type="submit">Delete for good</button>
+</form>
+{% endblock %}

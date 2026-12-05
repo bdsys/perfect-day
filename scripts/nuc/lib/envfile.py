@@ -5,6 +5,7 @@ Usage:
   envfile.py get <file> <KEY>             print the value (exit 3 absent, 4 duplicated)
   envfile.py set <file> <KEY> <VALUE>     replace the live line, or append one
   envfile.py ensure <file> <KEY> hex32    add a generated value only if KEY is absent
+  envfile.py ensure-value <file> <KEY> <VALUE>  add KEY=VALUE only if KEY is absent
   envfile.py unset <file> <KEY>           remove the live line (no-op if absent)
 
 Every change writes through symlinks to the real file (on the NUC, ./.env and
@@ -12,7 +13,9 @@ apps/api/.env are symlinks to /etc/perfect-day/app.env; replacing a symlink with
 a plain file would split the config), keeps its mode and owner, and first copies
 it to <real file>.bak-<UTC timestamp>. Commented lines are never touched.
 
-`ensure` never prints the value: it says "KEY generated" or "KEY kept". `get` is
+`ensure` never prints the value: it says "KEY generated" or "KEY kept". `ensure-value`
+says "KEY added" or "KEY kept", never the value (a setting a release needs that an
+older install lacks; an existing value, perhaps changed by hand, is never replaced). `get` is
 for settings that are not secret (the storage address); scripts that read a
 secret with it keep the value in a variable and never echo it.
 
@@ -112,6 +115,17 @@ def cmd_ensure(path: str, key: str, generator: str) -> int:
     return 0
 
 
+def cmd_ensure_value(path: str, key: str, value: str) -> int:
+    lines = _read(path)
+    if _live_indexes(lines, key):
+        print(f"{key} kept")
+        return 0
+    lines.append(f"{key}={value}")
+    _write(path, lines)
+    print(f"{key} added")
+    return 0
+
+
 def cmd_unset(path: str, key: str) -> int:
     lines = _read(path)
     idx = _live_indexes(lines, key)
@@ -132,6 +146,7 @@ def main(argv: list[str]) -> int:
         "get": (cmd_get, 2),
         "set": (cmd_set, 3),
         "ensure": (cmd_ensure, 3),
+        "ensure-value": (cmd_ensure_value, 3),
         "unset": (cmd_unset, 2),
     }
     if len(argv) < 2 or argv[1] not in commands or len(argv) - 2 != commands[argv[1]][1]:

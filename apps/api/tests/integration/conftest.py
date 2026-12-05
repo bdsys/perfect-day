@@ -28,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 GARAGE_TOML = REPO_ROOT / "deploy" / "garage" / "garage.toml"
 S3_TEST_ACCESS_KEY = "perfectday-test"
 S3_TEST_SECRET_KEY = "perfectday-test-secret-01"  # noqa: S105  # throwaway container
+GARAGE_TEST_ADMIN_TOKEN = "perfectday-test-admin-token"  # noqa: S105  # throwaway container
 
 
 def garage_image() -> str:
@@ -51,6 +52,12 @@ class _S3Server:
             "access_key": S3_TEST_ACCESS_KEY,
             "secret_key": S3_TEST_SECRET_KEY,
         }
+
+    def admin_url(self) -> str:
+        host = self.container.get_container_host_ip()
+        return f"http://{host}:{self.container.get_exposed_port(3903)}"
+
+    admin_token = GARAGE_TEST_ADMIN_TOKEN
 
 
 @pytest.fixture(scope="session")
@@ -102,11 +109,12 @@ def isolate_redis(redis_container):
 def s3_server():
     container = (
         DockerContainer(garage_image())
-        .with_exposed_ports(3900)
+        .with_exposed_ports(3900, 3903)
         .with_volume_mapping(str(GARAGE_TOML), "/etc/garage.toml", "ro")
         .with_env("GARAGE_DEFAULT_ACCESS_KEY", S3_TEST_ACCESS_KEY)
         .with_env("GARAGE_DEFAULT_SECRET_KEY", S3_TEST_SECRET_KEY)
         .with_env("GARAGE_RPC_SECRET", "0" * 64)
+        .with_env("GARAGE_ADMIN_TOKEN", GARAGE_TEST_ADMIN_TOKEN)
         .with_command("/garage server --single-node --default-access-key")
         .waiting_for(LogMessageWaitStrategy("S3 API server listening").with_startup_timeout(30))
     )
@@ -202,7 +210,7 @@ def truncate_tables(sync_engine, run_migrations):
                 "backfill_runs, diary_calendar_filters, notification_preferences, "
                 "notifications, auto_creation_rules, entry_rule_matches, rule_series_claims, "
                 "photos, diary_photos, entry_photos, enrichments, magic_link_tokens, "
-                "social_identities "
+                "social_identities, admin_status "
                 "RESTART IDENTITY CASCADE"
             )
         )
@@ -359,3 +367,82 @@ async def make_diary_for_user(db_session):
         return d
 
     return _mk
+
+
+# ---------------------------------------------------------------------------
+# Admin panel (tracker row 62)
+# ---------------------------------------------------------------------------
+
+ADMIN_TEST_CLIENT_IP = "192.168.50.7"
+ADMIN_TEST_NETWORK = "192.168.50.0/24"
+ADMIN_TEST_FORTIGATE = "192.168.50.1"
+
+
+@pytest_asyncio.fixture
+async def admin_client(
+    db_url, redis_container, s3_server, s3_endpoint, photos_bucket, tmp_path
+) -> AsyncGenerator[AsyncClient, None]:
+    """The admin app, as seen from a phone on the home network (192.168.50.7)."""
+    redis_url = (
+        f"redis://{redis_container.get_container_host_ip()}"
+        f":{redis_container.get_exposed_port(6379)}/0"
+    )
+    cfg = s3_server.get_config()
+    status_dir = tmp_path / "status"
+    status_dir.mkdir()
+    env_overrides = {
+        "DATABASE_URL": db_url,
+        "DATABASE_URL_SYNC": db_url.replace("+asyncpg", ""),
+        "REDIS_URL": redis_url,
+        "CELERY_BROKER_URL": redis_url,
+        "CELERY_RESULT_BACKEND": redis_url,
+        "ENV": "test",
+        "S3_ENDPOINT_URL": s3_endpoint,
+        "S3_ACCESS_KEY": cfg["access_key"],
+        "S3_SECRET_KEY": cfg["secret_key"],
+        "S3_BUCKET_PHOTOS": "photos-test",
+        "S3_REGION": "us-east-1",
+        "MASTER_SECRET": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+        "ADMIN_ALLOWED_NETWORKS": ADMIN_TEST_NETWORK,
+        "FORTIGATE_LAN_IP": ADMIN_TEST_FORTIGATE,
+        "ADMIN_EDGE_HOST": "",
+        "ADMIN_STATUS_DIR": str(status_dir),
+        "GARAGE_ADMIN_URL": s3_server.admin_url(),
+        "GARAGE_ADMIN_TOKEN": s3_server.admin_token,
+        # Nothing listens on port 9 (discard): the API and web probes fail fast.
+        "ADMIN_API_URL": "http://127.0.0.1:9",
+        "ADMIN_WEB_URL": "http://127.0.0.1:9",
+        "ORIGIN_CERT_NOT_AFTER": "2027-11-16",
+    }
+    with patch.dict(os.environ, env_overrides):
+        from app.admin import db as admin_db
+        from app.admin import sessions as admin_sessions
+        from app.admin.config import get_admin_settings
+        from app.core.config import get_settings
+
+        get_settings.cache_clear()
+        get_admin_settings.cache_clear()
+        admin_sessions.get_redis_sync.cache_clear()
+        admin_db.reset_sync_engine()
+
+        import app.core.dependencies as deps_module
+
+        deps_module._s3_client = None
+
+        from app.admin.main import create_admin_app
+
+        app_instance = create_admin_app()
+        app_instance.state.test_status_dir = status_dir
+        async with AsyncClient(
+            transport=ASGITransport(app=app_instance, client=(ADMIN_TEST_CLIENT_IP, 5000)),
+            base_url="http://admin.test",
+        ) as ac:
+            yield ac
+
+        r = admin_sessions.get_redis_sync()
+        for key in r.scan_iter("admin:*"):
+            r.delete(key)
+        admin_sessions.get_redis_sync.cache_clear()
+        admin_db.reset_sync_engine()
+        get_admin_settings.cache_clear()
+        get_settings.cache_clear()

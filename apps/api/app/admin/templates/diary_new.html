@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}New diary{% endblock %}
+{% block content %}
+<h1>New diary for {{ owner.email }}</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/users/{{ owner.id }}/diaries/new">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Name <input type="text" name="name" required></label>
+  <label>Time zone <input type="text" name="timezone" value="UTC"></label>
+  <button type="submit">Create</button>
+</form>
+{% endblock %}

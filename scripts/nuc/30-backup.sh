@@ -104,7 +104,7 @@ cat <<MSG
 
 Backup installed. The first run is at 03:00 Pacific, or start one now:
   sudo systemctl start perfect-day-backup.service
-  cat ${PD_LOG_DIR}/backup-status.json
+  cat ${PD_LOG_DIR}/status/backup-status.json
 Then prove it restores (deploy/nuc-ops.md § B7):
   sudo ${PD_DEPLOY_DIR}/scripts/nuc/drill.sh
 MSG

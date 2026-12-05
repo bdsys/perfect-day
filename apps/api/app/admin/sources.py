@@ -1,0 +1,264 @@
+"""Where the admin cards' data comes from (tracker row 62).
+
+Every network call has a 2-second timeout and counts as down on any error, so one slow or
+broken service never stops the page. Nothing here lists the whole photo store: Garage's
+admin API reports the bucket's counts itself.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import redis
+import structlog
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.admin import status_store
+from app.admin.cards import (
+    Card,
+    GarageInfo,
+    OverdueRow,
+    PeopleStats,
+    ScanAiStats,
+    backups_card,
+    people_card,
+    read_status_file,
+    scans_ai_card,
+    site_card,
+    storage_card,
+)
+from app.admin.config import AdminSettings
+from app.core.config import get_settings
+from app.models import Diary, LLMGeneration, OAuthToken, ScanRun, User
+
+log = structlog.get_logger()
+
+TIMEOUT = 2.0
+HEARTBEAT_KEY = "admin:beat_heartbeat"  # written by app.workers.beat_tasks.heartbeat
+HEARTBEAT_STALE = timedelta(minutes=15)
+OVERDUE_AFTER = timedelta(hours=2)
+SMOKE_EMAIL_SQL = r"^smoke2?\+[0-9]+@example\.com$"
+
+
+# ---------------------------------------------------------------------------
+# Network
+# ---------------------------------------------------------------------------
+
+
+def garage_info(url: str, token: str, bucket: str) -> GarageInfo | None:
+    """Garage v2 admin API: cluster health, the bucket's counts, the data disk."""
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        with httpx.Client(base_url=url, headers=headers, timeout=TIMEOUT) as c:
+            health = c.get("/v2/GetClusterHealth")
+            health.raise_for_status()
+            info = c.get("/v2/GetBucketInfo", params={"globalAlias": bucket})
+            if info.status_code == 404:
+                # A bucket made through S3 has only a local alias, under its key.
+                info = c.get("/v2/GetBucketInfo", params={"id": _bucket_id(c, bucket)})
+            info.raise_for_status()
+            status = c.get("/v2/GetClusterStatus")
+            status.raise_for_status()
+        nodes = status.json()["nodes"]
+        free = sum(int(n["dataPartition"]["available"]) for n in nodes if n.get("dataPartition"))
+        total = sum(int(n["dataPartition"]["total"]) for n in nodes if n.get("dataPartition"))
+        body = info.json()
+        return GarageInfo(
+            healthy=health.json().get("status") == "healthy",
+            objects=int(body["objects"]),
+            bytes=int(body["bytes"]),
+            disk_free=free,
+            disk_total=total,
+        )
+    except Exception as e:
+        log.warning("admin_garage_unreadable", error=type(e).__name__)
+        return None
+
+
+def _bucket_id(c: httpx.Client, bucket: str) -> str:
+    listing = c.get("/v2/ListBuckets")
+    listing.raise_for_status()
+    for item in listing.json():
+        aliases = set(item.get("globalAliases") or [])
+        aliases |= {a.get("alias") for a in item.get("localAliases") or []}
+        if bucket in aliases:
+            return str(item["id"])
+    raise LookupError("bucket not found")
+
+
+def probe_http(url: str) -> bool:
+    try:
+        return httpx.get(url, timeout=TIMEOUT, follow_redirects=False).is_success
+    except Exception:
+        return False
+
+
+def ping_worker() -> bool:
+    try:
+        from app.workers.celery_app import celery_app
+
+        return bool(celery_app.control.ping(timeout=TIMEOUT, limit=1))
+    except Exception:
+        return False
+
+
+def beat_fresh(r: redis.Redis, now: datetime) -> bool:
+    try:
+        raw = r.get(HEARTBEAT_KEY)
+        if raw is None:
+            return False
+        beat = datetime.fromisoformat(raw.decode() if isinstance(raw, bytes) else str(raw))
+        return now - beat <= HEARTBEAT_STALE
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Database
+# ---------------------------------------------------------------------------
+
+
+def scan_ai_stats(db: Session, now: datetime) -> ScanAiStats:
+    day_ago = now - timedelta(hours=24)
+    week_ago = now - timedelta(days=7)
+    month_start = now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    def count(stmt) -> int:
+        return int(db.scalar(stmt) or 0)
+
+    scans = select(func.count()).select_from(ScanRun).where(ScanRun.started_at >= day_ago)
+    gens = select(func.count()).select_from(LLMGeneration).where(
+        LLMGeneration.created_at >= month_start
+    )
+    return ScanAiStats(
+        failed_scans_24h=count(scans.where(ScanRun.status == "failed")),
+        partial_scans_24h=count(scans.where(ScanRun.status == "partial")),
+        dropped_google_7d=count(
+            select(func.count()).select_from(OAuthToken).where(
+                OAuthToken.provider == "google", OAuthToken.revoked_at >= week_ago
+            )
+        ),
+        ai_drafts_month=count(gens.where(LLMGeneration.status == "success")),
+        ai_failed_month=count(gens.where(LLMGeneration.status == "failed")),
+    )
+
+
+def _counted_users():
+    """Real accounts: no admins, no smoke-test accounts."""
+    return (User.is_admin.is_(False), ~User.email.op("~")(SMOKE_EMAIL_SQL))
+
+
+def people_stats(db: Session, now: datetime) -> PeopleStats:
+    real = _counted_users()
+    by_plan: dict[str, int] = {
+        str(tier): int(n)
+        for tier, n in db.execute(
+            select(User.subscription_tier, func.count())
+            .where(*real, User.deleted_at.is_(None))
+            .group_by(User.subscription_tier)
+        ).all()
+    }
+
+    def signups(days: int) -> int:
+        since = now - timedelta(days=days)
+        return int(
+            db.scalar(select(func.count()).select_from(User).where(*real, User.created_at >= since))
+            or 0
+        )
+
+    pending = int(
+        db.scalar(
+            select(func.count()).select_from(User).where(
+                *real, User.deleted_at.is_not(None), User.hard_delete_after > now
+            )
+        )
+        or 0
+    )
+    return PeopleStats(
+        by_plan=by_plan,
+        signups_7d=signups(7),
+        signups_30d=signups(30),
+        pending_deletion=pending,
+    )
+
+
+def overdue_deletes(db: Session, now: datetime) -> list[OverdueRow]:
+    cutoff = now - OVERDUE_AFTER
+    rows = [
+        OverdueRow("user", uid, email, due)
+        for uid, email, due in db.execute(
+            select(User.id, User.email, User.hard_delete_after)
+            .where(User.hard_delete_after < cutoff)
+            .order_by(User.hard_delete_after)
+        ).all()
+    ]
+    rows += [
+        OverdueRow("diary", did, name, due)
+        for did, name, due in db.execute(
+            select(Diary.id, Diary.name, Diary.hard_delete_after)
+            .where(Diary.hard_delete_after < cutoff)
+            .order_by(Diary.hard_delete_after)
+        ).all()
+    ]
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# The cards
+# ---------------------------------------------------------------------------
+
+
+def _safe(fn, *args):
+    try:
+        return fn(*args)
+    except Exception as e:
+        log.warning("admin_source_unreadable", source=fn.__name__, error=type(e).__name__)
+        return None
+
+
+def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datetime) -> list[Card]:
+    """Backups, Storage, Site, Scans and AI, People. One bad source spoils only its card.
+
+    The database reads stay in this thread (a Session is not thread-safe); only the
+    network probes run side by side, so the page waits for the slowest, not their sum.
+    """
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        garage_f = pool.submit(
+            garage_info,
+            settings.garage_admin_url,
+            settings.garage_admin_token,
+            get_settings().s3_bucket_photos,
+        )
+        api_f = pool.submit(probe_http, settings.admin_api_url.rstrip("/") + "/readyz")
+        web_f = pool.submit(probe_http, settings.admin_web_url.rstrip("/") + "/")
+        worker_f = pool.submit(ping_worker)
+
+        status_dir = settings.admin_status_dir
+        backup = read_status_file(status_dir, "backup-status.json")
+        drill = read_status_file(status_dir, "drill-status.json")
+        deploy = read_status_file(status_dir, "deploy-status.json")
+        offsite = _safe(status_store.get_status, db, status_store.OFFSITE)
+        model_check = _safe(status_store.get_status, db, status_store.MODEL_CHECK)
+        scans = _safe(scan_ai_stats, db, now)
+        people = _safe(people_stats, db, now)
+        overdue = _safe(overdue_deletes, db, now)
+        beat = beat_fresh(r, now)
+
+        probes = {
+            "api": api_f.result(),
+            "web": web_f.result(),
+            "worker": worker_f.result(),
+            "beat": beat,
+        }
+        garage = garage_f.result()
+
+    return [
+        backups_card(backup, drill, offsite, now),
+        storage_card(garage, now),
+        site_card(deploy, probes, settings.origin_cert_not_after, now),
+        scans_ai_card(scans, model_check, now),
+        people_card(people, overdue, now),
+    ]

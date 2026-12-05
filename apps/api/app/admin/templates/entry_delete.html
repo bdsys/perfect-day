@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Delete entry{% endblock %}
+{% block content %}
+<h1>Delete entry</h1>
+<table>
+  <tr><th scope="row">Diary</th><td>{{ diary.name if diary else "unknown" }}</td></tr>
+  <tr><th scope="row">Date</th><td>{{ entry.entry_date.isoformat() }}</td></tr>
+  <tr><th scope="row">Title</th><td>{{ entry.title or "(untitled)" }}</td></tr>
+  <tr><th scope="row">Status</th><td>{{ entry.status }}</td></tr>
+</table>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<h2>Soft delete</h2>
+<form method="post" action="/entries/{{ entry.id }}/delete">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="mode" value="soft">
+  <button type="submit">Soft delete</button>
+</form>
+<h2>Delete for good</h2>
+<form method="post" action="/entries/{{ entry.id }}/delete">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="mode" value="hard">
+  <label>Type the entry's date to confirm <input type="text" name="confirm" autocomplete="off" required></label>
+  <button type="submit">Delete for good</button>
+</form>
+{% endblock %}

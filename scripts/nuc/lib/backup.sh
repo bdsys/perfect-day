@@ -15,7 +15,10 @@ PD_MIN_FREE_KB="${PD_MIN_FREE_KB:-2097152}"
 PD_LOCK="${PD_LOCK:-/run/perfect-day-backup.lock}"
 
 PD_NIGHTLY="${PD_BACKUP_ROOT}/nightly"
-PD_STATUS="${PD_LOG_DIR}/backup-status.json"
+# The status folder the admin panel reads (row 62); the old path is a symlink into it.
+# shellcheck source=lib/status.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/status.sh"
+PD_STATUS="${PD_STATUS_DIR}/backup-status.json"
 PD_PUB="${PD_ETC}/backup.pub"
 PD_KEY="${PD_ETC}/backup.key"
 PD_KEEP_NEWEST=30
@@ -64,6 +67,18 @@ compose_serves_store() {
             return 1
         fi
     done
+}
+
+# compose_defined_services <compose file> <service...>: prints, space-separated, the
+# given services that compose file defines (a top-level `  name:` line). 50-rollback.sh
+# starts only those: a release from before the admin panel (row 62) has no admin
+# service, and `docker compose up admin` would stop the rollback part-way.
+compose_defined_services() {
+    local file="$1" svc out=""; shift
+    for svc in "$@"; do
+        grep -qE "^  ${svc}:[[:space:]]*$" "${file}" && out="${out:+${out} }${svc}"
+    done
+    echo "${out}"
 }
 
 # backup_keep_list <today YYYY-MM-DD> <folder names...>
@@ -215,6 +230,9 @@ backup_prune_local() {
 # that rule drops. So a rebuilt machine with a few nights never trims the NAS's
 # older history. Deletes nothing with --no-delete, or when the clock looks wrong
 # against the NAS's nights (then RETENTION_SKIP says why).
+# Sets NAS_NIGHTS to the number of dated folders the NAS holds afterwards (with
+# --no-delete or a retention skip, the number it listed); leaves it unset when rsync
+# fails, so the status keeps the last known count.
 backup_sync_nas() {
     local today="$1" no_delete="${2:-}" listing nas keep n rc=0 parent empty
     empty="$(mktemp -d)"
@@ -223,10 +241,14 @@ backup_sync_nas() {
     rsync -r --timeout=60 "${empty}/" "${parent}" || rc=$?
     [ "${rc}" -eq 0 ] && { rsync -a --timeout=60 "${PD_NIGHTLY}/" "${PD_NAS_URL}" || rc=$?; }
     [ "${rc}" -eq 0 ] && { listing="$(rsync --list-only --timeout=60 "${PD_NAS_URL}")" || rc=$?; }
-    if [ "${rc}" -ne 0 ] || [ "${no_delete}" = "--no-delete" ]; then
+    if [ "${rc}" -ne 0 ]; then
         rmdir "${empty}"; return "${rc}"
     fi
     nas="$(awk '{print $NF}' <<<"${listing}" | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || true)"
+    NAS_NIGHTS="$(grep -c . <<<"${nas}" || true)"
+    if [ "${no_delete}" = "--no-delete" ]; then
+        rmdir "${empty}"; return 0
+    fi
     if [ -n "${nas}" ]; then
         local why
         # shellcheck disable=SC2086  # word splitting of folder names is intended
@@ -243,6 +265,11 @@ backup_sync_nas() {
         if [ "${#drop[@]}" -gt 0 ]; then
             backup_log "removing ${#drop[@]} folder(s) from the NAS that retention no longer keeps"
             rsync -r --timeout=60 --delete "${drop[@]}" --exclude='*' "${empty}/" "${PD_NAS_URL}" || rc=$?
+            if [ "${rc}" -eq 0 ]; then
+                NAS_NIGHTS=$((NAS_NIGHTS - ${#drop[@]}))
+            else
+                unset NAS_NIGHTS
+            fi
         fi
     fi
     rmdir "${empty}"
@@ -250,8 +277,9 @@ backup_sync_nas() {
 }
 
 # backup_write_status <result> [error]: updates backup-status.json atomically,
-# keeping the last success times from earlier runs. Uses the globals NIGHT,
-# LOCAL_OK and NAS_OK set by backup-run.sh.
+# keeping the last success times and NAS night count from earlier runs. Uses the
+# globals NIGHT, LOCAL_OK and NAS_OK set by backup-run.sh, and NAS_NIGHTS set by
+# backup_sync_nas.
 backup_write_status() {
     local result="$1" error="${2:-}" now; now="$(date -u +%FT%TZ)"
     local prev='{}'
@@ -259,13 +287,15 @@ backup_write_status() {
     local sizes='{}'
     [ -f "${PD_NIGHTLY}/${NIGHT:-}/manifest.json" ] && [ "${LOCAL_OK:-}" = 1 ] \
         && sizes="$(jq -c '.files | map_values(.bytes)' "${PD_NIGHTLY}/${NIGHT}/manifest.json")"
-    local tmp; tmp="$(mktemp "${PD_LOG_DIR}/.backup-status.XXXX")"
+    mkdir -p "${PD_STATUS_DIR}"
+    local tmp; tmp="$(mktemp "${PD_STATUS_DIR}/.backup-status.XXXX")"
     jq -n --argjson prev "${prev}" --arg result "${result}" --arg error "${error}" --arg now "${now}" \
         --arg night "${NIGHT:-}" --argjson sizes "${sizes}" \
-        --arg local_ok "${LOCAL_OK:-0}" --arg nas_ok "${NAS_OK:-0}" \
+        --arg local_ok "${LOCAL_OK:-0}" --arg nas_ok "${NAS_OK:-0}" --arg nas_nights "${NAS_NIGHTS:-}" \
         '{last_attempt: $now, result: $result, error: (if $error == "" then null else $error end),
           night: $night, sizes: $sizes,
           last_local_success: (if $local_ok == "1" then $now else $prev.last_local_success end),
-          last_nas_success: (if $nas_ok == "1" then $now else $prev.last_nas_success end)}' > "${tmp}"
+          last_nas_success: (if $nas_ok == "1" then $now else $prev.last_nas_success end),
+          nas_nights: (if $nas_nights == "" then $prev.nas_nights else ($nas_nights|tonumber) end)}' > "${tmp}"
     mv "${tmp}" "${PD_STATUS}"
 }

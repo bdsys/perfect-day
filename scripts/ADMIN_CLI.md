@@ -14,6 +14,15 @@ A command-line tool for managing Perfect Day data directly in the database, on a
 
 The wrapper (`admin.sh`) picks the mode automatically.
 
+## The admin panel does the same in a browser
+
+Since tracker row 62 there is also a web panel with the same user, diary and entry actions, plus health cards (backups, storage, site, scans and AI, people). It runs as its own `admin` service, home network only:
+
+- **On the NUC:** `http://<NUC address>:8081`, from a device on the home network. Nothing from the internet reaches port 8081 (the FortiGate forwards only 443). Runbook: `deploy/nuc-ops.md` § B-Admin.
+- **On a dev machine:** `make up`, `make migrate`, then `http://localhost:8081`. The cards for backups, drill and deploys say they can't read their files there; that's expected (`deploy/dev-status/` stands in for the NUC's status folder and stays empty).
+
+Sign-in needs an **admin account**, made only with `users make-admin` (below). An admin account can't sign in to the public site, and a normal account can't sign in to the panel. Every panel action is written to the audit log.
+
 ## Usage
 
 ```bash
@@ -48,6 +57,14 @@ To completely reset your local DB instead, run `make down -v` followed by `make 
 ```
 
 Tiers: `free` | `plus` | `family`
+
+### Make an admin account (for the admin panel)
+```bash
+./scripts/admin.sh users make-admin --email you@example.com        # dev machine
+sudo ./scripts/admin.sh users make-admin --email you@example.com   # on the NUC
+```
+
+Asks for the password twice, hidden, and never takes it on the command line (it would land in shell history). At least 12 characters. The account is an admin from the start and can't use the public site; use a different email from your normal account. The panel itself can't make admins.
 
 ### Change a user's tier
 ```bash

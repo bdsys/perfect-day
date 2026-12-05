@@ -88,8 +88,10 @@ Commands: [`nuc-ops.md` § B7](nuc-ops.md#b7--backups).
 - **Known limit (Andrew's call, 2026-11-18):** the NAS's rsync service has no password.
   Anyone on the home network can delete the backups, though not read them. The
   external drive is the cover.
-- **Result:** `/var/log/perfect-day/backup-status.json` and `backup.log`. There is no
-  alert yet; an admin panel card is tracker row 62.
+- **Result:** `/var/log/perfect-day/status/backup-status.json` (the old path,
+  `/var/log/perfect-day/backup-status.json`, is a symlink to it) and `backup.log`. The
+  admin panel's Backups card shows it (`http://<NUC address>:8081`, row 62;
+  `deploy/nuc-ops.md` § B-Admin). There is no alert that reaches you yet.
 - **Restore drill:** `scripts/nuc/drill.sh` restores the newest NAS night into a
   throwaway `perfect-day-drill` project (postgres and the photo store the app uses only) and checks it.
   Repeat it whenever the backup or restore changes. A full rebuild on a second

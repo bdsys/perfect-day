@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Delete user{% endblock %}
+{% block content %}
+<h1>Delete {{ target.email }}</h1>
+<table>
+  <tr><th scope="row">Diaries</th><td>{{ summary.diaries }}</td></tr>
+  <tr><th scope="row">Entries</th><td>{{ summary.entries }}</td></tr>
+  <tr><th scope="row">Photos</th><td>{{ summary.photos }}</td></tr>
+</table>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<h2>Soft delete</h2>
+<p>Marks the account, its diaries and entries deleted. Rows stay in the database.</p>
+<form method="post" action="/users/{{ target.id }}/delete">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="mode" value="soft">
+  <button type="submit">Soft delete</button>
+</form>
+<h2>Delete for good</h2>
+<p>Removes the account, every diary and entry, every stored photo and the avatar, and revokes Google access. This can't be undone.</p>
+<form method="post" action="/users/{{ target.id }}/delete">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="mode" value="hard">
+  <label>Type the account's email to confirm <input type="text" name="confirm" autocomplete="off" required></label>
+  <button type="submit">Delete for good</button>
+</form>
+{% endblock %}

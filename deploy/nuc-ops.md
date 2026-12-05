@@ -309,7 +309,7 @@ safe: an existing key is kept and not shown.
 
 ```bash
 sudo systemctl start perfect-day-backup.service      # takes about a minute
-sudo cat /var/log/perfect-day/backup-status.json      # "result": "ok"
+sudo cat /var/log/perfect-day/backup-status.json      # "result": "ok" (a symlink into status/)
 sudo tail -n 20 /var/log/perfect-day/backup.log
 rsync --list-only rsync://192.168.1.112/Backups/perfect-day/nightly/
 systemctl list-timers perfect-day-backup.timer         # next run
@@ -499,6 +499,61 @@ and maintained in 2025, so Andrew chose Garage for its long-term support (2026-1
 Moving photos to another S3 server later uses the same pieces: `manage.py photos export`
 piped into `photos import --exact`, then `photos digest` on both sides and `photos verify`
 (see `docs/superpowers/specs/2026-11-18-garage-design.md`).
+
+## B-Admin — the admin panel (row 62)
+
+A web page for what `admin.sh` does, plus the health of the NUC at a glance. Design:
+`docs/superpowers/specs/2026-12-05-admin-panel-design.md`.
+
+**Reach it:** `http://<NUC address>:8081` from a phone or computer on the home network.
+Plain HTTP, no public name; from mobile data or anywhere outside the house it does not
+answer (row 86 is HTTPS and outside access). Caddy's `:8081` listener passes the
+connection's own address to the `admin` service, which accepts only
+`ADMIN_ALLOWED_NETWORKS` and always refuses the FortiGate's address.
+
+**Make the admin account (once):**
+```bash
+cd /opt/perfect-day
+sudo ./scripts/admin.sh users make-admin --email <an email you don't use on the site>
+```
+It asks for the password twice (at least 12 characters). That account can't use the
+public site. Sign-in locks an address for 15 minutes after 5 wrong passwords; sessions end
+after 30 idle minutes or 8 hours; deletes and plan changes ask for the password again after
+15 minutes. Every action goes to `audit_log` (Recent admin actions on the home page).
+
+**If it refuses you (403):** check the allowed networks, which `40-update.sh` set from the
+NUC's own subnet on the first deploy with the panel:
+```bash
+sudo python3 scripts/nuc/lib/envfile.py get /etc/perfect-day/app.env ADMIN_ALLOWED_NETWORKS
+# change it (comma-separated CIDRs), then restart the panel:
+sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env ADMIN_ALLOWED_NETWORKS <cidr>
+sudo docker compose --profile nuc up -d --no-deps --force-recreate admin
+```
+Empty means everyone is refused.
+
+**The cards** (each is ok, warning or problem; a source it can't read is a problem, never
+a blank):
+
+| Card | Problem | Warning |
+|---|---|---|
+| Backups | last NAS success over 36 h ago; last result failed or nas_failed; the last drill failed; `backup-status.json` unreadable | last result warning (clock looked wrong); no drill yet or none in 90 days; no offsite copy recorded or none in 90 days |
+| Storage | Garage unhealthy or unreachable; disk free under 10% | disk free under 20% |
+| Site | last deploy failed, or `deploy-status.json` unreadable; API, web or worker not answering, or beat's heartbeat over 15 min old; certificate under 14 days, or its date not set | certificate under 60 days |
+| Scans and AI | its numbers unreadable | failed or partial scans in 24 h; Google connections dropped in 7 days; AI fallbacks this month; the weekly model check warned, is over 8 days old or never ran |
+| People | an account or diary overdue for deletion by more than 2 h; its numbers unreadable | |
+
+"Offsite copy taken" on the Backups card records today's date, for the external-drive copy.
+
+**The status folder:** `/var/log/perfect-day/status/` (root only, 0700) holds
+`backup-status.json` (nightly backup, with `nas_nights`), `drill-status.json` (`drill.sh`)
+and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` only.
+`40-update.sh` creates it and moves the older `backup-status.json` in, leaving a symlink.
+
+**Certificate date:** `ORIGIN_CERT_NOT_AFTER` in `app.env`; update it at renewal
+(`deploy/cloudflare.md` § Section 4).
+
+**Deploys** check the panel after the smoke test (`/login` on the NUC's address must answer
+200). A rollback past this release leaves the newer `admin` container running.
 
 ## B-Rollback
 

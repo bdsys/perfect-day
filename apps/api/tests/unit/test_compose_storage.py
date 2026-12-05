@@ -57,7 +57,9 @@ def test_garage_toml_has_no_secret():
     cfg = tomllib.loads((REPO / "deploy/garage/garage.toml").read_text())
     for secret in ("rpc_secret", "admin_token", "metrics_token"):
         assert secret not in cfg
-    assert "admin" not in cfg
+    # Row 62: the admin API is on for the admin panel, with its token only in the
+    # environment (GARAGE_ADMIN_TOKEN), never in this committed file.
+    assert cfg["admin"] == {"api_bind_addr": "[::]:3903"}
     assert cfg["db_engine"] == "sqlite"
     assert cfg["compression_level"] == "none"
     assert cfg["replication_factor"] == 1

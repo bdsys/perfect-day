@@ -347,3 +347,24 @@ async def _sweep_guest_photos() -> None:
     async with db_session() as db:
         received = await sweep_received_photos(db)
     log.info("sweep_received_photos", **received)
+
+
+# The admin panel's Beat check (tracker row 62): beat schedules this every 5 minutes and
+# a worker runs it, so a fresh key means both are alive. The panel calls it stale after
+# 15 minutes. Same key as app.admin.sources.HEARTBEAT_KEY.
+HEARTBEAT_KEY = "admin:beat_heartbeat"
+
+
+@celery_app.task(name="app.workers.beat_tasks.heartbeat")
+def heartbeat() -> None:
+    from datetime import UTC, datetime
+
+    import redis
+
+    from app.core.config import get_settings
+
+    client = redis.Redis.from_url(get_settings().redis_url)
+    try:
+        client.set(HEARTBEAT_KEY, datetime.now(UTC).isoformat(), ex=86400)
+    finally:
+        client.close()

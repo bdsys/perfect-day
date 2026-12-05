@@ -11,6 +11,7 @@ dependencies = [
     "fastapi>=0.121.1",  # Depends(..., scope="function"): commit before the response (D-8)
     "uvicorn[standard]>=0.30",
     "python-multipart>=0.0.9",
+    "jinja2>=3.1",  # admin panel pages (row 62)
     # Database
     # <2.1: from 2.1 a bare postgresql:// URL selects psycopg 3, which is not
     # installed, so Alembic (DATABASE_URL_SYNC) fails. Lift with a lockfile and

@@ -12,7 +12,9 @@
 #   - photos and avatars decrypt (manage.py photos verify),
 #   - only postgres and the store S3_ENDPOINT_URL names ran, with no published ports.
 # The project and its volumes are always removed afterwards. The data never leaves
-# this machine. Prints DRILL PASSED or DRILL FAILED: <reasons>.
+# this machine. Prints DRILL PASSED or DRILL FAILED: <reasons>, and writes the result to
+# /var/log/perfect-day/status/drill-status.json for the admin panel (row 62) on every
+# way out, a run stopped part-way included.
 set -euo pipefail
 umask 077
 
@@ -25,10 +27,32 @@ compose_p() { (cd "${PD_DEPLOY_DIR}" && docker compose -p "${PROJECT}" "$@"); }
 RUN_API=(run --rm --no-deps -T -v "${PD_DEPLOY_DIR}/scripts:/scripts:ro" -e PYTHONPATH=/app api)
 
 DATE="${1:-}"
+STATUS_WRITTEN=0
+# drill_write_status <passed|failed> [reason...]: drill-status.json, once per run.
+drill_write_status() {
+    local result="$1"; shift
+    STATUS_WRITTEN=1
+    status_write_json drill-status.json "$(jq -n --arg at "$(date -u +%FT%TZ)" --arg night "${DATE}" \
+        --arg result "${result}" '{finished_at: $at, night: $night, result: $result, reasons: $ARGS.positional}' \
+        --args "$@")" || echo "Drill: could not write drill-status.json" >&2
+}
+# drill_stop <reason>: a failure that ends the drill early.
+drill_stop() {
+    echo "DRILL FAILED: $1"
+    drill_write_status failed "$1"
+    exit 1
+}
+drill_on_exit() {
+    [ "${STATUS_WRITTEN}" = 1 ] || drill_write_status failed "stopped before finishing"
+}
+trap drill_on_exit EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
 if [ -z "${DATE}" ]; then
     DATE="$(rsync --list-only --timeout=60 "${PD_NAS_URL}" | awk '{print $NF}' \
-        | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | sort | tail -n 1)"
-    [ -n "${DATE}" ] || { echo "DRILL FAILED: no nights found on ${PD_NAS_URL}"; exit 1; }
+        | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' | sort | tail -n 1)" || true
+    [ -n "${DATE}" ] || drill_stop "no nights found on ${PD_NAS_URL}"
 fi
 
 mkdir -p "${PD_BACKUP_ROOT}"
@@ -38,12 +62,14 @@ teardown() {
     docker image rm "${PROJECT}-api:latest" >/dev/null 2>&1 || true  # the tag restore.sh borrowed
     rm -rf "${TMP}"
 }
-trap teardown EXIT
+# The status is written first: teardown can take a while, and a status saying the run
+# was stopped is better than none.
+trap 'drill_on_exit; teardown' EXIT
 
 REASONS=()
 echo "Drill: restoring ${DATE} from the NAS into ${PROJECT}"
 rsync -a --timeout=60 "${PD_NAS_URL}${DATE}/" "${TMP}/night/" \
-    || { echo "DRILL FAILED: could not fetch ${DATE} from the NAS"; exit 1; }
+    || drill_stop "could not fetch ${DATE} from the NAS"
 MANIFEST="${TMP}/night/manifest.json"
 
 # The drill restores with the live /etc/perfect-day/app.env, so it has only tested the
@@ -64,7 +90,7 @@ others="$(diff <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "${TMP}/app.env" | sort) \
           | sed -nE 's/^[<>] ([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' \
           | grep -vxE 'MASTER_SECRET|OAUTH_TOKEN_SECRET' | sort -u | tr '\n' ' ')" || true
 [ -n "${others}" ] && echo "Drill: note: these settings differ from the live config (no key; the live ones are used): ${others}"
-STORE="$(storage_service_from_env "${PD_ETC}/app.env")" || { echo "DRILL FAILED: unknown photo store"; exit 1; }
+STORE="$(storage_service_from_env "${PD_ETC}/app.env")" || drill_stop "unknown photo store"
 
 if "${HERE}/restore.sh" "${DATE}" --source-dir "${TMP}/night" --into "${PROJECT}" </dev/null; then
     rows="$(compose_p exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "select (select count(*) from users), (select count(*) from diaries), (select count(*) from entries), (select count(*) from photos)"')"
@@ -94,7 +120,9 @@ fi
 
 if [ "${#REASONS[@]}" -eq 0 ]; then
     echo "DRILL PASSED (${DATE})"
+    drill_write_status passed
 else
     echo "DRILL FAILED: $(IFS='; '; echo "${REASONS[*]}")"
+    drill_write_status failed "${REASONS[@]}"
     exit 1
 fi

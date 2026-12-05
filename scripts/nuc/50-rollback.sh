@@ -32,7 +32,10 @@ DEPLOY_DIR="/opt/perfect-day"
 HEALTH_URL="https://perfectday-api.andrewlass.com/readyz"
 HEALTH_TIMEOUT=90
 IMAGE_PREFIX="perfect-day"   # compose project name (the deploy directory's name)
-APP_SERVICES="api worker beat web"
+# admin (row 62): rolling back past the release that added the panel checks out a
+# compose file without admin, so it is left out of the restart below (the newer admin
+# container keeps running, home network only).
+APP_SERVICES="api worker beat web admin"
 
 LOG_DIR=/var/log/perfect-day
 LOG_FILE="${LOG_DIR}/rollback-$(date +%Y%m%d-%H%M%S).log"
@@ -78,8 +81,11 @@ echo '[2/4] Restoring the previous images...'
 for svc in ${APP_SERVICES}; do
     docker tag "${IMAGE_PREFIX}-${svc}:previous" "${IMAGE_PREFIX}-${svc}:latest"
 done
+# Only the services the older compose file defines (before row 62 it has no admin).
+# The newer admin container, if any, keeps running; it is home-network only.
+UP_SERVICES="$(compose_defined_services docker-compose.yml ${APP_SERVICES})"
 # shellcheck disable=SC2086
-docker compose --profile nuc up -d --no-deps --force-recreate ${APP_SERVICES}
+docker compose --profile nuc up -d --no-deps --force-recreate ${UP_SERVICES}
 docker compose --profile nuc up -d --no-deps --force-recreate edge
 echo '  Services restarted'
 

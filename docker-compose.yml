@@ -47,6 +47,9 @@ services:
       # Dev and CI only. On the NUC, 40-update.sh makes sure app.env has a generated
       # one before Garage starts.
       GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:-0000000000000000000000000000000000000000000000000000000000000000}
+      # The admin API's bearer token, for the admin panel (tracker row 62). Dev and CI
+      # only; on the NUC, 40-update.sh makes sure app.env has a generated one.
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:-perfectday-dev-admin-token-000001}
     volumes:
       - garage_data:/var/lib/garage
       - ./deploy/garage/garage.toml:/etc/garage.toml:ro
@@ -138,6 +141,38 @@ services:
         condition: service_healthy
     command: celery -A app.workers.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
 
+  # The admin panel (tracker row 62): the API's image, its own process, home network
+  # only. On the NUC it publishes no port: Caddy's :8081 listener is the way in. It is
+  # the only container that sees the status folder, read-only, and it never gets the
+  # Docker socket.
+  admin:
+    restart: unless-stopped
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    env_file:
+      - ./apps/api/.env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      # No FORWARDED_ALLOW_IPS: uvicorn believes no forwarded header. The network lock
+      # believes X-Forwarded-For only from the edge container (ADMIN_EDGE_HOST, default
+      # "edge"), which sets it to the connection's own peer on :8081. Any other container
+      # is judged by its own Docker address, which the lock refuses.
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:-perfectday-dev-admin-token-000001}
+      <<: *storage-env
+    volumes:
+      # The whole folder, not single files: backup_write_status replaces its file with
+      # mv, which a single-file mount would never see.
+      - /var/log/perfect-day/status:/var/log/perfect-day/status:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: uvicorn app.admin.main:app --host 0.0.0.0 --port 8001 --workers 1
+
   web:
     build:
       context: ./apps/web
@@ -173,11 +208,15 @@ services:
       - nuc
     ports:
       - "80:80"
+      # The admin panel, home network only (tracker row 62). The FortiGate forwards only
+      # 443 to :80, so nothing from the internet reaches this port.
+      - "8081:8081"
     volumes:
       - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
       - web
       - api
+      - admin
     restart: unless-stopped
 
 volumes:

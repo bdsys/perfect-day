@@ -34,3 +34,19 @@ services:
   beat:
     environment:
       DATABASE_URL: postgresql+asyncpg://perfectday:perfectday@postgres:5432/perfectday
+
+  # The admin panel on http://localhost:8081 (tracker row 62). Caddy runs only on the NUC,
+  # so here the service publishes itself, on loopback. Requests reach it from Docker's
+  # gateway, hence the private range. The empty deploy/dev-status folder stands in for
+  # the NUC's status files, so the cards say they can't read them.
+  admin:
+    ports:
+      - "127.0.0.1:8081:8001"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://perfectday:perfectday@postgres:5432/perfectday
+      DATABASE_URL_SYNC: postgresql://perfectday:perfectday@postgres:5432/perfectday
+      ADMIN_ALLOWED_NETWORKS: "127.0.0.0/8,172.16.0.0/12"
+      ADMIN_EDGE_HOST: ""  # no Caddy in dev
+      ORIGIN_CERT_NOT_AFTER: "2027-11-16"
+    volumes:
+      - ./deploy/dev-status:/var/log/perfect-day/status:ro

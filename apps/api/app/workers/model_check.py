@@ -52,7 +52,34 @@ def model_warnings(configured: str, models: list[Any]) -> list[ModelWarning]:
 
 @celery_app.task(name="app.workers.model_check.check_anthropic_model")
 def check_anthropic_model() -> None:
-    run_sync(_check_anthropic_model())
+    run_sync(_check_and_record())
+
+
+async def _check_and_record() -> None:
+    """Runs the check and leaves its result for the admin panel (tracker row 62)."""
+    settings = get_settings()
+    warnings = await _check_anthropic_model()
+    await _record(
+        {
+            "checked_at": datetime.now(UTC).isoformat(),
+            "configured": settings.anthropic_model,
+            "warnings": [{"code": w.code, "model": w.model} for w in warnings],
+            "skipped": not settings.anthropic_api_key,
+        }
+    )
+
+
+async def _record(value: dict) -> None:
+    from app.admin.status_store import MODEL_CHECK, set_status_async
+    from app.core.database import get_session_factory
+
+    try:
+        async with get_session_factory()() as db:
+            await set_status_async(db, MODEL_CHECK, value, datetime.now(UTC))
+            await db.commit()
+    except Exception as e:
+        # The check itself already logged; the panel then says the check is late.
+        log.warning("model_check_status_write_failed", error=type(e).__name__)
 
 
 async def _check_anthropic_model() -> list[ModelWarning]:
