@@ -15,4 +15,11 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY . .
 ENV PYTHONPATH=/app
 
+# Run as an unprivileged user (tracker row 46). Nothing writes under /app at runtime;
+# beat's schedule file is in /tmp. The admin panel overrides this with `user: "0:0"` in
+# docker-compose.yml because it reads root-only status files on the NUC.
+RUN groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --no-create-home --home-dir /nonexistent app
+USER app
+
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
