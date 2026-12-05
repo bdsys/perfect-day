@@ -466,6 +466,13 @@ The script:
 
 Update logs land in `/var/log/perfect-day/update-<timestamp>.log`.
 
+**The old containers' logs are kept** (row 74). Before step 5 stops the worker, the deploy copies the logs of the running `api`, `web`, `worker`, `beat`, `edge` and `admin` containers to `/var/log/perfect-day/containers/<UTC time>-deploy/<service>.log.gz`; a rollback does the same into `…-rollback/` before it replaces them. Root only (`0700`/`0600`), 14 days, 1 GB at most; a failed copy only warns. They hold visitors' IP addresses: `design/08-security-privacy.md` § Kept container logs. Read one with:
+
+```bash
+sudo ls /var/log/perfect-day/containers/
+sudo zcat /var/log/perfect-day/containers/<folder>/api.log.gz | less
+```
+
 **A deploy recreates Postgres or Redis when their compose settings changed.** Step 5's `docker compose run --rm api alembic upgrade head` starts the API's dependencies, and Compose recreates one whose settings in `docker-compose.yml` changed (only `up --no-deps` skips them). The data is on its volume and is untouched, but the database restarts for a few seconds during the deploy, and that container's old log goes with it. Seen on 2026-12-04: the deploy of row 78 (PR #115) recreated Postgres with its new `log_min_messages=log` command, and the row counts matched before and after. So when a release changes the `postgres` or `redis` service, the deploy applies it, and the database restart falls inside the deploy.
 
 Row 78's Postgres setting (`log_min_messages=log`: Postgres's own log writes no `ERROR` lines, which could print a failing row's values) is therefore applied by the deploy. Check it with:

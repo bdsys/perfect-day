@@ -178,6 +178,16 @@ A guest's RSVP secret is kept out of all of them by design. It is in the URL fra
 
 `scripts/nuc/tests/edge-client-ip.test.sh`, `apps/api/tests/unit/test_redact.py` and `apps/api/tests/integration/test_public_rate_limit.py` check each place.
 
+## Kept container logs (tracker row 74, built 2026-12-05)
+
+A deploy or rollback replaces the app containers, and their Docker logs went with them. `scripts/nuc/lib/keep-logs.sh` now copies the logs of `api`, `web`, `worker`, `beat`, `edge` (Caddy) and `admin` to `/var/log/perfect-day/containers/<UTC time>-<deploy|rollback>/<service>.log.gz` first.
+
+- **What they hold.** The same lines as the live logs: request lines with visitors' IP addresses (Caddy's access log), ids in the API's structured logs, and the admin panel's requests. Link-only tokens, the `X-*-Secret` headers, cookies and `Referer` are redacted before they reach the logs (§ Tokens in logs); a diary invite token can appear, and it works for 7 days at most, less than a copy is kept.
+- **Who can read them.** Root on the NUC only: the folder is `0700`, each file `0600`.
+- **How long.** 14 days, and at most 1 GB in all (oldest deleted first; the newest copy is always kept). Each deploy or rollback prunes; nothing else does, so with no deploy for weeks the last copies stay until the next one.
+- **Not in the backups.** The nightly backup takes the database, the photos and `/etc/perfect-day/`, not `/var/log/perfect-day/`.
+- **Not covered.** A container replaced another way (a hand-run `docker compose up`) loses its log as before; a reboot keeps them. Postgres, Redis and Garage are not replaced by a deploy unless their settings change, and are not copied.
+
 ## Link-only pages: data inventory (wish lists, built 2026-11-24)
 
 - **What is stored.** Wish lists (name, date, an optional link to a list kept elsewhere), their items (name, store link, note), and claims. A claim made by a guest who is not signed in holds the name the guest typed. A claim made by a signed-in person is linked to their account.
