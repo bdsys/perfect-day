@@ -206,3 +206,13 @@ def _redis(redis_container):
         f"redis://{redis_container.get_container_host_ip()}"
         f":{redis_container.get_exposed_port(6379)}/0"
     )
+
+
+async def test_stylesheet_is_served_and_linked(admin_client):
+    """Review, Minor 1: the CSP blocks inline styles, so the pages link a file."""
+    page = await admin_client.get("/login")
+    assert '<link rel="stylesheet" href="/static/admin.css">' in page.text
+    css = await admin_client.get("/static/admin.css")
+    assert css.status_code == 200
+    assert css.headers["content-type"].startswith("text/css")
+    assert ".problem" in css.text

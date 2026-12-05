@@ -73,14 +73,56 @@ def _audit(sync_engine, action: str) -> list[AuditLog]:
 
 
 def _age_reauth(admin_client, minutes: int) -> None:
+    from app.admin import sessions
+
+    token = admin_client.cookies.get("pd_admin")
+    r = sessions.get_redis_sync()
+    s = sessions.load_session(r, token, datetime.now(UTC))
+    assert s is not None
+    s.reauth_at = datetime.now(UTC) - timedelta(minutes=minutes)
+    sessions._save(r, s)
+
+
+async def test_session_written_straight_into_redis_is_refused(admin_client, sync_engine):
+    """Review, Important 2: anything that can write to Redis (the web container can reach
+    it) must not be able to mint an admin session."""
     from app.admin.sessions import get_redis_sync
 
+    admin = make_admin(sync_engine)
+    token = "forged-token-0123456789"  # noqa: S105  # a forged cookie, not a secret
+    now = datetime.now(UTC).isoformat()
+    forged = {"user_id": str(admin), "csrf": "c", "created_at": now, "last_seen": now,
+              "reauth_at": now}
+    key = f"admin:session:{hashlib.sha256(token.encode()).hexdigest()}"
+    get_redis_sync().set(key, json.dumps(forged), ex=1800)
+    admin_client.cookies.set("pd_admin", token)
+    r = await admin_client.get("/")
+    assert r.status_code == 303
+    assert r.headers["location"] == "/login"
+
+
+async def test_tampered_session_is_refused(admin_client, sync_engine):
+    from app.admin.sessions import get_redis_sync
+
+    make_admin(sync_engine)
+    other = _user(sync_engine, "other-admin@example.com", is_admin=True)
+    await admin_sign_in(admin_client)
     token = admin_client.cookies.get("pd_admin")
     key = f"admin:session:{hashlib.sha256(token.encode()).hexdigest()}"
     r = get_redis_sync()
-    data = json.loads(r.get(key))
-    data["reauth_at"] = (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat()
+    raw = r.get(key).decode()
+    assert str(other) not in raw
+    data = json.loads(raw)
+    inner = json.loads(data["v"]) if "v" in data else data
+    inner["user_id"] = str(other)
+    if "v" in data:
+        data["v"] = json.dumps(inner)
+    else:
+        data = inner
     r.set(key, json.dumps(data), ex=1800)
+    resp = await admin_client.get("/")
+    assert resp.status_code == 303
+    assert resp.headers["location"] == "/login"
 
 
 # Hard deletes run the app's own code ------------------------------------------

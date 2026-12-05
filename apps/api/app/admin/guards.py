@@ -42,7 +42,9 @@ def active_admin(user: User | None) -> bool:
     return user is not None and user.is_admin and deletion_state(user) == "active"
 
 
-def require_admin(request: Request, db: Session = Depends(get_sync_session)) -> Admin:
+def require_admin(
+    request: Request, db: Session = Depends(get_sync_session, scope="function")
+) -> Admin:
     token = request.cookies.get(sessions.COOKIE, "")
     s = sessions.load_session(sessions.get_redis_sync(), token, datetime.now(UTC))
     if s is None:

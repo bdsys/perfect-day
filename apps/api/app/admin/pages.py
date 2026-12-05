@@ -21,7 +21,7 @@ router = APIRouter()
 def home(
     request: Request,
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     now = datetime.now(UTC)
     cards = build_cards(db, sessions.get_redis_sync(), get_admin_settings(), now)
@@ -32,7 +32,7 @@ def home(
 def record_offsite(
     csrf: str = Form(""),
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     check_csrf(csrf, admin.session)
     now = datetime.now(UTC)

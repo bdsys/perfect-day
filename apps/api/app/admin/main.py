@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from app.admin.action_routes import router as action_router
 from app.admin.auth_routes import router as auth_router
@@ -34,9 +37,14 @@ def create_admin_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(pages_router)
     app.include_router(action_router)
+    # The stylesheet (a file: the CSP allows no inline <style>). Behind the same lock.
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
     app.add_middleware(
-        NetworkLockMiddleware, allowed=allowed, refused_ip=settings.fortigate_lan_ip
+        NetworkLockMiddleware,
+        allowed=allowed,
+        refused_ip=settings.fortigate_lan_ip,
+        edge_host=settings.admin_edge_host,
     )
     return app
 

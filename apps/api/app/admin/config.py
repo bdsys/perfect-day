@@ -18,6 +18,9 @@ class AdminSettings(BaseSettings):
     # Refused even inside the allowed networks: everything the FortiGate forwards from
     # the internet arrives from this address (policy 35 has NAT on).
     fortigate_lan_ip: str = ""
+    # The edge container (Caddy) by its compose name: the only peer whose X-Forwarded-For
+    # the network lock believes. Empty where there is no edge (dev, tests).
+    admin_edge_host: str = "edge"
     # The Cloudflare origin certificate's expiry; the FortiGate presents it, so the NUC
     # can't read it. Updated at renewal (deploy/cloudflare.md).
     origin_cert_not_after: date | None = None

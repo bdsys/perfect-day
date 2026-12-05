@@ -84,7 +84,9 @@ def _run_hard_delete(run) -> bool:
 
 @router.get("/users")
 def users_list(
-    request: Request, admin: Admin = Depends(require_admin), db: Session = Depends(get_sync_session)
+    request: Request,
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     rows = list(db.scalars(select(User).order_by(User.created_at)))
     return page(request, "users.html", {"users": rows, "tiers": TIERS}, admin)
@@ -103,7 +105,7 @@ def user_new(
     password: str = Form(""),
     tier: str = Form("free"),
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     check_csrf(csrf, admin.session)
     email = email.strip().lower()
@@ -132,7 +134,7 @@ def users_purge_smoke(
     request: Request,
     csrf: str = Form(""),
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     check_csrf(csrf, admin.session)
     total, full = admin_ops.purge_smoke(db)
@@ -154,7 +156,7 @@ def user_plan(
     csrf: str = Form(""),
     tier: str = Form(""),
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     check_csrf(csrf, admin.session)
     user = _get_user(db, user_id)
@@ -180,7 +182,7 @@ def user_delete_form(
     request: Request,
     user_id: str,
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     user = _get_user(db, user_id)
     if user is None:
@@ -196,7 +198,7 @@ def user_delete(
     mode: str = Form(""),
     confirm: str = Form(""),
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     check_csrf(csrf, admin.session)
     user = _get_user(db, user_id)
@@ -235,7 +237,7 @@ def diaries_list(
     request: Request,
     user_id: str,
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     user = _get_user(db, user_id)
     if user is None:
@@ -251,7 +253,7 @@ def diary_new_form(
     request: Request,
     user_id: str,
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     user = _get_user(db, user_id)
     if user is None:
@@ -267,7 +269,7 @@ def diary_new(
     name: str = Form(""),
     timezone: str = Form("UTC"),
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     check_csrf(csrf, admin.session)
     user = _get_user(db, user_id)
@@ -299,7 +301,7 @@ def diary_delete_form(
     request: Request,
     diary_id: str,
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     diary = _get_diary(db, diary_id)
     if diary is None:
@@ -315,7 +317,7 @@ def diary_delete(
     mode: str = Form(""),
     confirm: str = Form(""),
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     check_csrf(csrf, admin.session)
     diary = _get_diary(db, diary_id)
@@ -354,7 +356,7 @@ def entries_list(
     request: Request,
     diary_id: str,
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     diary = _get_diary(db, diary_id)
     if diary is None:
@@ -372,7 +374,7 @@ def entry_new_form(
     request: Request,
     diary_id: str,
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     diary = _get_diary(db, diary_id)
     if diary is None:
@@ -389,7 +391,7 @@ def entry_new(
     title: str = Form(""),
     body: str = Form(""),
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     check_csrf(csrf, admin.session)
     diary = _get_diary(db, diary_id)
@@ -416,7 +418,7 @@ def entry_delete_form(
     request: Request,
     entry_id: str,
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     entry = _get_entry(db, entry_id)
     if entry is None:
@@ -432,7 +434,7 @@ def entry_delete(
     mode: str = Form(""),
     confirm: str = Form(""),
     admin: Admin = Depends(require_admin),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     check_csrf(csrf, admin.session)
     entry = _get_entry(db, entry_id)

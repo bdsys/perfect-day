@@ -405,6 +405,7 @@ async def admin_client(
         "MASTER_SECRET": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
         "ADMIN_ALLOWED_NETWORKS": ADMIN_TEST_NETWORK,
         "FORTIGATE_LAN_IP": ADMIN_TEST_FORTIGATE,
+        "ADMIN_EDGE_HOST": "",
         "ADMIN_STATUS_DIR": str(status_dir),
         "GARAGE_ADMIN_URL": s3_server.admin_url(),
         "GARAGE_ADMIN_TOKEN": s3_server.admin_token,

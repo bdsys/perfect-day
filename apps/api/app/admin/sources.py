@@ -100,7 +100,7 @@ def ping_worker() -> bool:
     try:
         from app.workers.celery_app import celery_app
 
-        return bool(celery_app.control.ping(timeout=TIMEOUT))
+        return bool(celery_app.control.ping(timeout=TIMEOUT, limit=1))
     except Exception:
         return False
 

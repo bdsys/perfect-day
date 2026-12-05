@@ -63,7 +63,7 @@ def login(
     email: str = Form(""),
     password: str = Form(""),
     csrf: str = Form(""),
-    db: Session = Depends(get_sync_session),
+    db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     cookie = request.cookies.get(sessions.LOGIN_COOKIE, "")
     if not cookie or not csrf or not hmac.compare_digest(cookie, csrf):

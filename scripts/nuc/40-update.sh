@@ -143,8 +143,8 @@ else
         if [ -z "${CID}" ] && [ "${svc}" = admin ]; then
             # The first deploy with the admin panel: nothing runs it yet. It is built
             # from the API's image, so keep the running API's image for it. A rollback
-            # then starts admin from code without the panel; it fails to start, and
-            # the rest of the rollback carries on (50-rollback.sh).
+            # past this release checks out a compose file without admin and leaves it
+            # out of the restart (50-rollback.sh, compose_defined_services).
             CID=$(docker compose --profile nuc ps -q api)
             [ -n "${CID}" ] && echo "  admin is not running yet; keeping the running api image for it"
         fi

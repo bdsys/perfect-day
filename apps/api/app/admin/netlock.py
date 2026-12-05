@@ -1,14 +1,19 @@
 """The home-network lock in front of every admin page (tracker row 62).
 
-It reads only the connection's own address (ASGI scope["client"]), never a header. In
-production uvicorn sets that from Caddy's X-Forwarded-For, which Caddy's :8081 listener
-fills with the TCP peer it saw; uvicorn believes that header only from Docker's
-networks (FORWARDED_ALLOW_IPS).
+It judges the connection's own address (ASGI scope["client"]). One exception: when that
+address is the edge container's (Caddy, found by name on Docker's network), it judges
+the X-Forwarded-For Caddy's :8081 listener set, which is the TCP peer Caddy saw. Any
+other container, and the Docker gateway (any process on the host), is judged by its own
+address, which the allowed networks never include, whatever header it sends. uvicorn
+believes no forwarded header itself (no FORWARDED_ALLOW_IPS).
 """
 
 from __future__ import annotations
 
 import ipaddress
+import socket
+import time
+from collections.abc import Callable
 from typing import Any
 
 Network = ipaddress.IPv4Network | ipaddress.IPv6Network
@@ -42,6 +47,52 @@ def _address(host: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address 
     return addr
 
 
+def edge_addresses(host: str) -> set[str]:
+    """The addresses Docker's DNS gives for <host>; empty if it doesn't resolve."""
+    if not host:
+        return set()
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return set()
+    return {str(_address(str(info[4][0]))) for info in infos if _address(str(info[4][0]))}
+
+
+def effective_client(peer: str | None, forwarded: str | None, edge_ips: set[str]) -> str | None:
+    """The address to judge: the peer's own, or, from the edge, the one it forwarded.
+
+    From the edge, X-Forwarded-For must hold exactly one valid address (Caddy replaces
+    the header with the TCP peer); anything else is refused (None).
+    """
+    peer_addr = _address(peer)
+    if peer_addr is None or str(peer_addr) not in edge_ips:
+        return peer
+    parts = [p.strip() for p in (forwarded or "").split(",")]
+    if len(parts) != 1 or _address(parts[0]) is None:
+        return None
+    return parts[0]
+
+
+class _EdgeCache:
+    """Looks the edge up again at most every 30 s: a deploy recreates it, maybe with a
+    new address."""
+
+    TTL = 30.0
+
+    def __init__(self, host: str, resolve: Callable[[str], set[str]]) -> None:
+        self.host, self.resolve = host, resolve
+        self.ips: set[str] = set()
+        self.at = float("-inf")
+
+    def get(self) -> set[str]:
+        if not self.host:
+            return set()
+        now = time.monotonic()
+        if now - self.at > self.TTL:
+            self.ips, self.at = self.resolve(self.host), now
+        return self.ips
+
+
 def client_allowed(host: str | None, allowed: list[Network], refused_ip: str) -> bool:
     addr = _address(host)
     if addr is None:
@@ -55,10 +106,18 @@ def client_allowed(host: str | None, allowed: list[Network], refused_ip: str) ->
 class NetworkLockMiddleware:
     """Pure ASGI: 403 for any peer outside the allowed networks; security headers on all."""
 
-    def __init__(self, app: Any, allowed: list[Network], refused_ip: str) -> None:
+    def __init__(
+        self,
+        app: Any,
+        allowed: list[Network],
+        refused_ip: str,
+        edge_host: str = "",
+        resolve: Callable[[str], set[str]] = edge_addresses,
+    ) -> None:
         self.app = app
         self.allowed = allowed
         self.refused_ip = refused_ip
+        self.edge = _EdgeCache(edge_host, resolve)
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
@@ -70,8 +129,15 @@ class NetworkLockMiddleware:
                 message["headers"] = list(message.get("headers", [])) + SECURITY_HEADERS
             await send(message)
 
-        client = scope.get("client")
-        if not client_allowed(client[0] if client else None, self.allowed, self.refused_ip):
+        peer = scope.get("client")
+        forwarded = None
+        for name, value in scope.get("headers") or []:
+            if name == b"x-forwarded-for":
+                # A repeated header counts as several addresses: refused from the edge.
+                text = value.decode("latin-1")
+                forwarded = text if forwarded is None else f"{forwarded},{text}"
+        host = effective_client(peer[0] if peer else None, forwarded, self.edge.get())
+        if host is None or not client_allowed(host, self.allowed, self.refused_ip):
             await send_with_headers(
                 {
                     "type": "http.response.start",
@@ -81,4 +147,6 @@ class NetworkLockMiddleware:
             )
             await send({"type": "http.response.body", "body": b"Forbidden"})
             return
+        # Downstream (the sign-in lockout, audit) sees the visitor, not Caddy.
+        scope = {**scope, "client": (host, peer[1] if peer and host == peer[0] else 0)}
         await self.app(scope, receive, send_with_headers)

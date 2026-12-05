@@ -1,13 +1,16 @@
 """Admin panel sessions and sign-in lockout, kept in Redis (tracker row 62).
 
 The cookie holds a random token; Redis holds the session under the token's SHA-256, so
-a copy of Redis gives no usable cookie. A session ends after 30 minutes idle or 8 hours
-in all, and on sign-out.
+a copy of Redis gives no usable cookie. Each record is signed (HMAC-SHA256) with a key
+derived from MASTER_SECRET, so writing to Redis, which the web container can reach, can't
+mint or change a session; an unsigned or changed record counts as no session. A session
+ends after 30 minutes idle or 8 hours in all, and on sign-out.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import secrets
 import uuid
@@ -52,6 +55,13 @@ def _key(token_hash: str) -> str:
     return f"admin:session:{token_hash}"
 
 
+def _mac(key: str, value: str) -> str:
+    secret = hmac.new(
+        get_settings().master_secret.encode(), b"perfect-day admin session v1", hashlib.sha256
+    ).digest()
+    return hmac.new(secret, f"{key}\n{value}".encode(), hashlib.sha256).hexdigest()
+
+
 def _save(r: redis.Redis, s: AdminSession) -> None:
     value = json.dumps(
         {
@@ -62,7 +72,8 @@ def _save(r: redis.Redis, s: AdminSession) -> None:
             "reauth_at": s.reauth_at.isoformat(),
         }
     )
-    r.set(_key(s.token_hash), value, ex=IDLE_SECONDS)
+    key = _key(s.token_hash)
+    r.set(key, json.dumps({"v": value, "mac": _mac(key, value)}), ex=IDLE_SECONDS)
 
 
 def create_session(r: redis.Redis, user_id: uuid.UUID, now: datetime) -> tuple[str, AdminSession]:
@@ -87,7 +98,13 @@ def load_session(r: redis.Redis, token: str, now: datetime) -> AdminSession | No
     if raw is None:
         return None
     try:
-        data = json.loads(raw)
+        outer = json.loads(raw)
+        value = outer["v"]
+        if not isinstance(value, str) or not hmac.compare_digest(
+            str(outer["mac"]), _mac(_key(token_hash), value)
+        ):
+            raise ValueError("bad signature")
+        data = json.loads(value)
         s = AdminSession(
             token_hash=token_hash,
             user_id=uuid.UUID(data["user_id"]),

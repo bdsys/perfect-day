@@ -69,6 +69,7 @@ async def _call(app, client_ip: str, path: str = "/healthz", headers=()):
 def admin_app(monkeypatch):
     monkeypatch.setenv("ADMIN_ALLOWED_NETWORKS", SUBNET)
     monkeypatch.setenv("FORTIGATE_LAN_IP", FGT)
+    monkeypatch.setenv("ADMIN_EDGE_HOST", "")
     from app.admin.config import get_admin_settings
     from app.admin.main import create_admin_app
 
@@ -112,3 +113,70 @@ def test_bad_setting_stops_the_app(monkeypatch) -> None:
             create_admin_app()
     finally:
         get_admin_settings.cache_clear()
+
+
+# The forwarded address is believed only from the edge container (review, Important 2) --
+
+
+EDGE = "172.18.0.9"
+
+
+def _effective(peer, xff):
+    from app.admin.netlock import effective_client
+
+    return effective_client(peer, xff, {EDGE})
+
+
+def test_edge_forwarded_address_is_used() -> None:
+    assert _effective(EDGE, "192.168.50.7") == "192.168.50.7"
+
+
+def test_other_container_forwarded_address_is_ignored() -> None:
+    # Any other container, or the Docker gateway, is judged by its own address.
+    assert _effective("172.18.0.5", "192.168.50.7") == "172.18.0.5"
+
+
+def test_edge_without_one_clean_forwarded_address_is_refused() -> None:
+    for xff in (None, "", "garbage", "192.168.50.7, 192.168.50.8"):
+        assert _effective(EDGE, xff) is None, xff
+
+
+async def _raw_call(peer, xff, edge_ips):
+    from app.admin.netlock import NetworkLockMiddleware, parse_networks
+
+    seen = {}
+
+    async def app(scope, receive, send):
+        seen["client"] = scope["client"]
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    headers = [(b"x-forwarded-for", xff.encode())] if xff else []
+    mw = NetworkLockMiddleware(
+        app, parse_networks(SUBNET), FGT, edge_host="edge", resolve=lambda host: edge_ips
+    )
+    await mw({"type": "http", "client": (peer, 5000), "headers": headers}, None, send)
+    return sent[0]["status"], seen.get("client")
+
+
+async def test_middleware_lets_the_edge_vouch_and_rewrites_client() -> None:
+    status, client = await _raw_call(EDGE, "192.168.50.7", {EDGE})
+    assert status == 200
+    # Downstream (the sign-in lockout) sees the visitor, not Caddy.
+    assert client == ("192.168.50.7", 0)
+
+
+async def test_middleware_refuses_forged_header_from_another_container() -> None:
+    status, client = await _raw_call("172.18.0.5", "192.168.50.7", {EDGE})
+    assert status == 403
+    assert client is None
+
+
+async def test_middleware_without_an_edge_uses_the_peer() -> None:
+    status, _ = await _raw_call("192.168.50.7", "10.0.0.1", set())
+    assert status == 200

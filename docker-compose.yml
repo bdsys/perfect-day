@@ -156,9 +156,10 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
-      # uvicorn believes X-Forwarded-For only from Docker's networks: Caddy, which sets
-      # it to the connection's own peer on :8081.
-      FORWARDED_ALLOW_IPS: "172.16.0.0/12"
+      # No FORWARDED_ALLOW_IPS: uvicorn believes no forwarded header. The network lock
+      # believes X-Forwarded-For only from the edge container (ADMIN_EDGE_HOST, default
+      # "edge"), which sets it to the connection's own peer on :8081. Any other container
+      # is judged by its own Docker address, which the lock refuses.
       GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:-perfectday-dev-admin-token-000001}
       <<: *storage-env
     volumes:
