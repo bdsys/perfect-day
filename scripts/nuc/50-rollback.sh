@@ -77,7 +77,7 @@ fi
 rm -f "${PREV_COMPOSE}"
 
 # The bad release's logs are the ones worth reading; keep a copy first (row 74).
-keep_container_logs rollback
+keep_container_logs rollback || true
 
 echo '[1/4] Checking out the previous commit (Caddyfile and app.env are kept)...'
 git checkout -q "${PREV_SHA}"

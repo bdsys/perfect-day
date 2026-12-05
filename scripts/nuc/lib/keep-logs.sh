@@ -15,7 +15,9 @@
 # its log (deploy/caddy/Caddyfile.tmpl), so a copy holds no more than the live log.
 #
 # Never fails: a deploy must not stop because a log could not be copied. Problems are
-# printed as warnings and the function returns 0.
+# printed as warnings and the function returns 0; the callers add `|| true` as well.
+# Runs at low CPU and disk priority (nice, ionice idle): the NUC is shared, and a
+# container left running for months can hold a large log.
 #
 # Run from the deploy directory (docker compose finds the project there).
 
@@ -24,6 +26,7 @@ PD_KEPT_LOGS_SERVICES="${PD_KEPT_LOGS_SERVICES:-api web worker beat edge admin}"
 keep_container_logs() { # keep_container_logs <reason: deploy|rollback>
     local reason="${1:-deploy}"
     local root="${PD_KEPT_LOGS_DIR:-/var/log/perfect-day/containers}"
+    root="${root%/}"
     local days="${PD_KEPT_LOGS_DAYS:-14}"
     local max_kb="${PD_KEPT_LOGS_MAX_KB:-1048576}"
     local dir svc cid kept=0
@@ -36,7 +39,8 @@ keep_container_logs() { # keep_container_logs <reason: deploy|rollback>
         cid="$(docker compose --profile nuc ps -q "${svc}" 2>/dev/null || true)"
         [ -n "${cid}" ] || continue
         if (umask 077 && set -o pipefail \
-            && docker logs --timestamps "${cid}" 2>&1 | gzip > "${dir}/${svc}.log.gz"); then
+            && nice -n 10 ionice -c3 docker logs --timestamps "${cid}" 2>&1 \
+                | nice -n 10 gzip > "${dir}/${svc}.log.gz"); then
             kept=$((kept + 1))
         else
             rm -f "${dir}/${svc}.log.gz"
@@ -49,14 +53,19 @@ keep_container_logs() { # keep_container_logs <reason: deploy|rollback>
 }
 
 _prune_kept_logs() { # _prune_kept_logs <root> <days> <max KB> <newest dir, never deleted>
-    local root="$1" days="$2" max_kb="$3" newest="$4" old
+    local root="$1" days="$2" max_kb="$3" keep old used
+    keep="$(basename "$4")"  # matched by name: a path match breaks on // or [ ] in it
     find "${root}" -mindepth 1 -maxdepth 1 -type d -mtime "+$((days - 1))" \
-        ! -path "${newest}" -exec rm -rf {} + 2>/dev/null || true
-    # Oldest first (the names start with the UTC time), until under the cap.
-    while [ "$(du -sk "${root}" 2>/dev/null | cut -f1)" -gt "${max_kb}" ]; do
-        old="$(find "${root}" -mindepth 1 -maxdepth 1 -type d ! -path "${newest}" \
-            | sort | head -n 1)"
+        ! -name "${keep}" -exec rm -rf -- {} + 2>/dev/null || true
+    # Oldest first (the names start with the UTC time), until under the cap. A copy
+    # that cannot be deleted ends the pruning, never the deploy.
+    while used="$(du -sk "${root}" 2>/dev/null | cut -f1)" && [ "${used:-0}" -gt "${max_kb}" ]; do
+        old="$(find "${root}" -mindepth 1 -maxdepth 1 -type d ! -name "${keep}" 2>/dev/null \
+            | sort | head -n 1)" || break
         [ -n "${old}" ] || break
-        rm -rf "${old}"
+        if ! rm -rf -- "${old}" 2>/dev/null; then
+            echo "  WARNING: could not delete the old log copy ${old}" >&2
+            break
+        fi
     done
 }

@@ -168,7 +168,7 @@ Two kinds of token ride in a URL path. They get opposite rulings because they di
 
 A link-only token left in a log would be a working key for months, so none of the five places that record paths keeps it:
 
-- Caddy's access log rewrites `/p/{token}` and `/v1/public/{token}` to `.../[redacted]` (query string included) and drops the `Referer`, `X-Rsvp-Secret`, `X-Claim-Secret` and `X-Photo-Secret` headers (Caddy's access log would otherwise record request headers). The first is in case a browser ignores `no-referrer`; the other three carry a guest's secret. Both of Caddy's loggers, the access log and its own error logger, use this filter.
+- Caddy's access log rewrites `/p/{token}`, `/s/{token}` (a link that sends photos, row 72) and `/v1/public/{token}` to `.../[redacted]` (query string included), and the token in the `/s/` page's sign-in links (`/login?next=%2Fs%2F{token}`, `/register?…`) to `next=%2Fs%2F[redacted]`, and drops the `Referer`, `X-Rsvp-Secret`, `X-Claim-Secret` and `X-Photo-Secret` headers (Caddy's access log would otherwise record request headers). The first is in case a browser ignores `no-referrer`; the other three carry a guest's secret. Both of Caddy's loggers, the access log and its own error logger, use this filter. (`/s/` and `next=` were added on 2026-12-05, after a review of row 74 found the sent-photos link logged in full; before that date the live logs hold those tokens, each good until its photos are opened or for 7 days.) Cookies and `Authorization` are left out by Caddy itself (`log_credentials` is off by default).
 - uvicorn's access log goes through `PublicTokenAccessFilter` (`apps/api/app/core/redact.py`).
 - `RequestIDMiddleware` binds the redacted path into every structlog line.
 - The unhandled-exception handler logs the redacted path.
@@ -182,7 +182,7 @@ A guest's RSVP secret is kept out of all of them by design. It is in the URL fra
 
 A deploy or rollback replaces the app containers, and their Docker logs went with them. `scripts/nuc/lib/keep-logs.sh` now copies the logs of `api`, `web`, `worker`, `beat`, `edge` (Caddy) and `admin` to `/var/log/perfect-day/containers/<UTC time>-<deploy|rollback>/<service>.log.gz` first.
 
-- **What they hold.** The same lines as the live logs: request lines with visitors' IP addresses (Caddy's access log), ids in the API's structured logs, and the admin panel's requests. Link-only tokens, the `X-*-Secret` headers, cookies and `Referer` are redacted before they reach the logs (§ Tokens in logs); a diary invite token can appear, and it works for 7 days at most, less than a copy is kept.
+- **What they hold.** The same lines as the live logs: request lines with visitors' IP addresses (Caddy's access log), ids in the API's structured logs, and the admin panel's requests. Link tokens (`/p/`, `/s/`, `/v1/public/`, and `?next=` sign-in links to them), the `X-*-Secret` headers and `Referer` are redacted before they reach the logs (§ Tokens in logs), and Caddy leaves out cookies and `Authorization` by default; a diary invite token can appear, and it works for 7 days at most, less than a copy is kept.
 - **Who can read them.** Root on the NUC only: the folder is `0700`, each file `0600`.
 - **How long.** 14 days, and at most 1 GB in all (oldest deleted first; the newest copy is always kept). Each deploy or rollback prunes; nothing else does, so with no deploy for weeks the last copies stay until the next one.
 - **Not in the backups.** The nightly backup takes the database, the photos and `/etc/perfect-day/`, not `/var/log/perfect-day/`.

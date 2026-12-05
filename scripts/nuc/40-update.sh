@@ -170,7 +170,7 @@ docker compose --profile nuc pull edge garage
 
 echo '[5/8] Running migrations...'
 # The old containers' logs go with them; keep a copy first (row 74, never fails).
-keep_container_logs deploy
+keep_container_logs deploy || true
 # The worker and beat would otherwise run old code against a half-changed schema.
 docker compose --profile nuc stop worker beat
 if ! docker compose --profile nuc run --rm api alembic upgrade head; then

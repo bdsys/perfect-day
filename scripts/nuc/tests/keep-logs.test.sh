@@ -47,6 +47,7 @@ copy="$(find "${PD_KEPT_LOGS_DIR}" -mindepth 1 -maxdepth 1 -type d | head -1)"
 check "one copy folder named for the reason" bash -c "[[ '${copy}' == *-deploy ]]"
 check "running services are copied" test -s "${copy}/api.log.gz" -a -s "${copy}/worker.log.gz" -a -s "${copy}/edge.log.gz"
 check "services not running are skipped" test ! -e "${copy}/beat.log.gz"
+check "the copy runs at low priority" grep -q "nice -n 10 ionice -c3 docker logs" "${HERE}/../lib/keep-logs.sh"
 check "stdout and stderr are both kept" bash -c "zcat '${copy}/api.log.gz' | grep -q 'out line' && zcat '${copy}/api.log.gz' | grep -q 'err line'"
 check "the folder is root-only (700)" test "$(stat -c %a "${PD_KEPT_LOGS_DIR}")" = 700
 check "the copy folder is 700" test "$(stat -c %a "${copy}")" = 700
@@ -79,6 +80,28 @@ check "a failed copy warns" warned
 PD_KEPT_LOGS_DIR=/proc/nope keep_container_logs deploy >/dev/null 2>&1; rc=$?
 check "an unwritable folder returns 0" test "${rc}" = 0
 
+# A folder given with a trailing slash still never loses its newest copy to the size cap.
+SLASHED="${WORK}/slashed/"
+PD_KEPT_LOGS_DIR="${SLASHED}" PD_KEPT_LOGS_MAX_KB=1 keep_container_logs deploy >/dev/null
+check "with a trailing slash the newest copy is kept" \
+    bash -c "ls '${SLASHED}'*-deploy/api.log.gz >/dev/null 2>&1"
+
+# A copy that cannot be deleted ends the pruning; it does not end the deploy.
+mkdir -p "${WORK}/stuck/20261101T000000Z-deploy"
+cat > "${WORK}/bin/rm" <<'SH'
+#!/usr/bin/env bash
+case "$*" in *20261101T000000Z-deploy*) exit 1 ;; esac
+exec /bin/rm "$@"
+SH
+chmod +x "${WORK}/bin/rm"
+rc=0
+PD_KEPT_LOGS_DIR="${WORK}/stuck" PD_KEPT_LOGS_MAX_KB=1 bash -c \
+    'set -euo pipefail; source "$1"; keep_container_logs deploy; echo reached-the-end' \
+    _ "${HERE}/../lib/keep-logs.sh" > "${WORK}/stuck.out" 2>&1 || rc=$?
+check "an undeletable old copy does not stop a set -e script" test "${rc}" = 0
+check "  ...which carries on after it" grep -q reached-the-end "${WORK}/stuck.out"
+/bin/rm -f "${WORK}/bin/rm"
+
 # Wired in: each script keeps the logs before the first line that replaces a container.
 first_line() { grep -n -m1 -- "$2" "$1" | cut -d: -f1; }
 before() { # before <file> <earlier pattern> <later pattern>
@@ -87,9 +110,9 @@ before() { # before <file> <earlier pattern> <later pattern>
 }
 NUC="${HERE}/.."
 check "40-update.sh keeps logs before stopping the worker" \
-    before "${NUC}/40-update.sh" "^keep_container_logs deploy" "stop worker beat"
+    before "${NUC}/40-update.sh" "^keep_container_logs deploy || true" "stop worker beat"
 check "50-rollback.sh keeps logs before recreating the services" \
-    before "${NUC}/50-rollback.sh" "^keep_container_logs rollback" "up -d --no-deps --force-recreate"
+    before "${NUC}/50-rollback.sh" "^keep_container_logs rollback || true" "up -d --no-deps --force-recreate"
 
 if [ "${FAILS}" -gt 0 ]; then echo "keep-logs: ${FAILS} failed"; exit 1; fi
 echo "keep-logs: all passed"
