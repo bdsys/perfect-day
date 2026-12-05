@@ -14,3 +14,17 @@ describe('next.config headers', () => {
     })
   })
 })
+
+describe('next.config headers for sent photos (row 72)', () => {
+  it('keeps /s/ links out of search, referrers and caches', async () => {
+    const rules: Array<{ source: string; headers: Array<{ key: string; value: string }> }> = await config.headers()
+    const rule = rules.find((r) => r.source === '/s/:path*')
+    expect(rule).toBeDefined()
+    const byKey = Object.fromEntries(rule!.headers.map((h) => [h.key, h.value]))
+    expect(byKey).toEqual({
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'no-store',
+    })
+  })
+})

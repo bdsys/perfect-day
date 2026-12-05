@@ -8,6 +8,7 @@ import { formatEventTime } from '@/lib/eventTime'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
 import { AddPhotos } from '@/components/AddPhotos'
+import SendPhotos from '@/components/SendPhotos'
 import { AlwaysAddCard } from '@/components/AlwaysAddCard'
 import { useAuth } from '@/lib/auth-context'
 import { StatusPanel } from '@/components/StatusPanel'
@@ -674,6 +675,14 @@ function EntryDetailPageInner() {
                     </li>
                   ))}
                 </ul>
+                {entry.can_edit && (
+                  <SendPhotos
+                    entryId={entry.id}
+                    photoIds={entry.photos.map((p) => p.id)}
+                    readOnly={readOnly}
+                    plan={plan}
+                  />
+                )}
               </section>
             )}
 

@@ -56,6 +56,7 @@ from app.services.party_polls import (
     questions_out,
 )
 from app.services.photo_requests import request_live
+from app.services.photo_shares import public_share_view
 from app.services.photos import ALLOWED_MIME, detect_mime
 from app.services.public_links import LINK_INACTIVE, link_expired, resolve_link
 from app.services.wish_lists import claim_item, load_list, shared_by_name, undo_claim
@@ -134,8 +135,22 @@ class PublicPhotoRequestPage(BaseModel):
     photo_request: PublicPhotoRequestOut
 
 
+class PublicPhotoShareOut(BaseModel):
+    """All a signed-out visitor learns about sent photos: no image, entry, diary or place."""
+
+    shared_by: str | None
+    photo_count: int
+    state: Literal["open", "opened"]
+
+
+class PublicPhotoSharePage(BaseModel):
+    kind: Literal["photo_share"]
+    photo_share: PublicPhotoShareOut
+
+
 PublicPageOut = Annotated[
-    PublicWishListPage | PublicPartyPage | PublicPhotoRequestPage, Field(discriminator="kind")
+    PublicWishListPage | PublicPartyPage | PublicPhotoRequestPage | PublicPhotoSharePage,
+    Field(discriminator="kind"),
 ]
 
 
@@ -322,8 +337,14 @@ def _public_list(wl: WishList, shared_by: str | None) -> PublicWishListOut:
 @public_limiter.limit(PUBLIC_READ_LIMIT)
 async def read_public_page(
     request: Request, token: str, db: AsyncSession = Depends(get_db, scope="function")
-) -> PublicWishListPage | PublicPartyPage | PublicPhotoRequestPage:
+) -> PublicWishListPage | PublicPartyPage | PublicPhotoRequestPage | PublicPhotoSharePage:
     link, diary = await resolve_link(db, token)
+    if link.kind == "photo_share":
+        name, count, state = await public_share_view(db, token, _now())
+        return PublicPhotoSharePage(
+            kind="photo_share",
+            photo_share=PublicPhotoShareOut(shared_by=name, photo_count=count, state=state),
+        )
     shared_by = await shared_by_name(db, diary.id)
     if link.kind == "wish_list":
         wl = await _list_for(db, link, diary)

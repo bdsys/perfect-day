@@ -73,6 +73,9 @@ describe('limitMessage', () => {
     expect(limitMessage(tl({ source: 'photo_request', limit: 5 }))).toBe(
       'Your plan keeps 5 photo requests open at a time. Turn one off, or wait for one to end.',
     )
+    expect(limitMessage(tl({ source: 'photo_share', limit: 3 }))).toBe(
+      'Your plan keeps 3 unopened photo links at a time. Turn one off, or wait for one to be opened.',
+    )
   })
 
   it('maps every source', () => {

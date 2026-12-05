@@ -262,6 +262,30 @@ export interface MyPlan {
 
 export type DiaryRole = 'owner' | 'editor' | 'viewer'
 
+/** A "Send photos" link from an entry (tracker row 72). */
+export interface PhotoShare {
+  id: string
+  /** Only while it can still be opened. */
+  url_token: string | null
+  photo_count: number
+  expires_at: string
+  state: 'open' | 'opened' | 'off' | 'expired'
+  /** The display name of whoever opened it; never an email address. */
+  opened_by_name: string | null
+  opened_at: string | null
+}
+
+/** A photo in the signed-in person's Shared-with-you box: their own copy. */
+export interface ReceivedPhoto {
+  id: string
+  status: 'processing' | 'ready' | 'failed'
+  from_name: string
+  received_at: string
+  /** The picture, through api.photos.get; null while it is being made. */
+  photo_id: string | null
+  taken_at: string | null
+}
+
 /** Members plus pending invitations; limit null = unlimited. Owner only. */
 export interface PeopleCount {
   used: number
@@ -941,6 +965,37 @@ export const api = {
     },
     async remove(id: string): Promise<void> {
       return apiFetch(`/v1/photo-requests/${id}`, { method: 'DELETE' })
+    },
+  },
+
+  photoShares: {
+    async list(entryId: string): Promise<PhotoShare[]> {
+      return apiFetch(`/v1/entries/${entryId}/photo-shares`)
+    },
+    async create(entryId: string, photoIds: string[]): Promise<PhotoShare> {
+      return apiFetch(`/v1/entries/${entryId}/photo-shares`, { method: 'POST', body: JSON.stringify({ photo_ids: photoIds }) })
+    },
+    async turnOff(id: string): Promise<void> {
+      return apiFetch(`/v1/photo-shares/${id}`, { method: 'DELETE' })
+    },
+    /** Open a link while signed in. The token goes in the body, never the path. */
+    async claim(token: string): Promise<{ received: number; of: number }> {
+      return apiFetch('/v1/photo-shares/claim', { method: 'POST', body: JSON.stringify({ token }) })
+    },
+  },
+
+  receivedPhotos: {
+    async list(): Promise<ReceivedPhoto[]> {
+      return apiFetch('/v1/received-photos')
+    },
+    async remove(id: string): Promise<void> {
+      return apiFetch(`/v1/received-photos/${id}`, { method: 'DELETE' })
+    },
+    async add(
+      id: string,
+      target: { diary_id: string; entry_id: string } | { diary_id: string; entry_date: string },
+    ): Promise<{ entry_id: string; photo_id: string }> {
+      return apiFetch(`/v1/received-photos/${id}/add`, { method: 'POST', body: JSON.stringify(target) })
     },
   },
 

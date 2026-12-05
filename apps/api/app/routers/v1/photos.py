@@ -24,7 +24,7 @@ from app.core.photo_crypto import (
     iter_decrypt_stream,
     unwrap_dek,
 )
-from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, User
+from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
 from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
 from app.services.photo_limits import ensure_photo_room
 from app.services.photos import MAX_BYTES, stream_object, strip_location
@@ -131,6 +131,8 @@ async def list_user_photos(
             Photo.user_id == user.id,
             Photo.deleted_at.is_(None),
             Photo.finalized_at.is_not(None),
+            # Photos in the Shared-with-you box live there, not in the library (row 72).
+            ~exists().where(ReceivedPhoto.photo_id == Photo.id),
         )
     )
     if near is None:
@@ -323,6 +325,9 @@ async def attach_photo_to_entry(
             Photo.user_id == user.id,
             Photo.deleted_at.is_(None),
             Photo.finalized_at.is_not(None),
+            # A Shared-with-you photo goes into a diary only through its own "add" (row 72),
+            # which makes the diary owner's copy and empties the box.
+            ~exists().where(ReceivedPhoto.photo_id == Photo.id),
         )
     )
     photo = result.scalar_one_or_none()

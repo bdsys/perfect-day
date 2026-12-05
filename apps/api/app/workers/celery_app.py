@@ -24,6 +24,7 @@ def create_celery() -> Celery:
             "app.workers.beat_tasks",
             "app.workers.model_check",
             "app.workers.guest_photos",
+            "app.workers.shared_photos",
         ],
     )
 
