@@ -141,6 +141,10 @@ ask_path() { # ask_path <host> <path>
 }
 ask_path "${WEB}" "/p/SECRETTOKEN?x=1"
 ask_path "${API}" "/v1/public/SECRETTOKEN/claims"
+# The send-photos link (row 72) and the sign-in links its page shows carry the token too.
+ask_path "${WEB}" "/s/SECRETTOKEN"
+ask_path "${WEB}" "/login?next=%2Fs%2FSECRETTOKEN"
+ask_path "${WEB}" "/register?next=%2Fs%2FSECRETTOKEN&x=1"
 # Guest secrets ride in headers; the access log records request headers unless filtered.
 ask_secret() { # ask_secret <path> <header line>
     curl -s --max-time 5 -o /dev/null -X DELETE -H "Host: ${API}" -H "$2" "http://127.0.0.1:${PORT}$1"
@@ -170,11 +174,15 @@ check_absent "the access log never holds a claim secret header" "CLAIMSECRETVALU
 check_absent "the access log never holds a guest photo secret header" "PHOTOSECRETVALUE1" "${EDGE_LOG}"
 check "the log still holds /p/[redacted]" "yes" "$(case "${EDGE_LOG}" in *'/p/[redacted]'*) echo yes ;; *) echo no ;; esac)"
 check "and /v1/public/[redacted]" "yes" "$(case "${EDGE_LOG}" in *'/v1/public/[redacted]'*) echo yes ;; *) echo no ;; esac)"
+check "and /s/[redacted]" "yes" "$(case "${EDGE_LOG}" in *'/s/[redacted]'*) echo yes ;; *) echo no ;; esac)"
+check "and next=%2Fs%2F[redacted]" "yes" "$(case "${EDGE_LOG}" in *'next=%2Fs%2F[redacted]&x=1'*) echo yes ;; *) echo no ;; esac)"
 
 echo "Public link tokens stay out of Caddy's error log (upstream down):"
 docker rm -f "${NET}-up" >/dev/null
 ask_path "${WEB}" "/p/SECRETTOKEN2?x=1"
 ask_path "${API}" "/v1/public/SECRETTOKEN2/x"
+ask_path "${WEB}" "/s/SECRETTOKEN2"
+ask_path "${WEB}" "/login?next=%2Fs%2FSECRETTOKEN2"
 ask_secret "/v1/public/SECRETTOKEN2/rsvp" "X-Rsvp-Secret: RSVPSECRETVALUE2"
 ask_secret "/v1/public/SECRETTOKEN2/claims/abc" "X-Claim-Secret: CLAIMSECRETVALUE2"
 ask_secret "/v1/public/SECRETTOKEN2/photos/abc" "X-Photo-Secret: sentinel-photo-PHOTOSECRETVALUE2"

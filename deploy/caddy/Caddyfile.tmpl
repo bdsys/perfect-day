@@ -5,7 +5,12 @@
 	# too, so it gets the same redaction as the site's access log below.
 	log {
 		format filter {
-			request>uri regexp ^/(p|v1/public)/[^/?]+ /${1}/[redacted]
+			# Link tokens: /p/ (invitations, wish lists, guest photos), /s/ (sent photos,
+			# row 72), /v1/public/, and the sign-in links the /s/ page shows (?next=/s/...).
+			request>uri multi_regexp {
+				regexp ^/(p|s|v1/public)/[^/?]+ /${1}/[redacted]
+				regexp next=%2F(p|s)%2F[^&]* next=%2F${1}%2F[redacted]
+			}
 			request>headers>Referer delete
 			request>headers>X-Rsvp-Secret delete
 			request>headers>X-Claim-Secret delete
@@ -64,7 +69,12 @@
 	log {
 		output stdout
 		format filter {
-			request>uri regexp ^/(p|v1/public)/[^/?]+ /${1}/[redacted]
+			# Link tokens: /p/ (invitations, wish lists, guest photos), /s/ (sent photos,
+			# row 72), /v1/public/, and the sign-in links the /s/ page shows (?next=/s/...).
+			request>uri multi_regexp {
+				regexp ^/(p|s|v1/public)/[^/?]+ /${1}/[redacted]
+				regexp next=%2F(p|s)%2F[^&]* next=%2F${1}%2F[redacted]
+			}
 			request>headers>Referer delete
 			request>headers>X-Rsvp-Secret delete
 			request>headers>X-Claim-Secret delete

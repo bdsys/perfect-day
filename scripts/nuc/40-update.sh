@@ -30,6 +30,9 @@ source "$(dirname "$(readlink -f "$0")")/lib/readyz.sh"
 # The admin panel's status folder and the NUC's home address (row 62).
 # shellcheck source=lib/status.sh
 source "$(dirname "$(readlink -f "$0")")/lib/status.sh"
+# Copies the app containers' logs before they are replaced (row 74).
+# shellcheck source=lib/keep-logs.sh
+source "$(dirname "$(readlink -f "$0")")/lib/keep-logs.sh"
 if ! deploy_lock_take; then
     echo "ERROR: a backup has held the lock for 30 minutes; not deploying." >&2
     exit 1
@@ -166,6 +169,8 @@ docker compose --profile nuc build ${APP_SERVICES}
 docker compose --profile nuc pull edge garage
 
 echo '[5/8] Running migrations...'
+# The old containers' logs go with them; keep a copy first (row 74, never fails).
+keep_container_logs deploy || true
 # The worker and beat would otherwise run old code against a half-changed schema.
 docker compose --profile nuc stop worker beat
 if ! docker compose --profile nuc run --rm api alembic upgrade head; then

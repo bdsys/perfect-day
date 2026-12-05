@@ -4,6 +4,10 @@ No model id follows new releases automatically, and drafts about a child
 should not change model untested. So the model is pinned in a setting and this
 task only warns; acting on a warning is manual: change ANTHROPIC_MODEL, then
 run `make test-live`.
+
+It also checks the Gemini fallback's model (tracker row 82): Google retires models
+too, and a retired one would be found only on the day Claude is down. Without a
+Gemini key that half does nothing.
 """
 
 from __future__ import annotations
@@ -24,7 +28,8 @@ _UNKNOWN_RELEASE_DATE = datetime(1971, 1, 1, tzinfo=UTC)
 
 
 class ModelWarning(NamedTuple):
-    code: str  # "anthropic_model_missing" | "anthropic_newer_opus_available"
+    # "anthropic_model_missing" | "anthropic_newer_opus_available" | "gemini_model_missing"
+    code: str
     model: str
 
 
@@ -50,6 +55,21 @@ def model_warnings(configured: str, models: list[Any]) -> list[ModelWarning]:
     return [ModelWarning("anthropic_newer_opus_available", m.id) for m in newer]
 
 
+def _bare(name: str) -> str:
+    return name.removeprefix("models/")
+
+
+def gemini_warnings(configured: str, model_names: list[str]) -> list[ModelWarning]:
+    """Warns when the configured Gemini model is not in Google's list.
+
+    Google names models "models/<id>"; the setting may leave the prefix out.
+    """
+    if _bare(configured) in {_bare(n) for n in model_names}:
+        return []
+    return [ModelWarning("gemini_model_missing", configured)]
+
+
+# The task keeps its first name: beat's schedule and the admin panel refer to it.
 @celery_app.task(name="app.workers.model_check.check_anthropic_model")
 def check_anthropic_model() -> None:
     run_sync(_check_and_record())
@@ -58,7 +78,7 @@ def check_anthropic_model() -> None:
 async def _check_and_record() -> None:
     """Runs the check and leaves its result for the admin panel (tracker row 62)."""
     settings = get_settings()
-    warnings = await _check_anthropic_model()
+    warnings = await _check_anthropic_model() + await _check_gemini_model()
     await _record(
         {
             "checked_at": datetime.now(UTC).isoformat(),
@@ -97,4 +117,27 @@ async def _check_anthropic_model() -> list[ModelWarning]:
         log.warning(warning.code, configured=settings.anthropic_model, model=warning.model)
     if not warnings:
         log.info("anthropic_model_current", configured=settings.anthropic_model)
+    return warnings
+
+
+async def _check_gemini_model() -> list[ModelWarning]:
+    """Never raises: a Google outage must not keep the Anthropic result from the panel."""
+    settings = get_settings()
+    if not settings.gemini_api_key:
+        return []
+    try:
+        from google import genai
+
+        client = genai.Client(api_key=settings.gemini_api_key)
+        names = [m.name async for m in await client.aio.models.list() if m.name]
+    except Exception as e:
+        # The class only: an error message can carry the request URL and its key.
+        log.warning("gemini_model_check_failed", error=type(e).__name__)
+        return []
+
+    warnings = gemini_warnings(settings.gemini_model, names)
+    for warning in warnings:
+        log.warning(warning.code, configured=settings.gemini_model, model=warning.model)
+    if not warnings:
+        log.info("gemini_model_current", configured=settings.gemini_model)
     return warnings

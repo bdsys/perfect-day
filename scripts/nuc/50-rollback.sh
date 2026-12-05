@@ -22,6 +22,8 @@ set -euo pipefail
 source "$(dirname "$(readlink -f "$0")")/lib/backup.sh"
 # shellcheck source=lib/readyz.sh
 source "$(dirname "$(readlink -f "$0")")/lib/readyz.sh"
+# shellcheck source=lib/keep-logs.sh
+source "$(dirname "$(readlink -f "$0")")/lib/keep-logs.sh"
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: This script must be run as root (use sudo)." >&2
@@ -73,6 +75,9 @@ if ! why="$(compose_serves_store "${PREV_COMPOSE}" /etc/perfect-day/app.env 2>&1
     exit 1
 fi
 rm -f "${PREV_COMPOSE}"
+
+# The bad release's logs are the ones worth reading; keep a copy first (row 74).
+keep_container_logs rollback || true
 
 echo '[1/4] Checking out the previous commit (Caddyfile and app.env are kept)...'
 git checkout -q "${PREV_SHA}"
