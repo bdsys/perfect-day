@@ -142,7 +142,8 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
   const full = ticked.size >= MAX_SEND
 
   return (
-    <section style={{ marginTop: '1rem' }}>
+    // A part of the entry's Photos section, not a section of its own.
+    <div style={{ marginTop: '1rem' }}>
       <button type="button" className="btn btn-secondary" disabled={readOnly} onClick={() => setOpen((o) => !o)}>
         Send photos
       </button>
@@ -212,6 +213,6 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
           ))}
         </ul>
       )}
-    </section>
+    </div>
   )
 }
