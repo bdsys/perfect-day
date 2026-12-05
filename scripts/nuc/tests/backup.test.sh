@@ -89,7 +89,7 @@ EOF
     touch "${CALLS}/docker" "${CALLS}/rsync" "${CALLS}/age"
 }
 
-status() { jq -r "$1" "${PD_LOG_DIR}/backup-status.json"; }
+status() { jq -r "$1" "${PD_LOG_DIR}/status/backup-status.json"; }
 old_nights() { # old_nights <name...>: good-looking nights from earlier runs
     local n; for n in "$@"; do mkdir -p "${PD_BACKUP_ROOT}/nightly/${n}"; echo old > "${PD_BACKUP_ROOT}/nightly/${n}/manifest.json"; done
 }
@@ -134,7 +134,7 @@ check "the copy itself never deletes" bash -c '! grep -- "${1}/nightly/ " "$2" |
 check "an empty NAS needs no deleting" bash -c '! grep -q -- "--delete" "$1"' _ "${CALLS}/rsync"
 check "rsync has a timeout" grep -q -- "--timeout=60" "${CALLS}/rsync"
 check "status_json_fields: every field is there" \
-    bash -c 'jq -e "has(\"last_attempt\") and has(\"last_local_success\") and has(\"last_nas_success\") and has(\"result\") and has(\"error\") and has(\"night\") and has(\"sizes\")" "$1" >/dev/null' _ "${PD_LOG_DIR}/backup-status.json"
+    bash -c 'jq -e "has(\"last_attempt\") and has(\"last_local_success\") and has(\"last_nas_success\") and has(\"result\") and has(\"error\") and has(\"night\") and has(\"sizes\")" "$1" >/dev/null' _ "${PD_LOG_DIR}/status/backup-status.json"
 check "status says ok" test "$(status .result)" = "ok"
 check "status night" test "$(status .night)" = "2026-11-18"
 check "logs to backup.log" grep -q "2026-11-18" "${PD_LOG_DIR}/backup.log"
@@ -152,20 +152,20 @@ export TRUNCATED_DUMP=1
 RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
 check "exits 1" test "${RC}" -eq 1
 check "no night folder for today" test ! -e "${PD_BACKUP_ROOT}/nightly/2026-11-18"
-check "status failed and says why" bash -c '[ "$(jq -r .result "$1")" = failed ] && jq -r .error "$1" | grep -qi dump' _ "${PD_LOG_DIR}/backup-status.json"
+check "status failed and says why" bash -c '[ "$(jq -r .result "$1")" = failed ] && jq -r .error "$1" | grep -qi dump' _ "${PD_LOG_DIR}/status/backup-status.json"
 
 echo "verify_rejects_object_count_mismatch"
 setup; export EXPORT_COUNT=3
 RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
 check "exits 1" test "${RC}" -eq 1
 check "no night folder" test ! -e "${PD_BACKUP_ROOT}/nightly/2026-11-18"
-check "says the counts differ" bash -c 'jq -r .error "$1" | grep -q "has 2 objects, the export reported 3"' _ "${PD_LOG_DIR}/backup-status.json"
+check "says the counts differ" bash -c 'jq -r .error "$1" | grep -q "has 2 objects, the export reported 3"' _ "${PD_LOG_DIR}/status/backup-status.json"
 
 echo "verify_rejects_config_without_app_env"
 setup; rm "${PD_ETC}/app.env"
 RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
 check "exits 1" test "${RC}" -eq 1
-check "says app.env is missing" bash -c 'jq -r .error "$1" | grep -q "no app.env"' _ "${PD_LOG_DIR}/backup-status.json"
+check "says app.env is missing" bash -c 'jq -r .error "$1" | grep -q "no app.env"' _ "${PD_LOG_DIR}/status/backup-status.json"
 
 # ── failures never delete ───────────────────────────────────────────────────
 echo "failed_run_prunes_nothing"
@@ -246,7 +246,7 @@ setup; export FREE_KB=1048576
 RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
 check "exits 1" test "${RC}" -eq 1
 check "never dumped" bash -c '! grep -q pg_dump "$1"' _ "${CALLS}/docker"
-check "error mentions disk" bash -c 'jq -r .error "$1" | grep -qi disk' _ "${PD_LOG_DIR}/backup-status.json"
+check "error mentions disk" bash -c 'jq -r .error "$1" | grep -qi disk' _ "${PD_LOG_DIR}/status/backup-status.json"
 
 echo "nas_parent_created_first"
 setup
@@ -260,7 +260,7 @@ export AGE_FAIL_NTH=3   # verify decrypts db twice (key check, marker), then pho
 RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
 check "exits 1" test "${RC}" -eq 1
 check "no night kept" test ! -e "${PD_BACKUP_ROOT}/nightly/2026-11-18"
-check "says the photo backup is unreadable" bash -c 'jq -r .error "$1" | grep -qi "photo backup"' _ "${PD_LOG_DIR}/backup-status.json"
+check "says the photo backup is unreadable" bash -c 'jq -r .error "$1" | grep -qi "photo backup"' _ "${PD_LOG_DIR}/status/backup-status.json"
 
 echo "term_writes_failed_status"
 setup
@@ -272,7 +272,7 @@ sleep 1
 kill -TERM -- "-${PID}" 2>/dev/null || true
 wait "${PID}" 2>/dev/null || true
 check "status no longer says ok" test "$(status .result)" = "failed"
-check "says it was stopped" bash -c 'jq -r .error "$1" | grep -qi "stopped"' _ "${PD_LOG_DIR}/backup-status.json"
+check "says it was stopped" bash -c 'jq -r .error "$1" | grep -qi "stopped"' _ "${PD_LOG_DIR}/status/backup-status.json"
 check "no half-made night left" test -z "$(find "${PD_BACKUP_ROOT}/nightly" -mindepth 1 -maxdepth 1)"
 
 echo "clock_in_past_keeps_everything"
@@ -286,7 +286,7 @@ check "every old night is kept" test "$(find "${PD_BACKUP_ROOT}/nightly" -mindep
 check "tonight's backup is kept" test -f "${PD_BACKUP_ROOT}/nightly/2026-03-01/manifest.json"
 check "still copied to the NAS" grep -q -- "nightly/ rsync://nas.invalid" "${CALLS}/rsync"
 check "nothing deleted on the NAS" bash -c '! grep -q -- "--delete" "$1"' _ "${CALLS}/rsync"
-check "result warning, says the clock" bash -c '[ "$(jq -r .result "$1")" = warning ] && jq -r .error "$1" | grep -qi clock' _ "${PD_LOG_DIR}/backup-status.json"
+check "result warning, says the clock" bash -c '[ "$(jq -r .result "$1")" = warning ] && jq -r .error "$1" | grep -qi clock' _ "${PD_LOG_DIR}/status/backup-status.json"
 
 echo "clock_far_future_keeps_everything"
 setup
@@ -310,6 +310,32 @@ bash "${RUN}" >/dev/null 2>&1
 check "the oldest non-monthly folder is gone" test ! -e "${PD_BACKUP_ROOT}/nightly/2026-10-05"
 check "the earliest October folder stays as the monthly" test -d "${PD_BACKUP_ROOT}/nightly/2026-10-04"
 check "30 newest kept" test -d "${PD_BACKUP_ROOT}/nightly/2026-10-20"
+
+echo "status records nas_nights (row 62)"
+setup
+old_nights 2026-11-16 2026-11-17
+# After the copy the NAS lists 2026-06-01 and the 30 nights 2026-10-20..2026-11-18.
+# Retention keeps the newest 30 and drops 2026-06-01 (outside the 3 monthly copies).
+d="2026-10-20"; NAS_LIST="2026-06-01"
+while [[ "${d}" < "2026-11-19" ]]; do NAS_LIST="${NAS_LIST} ${d}"; d=$(date -d "${d} +1 day" +%F); done
+export NAS_LIST
+bash "${RUN}" >/dev/null 2>&1
+check "one NAS folder was dropped" grep -q -- "--include=/2026-06-01/" "${CALLS}/rsync"
+check "nas_nights is 30" test "$(status .nas_nights)" = 30
+check "the old status path links into the folder" test -L "${PD_LOG_DIR}/backup-status.json"
+echo "a NAS failure keeps the last nas_nights"
+export RSYNC_EXIT=10
+bash "${RUN}" >/dev/null 2>&1 || true
+check "nas_nights still 30" test "$(status .nas_nights)" = 30
+unset RSYNC_EXIT
+echo "a wrong clock (--no-delete) counts what the NAS listed"
+setup
+old_nights 2026-11-16 2026-11-17
+export NAS_LIST="2025-12-01 2026-01-01 2026-06-01 2026-11-17"
+export TODAY="2026-03-01"
+RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
+check "exits 4 (warning)" test "${RC}" -eq 4
+check "nas_nights is 4" test "$(status .nas_nights)" = 4
 
 echo ""
 if [ "${FAILS}" -eq 0 ]; then echo "backup: all passed"; else echo "backup: ${FAILS} failed"; exit 1; fi

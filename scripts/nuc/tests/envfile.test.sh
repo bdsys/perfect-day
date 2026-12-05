@@ -94,6 +94,17 @@ OUT="$(ef unset "${REAL}" DATABASE_URL)"
 check "absent is fine" grep -q "DATABASE_URL was not set" <<<"${OUT}"
 check "commented line untouched" grep -qx '#S3_ENDPOINT_URL=http://old:1' "${REAL}"
 
+echo "ensure_value (row 62)"
+setup
+OUT="$(ef ensure-value "${LINK}" ORIGIN_CERT_NOT_AFTER 2027-11-16)"
+check "ensure-value adds when absent" grep -qx 'ORIGIN_CERT_NOT_AFTER=2027-11-16' "${REAL}"
+check "  ...says so without the value" test "${OUT}" = "ORIGIN_CERT_NOT_AFTER added"
+check "  ...the link is still a link" test -L "${LINK}"
+OUT="$(ef ensure-value "${LINK}" MASTER_SECRET other)"
+check "ensure-value keeps existing value" grep -qx 'MASTER_SECRET=abc123' "${REAL}"
+check "  ...says kept" test "${OUT}" = "MASTER_SECRET kept"
+check "  ...one live line" test "$(grep -c '^MASTER_SECRET=' "${REAL}")" -eq 1
+
 echo "missing_file"
 RC=0; ef get "${TOP}/none.env" X >/dev/null 2>&1 || RC=$?
 check "exits 2" test "${RC}" -eq 2

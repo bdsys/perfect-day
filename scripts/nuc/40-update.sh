@@ -4,7 +4,7 @@
 # Example: sudo ./scripts/nuc/40-update.sh            # latest main
 #          sudo ./scripts/nuc/40-update.sh abc1234    # a specific commit
 #
-# The app images (api, worker, beat, web) are built here from the checked-out code;
+# The app images (api, worker, beat, web, admin) are built here from the checked-out code;
 # compose defines them with `build:` and no registry image, so there is nothing to pull.
 # Before building a new commit, the running images are tagged `previous` so
 # 50-rollback.sh can go back one deploy. CI-built images pulled on a timer are the
@@ -27,10 +27,25 @@ self_update_snapshot
 source "$(dirname "$(readlink -f "$0")")/lib/deploy-lock.sh"
 # shellcheck source=lib/readyz.sh
 source "$(dirname "$(readlink -f "$0")")/lib/readyz.sh"
+# The admin panel's status folder and the NUC's home address (row 62).
+# shellcheck source=lib/status.sh
+source "$(dirname "$(readlink -f "$0")")/lib/status.sh"
 if ! deploy_lock_take; then
     echo "ERROR: a backup has held the lock for 30 minutes; not deploying." >&2
     exit 1
 fi
+
+# deploy-status.json for the admin panel (row 62): "ok" only when this script reaches
+# its end; any other way out, a failed smoke test included, records "failed".
+DEPLOY_OK=0
+deploy_finish() {
+    local rc=$? result=failed
+    [ "${rc}" -eq 0 ] && [ "${DEPLOY_OK}" = 1 ] && result=ok
+    status_write_json deploy-status.json "$(jq -n --arg commit "${NEW_SHA:-}" \
+        --arg at "$(date -u +%FT%TZ)" --arg result "${result}" \
+        '{commit: $commit, finished_at: $at, result: $result}')" || true
+}
+trap deploy_finish EXIT
 
 TARGET_SHA="${1:-}"
 DEPLOY_DIR="/opt/perfect-day"
@@ -51,7 +66,7 @@ echo ""
 cd "${DEPLOY_DIR}"
 
 IMAGE_PREFIX="perfect-day"   # compose project name (the deploy directory's name)
-APP_SERVICES="api worker beat web"
+APP_SERVICES="api worker beat web admin"
 PREV_FILE="${DEPLOY_DIR}/previous-deployed-sha"
 DDNS_CONFIG="/etc/perfect-day/cloudflare-ddns.config.json"
 # Full shas are recorded; an older short one (from earlier scripts) is expanded here.
@@ -89,12 +104,25 @@ if [ -f "${ENV_FILE}" ]; then
     # never be re-run on a NUC with data). Generated once, kept after, never printed.
     # Garage cannot start without its RPC secret (tracker row 41).
     python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" GARAGE_RPC_SECRET hex32
+    # The admin panel (row 62): Garage's admin API token, the origin certificate's
+    # expiry (update it at renewal, deploy/cloudflare.md), and the home subnet the
+    # panel accepts. Existing values, changed by hand or not, are kept.
+    python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" GARAGE_ADMIN_TOKEN hex32
+    python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" ORIGIN_CERT_NOT_AFTER 2027-11-16
+    if LAN_SUBNET="$(pd_lan_subnet)" && [ -n "${LAN_SUBNET}" ]; then
+        python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" ADMIN_ALLOWED_NETWORKS "${LAN_SUBNET}"
+    else
+        echo "  WARNING: could not work out the home subnet; the admin panel refuses everyone" >&2
+        echo "  until ADMIN_ALLOWED_NETWORKS is set: sudo python3 scripts/nuc/lib/envfile.py set ${ENV_FILE} ADMIN_ALLOWED_NETWORKS <subnet>" >&2
+    fi
     # perfect-day.service runs compose as the perfectday user (docker group), which
     # must read this file through the .env symlinks: 640 root:docker, as 10-secrets.sh
     # writes it. At 600 the service failed at every boot, unnoticed (2026-11-18).
     chmod 640 "${ENV_FILE}"
     chown root:docker "${ENV_FILE}"
 fi
+# Before compose starts admin: docker would make a missing bind-mount folder as 0755.
+status_dir_prepare
 
 echo '[3/8] Keeping the running images for rollback...'
 previous_complete() {
@@ -112,6 +140,14 @@ else
     # Tag what is running, not :latest: after a failed build, :latest can be a new image.
     for svc in ${APP_SERVICES}; do
         CID=$(docker compose --profile nuc ps -q "${svc}")
+        if [ -z "${CID}" ] && [ "${svc}" = admin ]; then
+            # The first deploy with the admin panel: nothing runs it yet. It is built
+            # from the API's image, so keep the running API's image for it. A rollback
+            # then starts admin from code without the panel; it fails to start, and
+            # the rest of the rollback carries on (50-rollback.sh).
+            CID=$(docker compose --profile nuc ps -q api)
+            [ -n "${CID}" ] && echo "  admin is not running yet; keeping the running api image for it"
+        fi
         if [ -z "${CID}" ]; then
             echo "ERROR: ${svc} is not running, so there is nothing to keep for a rollback." >&2
             echo "  Start the stack first (docker compose --profile nuc up -d), or deploy" >&2
@@ -204,3 +240,15 @@ else
     echo "  sudo ./scripts/nuc/50-rollback.sh"
     exit 1
 fi
+
+# The admin panel (row 62), asked on the NUC's home address: a request to 127.0.0.1
+# can arrive from Docker's gateway, which the panel refuses.
+LAN_IP="$(pd_lan_ip || true)"
+ADMIN_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://${LAN_IP}:8081/login" || true)"
+if [ -z "${LAN_IP}" ] || [ "${ADMIN_CODE}" != 200 ]; then
+    echo "WARNING: the admin panel did not answer on :8081 (got ${ADMIN_CODE:-nothing})."
+    echo '  Check it: docker compose --profile nuc logs --tail=50 admin'
+    exit 1
+fi
+echo "Admin panel answered on http://${LAN_IP}:8081."
+DEPLOY_OK=1

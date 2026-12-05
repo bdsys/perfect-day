@@ -7,7 +7,8 @@
 # all three with the backup key, checks them, keeps them under
 # /var/backups/perfect-day/nightly/YYYY-MM-DD/ (30 nightly + 3 monthly) and copies
 # new nights to the NAS, where the same keep rule is applied to all it holds.
-# Result: /var/log/perfect-day/backup-status.json.
+# Result: /var/log/perfect-day/status/backup-status.json (the admin panel reads it,
+# row 62); /var/log/perfect-day/backup-status.json is a symlink to it.
 # Exit codes: 0 ok, 1 failed (nothing pruned or copied), 2 kept locally but the NAS
 # copy failed, 4 made and copied but retention skipped because the clock looks
 # wrong (nothing deleted anywhere), 75 another backup (or a deploy) holds the lock.
@@ -18,6 +19,7 @@ umask 077
 source "$(dirname "$(readlink -f "$0")")/lib/backup.sh"
 
 mkdir -p "${PD_NIGHTLY}" "${PD_LOG_DIR}"
+status_dir_prepare
 exec >> >(tee -a "${PD_LOG_DIR}/backup.log") 2>&1
 
 exec 9>"${PD_LOCK}"

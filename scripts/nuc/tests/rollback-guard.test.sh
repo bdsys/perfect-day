@@ -66,5 +66,21 @@ check "says to fix forward instead" grep -qi "fix forward" "${RB}"
 check "no longer names the removed switch script" bash -c '! grep -q "60-switch-storage" "$1"' _ "${RB}"
 check "checks storage after the rollback" grep -q 'readyz_storage_ok "${HEALTH_URL}"' "${RB}"
 
+echo "rollback_starts_only_services_the_old_compose_file_defines (row 62)"
+# Rolling back past the admin panel's release: that compose file has no admin service,
+# and `docker compose up admin` would stop the rollback part-way.
+check "a file without admin" test "$(compose_defined_services "${WORK}/old.yml" api admin)" = "api"
+cat > "${WORK}/admin.yml" <<'YML'
+services:
+  api:
+    build: .
+  admin:
+    build: .
+  admin-extra:
+    build: .
+YML
+check "a file with admin" test "$(compose_defined_services "${WORK}/admin.yml" api worker admin)" = "api admin"
+check "50-rollback.sh starts only those" grep -q 'compose_defined_services docker-compose.yml ${APP_SERVICES}' "${RB}"
+
 echo ""
 if [ "${FAILS}" -eq 0 ]; then echo "rollback-guard: all passed"; else echo "rollback-guard: ${FAILS} failed"; exit 1; fi
