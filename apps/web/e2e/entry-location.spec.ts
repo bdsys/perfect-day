@@ -86,6 +86,21 @@ function seedPlace(entryId: string, name: string | null, source: string) {
   )
 }
 
+// POST /entries queues refresh_entry_location. If that job runs after a seed, it finds no
+// events and no home place and clears an 'event' or 'photo' place (tracker row 70). Seed,
+// open and check again until the place sticks: once the job has run, nothing clears it.
+async function seedAndOpen(
+  page: Page, who: Who, entryId: string, name: string | null, source: string, shows: RegExp,
+  extraSql?: string,
+) {
+  await expect(async () => {
+    seedPlace(entryId, name, source)
+    if (extraSql) sql(extraSql)
+    await openAs(page, who, `/entries/${entryId}`)
+    await expect(page.getByTestId('entry-place')).toHaveText(shows, { timeout: 3000 })
+  }).toPass({ timeout: 30_000 })
+}
+
 async function openAs(page: Page, who: Who, url: string) {
   await page.route(`${API}/v1/auth/refresh`, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ access_token: who.token }) }),
@@ -113,10 +128,8 @@ function patchBody(page: Page, urlPart: string) {
 test.describe('Entry place', () => {
   test('shows the place and the Open-Meteo credit', async ({ page }) => {
     const id = await newEntry()
-    seedPlace(id, 'Mukilteo, Washington', 'event')
-    await openAs(page, shared.owner, `/entries/${id}`)
+    await seedAndOpen(page, shared.owner, id, 'Mukilteo, Washington', 'event', /Mukilteo, Washington/)
 
-    await expect(page.getByTestId('entry-place')).toHaveText(/Mukilteo, Washington/)
     await expect(page.getByRole('link', { name: 'Location and weather: Open-Meteo' })).toHaveAttribute(
       'href', 'https://open-meteo.com/',
     )
@@ -124,10 +137,7 @@ test.describe('Entry place', () => {
 
   test('a place from a photo says so', async ({ page }) => {
     const id = await newEntry()
-    seedPlace(id, null, 'photo')
-    await openAs(page, shared.owner, `/entries/${id}`)
-
-    await expect(page.getByTestId('entry-place')).toHaveText(/From a photo/)
+    await seedAndOpen(page, shared.owner, id, null, 'photo', /From a photo/)
   })
 
   test('the parent picks a place with the city search', async ({ page }) => {
@@ -157,11 +167,10 @@ test.describe('Entry place', () => {
 
   test('a viewer sees the place but cannot change it', async ({ page }) => {
     const id = await newEntry()
-    seedPlace(id, 'Mukilteo, Washington', 'event')
-    sql(`UPDATE entries SET status = 'published', published_at = now() WHERE id = '${id}'`)
-    await openAs(page, shared.viewer, `/entries/${id}`)
-
-    await expect(page.getByTestId('entry-place')).toHaveText(/Mukilteo, Washington/)
+    await seedAndOpen(
+      page, shared.viewer, id, 'Mukilteo, Washington', 'event', /Mukilteo, Washington/,
+      `UPDATE entries SET status = 'published', published_at = now() WHERE id = '${id}'`,
+    )
     await expect(page.getByRole('button', { name: 'Edit location' })).toHaveCount(0)
   })
 })
