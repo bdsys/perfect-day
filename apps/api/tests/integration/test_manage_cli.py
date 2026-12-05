@@ -469,3 +469,68 @@ def test_purge_smoke_output_unchanged(manage, sync_engine) -> None:
     result = CliRunner().invoke(manage.cli, ["users", "purge-smoke"])
     assert result.exit_code == 0, result.output
     assert result.output.strip() == "Deleted 2 smoke-test user(s)."
+
+
+# Row 62: users make-admin, a new admin account from a hidden prompt
+
+
+def _fake_getpass(monkeypatch, manage, answers: list[str]) -> None:
+    queue = list(answers)
+    monkeypatch.setattr(manage.getpass, "getpass", lambda prompt="": queue.pop(0))
+
+
+def test_make_admin_creates_admin_account(manage, sync_engine, monkeypatch) -> None:
+    from app.core.security import verify_password
+
+    _fake_getpass(monkeypatch, manage, ["correct horse battery", "correct horse battery"])
+    result = CliRunner().invoke(manage.cli, ["users", "make-admin", "--email", "op@example.com"])
+    assert result.exit_code == 0, result.output
+    assert "Created admin op@example.com" in result.output
+    with Session(sync_engine) as db:
+        u = db.query(User).filter(User.email == "op@example.com").one()
+        assert u.is_admin is True
+        assert u.subscription_tier == "free"
+        assert verify_password("correct horse battery", u.password_hash)
+
+
+def test_make_admin_refuses_existing_email(manage, sync_engine, monkeypatch) -> None:
+    from app.core.security import hash_password
+
+    with Session(sync_engine) as db:
+        db.add(User(id=uuid.uuid4(), email="mum@example.com", password_hash=hash_password("x" * 9)))
+        db.commit()
+    with Session(sync_engine) as db:
+        before = db.query(User).filter(User.email == "mum@example.com").one().password_hash
+    _fake_getpass(monkeypatch, manage, ["correct horse battery", "correct horse battery"])
+    result = CliRunner().invoke(manage.cli, ["users", "make-admin", "--email", "mum@example.com"])
+    assert result.exit_code != 0
+    assert "already exists" in result.output
+    with Session(sync_engine) as db:
+        u = db.query(User).filter(User.email == "mum@example.com").one()
+        assert u.password_hash == before
+        assert u.is_admin is False
+
+
+def test_make_admin_refuses_short_password(manage, sync_engine, monkeypatch) -> None:
+    _fake_getpass(monkeypatch, manage, ["a" * 11, "a" * 11])
+    result = CliRunner().invoke(manage.cli, ["users", "make-admin", "--email", "op@example.com"])
+    assert result.exit_code != 0
+    assert "Password must be at least 12 characters." in result.output
+    with Session(sync_engine) as db:
+        assert db.query(User).count() == 0
+
+
+def test_make_admin_refuses_mismatch(manage, sync_engine, monkeypatch) -> None:
+    _fake_getpass(monkeypatch, manage, ["a" * 12, "b" * 12])
+    result = CliRunner().invoke(manage.cli, ["users", "make-admin", "--email", "op@example.com"])
+    assert result.exit_code != 0
+    assert "Passwords do not match." in result.output
+    with Session(sync_engine) as db:
+        assert db.query(User).count() == 0
+
+
+def test_make_admin_has_no_password_option(manage) -> None:
+    result = CliRunner().invoke(
+        manage.cli, ["users", "make-admin", "--email", "op@example.com", "--password", "x"]
+    )
+    assert result.exit_code == 2

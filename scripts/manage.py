@@ -5,6 +5,7 @@ Run via: ./scripts/admin.sh <command> [options]
 """
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import sys
@@ -180,6 +181,36 @@ def users_create(email: str, password: str, tier: str, admin: bool) -> None:
         db.commit()
         db.refresh(user)
     click.echo(f"Created user {user.email} (id={user.id}, tier={user.subscription_tier}).")
+
+
+ADMIN_PASSWORD_MIN = 12
+
+
+@users.command("make-admin")
+@click.option("--email", required=True, help="Email for the new admin account.")
+def users_make_admin(email: str) -> None:
+    """Create a NEW admin account for the admin panel (tracker row 62).
+
+    Never changes an existing account: a family account's password stays theirs. The
+    password is asked twice at a hidden prompt, so it never reaches the command line or
+    shell history.
+    """
+    password = getpass.getpass("Password: ")
+    if getpass.getpass("Repeat password: ") != password:
+        raise click.ClickException("Passwords do not match.")
+    if len(password) < ADMIN_PASSWORD_MIN:
+        raise click.ClickException(
+            f"Password must be at least {ADMIN_PASSWORD_MIN} characters."
+        )
+    with _make_session() as db:
+        user = _ops(
+            admin_ops.create_user, db, email=email, password=password, tier="free", is_admin=True
+        )
+        db.commit()
+        db.refresh(user)
+    click.echo(
+        f"Created admin {user.email} (id={user.id}). Sign in at http://<NUC address>:8081."
+    )
 
 
 @users.command("delete")
