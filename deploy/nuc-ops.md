@@ -141,6 +141,7 @@ ssh andrew@<NUC_IP>
 git clone git@github.com:bdsys/perfect-day.git ~/perfect-day
 cd ~/perfect-day
 sudo ./scripts/nuc/00-bootstrap.sh
+sudo ./scripts/nuc/05-watchdog.sh   # restart after a hang (§ B-Watchdog)
 ```
 
 Installs Docker, UFW firewall, fail2ban; creates the `perfectday` service user and `/opt/perfect-day/`. Adds `andrew` to the `docker` group (re-login required).
@@ -529,7 +530,15 @@ sudo python3 scripts/nuc/lib/envfile.py get /etc/perfect-day/app.env ADMIN_ALLOW
 sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env ADMIN_ALLOWED_NETWORKS <cidr>
 sudo docker compose --profile nuc up -d --no-deps --force-recreate admin
 ```
-Empty means everyone is refused.
+Empty means everyone is refused. On Andrew's NUC it was widened to `192.168.0.0/16` on
+2026-12-05 (the house uses several 192.168 networks; the deploy had set the NUC's own
+`/24`). Deploys keep a value once it is set. If a phone on another home network is still
+refused with the wide list, the FortiGate is translating traffic between the home networks
+to its own address, which the panel always refuses (it is also where internet traffic
+comes from): turn off NAT on the FortiGate policy between those networks.
+
+The panel doesn't delete admin accounts (yours included), so nobody locks themselves out
+from a browser; remove one with `admin.sh`.
 
 **The cards** (each is ok, warning or problem; a source it can't read is a problem, never
 a blank):
@@ -554,6 +563,25 @@ and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` 
 
 **Deploys** check the panel after the smoke test (`/login` on the NUC's address must answer
 200). A rollback past this release leaves the newer `admin` container running.
+
+## B-Watchdog — the NUC restarts itself after a hang
+
+Added 2026-12-05 (Andrew's OK) after the NUC froze at 13:17 UTC with nothing in its logs
+and stayed frozen until the power was pulled. `sudo ./scripts/nuc/05-watchdog.sh`
+(idempotent) sets three layers, for the whole machine, every service on it:
+
+| Layer | Setting | What it catches |
+|---|---|---|
+| Kernel panic reboots | `kernel.panic = 10` (`/etc/sysctl.d/90-perfect-day-panic.conf`) | A panic, or an oops (`panic_on_oops` is already 1). Before, `kernel.panic` was 0: a panic froze the box for good. |
+| Lockups panic | `kernel.softlockup_panic = 1`, `kernel.hardlockup_panic = 1` (same file) | A CPU stuck in the kernel. |
+| Hardware watchdog | `iTCO_wdt` loaded at boot (`/etc/modules-load.d/perfect-day-watchdog.conf`; Ubuntu blacklists it from loading on its own), `RuntimeWatchdogSec=60s` (`/etc/systemd/system.conf.d/90-perfect-day-watchdog.conf`) | A kernel too stuck to panic: systemd stops feeding the chipset's timer and the chipset reboots the machine after 60 s. |
+
+A hung task (waiting on a slow disk or the NAS) is deliberately not a panic. Check it:
+`sudo wdctl` (Timeout 60 seconds, Timeleft counting down and refilling) and
+`systemctl show -p RuntimeWatchdogUSec` (1min). After an unexpected reboot,
+`sudo journalctl --list-boots` and `sudo journalctl -b -1 -e` show how the last boot ended.
+Undo: delete the three files and reboot. A rebuilt NUC runs the script once after
+`00-bootstrap.sh`.
 
 ## B-Rollback
 
