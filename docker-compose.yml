@@ -162,6 +162,10 @@ services:
       # is judged by its own Docker address, which the lock refuses.
       GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:-perfectday-dev-admin-token-000001}
       <<: *storage-env
+    # Root on purpose: the status files it reads are root-only (0600 in a 0700 folder) on
+    # the NUC, and the image's own user is unprivileged (tracker row 46). The panel is
+    # reachable from the home network only.
+    user: "0:0"
     volumes:
       # The whole folder, not single files: backup_write_status replaces its file with
       # mv, which a single-file mount would never see.

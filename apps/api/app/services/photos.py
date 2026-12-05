@@ -20,6 +20,12 @@ ALLOWED_MIME: frozenset[str] = frozenset({
 })
 
 MAX_BYTES: int = 50 * 1024 * 1024
+# A small file can decode to a huge image (tracker row 52): a PNG of one colour, a few
+# kilobytes, can be 100 MP, and these helpers decode at full size. Non-JPEGs above this are
+# refused from the header, before anything decodes (see too_many_pixels). Above a 48 MP
+# phone photo (8064 x 6048), and the same number guest uploads use for non-JPEGs
+# (guest_photos.GUEST_MAX_PIXELS_OTHER).
+MAX_PIXELS: int = 60_000_000
 THUMBNAIL_LONGEST_EDGE: int = 512
 THUMBNAIL_QUALITY: int = 80
 
@@ -77,9 +83,41 @@ def _exif_dms_to_decimal(dms, ref: str) -> float | None:
         return None
 
 
+def too_many_pixels(data: bytes) -> bool:
+    """True when the image is too big to decode safely, from its header only.
+
+    Any format past Pillow's own bomb limit (Image.open raises DecompressionBombError
+    above 2 x MAX_IMAGE_PIXELS, about 179 MP). Below that, non-JPEGs over MAX_PIXELS: a
+    JPEG decodes at a reduced scale where it matters (thumbnails), and a 108 MP phone photo
+    must still upload, as guest uploads already allow (guest_photos.py).
+    Bytes that are not a readable image answer False: refusing those is the decoders' job.
+    """
+    try:
+        import pillow_heif  # type: ignore[import-untyped]
+        from PIL import Image
+
+        pillow_heif.register_heif_opener()
+        try:
+            with Image.open(BytesIO(data)) as img:
+                width, height = img.size
+                fmt = img.format
+        except Image.DecompressionBombError:
+            return True
+    except Exception:
+        return False
+    return fmt not in ("JPEG", "MPO") and width * height > MAX_PIXELS
+
+
+def _refuse_huge(data: bytes) -> None:
+    if too_many_pixels(data):
+        raise ValueError("too_many_pixels")
+
+
 def parse_exif(image_bytes: bytes) -> dict:
     """Extract DateTimeOriginal + GPS from EXIF. Any error → all None."""
     out: dict = {"taken_at": None, "lat": None, "lon": None}
+    if too_many_pixels(image_bytes):
+        return out  # a PNG's EXIF can sit after its pixels: reading it would decode them
     try:
         from PIL import ExifTags, Image
 
@@ -143,6 +181,7 @@ def strip_location(data: bytes, mime: str) -> bytes:
     """
     from PIL import Image, JpegImagePlugin
 
+    _refuse_huge(data)
     try:
         with Image.open(BytesIO(data)) as img:
             img.load()
@@ -191,8 +230,12 @@ def generate_thumbnail(image_bytes: bytes, mime: str) -> bytes:
     """
     from PIL import Image, ImageOps, UnidentifiedImageError
 
+    _refuse_huge(image_bytes)
     try:
         img: Image.Image = Image.open(BytesIO(image_bytes))
+        # A JPEG decodes at a reduced scale (still at least 2x the thumbnail), so a big
+        # phone photo never decodes at full size here.
+        img.draft("RGB", (2 * THUMBNAIL_LONGEST_EDGE, 2 * THUMBNAIL_LONGEST_EDGE))
         img = ImageOps.exif_transpose(img) or img
         if img.mode != "RGB":
             img = img.convert("RGB")
@@ -221,6 +264,7 @@ def make_display_jpeg(data: bytes, mime: str) -> bytes | None:
     """
     if mime not in _NEEDS_DISPLAY_COPY:
         return None
+    _refuse_huge(data)
     from PIL import Image, ImageOps
 
     try:

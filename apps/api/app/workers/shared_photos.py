@@ -120,6 +120,16 @@ async def _source_of(received_photo_id: uuid.UUID) -> tuple[str | None, _Source 
         )
 
 
+async def _status(received_photo_id: uuid.UUID) -> str | None:
+    from app.models import ReceivedPhoto
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        return await db.scalar(
+            select(ReceivedPhoto.status).where(ReceivedPhoto.id == received_photo_id)
+        )
+
+
 async def _count_attempt(received_photo_id: uuid.UUID) -> None:
     from app.models import ReceivedPhoto
     from app.workers.utils import db_session
@@ -190,6 +200,10 @@ async def copy_shared_photo_now(received_photo_id: uuid.UUID) -> None:
         raise ReencodeBusy
     loop = asyncio.get_running_loop()
     try:
+        # Read again under the lock: a duplicate (the sweep re-queues stuck rows) may have
+        # waited here while the first job finished.
+        if await _status(received_photo_id) != "processing":
+            return
         # Counted before the decode: one that kills this worker never reports back.
         await _count_attempt(received_photo_id)
         try:
@@ -197,7 +211,7 @@ async def copy_shared_photo_now(received_photo_id: uuid.UUID) -> None:
         except _Unusable:
             await _mark_failed(received_photo_id)
             return
+        # Stored before the lock goes, so a duplicate waiting for it reads `ready` above.
+        await _store(received_photo_id, jpeg, taken_at)
     finally:
         await redis.eval(_RELEASE, 1, REENCODE_LOCK_KEY, token)
-
-    await _store(received_photo_id, jpeg, taken_at)

@@ -161,3 +161,25 @@ async def test_upload_requires_auth(client):
         "/v1/photos", content=read_fixture("sample.jpg"), headers={"Content-Type": "image/jpeg"}
     )
     assert r.status_code in (401, 403)
+
+
+async def test_huge_image_in_a_small_file_is_415_and_not_stored(
+    client, db_session, s3_client, photos_bucket
+):
+    """Tracker row 52: a few-kilobyte PNG that decodes to 63 MP is refused from its header,
+    with the web app's "isn't a photo we can use" answer, and nothing is stored."""
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("1", (9000, 7000)).save(buf, format="PNG")
+    headers = await register_and_login(client, "huge-png@example.com")
+    before = set(_objects(s3_client, photos_bucket))
+    r = await client.post(
+        "/v1/photos", content=buf.getvalue(), headers={**headers, "Content-Type": "image/png"}
+    )
+    assert r.status_code == 415, r.text
+    assert r.json()["error"]["message"] == "unsupported_mime"
+    assert set(_objects(s3_client, photos_bucket)) == before
+    assert await _count_rows(db_session) == 0
