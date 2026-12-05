@@ -1,0 +1,34 @@
+"""admin_status rows: small values the admin panel shows (tracker row 62)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+
+from app.models import AdminStatus
+
+OFFSITE = "offsite_copy"  # {"date": "YYYY-MM-DD"}
+MODEL_CHECK = "model_check"  # {"checked_at", "configured", "warnings", "skipped"}
+
+
+def _upsert(key: str, value: dict, now: datetime):
+    stmt = insert(AdminStatus).values(key=key, value=value, updated_at=now)
+    return stmt.on_conflict_do_update(
+        index_elements=[AdminStatus.key], set_={"value": value, "updated_at": now}
+    )
+
+
+def get_status(db: Session, key: str) -> dict | None:
+    row = db.get(AdminStatus, key)
+    return dict(row.value) if row is not None else None
+
+
+def set_status(db: Session, key: str, value: dict, now: datetime) -> None:
+    db.execute(_upsert(key, value, now))
+
+
+async def set_status_async(db: AsyncSession, key: str, value: dict, now: datetime) -> None:
+    await db.execute(_upsert(key, value, now))

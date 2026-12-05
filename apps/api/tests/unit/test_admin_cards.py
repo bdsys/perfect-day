@@ -1,0 +1,250 @@
+"""The admin home page's health cards: thresholds and unreadable sources (tracker row 62)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from app.admin import cards
+from app.admin.cards import GarageInfo, OverdueRow, PeopleStats, ScanAiStats
+
+NOW = datetime(2026, 12, 5, 12, tzinfo=UTC)
+
+
+def iso(delta: timedelta) -> str:
+    return (NOW - delta).isoformat()
+
+
+def good_status(**over) -> dict:
+    s = {
+        "result": "ok",
+        "error": None,
+        "last_attempt": iso(timedelta(hours=10)),
+        "last_local_success": iso(timedelta(hours=10)),
+        "last_nas_success": iso(timedelta(hours=10)),
+        "night": "2026-12-05",
+        "sizes": {"db.sql.gz.age": 1000},
+        "nas_nights": 33,
+    }
+    s.update(over)
+    return s
+
+
+GOOD_DRILL = {"finished_at": iso(timedelta(days=30)), "night": "2026-11-05", "result": "passed"}
+GOOD_OFFSITE = {"date": (NOW - timedelta(days=30)).date().isoformat()}
+
+
+# Backups -------------------------------------------------------------------
+
+
+def test_backups_ok() -> None:
+    assert cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW).state == "ok"
+
+
+def test_backups_problem_no_nas_success_36h() -> None:
+    s = good_status(last_nas_success=iso(timedelta(hours=36, minutes=1)))
+    assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW).state == "problem"
+
+
+def test_backups_ok_at_35_hours() -> None:
+    s = good_status(last_nas_success=iso(timedelta(hours=35)))
+    assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW).state == "ok"
+
+
+@pytest.mark.parametrize("result", ["failed", "nas_failed"])
+def test_backups_problem_failed(result: str) -> None:
+    s = good_status(result=result, error="boom")
+    card = cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW)
+    assert card.state == "problem"
+    assert any("boom" in v for _, v in card.lines)
+
+
+def test_backups_warning_result_warning() -> None:
+    s = good_status(result="warning")
+    assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW).state == "warning"
+
+
+@pytest.mark.parametrize(
+    "drill", [None, {**GOOD_DRILL, "finished_at": iso(timedelta(days=91))}]
+)
+def test_backups_warning_no_drill_90_days(drill) -> None:
+    assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW).state == "warning"
+
+
+def test_backups_problem_failed_drill() -> None:
+    drill = {**GOOD_DRILL, "result": "failed"}
+    assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW).state == "problem"
+
+
+@pytest.mark.parametrize(
+    "offsite", [None, {"date": (NOW - timedelta(days=91)).date().isoformat()}]
+)
+def test_backups_warning_no_offsite_90_days(offsite) -> None:
+    assert cards.backups_card(good_status(), GOOD_DRILL, offsite, NOW).state == "warning"
+
+
+def test_backups_problem_when_status_missing() -> None:
+    card = cards.backups_card(None, GOOD_DRILL, GOOD_OFFSITE, NOW)
+    assert card.state == "problem"
+    assert "backup-status.json" in (card.note or "")
+
+
+@pytest.mark.parametrize("bad", ["yesterday", None, 5])
+def test_backups_problem_on_bad_timestamp(bad) -> None:
+    card = cards.backups_card(good_status(last_nas_success=bad), GOOD_DRILL, GOOD_OFFSITE, NOW)
+    assert card.state == "problem"
+
+
+def test_backups_bad_drill_file_is_problem() -> None:
+    drill = {"finished_at": "soon", "result": "passed"}
+    assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW).state == "problem"
+
+
+def test_read_status_file_half_written(tmp_path) -> None:
+    (tmp_path / "a.json").write_text('{"result": "ok"')
+    (tmp_path / "b.json").write_text("[1, 2]")
+    (tmp_path / "c.json").write_text('{"result": "ok"}')
+    assert cards.read_status_file(tmp_path, "a.json") is None
+    assert cards.read_status_file(tmp_path, "b.json") is None
+    assert cards.read_status_file(tmp_path, "missing.json") is None
+    assert cards.read_status_file(tmp_path, "c.json") == {"result": "ok"}
+
+
+def test_read_status_file_unreadable_dir(tmp_path) -> None:
+    assert cards.read_status_file(tmp_path / "nope", "a.json") is None
+
+
+# Site ----------------------------------------------------------------------
+
+UP = {"api": True, "web": True, "worker": True, "beat": True}
+DEPLOY = {"commit": "abc1234def", "finished_at": iso(timedelta(days=1)), "result": "ok"}
+CERT_OK = date(2027, 11, 16)
+
+
+def test_site_ok() -> None:
+    assert cards.site_card(DEPLOY, UP, CERT_OK, NOW).state == "ok"
+
+
+def test_cert_warning_under_60_days() -> None:
+    cert = (NOW + timedelta(days=59)).date()
+    assert cards.site_card(DEPLOY, UP, cert, NOW).state == "warning"
+
+
+def test_cert_problem_under_14_days() -> None:
+    cert = (NOW + timedelta(days=13)).date()
+    assert cards.site_card(DEPLOY, UP, cert, NOW).state == "problem"
+
+
+def test_cert_problem_when_unset() -> None:
+    assert cards.site_card(DEPLOY, UP, None, NOW).state == "problem"
+
+
+@pytest.mark.parametrize("down", ["api", "web", "worker", "beat"])
+def test_site_problem_when_any_probe_down(down: str) -> None:
+    assert cards.site_card(DEPLOY, {**UP, down: False}, CERT_OK, NOW).state == "problem"
+
+
+def test_site_problem_when_deploy_failed() -> None:
+    assert cards.site_card({**DEPLOY, "result": "failed"}, UP, CERT_OK, NOW).state == "problem"
+
+
+def test_site_problem_when_deploy_file_missing_or_probes_missing() -> None:
+    assert cards.site_card(None, UP, CERT_OK, NOW).state == "problem"
+    assert cards.site_card(DEPLOY, None, CERT_OK, NOW).state == "problem"
+
+
+# Storage -------------------------------------------------------------------
+
+
+def garage(free_pct: float, healthy: bool = True) -> GarageInfo:
+    total = 1_000_000
+    return GarageInfo(healthy, 10, 5000, int(total * free_pct / 100), total)
+
+
+def test_storage_problem_unhealthy() -> None:
+    assert cards.storage_card(garage(50, healthy=False), NOW).state == "problem"
+
+
+def test_storage_problem_under_10_percent() -> None:
+    assert cards.storage_card(garage(9.9), NOW).state == "problem"
+
+
+def test_storage_warning_under_20_percent() -> None:
+    assert cards.storage_card(garage(19.9), NOW).state == "warning"
+
+
+def test_storage_ok_at_25_percent() -> None:
+    assert cards.storage_card(garage(25), NOW).state == "ok"
+
+
+def test_storage_problem_when_none() -> None:
+    assert cards.storage_card(None, NOW).state == "problem"
+
+
+def test_storage_problem_when_total_zero() -> None:
+    assert cards.storage_card(GarageInfo(True, 0, 0, 0, 0), NOW).state == "problem"
+
+
+# People --------------------------------------------------------------------
+
+PEOPLE = PeopleStats({"free": 3}, 1, 2, 0)
+
+
+def test_people_ok_with_no_overdue() -> None:
+    assert cards.people_card(PEOPLE, [], NOW).state == "ok"
+
+
+def test_people_problem_when_any_overdue() -> None:
+    row = OverdueRow("user", uuid.uuid4(), "gone@example.com", NOW - timedelta(hours=3))
+    card = cards.people_card(PEOPLE, [row], NOW)
+    assert card.state == "problem"
+
+
+def test_people_problem_when_unreadable() -> None:
+    assert cards.people_card(None, [], NOW).state == "problem"
+    assert cards.people_card(PEOPLE, None, NOW).state == "problem"
+
+
+# Scans and AI --------------------------------------------------------------
+
+ZERO = ScanAiStats(0, 0, 0, 4, 0)
+MODEL_OK = {"checked_at": iso(timedelta(days=2)), "warnings": [], "skipped": False}
+
+
+def test_scans_ai_ok() -> None:
+    assert cards.scans_ai_card(ZERO, MODEL_OK, NOW).state == "ok"
+
+
+@pytest.mark.parametrize(
+    "stats,model",
+    [
+        (ScanAiStats(1, 0, 0, 4, 0), MODEL_OK),
+        (ScanAiStats(0, 1, 0, 4, 0), MODEL_OK),
+        (ScanAiStats(0, 0, 1, 4, 0), MODEL_OK),
+        (ScanAiStats(0, 0, 0, 4, 1), MODEL_OK),
+        (ZERO, {**MODEL_OK, "warnings": [{"code": "anthropic_model_missing", "model": "x"}]}),
+        (ZERO, {**MODEL_OK, "checked_at": iso(timedelta(days=9))}),
+        (ZERO, None),
+    ],
+)
+def test_scans_ai_warning_cases(stats, model) -> None:
+    assert cards.scans_ai_card(stats, model, NOW).state == "warning"
+
+
+def test_scans_ai_problem_when_database_unreadable() -> None:
+    assert cards.scans_ai_card(None, MODEL_OK, NOW).state == "problem"
+
+
+def test_every_card_has_title_and_time() -> None:
+    for card in [
+        cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW),
+        cards.site_card(DEPLOY, UP, CERT_OK, NOW),
+        cards.storage_card(garage(50), NOW),
+        cards.people_card(PEOPLE, [], NOW),
+        cards.scans_ai_card(ZERO, MODEL_OK, NOW),
+    ]:
+        assert card.title
+        assert card.as_of is not None
+        assert card.lines

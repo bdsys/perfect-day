@@ -1479,3 +1479,15 @@ class AuditLog(Base):
         Index("ix_audit_log_user_id", "user_id"),
         Index("ix_audit_log_created_at", "created_at"),
     )
+
+
+class AdminStatus(Base):
+    """Small values the admin panel shows (tracker row 62): offsite copy date, model check."""
+
+    __tablename__ = "admin_status"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
