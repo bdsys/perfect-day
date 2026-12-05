@@ -131,7 +131,9 @@ hand):
    exact mirror would let a rebuilt NUC delete months of NAS history, and with it
    history on the external drive the next time Andrew refreshes it from the NAS.)*
    Nothing on the NAS is deleted on a run that failed before this step.
-9. Write the result to `/var/log/perfect-day/backup-status.json` (last
+9. Write the result to `/var/log/perfect-day/backup-status.json` (moved on
+   2026-12-05 to `/var/log/perfect-day/status/backup-status.json` for the admin panel,
+   row 62; the old path is a symlink) (last
    attempt, last success, sizes, error text on failure) and append a line to
    `/var/log/perfect-day/backup.log`. A failed run exits non-zero, so
    `systemctl status perfect-day-backup` shows it failed.

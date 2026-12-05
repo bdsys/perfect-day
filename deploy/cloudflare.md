@@ -221,6 +221,13 @@ Browsers do not trust it; only Cloudflare's edge does.
   [`deploy/nuc.md` § Step 1](nuc.md#step-1--origin-certificate).
 - **Expires 2027-11-16** (issued for one year). Cloudflare sends no expiry notice for Origin CA
   certificates. An expired certificate gives Cloudflare error 526 on every request.
+- **At renewal**, tell the admin panel's Site card the new date (row 62), on the NUC:
+  ```bash
+  cd /opt/perfect-day
+  sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env ORIGIN_CERT_NOT_AFTER <YYYY-MM-DD>
+  sudo docker compose --profile nuc up -d --no-deps --force-recreate admin
+  ```
+  The card warns under 60 days and shows a problem under 14.
 
 ---
 
