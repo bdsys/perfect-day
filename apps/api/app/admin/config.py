@@ -1,0 +1,33 @@
+"""Settings only the admin service reads (tracker row 62)."""
+
+from __future__ import annotations
+
+from datetime import date
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class AdminSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # Comma-separated CIDRs. Empty refuses everyone: fail closed. On the NUC,
+    # 40-update.sh sets the NUC's own subnet.
+    admin_allowed_networks: str = ""
+    # Refused even inside the allowed networks: everything the FortiGate forwards from
+    # the internet arrives from this address (policy 35 has NAT on).
+    fortigate_lan_ip: str = ""
+    # The Cloudflare origin certificate's expiry; the FortiGate presents it, so the NUC
+    # can't read it. Updated at renewal (deploy/cloudflare.md).
+    origin_cert_not_after: date | None = None
+    admin_status_dir: Path = Path("/var/log/perfect-day/status")
+    garage_admin_url: str = "http://garage:3903"
+    garage_admin_token: str = ""
+    admin_api_url: str = "http://api:8000"
+    admin_web_url: str = "http://web:3000"
+
+
+@lru_cache
+def get_admin_settings() -> AdminSettings:
+    return AdminSettings()
