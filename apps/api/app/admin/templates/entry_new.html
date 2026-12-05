@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}New draft{% endblock %}
+{% block content %}
+<h1>New draft in “{{ diary.name }}”</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/diaries/{{ diary.id }}/entries/new">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Date (YYYY-MM-DD) <input type="text" name="entry_date" required></label>
+  <label>Title <input type="text" name="title"></label>
+  <label>Text <textarea name="body" rows="4" cols="50"></textarea></label>
+  <button type="submit">Create draft</button>
+</form>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Entries{% endblock %}
+{% block content %}
+<h1>Entries in “{{ diary.name }}”</h1>
+<p><a href="/diaries/{{ diary.id }}/entries/new">New draft</a> · <a href="/users/{{ diary.owner_user_id }}/diaries">Back to diaries</a></p>
+{% if entries %}
+<table>
+  <tr><th>Date</th><th>Title</th><th>Status</th><th></th></tr>
+  {% for e in entries %}
+  <tr>
+    <td>{{ e.entry_date.isoformat() }}</td>
+    <td>{{ e.title or "(untitled)" }}{% if e.deleted_at %} <span class="muted">[deleted]</span>{% endif %}</td>
+    <td>{{ e.status }}</td>
+    <td><a href="/entries/{{ e.id }}/delete">Delete</a></td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No entries.</p>{% endif %}
+{% endblock %}

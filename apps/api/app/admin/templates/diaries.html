@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Diaries{% endblock %}
+{% block content %}
+<h1>Diaries of {{ owner.email }}</h1>
+<p><a href="/users/{{ owner.id }}/diaries/new">New diary</a></p>
+{% if diaries %}
+<table>
+  <tr><th>Name</th><th>Slug</th><th>Deleted</th><th></th></tr>
+  {% for d in diaries %}
+  <tr>
+    <td>{{ d.name }}</td><td>{{ d.slug }}</td>
+    <td>{{ d.deleted_at.strftime("%Y-%m-%d") if d.deleted_at else "" }}</td>
+    <td><a href="/diaries/{{ d.id }}/entries">Entries</a> · <a href="/diaries/{{ d.id }}/delete">Delete</a></td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No diaries.</p>{% endif %}
+{% endblock %}
