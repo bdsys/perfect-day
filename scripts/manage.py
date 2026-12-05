@@ -7,22 +7,21 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import sys
 import uuid
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 import click
-from sqlalchemy import create_engine, delete
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 # Allow importing from apps/api when run directly
 REPO_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(REPO_ROOT / "apps" / "api"))
 
-from app.core.security import hash_password  # noqa: E402
-from app.models import Diary, Entry, ScanJob, User  # noqa: E402
+from app.models import Diary, Entry, User  # noqa: E402
+from app.services import admin_ops  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # DB session
@@ -94,18 +93,10 @@ def _run_app_hard_delete(what: str, run) -> None:
     The row is already marked due, so if storage fails part-way the hourly job in the
     worker finishes it. Row 51: the database cascade alone left the photos in storage.
     """
-    import asyncio
-
-    from app.core.database import dispose_engine
-
-    async def main() -> None:
-        try:
-            await run()
-        finally:
-            await dispose_engine()
+    from app.services.admin_ops import run_hard_delete
 
     try:
-        asyncio.run(main())
+        run_hard_delete(run)
     except Exception as e:
         raise click.ClickException(
             f"The {what} is marked for deletion, but removing it failed "
@@ -122,8 +113,19 @@ def _confirm_destructive(message: str) -> None:
         raise SystemExit(0)
 
 
-def _slugify(name: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "diary"
+def _parse_uuid(value: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        raise click.ClickException(f"Invalid UUID: {value!r}")
+
+
+def _ops(fn, *args, **kwargs):
+    """Call an admin_ops function, turning its refusals into the CLI's error output."""
+    try:
+        return fn(*args, **kwargs)
+    except admin_ops.AdminOpsError as e:
+        raise click.ClickException(str(e)) from e
 
 
 # ---------------------------------------------------------------------------
@@ -172,18 +174,9 @@ def users_list() -> None:
 def users_create(email: str, password: str, tier: str, admin: bool) -> None:
     """Create a new user with email/password auth."""
     with _make_session() as db:
-        existing = db.query(User).filter(User.email == email).first()
-        if existing:
-            raise click.ClickException(f"User with email {email!r} already exists.")
-        user = User(
-            id=uuid.uuid4(),
-            email=email,
-            password_hash=hash_password(password),
-            subscription_tier=tier,
-            is_admin=admin,
-            email_verified_at=datetime.now(UTC),
+        user = _ops(
+            admin_ops.create_user, db, email=email, password=password, tier=tier, is_admin=admin
         )
-        db.add(user)
         db.commit()
         db.refresh(user)
     click.echo(f"Created user {user.email} (id={user.id}, tier={user.subscription_tier}).")
@@ -197,18 +190,9 @@ def users_create(email: str, password: str, tier: str, admin: bool) -> None:
 def users_delete(email: str, hard: bool) -> None:
     """Delete a user. Soft by default (sets deleted_at and cascades to diaries/entries)."""
     with _make_session() as db:
-        user = db.query(User).filter(User.email == email).first()
-        if not user:
-            raise click.ClickException(f"No user found with email {email!r}.")
-        diary_count = db.query(Diary).filter(
-            Diary.owner_user_id == user.id, Diary.deleted_at.is_(None)
-        ).count()
-        entry_count = (
-            db.query(Entry)
-            .join(Diary, Entry.diary_id == Diary.id)
-            .filter(Diary.owner_user_id == user.id, Entry.deleted_at.is_(None))
-            .count()
-        )
+        user = _ops(admin_ops.find_user, db, email)
+        summary = admin_ops.user_summary(db, user)
+        diary_count, entry_count = summary.diaries, summary.entries
         if hard:
             _confirm_destructive(
                 f"\n⚠  HARD DELETE: This will PERMANENTLY remove user "
@@ -217,12 +201,7 @@ def users_delete(email: str, hard: bool) -> None:
                 f"every stored photo and the avatar, and all related rows; "
                 f"Google access is revoked.\nThis cannot be undone."
             )
-            # Mark it due first, as the app's own deletion would leave it, so the
-            # hourly job finishes the delete if storage fails part-way.
-            now = datetime.now(UTC)
-            user.deleted_at = user.deleted_at or now
-            user.hard_delete_after = now
-            hard_user_id = user.id
+            hard_user_id = admin_ops.mark_user_for_hard_delete(db, user, datetime.now(UTC))
         else:
             _confirm_destructive(
                 f"\nThis will soft-delete user {user.email} (id={user.id}) and cascade to:\n"
@@ -230,12 +209,7 @@ def users_delete(email: str, hard: bool) -> None:
                 f"  {entry_count} entry/entries\n"
                 f"All marked with deleted_at; rows remain in the DB."
             )
-            now = datetime.now(UTC)
-            user.deleted_at = now
-            diary_ids = [d.id for d in db.query(Diary).filter(Diary.owner_user_id == user.id).all()]
-            db.query(Diary).filter(Diary.owner_user_id == user.id).update({"deleted_at": now})
-            if diary_ids:
-                db.query(Entry).filter(Entry.diary_id.in_(diary_ids)).update({"deleted_at": now})
+            admin_ops.soft_delete_user(db, user, datetime.now(UTC))
         db.commit()
     if hard:
         from app.workers.hard_delete import hard_delete_user_now
@@ -246,23 +220,17 @@ def users_delete(email: str, hard: bool) -> None:
     click.echo(f"{'Hard-deleted' if hard else 'Soft-deleted'} user {email}.")
 
 
-# Exactly the accounts scripts/smoke-test.sh registers: smoke+<unix time>@example.com
-# and smoke2+<unix time>@example.com. example.com is reserved (RFC 2606) and can't
-# receive mail, so no real person owns one of these addresses.
-SMOKE_EMAIL = re.compile(r"smoke2?\+[0-9]+@example\.com")
-
-
 @users.command("purge-smoke")
 def users_purge_smoke() -> None:
     """Permanently delete every smoke-test account (no prompt; the smoke test runs it)."""
     with _make_session() as db:
-        candidates = db.query(User.id, User.email).filter(User.email.like("smoke%@example.com"))
-        ids = [uid for uid, email in candidates if SMOKE_EMAIL.fullmatch(email)]
-        if ids:
-            # DB foreign keys cascade to diaries, entries, scan jobs and the rest.
-            db.execute(delete(User).where(User.id.in_(ids)))
-        db.commit()
-    click.echo(f"Deleted {len(ids)} smoke-test user(s).")
+        total, full = admin_ops.purge_smoke(db)
+    if full:
+        from app.workers.hard_delete import hard_delete_user_now
+
+        for uid in full:
+            _run_app_hard_delete("user", lambda uid=uid: hard_delete_user_now(uid))
+    click.echo(f"Deleted {total} smoke-test user(s).")
 
 
 @users.command("set-tier")
@@ -272,11 +240,8 @@ def users_purge_smoke() -> None:
 def users_set_tier(email: str, tier: str) -> None:
     """Change a user's subscription tier."""
     with _make_session() as db:
-        user = db.query(User).filter(User.email == email).first()
-        if not user:
-            raise click.ClickException(f"No user found with email {email!r}.")
-        old_tier = user.subscription_tier
-        user.subscription_tier = tier
+        user = _ops(admin_ops.find_user, db, email)
+        old_tier = admin_ops.set_tier(db, user, tier)
         db.commit()
     click.echo(f"Updated {email}: {old_tier} → {tier}.")
 
@@ -295,9 +260,7 @@ def diaries() -> None:
 def diaries_list(email: str) -> None:
     """List all diaries owned by a user."""
     with _make_session() as db:
-        user = db.query(User).filter(User.email == email).first()
-        if not user:
-            raise click.ClickException(f"No user found with email {email!r}.")
+        user = _ops(admin_ops.find_user, db, email)
         rows = (
             db.query(Diary)
             .filter(Diary.owner_user_id == user.id)
@@ -322,26 +285,8 @@ def diaries_list(email: str) -> None:
 def diaries_create(email: str, name: str, tz: str) -> None:
     """Create a new diary for a user (also creates 1:1 scan_job row)."""
     with _make_session() as db:
-        user = db.query(User).filter(User.email == email).first()
-        if not user:
-            raise click.ClickException(f"No user found with email {email!r}.")
-        slug = _slugify(name)
-        existing = db.query(Diary).filter(
-            Diary.owner_user_id == user.id, Diary.slug == slug
-        ).first()
-        if existing:
-            slug = f"{slug}-{uuid.uuid4().hex[:6]}"
-        diary = Diary(
-            id=uuid.uuid4(),
-            owner_user_id=user.id,
-            name=name,
-            slug=slug,
-            timezone=tz,
-        )
-        db.add(diary)
-        db.flush()
-        # Match API behavior — every diary needs a 1:1 scan_job
-        db.add(ScanJob(diary_id=diary.id))
+        user = _ops(admin_ops.find_user, db, email)
+        diary = admin_ops.create_diary(db, user, name, tz)
         db.commit()
         db.refresh(diary)
     click.echo(f"Created diary {diary.name!r} (id={diary.id}, slug={diary.slug}).")
@@ -355,16 +300,9 @@ def diaries_create(email: str, name: str, tz: str) -> None:
 def diaries_delete(diary_id: str, hard: bool) -> None:
     """Delete a diary. Soft by default (sets deleted_at and cascades to entries)."""
     with _make_session() as db:
-        try:
-            did = uuid.UUID(diary_id)
-        except ValueError:
-            raise click.ClickException(f"Invalid UUID: {diary_id!r}")
-        diary = db.query(Diary).filter(Diary.id == did).first()
-        if not diary:
-            raise click.ClickException(f"No diary found with id {diary_id!r}.")
-        entry_count = db.query(Entry).filter(
-            Entry.diary_id == did, Entry.deleted_at.is_(None)
-        ).count()
+        did = _parse_uuid(diary_id)
+        diary = _ops(admin_ops.find_diary, db, did)
+        entry_count = admin_ops.diary_summary(db, diary).entries
         if hard:
             _confirm_destructive(
                 f"\n⚠  HARD DELETE: This will PERMANENTLY remove diary "
@@ -372,20 +310,13 @@ def diaries_delete(diary_id: str, hard: bool) -> None:
                 f"Also removed: {entry_count} entry/entries, the photos no other diary "
                 f"uses (from storage too), scan state and permissions.\nThis cannot be undone."
             )
-            now = datetime.now(UTC)
-            diary.deleted_at = diary.deleted_at or now
-            diary.hard_delete_after = now
-            db.query(Entry).filter(Entry.diary_id == did, Entry.deleted_at.is_(None)).update(
-                {"deleted_at": now}
-            )
+            admin_ops.mark_diary_for_hard_delete(db, diary, datetime.now(UTC))
         else:
             _confirm_destructive(
                 f"\nThis will soft-delete diary {diary.name!r} (id={diary.id}) and "
                 f"{entry_count} entry/entries.\nAll marked with deleted_at; rows remain in the DB."
             )
-            now = datetime.now(UTC)
-            diary.deleted_at = now
-            db.query(Entry).filter(Entry.diary_id == did).update({"deleted_at": now})
+            admin_ops.soft_delete_diary(db, diary, datetime.now(UTC))
         db.commit()
     if hard:
         from app.workers.hard_delete import hard_delete_diary
@@ -408,13 +339,8 @@ def entries() -> None:
 def entries_list(diary_id: str) -> None:
     """List all entries in a diary (including soft-deleted ones)."""
     with _make_session() as db:
-        try:
-            did = uuid.UUID(diary_id)
-        except ValueError:
-            raise click.ClickException(f"Invalid UUID: {diary_id!r}")
-        diary = db.query(Diary).filter(Diary.id == did).first()
-        if not diary:
-            raise click.ClickException(f"No diary found with id {diary_id!r}.")
+        did = _parse_uuid(diary_id)
+        _ops(admin_ops.find_diary, db, did)
         rows = (
             db.query(Entry)
             .filter(Entry.diary_id == did)
@@ -443,28 +369,13 @@ def entries_list(diary_id: str) -> None:
 def entries_create(diary_id: str, entry_date: str, title: str | None, body: str | None) -> None:
     """Create a manual draft entry in a diary."""
     with _make_session() as db:
-        try:
-            did = uuid.UUID(diary_id)
-        except ValueError:
-            raise click.ClickException(f"Invalid UUID: {diary_id!r}")
-        diary = db.query(Diary).filter(Diary.id == did).first()
-        if not diary:
-            raise click.ClickException(f"No diary found with id {diary_id!r}.")
+        did = _parse_uuid(diary_id)
+        diary = _ops(admin_ops.find_diary, db, did)
         try:
             parsed_date = date.fromisoformat(entry_date)
         except ValueError:
             raise click.ClickException(f"Invalid date {entry_date!r}. Use YYYY-MM-DD format.")
-        entry = Entry(
-            id=uuid.uuid4(),
-            diary_id=did,
-            entry_date=parsed_date,
-            title=title,
-            body_markdown=body,
-            status="draft",
-            created_by="manual",
-            body_source="fallback",
-        )
-        db.add(entry)
+        entry = admin_ops.create_entry(db, diary, parsed_date, title, body)
         db.commit()
         db.refresh(entry)
     click.echo(f"Created entry {entry.id} (date={entry.entry_date}, status=draft).")
@@ -477,13 +388,8 @@ def entries_create(diary_id: str, entry_date: str, title: str | None, body: str 
 def entries_delete(entry_id: str, hard: bool) -> None:
     """Delete an entry. Soft by default (sets deleted_at)."""
     with _make_session() as db:
-        try:
-            eid = uuid.UUID(entry_id)
-        except ValueError:
-            raise click.ClickException(f"Invalid UUID: {entry_id!r}")
-        entry = db.query(Entry).filter(Entry.id == eid).first()
-        if not entry:
-            raise click.ClickException(f"No entry found with id {entry_id!r}.")
+        eid = _parse_uuid(entry_id)
+        entry = _ops(admin_ops.find_entry, db, eid)
         diary = db.query(Diary).filter(Diary.id == entry.diary_id).first()
         details = (
             f"  Diary: {diary.name if diary else 'unknown'}\n"
@@ -496,12 +402,12 @@ def entries_delete(entry_id: str, hard: bool) -> None:
                 f"\n⚠  HARD DELETE: This will PERMANENTLY remove entry {entry_id}.\n"
                 f"{details}\nThis cannot be undone."
             )
-            db.delete(entry)
+            admin_ops.hard_delete_entry(db, entry)
         else:
             _confirm_destructive(
                 f"\nThis will soft-delete entry {entry_id}.\n{details}"
             )
-            entry.deleted_at = datetime.now(UTC)
+            admin_ops.soft_delete_entry(db, entry, datetime.now(UTC))
         db.commit()
     click.echo(f"{'Hard-deleted' if hard else 'Soft-deleted'} entry {entry_id}.")
 

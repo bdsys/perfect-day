@@ -461,3 +461,11 @@ def test_cli_commands_load_the_api_env_file(manage, sync_engine, tmp_path, monke
 
     assert result.exit_code == 0, result.output
     assert os.environ.pop("PD_TEST_ONLY_SETTING") == "loaded"
+
+
+def test_purge_smoke_output_unchanged(manage, sync_engine) -> None:
+    _make_user(sync_engine, "smoke+1700000000@example.com")
+    _make_user(sync_engine, "smoke2+1700000000@example.com")
+    result = CliRunner().invoke(manage.cli, ["users", "purge-smoke"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "Deleted 2 smoke-test user(s)."
