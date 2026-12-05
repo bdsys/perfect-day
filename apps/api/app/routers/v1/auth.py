@@ -174,6 +174,9 @@ async def login(
         user is None
         or user.password_hash is None
         or not verify_password(body.password, user.password_hash)
+        # Admin accounts sign in only to the home-network admin panel (row 62), so the
+        # panel's password can't be guessed here. Same answer as a wrong password.
+        or user.is_admin
     ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid_credentials")
 
@@ -226,6 +229,10 @@ async def social_google(
         user = user_result.scalar_one_or_none()
         if user is None or deletion_state(user) == "blocked":
             raise account_unavailable()
+        if user.is_admin:  # admin accounts: the admin panel only (row 62)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid_credentials"
+            )
         return await _issue_tokens(
             user, response, db, device_hint=request.headers.get("User-Agent", "")[:200]
         )
@@ -321,7 +328,7 @@ async def refresh(
             if successor is not None:
                 user_result = await db.execute(select(User).where(User.id == rt.user_id))
                 user = user_result.scalar_one_or_none()
-                if user is None:
+                if user is None or user.is_admin:  # admin: the admin panel only (row 62)
                     raise HTTPException(
                         status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized"
                     )
@@ -346,6 +353,8 @@ async def refresh(
     rt.revoked_at = now
     user_result = await db.execute(select(User).where(User.id == rt.user_id))
     user = user_result.scalar_one_or_none()
+    if user is not None and user.is_admin:  # admin: the admin panel only (row 62)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized")
     if user is None or deletion_state(user) == "blocked":
         raise account_unavailable()
 
