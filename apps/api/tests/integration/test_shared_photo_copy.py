@@ -183,3 +183,69 @@ async def test_a_recipient_being_deleted_gets_no_copy(client, db_session):
     )
     assert photos == []
     assert (await db_session.get(ReceivedPhoto, rid)).photo_id is None
+
+
+async def test_a_duplicate_that_gets_the_lock_late_does_not_decode_again(
+    client, db_session, monkeypatch
+):
+    """PR #118 deferred minor: the status was read only before the lock. A duplicate queued
+    by the sweep could read `processing`, wait for the lock, and decode again after the
+    first copy was already stored, using up an attempt."""
+    from app.workers import shared_photos
+
+    row, _, _ = await received_photo(client, db_session, "copy-dup@example.com")
+    await copy_now(row.id)  # the first job: stored, now `ready`
+    real_source_of = shared_photos._source_of
+
+    async def stale_read(rid):
+        _, src = await real_source_of(rid)
+        return "processing", src  # what the duplicate read before the first job finished
+
+    decoded: list[object] = []
+    monkeypatch.setattr(shared_photos, "_source_of", stale_read)
+    monkeypatch.setattr(shared_photos, "_decode", lambda src: decoded.append(src))
+    await copy_now(row.id)
+
+    assert decoded == []
+    fresh = await _fresh(db_session, ReceivedPhoto, row.id)
+    assert fresh.status == "ready"
+    assert fresh.attempts == 1
+
+
+async def test_a_failing_guest_sweep_does_not_skip_the_received_sweep(monkeypatch):
+    """PR #118 deferred minor: both sweeps share one beat task; the second ran only if the
+    first did not raise. Now both run, and the first error is still raised afterwards."""
+    from app.workers import beat_tasks
+
+    calls: list[str] = []
+
+    async def broken_guest_sweep(db):
+        calls.append("guest")
+        raise RuntimeError("guest sweep broke")
+
+    async def received_sweep(db, now=None):
+        calls.append("received")
+        return {"requeued": 0, "failed": 0}
+
+    monkeypatch.setattr("app.services.guest_photos.sweep", broken_guest_sweep)
+    monkeypatch.setattr("app.services.photo_shares.sweep_received_photos", received_sweep)
+    with pytest.raises(RuntimeError, match="guest sweep broke"):
+        await beat_tasks._sweep_guest_photos()
+    assert calls == ["guest", "received"]
+
+
+async def test_deleting_a_box_photo_by_its_photo_id_empties_the_box(client, db_session):
+    """PR #118 deferred minor: DELETE /v1/photos/{id} on a box copy soft-deleted the photo
+    and left a `ready` box row whose picture answered 404. It now deletes the box item the
+    way the box's own delete does."""
+    row, headers, _ = await received_photo(client, db_session, "copy-del@example.com")
+    await copy_now(row.id)
+    row = await _fresh(db_session, ReceivedPhoto, row.id)
+    copy_id = row.photo_id
+
+    r = await client.delete(f"/v1/photos/{copy_id}", headers=headers)
+    assert r.status_code == 204
+    listed = await client.get("/v1/received-photos", headers=headers)
+    assert listed.json() == []
+    assert await _fresh(db_session, ReceivedPhoto, row.id) is None
+    assert await _fresh(db_session, Photo, copy_id) is None

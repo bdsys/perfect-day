@@ -286,6 +286,17 @@ async def delete_photo(
     photo = result.scalar_one_or_none()
     if photo is None:
         raise HTTPException(status_code=404, detail="not_found")
+    box_row = (
+        await db.execute(select(ReceivedPhoto).where(ReceivedPhoto.photo_id == photo_id))
+    ).scalar_one_or_none()
+    if box_row is not None:
+        # A copy in the "sent to you" box: delete it the way the box does (objects and
+        # rows), or the box keeps a `ready` item whose picture is gone.
+        from app.services.photo_shares import delete_received
+
+        await delete_received(db, box_row.id, user)
+        await db.commit()
+        return
     photo.deleted_at = datetime.now(tz=UTC)
 
     # Entries that used it may have taken their place from its GPS (item 24).

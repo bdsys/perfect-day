@@ -647,7 +647,10 @@ class PhotoShare(TimestampMixin, Base):
     )
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    __table_args__ = (Index("ix_photo_shares_diary_id", "diary_id"),)
+    __table_args__ = (
+        Index("ix_photo_shares_diary_id", "diary_id"),
+        Index("ix_photo_shares_entry_id", "entry_id"),
+    )
 
 
 class PhotoShareItem(Base):
@@ -662,6 +665,8 @@ class PhotoShareItem(Base):
     photo_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("photos.id", ondelete="SET NULL")
     )
+
+    __table_args__ = (Index("ix_photo_share_items_photo_id", "photo_id"),)
 
 
 class ReceivedPhoto(Base):
@@ -695,6 +700,8 @@ class ReceivedPhoto(Base):
             "status IN ('processing','ready','failed')", name="ck_received_photos_status"
         ),
         Index("ix_received_photos_user_id_status", "user_id", "status"),
+        Index("ix_received_photos_photo_id", "photo_id"),
+        Index("ix_received_photos_source_photo_id", "source_photo_id"),
     )
 
 
