@@ -589,6 +589,8 @@ Perfect Day can write drafts with a model on Andrew's laptop before it asks Clau
 
 **The network.** Perfect Day's compose file creates `perfect-day-llm-gateway`. Only `api` and `worker` join it; LiteLLM joins it from `llm-hub` (as an external network). Nothing else of either project is on it: LiteLLM's own network holds a Docker socket proxy, which is why Perfect Day does not join that one. `docker compose down` leaves the network while LiteLLM is attached (it prints "Resource is still in use"); `up` reuses it.
 
+> **Once LiteLLM joins this network, llm-hub depends on Perfect Day.** Docker will not start a container whose network is missing. If `perfect-day-llm-gateway` is gone when llm-hub (re)starts LiteLLM, LiteLLM does not start, and **both Hermes bots and Open WebUI lose their AI**. That happens if Perfect Day has been removed from the NUC, or if its network was removed while LiteLLM was not attached (llm-hub stopped, then a Perfect Day `down`) and Perfect Day is not up again before llm-hub starts. Fix in the moment: start Perfect Day (`sudo systemctl start perfect-day`, which recreates the network), or `docker network create perfect-day-llm-gateway`, then start llm-hub. A normal reboot should keep the network (Perfect Day's `down` runs while LiteLLM is still attached), **not yet tested** (2026-12-06). Before taking Perfect Day off the NUC, take LiteLLM off the network first (see Remove it).
+
 ### Set it up (once)
 
 Each step that changes `llm-hub` needs Andrew's OK: it is his other project.
@@ -629,7 +631,7 @@ docker logs perfect-day-worker-1 --since 1h 2>&1 | grep -E 'llm_gateway_(fell_th
 
 ### Remove it
 
-Turn it off on the card. To take the settings out too, remove both with `sudo python3 scripts/nuc/lib/envfile.py unset /etc/perfect-day/app.env LLM_GATEWAY_URL` (and the same for `LLM_GATEWAY_KEY`), then `sudo ./scripts/nuc/40-update.sh`. The network stays until LiteLLM leaves it (revert the `llm-hub` change and restart LiteLLM with its canary script); then `docker network rm perfect-day-llm-gateway`. `99-teardown.sh` says so if it finds the network still attached.
+Turn it off on the card. To take the settings out too, remove both with `sudo python3 scripts/nuc/lib/envfile.py unset /etc/perfect-day/app.env LLM_GATEWAY_URL` (and the same for `LLM_GATEWAY_KEY`), then `sudo ./scripts/nuc/40-update.sh`. The network stays until LiteLLM leaves it (revert the `llm-hub` change and restart LiteLLM with its canary script); then `docker network rm perfect-day-llm-gateway`. **Do it in that order:** removing the network (or Perfect Day) while llm-hub still names it stops LiteLLM from starting next time. `99-teardown.sh` says so if it finds the network still attached.
 
 ## B-Watchdog — the NUC restarts itself after a hang
 
