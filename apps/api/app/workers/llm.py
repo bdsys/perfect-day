@@ -8,6 +8,7 @@ import json
 import re
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -15,12 +16,15 @@ import structlog
 
 from app.core.config import get_settings
 from app.core.redact import safe_error_text, scrubbing_on
+from app.services.llm_gateway import DRAFT_SECONDS, note_gateway_failure, provider_chain
 from app.services.temperature import TemperatureUnit, enrichment_line, enrichment_source_text
 from app.workers.llm_providers import (
     AnthropicProvider,
+    GatewayFailure,
     GeminiProvider,
     LLMPermanentError,
     LLMProvider,
+    LLMResult,
     LLMTransientError,
     LLMUnusableResponseError,
 )
@@ -515,6 +519,43 @@ def _build_fallback_body(events: list, entry_date) -> tuple[str, str]:
 _SUGGESTED_BODY_SOURCE = {"events": "llm", "polish": "llm_polished", "hybrid": "llm_hybrid"}
 
 
+async def _gateway_draft(
+    provider: LLMProvider,
+    system_prompt: str,
+    diary_context: str,
+    entry_data: str,
+    check: Callable[[dict], tuple[bool, str | None, list[str]]],
+) -> tuple[dict, LLMResult, list[str]] | None:
+    """One try at the local gateway (row 28): the parsed draft, the result and the
+    flagged words when it parses and passes the fact check; otherwise None, with the
+    reason noted (a timeout skips the gateway for a while)."""
+    try:
+        async with asyncio.timeout(DRAFT_SECONDS):
+            result = await provider.generate(system_prompt, diary_context, entry_data)
+    except TimeoutError:
+        await note_gateway_failure("timeout")
+        return None
+    except GatewayFailure as e:
+        await note_gateway_failure(e.reason)
+        return None
+    except Exception as e:
+        log.warning("llm_gateway_unexpected_error", error=type(e).__name__)
+        await note_gateway_failure("error")
+        return None
+    parsed = _parse_json_reply(result.raw_text)
+    if parsed is None:
+        await note_gateway_failure("not_json")
+        return None
+    for key in ("title", "body_markdown"):
+        if isinstance(parsed.get(key), str):
+            parsed[key] = _strip_markdown(parsed[key])
+    valid, _err, flagged = check(parsed)
+    if not valid:
+        await note_gateway_failure("fact_check")
+        return None
+    return parsed, result, flagged
+
+
 async def generate_draft_for_entry(
     entry_id: uuid.UUID,
     trigger: Literal["regenerate", "background"] = "background",
@@ -715,13 +756,34 @@ async def _generate_draft(
 
     MAX_ATTEMPTS = 3
 
-    _all_providers: list[LLMProvider] = [AnthropicProvider(), GeminiProvider()]
-    providers: list[LLMProvider] = [p for p in _all_providers if p.is_configured()]
+    # The local gateway first when its switch is on (row 28), then Anthropic, then Gemini.
+    providers: list[LLMProvider] = await provider_chain(
+        cloud=[AnthropicProvider(), GeminiProvider()]
+    )
+
+    def _check(parsed: dict) -> tuple[bool, str | None, list[str]]:
+        return validate_citation(
+            parsed, events, mode=mode, body_seed=parents_text, enrichments=enrichments,
+            known_words=diary.subject_name or "", temperature_unit=temperature_unit,
+        )
     citation_exhausted = False  # True when all retries failed on citation validation — don't failover
     leave_entry_unchanged = False  # True when the model's reply was cut off or declined
 
     for provider in providers:
         if citation_exhausted:
+            break
+        if provider.name == "gateway":
+            # One attempt; any failure goes on to the next provider at once and leaves
+            # no trace on the draft (row 28).
+            got = await _gateway_draft(
+                provider, system_prompt, diary_context, entry_data, _check
+            )
+            if got is None:
+                continue
+            llm_result, gateway_result, flagged_tokens = got
+            model_used = gateway_result.model
+            input_tokens = gateway_result.input_tokens
+            output_tokens = gateway_result.output_tokens
             break
         model_used = provider.name  # overwritten with actual model id after first API call
         user_message_extra = ""

@@ -144,3 +144,18 @@ async def note_gateway_failure(
             )
     except Exception as e:
         log.warning("llm_gateway_note_failed", reason=reason, error=type(e).__name__)
+
+
+async def provider_chain(*, cloud: list | None = None) -> list:
+    """The providers to try, in order: the gateway when usable, then the cloud ones.
+
+    Callers pass their own Anthropic and Gemini instances (their tests patch them where
+    the caller imports them); only configured providers are kept.
+    """
+    from app.workers.llm_providers import AnthropicProvider, GatewayProvider, GeminiProvider
+
+    if cloud is None:
+        cloud = [AnthropicProvider(), GeminiProvider()]
+    chain: list = [GatewayProvider()] if await gateway_usable() else []
+    chain.extend(cloud)
+    return [p for p in chain if p.is_configured()]
