@@ -622,9 +622,10 @@ don't need (`sudo rm -rf /var/crash/<time>`; the test's was deleted).
 
 **Reboot check, 2026-12-06 06:17 UTC** (after PR #129 and a re-run of `05-watchdog.sh`): a clean
 `sudo reboot` was back in 70 s; the journal showed the unit loading `iTCO_wdt`, then "Using
-hardware watchdog /dev/watchdog0 … hardware timeout of 1min", and no "deny-listed". Known
-minor: the unit runs three times per boot (each exit 0) because it lacks `RemainAfterExit=yes`;
-harmless, since a repeat `modprobe` does nothing.
+hardware watchdog /dev/watchdog0 … hardware timeout of 1min", and no "deny-listed". It then
+ran three times per boot (each exit 0), being a oneshot without `RemainAfterExit=yes`; harmless,
+since a repeat `modprobe` does nothing. Since 2026-12-06 the unit has `RemainAfterExit=yes`, so
+it runs once; re-run `sudo ./scripts/nuc/05-watchdog.sh` after a deploy to apply it.
 
 Check it: `sudo wdctl` (Identity iTCO_wdt, Timeout 60 seconds, Timeleft counting down and
 refilling; `kernel.nmi_watchdog` is 1, which `hardlockup_panic` needs) and
