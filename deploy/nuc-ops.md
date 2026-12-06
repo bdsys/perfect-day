@@ -466,6 +466,8 @@ The script:
 
 Update logs land in `/var/log/perfect-day/update-<timestamp>.log`.
 
+**Dump with `umask 077` in a subshell, never on its own line.** `sudo sh -c 'umask 077; …'` (as in § B7) keeps it to the dump. A bare `umask 077` stays in your shell and survives `sudo`, and since PR #122 the app runs as uid 10001 and reads the checkout git writes. `20-deploy.sh`, `40-update.sh` and `50-rollback.sh` now set `umask 022` themselves before git runs (`scripts/nuc/tests/deploy-umask.test.sh`). An older script that a deploy starts from does not, so check with `umask` (expect `0022`) before deploying from a shell that dumped. To repair a checkout written under 077: `sudo find /opt/perfect-day -path /opt/perfect-day/.git -prune -o -type f ! -perm -o=r -print` lists the files; `sudo chmod -R a+rX /opt/perfect-day` fixes them; then deploy again.
+
 **The old containers' logs are kept** (row 74). Before step 5 stops the worker, the deploy copies the logs of the running `api`, `web`, `worker`, `beat`, `edge` and `admin` containers to `/var/log/perfect-day/containers/<UTC time>-deploy/<service>.log.gz`; a rollback does the same into `…-rollback/` before it replaces them. Root only (`0700`/`0600`), 14 days, 1 GB at most; a failed copy only warns. They hold visitors' IP addresses: `design/08-security-privacy.md` § Kept container logs. Read one with:
 
 ```bash
