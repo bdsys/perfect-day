@@ -106,7 +106,15 @@ class TestJWT:
         "QvBbTcRA61aVy7Ar42dzUas4XuYYv_LzikufrBzIOxmcMBuoNCTf_3UoZ4qgRpfCVt1tkmvjc6tSaPak89wf7g"
     )
 
-    def test_token_signed_before_the_switch_still_works(self):
+    @pytest.fixture
+    def jose_secret(self, monkeypatch):
+        """The secret the pinned tokens were signed with (CI sets its own SECRET_KEY)."""
+        from app.core import config
+
+        monkeypatch.setenv("SECRET_KEY", "test-secret-key-for-testing-only")
+        config.get_settings.cache_clear()
+
+    def test_token_signed_before_the_switch_still_works(self, jose_secret):
         from app.core.security import decode_access_token
 
         payload = decode_access_token(self.JOSE_HS256)
@@ -114,7 +122,7 @@ class TestJWT:
         assert payload["type"] == "access"
         assert payload["admin"] is False
 
-    def test_only_hs256_is_accepted(self):
+    def test_only_hs256_is_accepted(self, jose_secret):
         """The same secret with another algorithm, and an unsigned token, are both refused."""
         import base64
         import json
