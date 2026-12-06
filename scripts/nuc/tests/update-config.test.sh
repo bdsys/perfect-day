@@ -145,5 +145,45 @@ NEW_TOKEN="cfut_0123456789abcdefABCDEF0123456789abcdefAB0123abcd"
 printf '%s\n%s\n' "${NEW_TOKEN}" "${ZONE}" | run --ddns-credentials >/dev/null 2>&1
 check "token stored"                  test "$(jq -r '.cloudflare[0].authentication.api_token' "${WORK}/ddns.json")" = "${NEW_TOKEN}"
 
+echo "--llm-gateway sets the URL and key (row 28)"
+setup
+GW_KEY="sk-0123456789abcdefghij"
+OUT7="$(printf 'http://litellm:4000/v1\n%s\n' "${GW_KEY}" | run --llm-gateway 2>&1)"
+E="${WORK}/app.env"
+check "URL written"                   test "$(val "$E" LLM_GATEWAY_URL)" = "http://litellm:4000/v1"
+check "key written"                   test "$(val "$E" LLM_GATEWAY_KEY)" = "${GW_KEY}"
+check "mode stays 600"                test "$(stat -c %a "$E")" = "600"
+check "backup kept"                   bash -c "ls '${WORK}'/app.env.bak-* >/dev/null"
+check "key never printed"             bash -c "! grep -q 'sk-0123' <<< \"\$1\"" _ "${OUT7}"
+check "other keys untouched"          test "$(val "$E" MASTER_SECRET)" = "keep-me"
+
+echo "--llm-gateway: an empty URL line means the default"
+setup
+printf '\n%s\n' "${GW_KEY}" | run --llm-gateway >/dev/null 2>&1
+check "default URL"                   test "$(val "${WORK}/app.env" LLM_GATEWAY_URL)" = "http://litellm:4000/v1"
+
+echo "--llm-gateway refuses a key that is not a LiteLLM key"
+setup
+cp "${WORK}/app.env" "${WORK}/app.orig"
+if printf 'http://litellm:4000/v1\n%s\n' "notakey-0123456789abcdef" | run --llm-gateway >/dev/null 2>&1; then RC=0; else RC=$?; fi
+check "exits non-zero"                test "$RC" != 0
+check "app.env unchanged"             cmp -s "${WORK}/app.env" "${WORK}/app.orig"
+if printf 'http://litellm:4000/v1\n%s\n' "sk-short" | run --llm-gateway >/dev/null 2>&1; then RC=0; else RC=$?; fi
+check "short key exits non-zero"      test "$RC" != 0
+check "app.env still unchanged"       cmp -s "${WORK}/app.env" "${WORK}/app.orig"
+
+echo "--llm-gateway refuses a URL that is not http(s)"
+setup
+cp "${WORK}/app.env" "${WORK}/app.orig"
+if printf 'litellm:4000\n%s\n' "${GW_KEY}" | run --llm-gateway >/dev/null 2>&1; then RC=0; else RC=$?; fi
+check "exits non-zero"                test "$RC" != 0
+check "app.env unchanged"             cmp -s "${WORK}/app.env" "${WORK}/app.orig"
+
+echo "--llm-gateway with --google-client does both"
+setup
+printf 'http://litellm:4000/v1\n%s\n' "${GW_KEY}" | run --llm-gateway --google-client "${WORK}/nuc-client.json" >/dev/null 2>&1
+check "key written"                   test "$(val "${WORK}/app.env" LLM_GATEWAY_KEY)" = "${GW_KEY}"
+check "client ID written"             test "$(val "${WORK}/app.env" GOOGLE_CLIENT_ID)" = "new-id.apps.googleusercontent.com"
+
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "all passed"; else echo "${FAILS} failed"; exit 1; fi

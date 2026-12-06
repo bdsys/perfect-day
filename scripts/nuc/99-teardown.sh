@@ -89,6 +89,13 @@ if [ -d /opt/perfect-day ]; then
     # Suppress errors — compose complains if there's nothing to stop, and that's fine.
     docker compose --profile nuc --profile dev down -v --remove-orphans 2>/dev/null || true
     echo "  Done."
+    # Row 28: Andrew's LiteLLM (the llm-hub project) joins this network, so down leaves
+    # it while LiteLLM is attached. Never touch the other project's container here.
+    if docker network inspect perfect-day-llm-gateway >/dev/null 2>&1; then
+        echo "  NOTE: network perfect-day-llm-gateway was left: LiteLLM (llm-hub) is still"
+        echo "        attached. Remove it after llm-hub lets go (deploy/nuc-ops.md § B-LocalAI):"
+        echo "        docker network rm perfect-day-llm-gateway"
+    fi
 else
     echo "  /opt/perfect-day not found — skipping compose down."
 fi
