@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime
 import math
+import threading
 from io import BytesIO
 
 ALLOWED_MIME: frozenset[str] = frozenset({
@@ -26,6 +27,13 @@ MAX_BYTES: int = 50 * 1024 * 1024
 # phone photo (8064 x 6048), and the same number guest uploads use for non-JPEGs
 # (guest_photos.GUEST_MAX_PIXELS_OTHER).
 MAX_PIXELS: int = 60_000_000
+
+# At most this many full image decodes at once in one process (row 52's leftover). A
+# JPEG up to Pillow's bomb limit (about 179 MP, roughly 0.5 GB decoded) is allowed, and
+# strip_location decodes it in full each time a family member views it; on the shared
+# 8 GB NUC a few at once could run the box out of memory. Extra decodes wait.
+DECODE_SLOTS: int = 2
+_decode_slots = threading.BoundedSemaphore(DECODE_SLOTS)
 THUMBNAIL_LONGEST_EDGE: int = 512
 THUMBNAIL_QUALITY: int = 80
 
@@ -183,7 +191,7 @@ def strip_location(data: bytes, mime: str) -> bytes:
 
     _refuse_huge(data)
     try:
-        with Image.open(BytesIO(data)) as img:
+        with _decode_slots, Image.open(BytesIO(data)) as img:
             img.load()
             fmt = img.format or "JPEG"
             # A colour profile carries no location: keep it so wide-gamut photos stay vivid.
@@ -232,20 +240,21 @@ def generate_thumbnail(image_bytes: bytes, mime: str) -> bytes:
 
     _refuse_huge(image_bytes)
     try:
-        img: Image.Image = Image.open(BytesIO(image_bytes))
-        # A JPEG decodes at a reduced scale (still at least 2x the thumbnail), so a big
-        # phone photo never decodes at full size here.
-        img.draft("RGB", (2 * THUMBNAIL_LONGEST_EDGE, 2 * THUMBNAIL_LONGEST_EDGE))
-        img = ImageOps.exif_transpose(img) or img
-        if img.mode != "RGB":
-            img = img.convert("RGB")
-        img.thumbnail(
-            (THUMBNAIL_LONGEST_EDGE, THUMBNAIL_LONGEST_EDGE),
-            Image.Resampling.LANCZOS,
-        )
-        out = BytesIO()
-        img.save(out, format="JPEG", quality=THUMBNAIL_QUALITY, optimize=True)
-        return out.getvalue()
+        with _decode_slots:
+            img: Image.Image = Image.open(BytesIO(image_bytes))
+            # A JPEG decodes at a reduced scale (still at least 2x the thumbnail), so a big
+            # phone photo never decodes at full size here.
+            img.draft("RGB", (2 * THUMBNAIL_LONGEST_EDGE, 2 * THUMBNAIL_LONGEST_EDGE))
+            img = ImageOps.exif_transpose(img) or img
+            if img.mode != "RGB":
+                img = img.convert("RGB")
+            img.thumbnail(
+                (THUMBNAIL_LONGEST_EDGE, THUMBNAIL_LONGEST_EDGE),
+                Image.Resampling.LANCZOS,
+            )
+            out = BytesIO()
+            img.save(out, format="JPEG", quality=THUMBNAIL_QUALITY, optimize=True)
+            return out.getvalue()
     except (UnidentifiedImageError, OSError) as e:
         raise ValueError(f"undecodable image: {e}") from e
 
@@ -268,7 +277,7 @@ def make_display_jpeg(data: bytes, mime: str) -> bytes | None:
     from PIL import Image, ImageOps
 
     try:
-        with Image.open(BytesIO(data)) as img:
+        with _decode_slots, Image.open(BytesIO(data)) as img:
             img.load()
             icc = img.info.get("icc_profile")  # colour only: no location in it
             upright = ImageOps.exif_transpose(img) or img

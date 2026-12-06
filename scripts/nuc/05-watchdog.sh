@@ -62,6 +62,7 @@ Before=sysinit.target
 
 [Service]
 Type=oneshot
+RemainAfterExit=yes
 ExecStart=/usr/sbin/modprobe iTCO_wdt
 
 [Install]

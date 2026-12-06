@@ -38,6 +38,9 @@ check "a unit loads the driver by name at boot" has_line "${UNIT}" "ExecStart=/u
 check "the unit runs early, before sysinit" has_line "${UNIT}" "Before=sysinit.target"
 check "the unit has no default dependencies (it runs in early boot)" has_line "${UNIT}" "DefaultDependencies=no"
 check "the unit is a oneshot" has_line "${UNIT}" "Type=oneshot"
+# Without it the finished oneshot goes inactive and runs again each time a later unit
+# pulls it in: 3 runs per boot were seen on the NUC (row 88).
+check "the unit stays active after its one run" has_line "${UNIT}" "RemainAfterExit=yes"
 check "the unit installs into sysinit" has_line "${UNIT}" "WantedBy=sysinit.target"
 check "the unit is enabled" test "$(readlink "${WANTS}" 2>/dev/null)" = "/etc/systemd/system/perfect-day-watchdog-module.service"
 check "the unit is 0644" test "$(stat -c %a "${UNIT}" 2>/dev/null)" = 644
