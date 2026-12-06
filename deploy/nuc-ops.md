@@ -615,6 +615,12 @@ don't need (`sudo rm -rf /var/crash/<time>`; the test's was deleted).
 /dev/watchdog0" and no "deny-listed"; `systemctl status perfect-day-watchdog-module` is
 "active (exited)" or "inactive (dead)" with status 0.
 
+**Reboot check, 2026-12-06 06:17 UTC** (after PR #129 and a re-run of `05-watchdog.sh`): a clean
+`sudo reboot` was back in 70 s; the journal showed the unit loading `iTCO_wdt`, then "Using
+hardware watchdog /dev/watchdog0 … hardware timeout of 1min", and no "deny-listed". Known
+minor: the unit runs three times per boot (each exit 0) because it lacks `RemainAfterExit=yes`;
+harmless, since a repeat `modprobe` does nothing.
+
 Check it: `sudo wdctl` (Identity iTCO_wdt, Timeout 60 seconds, Timeleft counting down and
 refilling; `kernel.nmi_watchdog` is 1, which `hardlockup_panic` needs) and
 `systemctl show -p RuntimeWatchdogUSec` (1min). After an unexpected reboot,
