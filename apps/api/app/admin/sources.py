@@ -24,6 +24,7 @@ from app.admin.cards import (
     PeopleStats,
     ScanAiStats,
     backups_card,
+    llm_gateway_card,
     people_card,
     read_status_file,
     scans_ai_card,
@@ -146,6 +147,22 @@ def scan_ai_stats(db: Session, now: datetime) -> ScanAiStats:
     )
 
 
+def gateway_drafts_day(db: Session, now: datetime) -> int:
+    """Drafts the local gateway wrote in the last 24 hours (row 28)."""
+    return int(
+        db.scalar(
+            select(func.count())
+            .select_from(LLMGeneration)
+            .where(
+                LLMGeneration.status == "success",
+                LLMGeneration.model.startswith("gateway:"),
+                LLMGeneration.created_at >= now - timedelta(hours=24),
+            )
+        )
+        or 0
+    )
+
+
 def _counted_users():
     """Real accounts: no admins, no smoke-test accounts."""
     return (User.is_admin.is_(False), ~User.email.op("~")(SMOKE_EMAIL_SQL))
@@ -220,7 +237,7 @@ def _safe(fn, *args):
 
 
 def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datetime) -> list[Card]:
-    """Backups, Storage, Site, Scans and AI, People. One bad source spoils only its card.
+    """Backups, Storage, Site, Scans and AI, Local AI, People. One bad source spoils only its card.
 
     The database reads stay in this thread (a Session is not thread-safe); only the
     network probes run side by side, so the page waits for the slowest, not their sum.
@@ -242,6 +259,9 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
         deploy = read_status_file(status_dir, "deploy-status.json")
         offsite = _safe(status_store.get_status, db, status_store.OFFSITE)
         model_check = _safe(status_store.get_status, db, status_store.MODEL_CHECK)
+        gateway_switch = _safe(status_store.get_status, db, status_store.LLM_GATEWAY)
+        gateway_check = _safe(status_store.get_status, db, status_store.LLM_GATEWAY_CHECK)
+        gateway_day = _safe(gateway_drafts_day, db, now)
         scans = _safe(scan_ai_stats, db, now)
         people = _safe(people_stats, db, now)
         overdue = _safe(overdue_deletes, db, now)
@@ -260,5 +280,9 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
         storage_card(garage, now),
         site_card(deploy, probes, settings.origin_cert_not_after, now),
         scans_ai_card(scans, model_check, now),
+        # Set up means a URL: the admin container is never given the gateway's key.
+        llm_gateway_card(
+            bool(get_settings().llm_gateway_url), gateway_switch, gateway_check, gateway_day, now
+        ),
         people_card(people, overdue, now),
     ]

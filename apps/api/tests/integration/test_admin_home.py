@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.models import AdminStatus, AuditLog
 from tests.integration.admin_helpers import admin_sign_in, make_admin
 
-CARD_TITLES = ["Backups", "Storage", "Site", "Scans and AI", "People"]
+CARD_TITLES = ["Backups", "Storage", "Site", "Scans and AI", "Local AI (gateway)", "People"]
 
 
 def _status_dir(admin_client):
@@ -85,3 +85,61 @@ async def test_home_requires_sign_in(admin_client):
     r = await admin_client.get("/")
     assert r.status_code == 303
     assert r.headers["location"] == "/login"
+
+
+# ---------------------------------------------------------------------------
+# Local AI (gateway) switch, row 28
+# ---------------------------------------------------------------------------
+
+GATEWAY_KEY = "sk-gateway-secret-key-0123456789"
+
+
+def _gateway_set_up(monkeypatch, url="http://litellm:4000/v1"):
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "llm_gateway_url", url)
+    monkeypatch.setattr(get_settings(), "llm_gateway_key", GATEWAY_KEY)
+
+
+async def test_gateway_switch_flips_and_audits(admin_client, sync_engine, monkeypatch):
+    _gateway_set_up(monkeypatch)
+    make_admin(sync_engine)
+    csrf = await admin_sign_in(admin_client)
+    home = await admin_client.get("/")
+    assert ">Local AI (gateway)<" in home.text
+    assert "Off: drafts go to Claude" in home.text
+    assert GATEWAY_KEY not in home.text
+
+    r = await admin_client.post("/llm-gateway", data={"csrf": csrf})
+    assert r.status_code == 303
+    with Session(sync_engine) as db:
+        assert db.get(AdminStatus, "llm_gateway").value == {"enabled": True}
+    r = await admin_client.post("/llm-gateway", data={"csrf": csrf})
+    with Session(sync_engine) as db:
+        assert db.get(AdminStatus, "llm_gateway").value == {"enabled": False}
+        actions = [a.action for a in db.query(AuditLog).order_by(AuditLog.created_at)]
+    assert actions[-2:] == ["admin.llm_gateway.on", "admin.llm_gateway.off"]
+
+
+async def test_gateway_switch_does_nothing_when_not_set_up(admin_client, sync_engine, monkeypatch):
+    _gateway_set_up(monkeypatch, url="")
+    make_admin(sync_engine)
+    csrf = await admin_sign_in(admin_client)
+    home = await admin_client.get("/")
+    assert "Not set up" in home.text
+    assert 'action="/llm-gateway"' not in home.text
+    r = await admin_client.post("/llm-gateway", data={"csrf": csrf})
+    assert r.status_code == 303
+    with Session(sync_engine) as db:
+        assert db.get(AdminStatus, "llm_gateway") is None
+        assert db.query(AuditLog).filter(AuditLog.action.like("admin.llm_gateway%")).count() == 0
+
+
+async def test_gateway_switch_needs_csrf(admin_client, sync_engine, monkeypatch):
+    _gateway_set_up(monkeypatch)
+    make_admin(sync_engine)
+    await admin_sign_in(admin_client)
+    r = await admin_client.post("/llm-gateway", data={"csrf": "wrong"})
+    assert r.status_code == 403
+    with Session(sync_engine) as db:
+        assert db.get(AdminStatus, "llm_gateway") is None

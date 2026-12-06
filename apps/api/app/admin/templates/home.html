@@ -17,6 +17,12 @@
     <button type="submit">Offsite copy taken</button>
   </form>
   {% endif %}
+  {% if card.title == "Local AI (gateway)" and card.lines[0][1] != "Not set up" %}
+  <form method="post" action="/llm-gateway">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">{% if card.lines[0][1].startswith("Off") %}Turn on{% else %}Turn off{% endif %}</button>
+  </form>
+  {% endif %}
 </section>
 {% endfor %}
 

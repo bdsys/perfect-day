@@ -342,3 +342,54 @@ def people_card(stats: PeopleStats | None, overdue: list[OverdueRow] | None, now
     for row in overdue:
         lines.append((f"Overdue {row.kind}", f"{row.label}, due {_ago(row.due, now)}"))
     return Card(title, "problem" if overdue else "ok", now, lines)
+
+
+GATEWAY_CHECK_FRESH = timedelta(minutes=30)  # app.services.llm_gateway.CHECK_FRESH
+
+
+def llm_gateway_card(
+    set_up: bool,
+    switch: dict | None,
+    check: dict | None,
+    drafts_day: int | None,
+    now: datetime,
+) -> Card:
+    """The local AI gateway (row 28): set up or not, the switch, and the last check."""
+    title = "Local AI (gateway)"
+    if not set_up:
+        return Card(title, "ok", now, [("Status", "Not set up")])
+    if not switch or switch.get("enabled") is not True:
+        return Card(title, "ok", now, [("Status", "Off: drafts go to Claude")])
+
+    checked_at = None
+    if check is not None:
+        try:
+            checked_at = _when(check.get("checked_at"))
+        except _Unreadable:
+            checked_at = None
+    if checked_at is not None and check.get("ok") is True:
+        if now - checked_at < GATEWAY_CHECK_FRESH:
+            return Card(
+                title,
+                "ok",
+                checked_at,
+                [
+                    ("Status", "On"),
+                    ("Last check", f"{_ago(checked_at, now)}, laptop only"),
+                    (
+                        "Drafts by the laptop, last 24 h",
+                        "?" if drafts_day is None else str(drafts_day),
+                    ),
+                ],
+            )
+        shown = f"{_ago(checked_at, now)}, too old"
+    elif checked_at is not None:
+        shown = str(check.get("reason") or "failed")
+    else:
+        shown = "none yet"
+    return Card(
+        title,
+        "warning",
+        checked_at,
+        [("Status", "On, but not in use: drafts go to Claude"), ("Last check", shown)],
+    )
