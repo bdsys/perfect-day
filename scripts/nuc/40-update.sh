@@ -33,6 +33,8 @@ self_update_snapshot
 source "$(dirname "$(readlink -f "$0")")/lib/deploy-lock.sh"
 # shellcheck source=lib/readyz.sh
 source "$(dirname "$(readlink -f "$0")")/lib/readyz.sh"
+# shellcheck source=lib/smoke.sh
+source "$(dirname "$(readlink -f "$0")")/lib/smoke.sh"
 # The admin panel's status folder and the NUC's home address (row 62).
 # shellcheck source=lib/status.sh
 source "$(dirname "$(readlink -f "$0")")/lib/status.sh"
@@ -246,8 +248,8 @@ echo "Log: ${LOG_FILE}"
 
 echo ""
 echo "Running smoke test against ${HEALTH_URL%/readyz}..."
-# SMOKE_CLEANUP=1: this runs beside the database, so the smoke test deletes its accounts.
-if SMOKE_CLEANUP=1 "${SMOKE_SCRIPT}" "${HEALTH_URL%/readyz}" 2>/dev/null; then
+# Shows why a check failed, and tries once more after a one-off failure (lib/smoke.sh).
+if run_smoke "${SMOKE_SCRIPT}" "${HEALTH_URL%/readyz}"; then
     echo "Smoke test passed."
 else
     echo "WARNING: Smoke test failed. Check logs or run rollback:"
