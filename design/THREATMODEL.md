@@ -213,7 +213,7 @@ For each threat: actors, vectors, mitigations in place, residual risk, and re-ev
 **Mitigations in place** (2026-12-06; [04-llm-integration.md](04-llm-integration.md) § Local AI gateway):
 - Off by default; used only when set up, switched on in the admin panel, and checked in the last 30 minutes.
 - Laptop only, three ways: the 10-minute `/model/info` check (every deployment id starts `laptop-`), `disable_fallbacks` on every request, and the reply's model id and fallback count checked on every answer. A failed reply check turns the switch off until a person turns it on.
-- Its own Docker network (`perfect-day-llm-gateway`) that only Perfect Day's `api` and `worker` and llm-hub's LiteLLM join: Perfect Day never joins llm-hub's network, which holds a Docker socket proxy and a tailnet forwarder. The admin container's copy of the key is blanked.
+- A network llm-hub owns for its clients (`llm-hub-clients`), with only LiteLLM on it from llm-hub; Perfect Day attaches only its own `api` and `worker` (never llm-hub's default network, which holds a Docker socket proxy and a tailnet forwarder). Neither project needs the other to start. The admin container's copy of the key is blanked.
 
 **Residual risk:** the key is LiteLLM's master key (that LiteLLM has no database, so no scoped keys): whoever holds Perfect Day's `app.env` can use every model llm-hub offers. If LiteLLM ignored `disable_fallbacks`, one request could reach a cloud model before the reply check turned the switch off.
 

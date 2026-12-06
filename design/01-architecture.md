@@ -50,8 +50,8 @@
                         │             │ model "perfect-day"              │
                         │               → laptop GPU only (Ollama)
                         │             │ off by default; admin panel      │
-                        │               switch; own network
-                        │             │ perfect-day-llm-gateway          │
+                        │               switch; on llm-hub's network
+                        │             │ llm-hub-clients (PD attaches)    │
                         │             └─ ─ ─ ─ ─ ─ ─ ─ ─┬─ ─ ─ ─ ─ ─ ─ ─ ┘
                         │                               │ any failure, at once
                         ▼                               ▼
@@ -130,7 +130,7 @@ Three deployment targets are supported. The application code does not depend on 
 - **API ↔ Garage (S3):** boto3 S3 client. Photo delivery and uploads both go through the API (encrypt or decrypt and stream); no signed URLs. Garage replaced MinIO on 2026-11-18 (tracker row 41).
 - **Worker ↔ Google APIs:** stored per-user OAuth refresh tokens (encrypted at rest — see [08-security-privacy.md](08-security-privacy.md)).
 - **Worker ↔ LLM:** outbound HTTPS to Anthropic. Retries and backoff handled inside the Celery task.
-- **Worker and API ↔ LLM gateway (optional, switched):** plain HTTP inside the NUC, to `http://litellm:4000/v1` on the Docker network `perfect-day-llm-gateway`. Perfect Day's compose file owns that network; only `api` and `worker` join it from Perfect Day, and only LiteLLM joins it from llm-hub, so neither side can reach anything else of the other's. The admin container never holds the gateway key.
+- **Worker and API ↔ LLM gateway (optional, switched):** plain HTTP inside the NUC, to `http://litellm:4000/v1` on `llm-hub-clients`, a Docker network **llm-hub owns**, with only LiteLLM on it from llm-hub. Perfect Day is only a user of the gateway, and the gateway is independent (Andrew, 2026-12-06): Perfect Day's compose file never names that network, and `scripts/nuc/llm-gateway-attach.sh` joins Perfect Day's own `api` and `worker` to it at run time (after each deploy and rollback, and every 10 minutes), only when the gateway is set up and the network exists. So neither project needs the other to start, and neither can reach anything else of the other's. The admin container never holds the gateway key.
 
 ## Deferred / out-of-scope for PoC architecture
 

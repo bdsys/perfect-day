@@ -53,7 +53,7 @@ ANTHROPIC_API_KEY=...       # Required for LLM draft generation
 ```
 These can be left blank to test auth, diary CRUD, and entry management without the integrations.
 
-`LLM_GATEWAY_URL` and `LLM_GATEWAY_KEY` (the optional local AI gateway, row 28) stay blank in development: with them blank the app never tries the gateway. To try it by hand, run something that answers like LiteLLM as a container named `litellm` on the `perfect-day-llm-gateway` network, pass the two settings to `api` and `worker` with a throwaway compose override (not in `.env`), and turn the switch on in the dev admin panel. The 2026-12-06 local check did exactly that with a small fake; the PR #132 comment lists what it checked.
+`LLM_GATEWAY_URL` and `LLM_GATEWAY_KEY` (the optional local AI gateway, row 28) stay blank in development: with them blank the app never tries the gateway. To try it by hand, run something that answers like LiteLLM as a container named `litellm` on a network named `llm-hub-clients` (`docker network create llm-hub-clients`), attach the dev `api` and `worker` containers to it with `docker network connect`, pass the two settings to `api` and `worker` with a throwaway compose override (not in `.env`), and turn the switch on in the dev admin panel. The 2026-12-06 local check did exactly that with a small fake; the PR #132 comment lists what it checked.
 
 See **[Obtaining API Keys](#obtaining-api-keys)** below for step-by-step instructions on creating these credentials.
 
