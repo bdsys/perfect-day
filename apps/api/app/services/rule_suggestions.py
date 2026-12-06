@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -19,11 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_redis
 from app.models import AutoCreationRule, Entry, Event
+from app.services.llm_gateway import RULES_SECONDS, note_gateway_failure, provider_chain
 from app.workers.llm import _neutralize_delimiters, _parse_json_reply
 from app.workers.llm_providers import (
     AnthropicProvider,
+    GatewayFailure,
     GeminiProvider,
-    LLMProvider,
     LLMUnusableResponseError,
 )
 from app.workers.rules import match_event, same_as, tidy
@@ -292,11 +294,6 @@ def check_reply(raw: str, data: SuggestionInput) -> list[Suggestion]:
 # ---------------------------------------------------------------------------
 
 
-def providers() -> list[LLMProvider]:
-    chain: list[LLMProvider] = [AnthropicProvider(), GeminiProvider()]
-    return [p for p in chain if p.is_configured()]
-
-
 def _count_key(owner_id: uuid.UUID, now: datetime) -> str:
     return f"rule_suggestions:{owner_id}:{now:%Y-%m-%d}"
 
@@ -329,32 +326,56 @@ async def give_back_try(owner_id: uuid.UUID, now: datetime) -> None:
     await get_redis().decr(_count_key(owner_id, now))
 
 
-async def ask_ai(sent: list[dict]) -> str:
+async def ask_ai(
+    sent: list[dict], *, usable: Callable[[str], Awaitable[bool]] | None = None
+) -> str:
     """The AI's raw reply.
 
-    Raises SuggestionsFailed when no provider answered in time, and
-    LLMUnusableResponseError when one answered with something cut off or declined.
-    Logs no event text: an error's own message might hold some.
+    The local gateway goes first when its switch is on (row 28), with RULES_SECONDS at
+    most; any failure there, or an answer ``usable`` refuses, goes on to the next
+    provider. Raises SuggestionsFailed when no provider answered in time, and
+    LLMUnusableResponseError when a cloud one answered with something cut off or
+    declined. Logs no event text: an error's own message might hold some.
     """
-    chain = providers()
+    chain = await provider_chain(cloud=[AnthropicProvider(), GeminiProvider()])
     prompt = build_prompt(sent)
+    cloud = [p for p in chain if p.name != "gateway"]
     try:
         async with asyncio.timeout(TOTAL_SECONDS):
-            for i, provider in enumerate(chain):
-                limit = FIRST_PROVIDER_SECONDS if i < len(chain) - 1 else None
-                try:
-                    async with asyncio.timeout(limit):
-                        result = await provider.generate(*prompt)
-                except LLMUnusableResponseError:
-                    log.warning("rule_suggestions_unusable", provider=provider.name)
-                    raise
-                except Exception as exc:
-                    log.warning(
-                        "rule_suggestions_provider_failed",
-                        provider=provider.name,
-                        error_type=type(exc).__name__,
-                    )
-                    continue
+            for provider in chain:
+                if provider.name == "gateway":
+                    try:
+                        async with asyncio.timeout(RULES_SECONDS):
+                            result = await provider.generate(*prompt)
+                    except TimeoutError:
+                        await note_gateway_failure("timeout")
+                        continue
+                    except GatewayFailure as exc:
+                        await note_gateway_failure(exc.reason)
+                        continue
+                    except Exception as exc:
+                        log.warning("rule_suggestions_gateway_error", error_type=type(exc).__name__)
+                        await note_gateway_failure("error")
+                        continue
+                    if usable is not None and not await usable(result.raw_text):
+                        await note_gateway_failure("not_json")
+                        continue
+                else:
+                    last = provider is cloud[-1]
+                    limit = None if last else FIRST_PROVIDER_SECONDS
+                    try:
+                        async with asyncio.timeout(limit):
+                            result = await provider.generate(*prompt)
+                    except LLMUnusableResponseError:
+                        log.warning("rule_suggestions_unusable", provider=provider.name)
+                        raise
+                    except Exception as exc:
+                        log.warning(
+                            "rule_suggestions_provider_failed",
+                            provider=provider.name,
+                            error_type=type(exc).__name__,
+                        )
+                        continue
                 log.info(
                     "rule_suggestions_answer",
                     model=result.model,
@@ -368,6 +389,14 @@ async def ask_ai(sent: list[dict]) -> str:
     raise SuggestionsFailed
 
 
+async def _readable(raw: str, data: SuggestionInput) -> bool:
+    try:
+        await asyncio.to_thread(check_reply, raw, data)
+    except SuggestionsFailed:
+        return False
+    return True
+
+
 async def suggest(owner_id: uuid.UUID, data: SuggestionInput, now: datetime) -> list[Suggestion]:
     """Ask the AI and check its answer, using one of the owner's tries.
 
@@ -379,7 +408,7 @@ async def suggest(owner_id: uuid.UUID, data: SuggestionInput, now: datetime) -> 
         if not await take_try(owner_id, now):
             raise SuggestionLimitReached
         try:
-            raw = await ask_ai(data.sent)
+            raw = await ask_ai(data.sent, usable=lambda raw: _readable(raw, data))
         except SuggestionsFailed:
             await give_back_try(owner_id, now)
             raise

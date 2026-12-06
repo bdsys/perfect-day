@@ -337,3 +337,85 @@ def test_example_day_is_the_diarys(start, day):
     )
     (s,) = check_reply(reply(leaf("title", "equals", "Swim")), data(recent=[e]))
     assert s.examples[0]["date"] == day
+
+
+# ---------------------------------------------------------------------------
+# The local gateway goes first, 15 seconds at most (row 28)
+# ---------------------------------------------------------------------------
+
+import asyncio  # noqa: E402
+from unittest.mock import AsyncMock  # noqa: E402
+
+from app.workers.llm_providers import GatewayFailure, LLMResult  # noqa: E402
+
+
+class _Fake:
+    def __init__(self, name, raw=None, exc=None, delay=0.0):
+        self.name = name
+        self.raw = raw
+        self.exc = exc
+        self.delay = delay
+        self.calls = 0
+
+    def is_configured(self):
+        return True
+
+    async def generate(self, *prompt):
+        self.calls += 1
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        if self.exc:
+            raise self.exc
+        return LLMResult(raw_text=self.raw, input_tokens=1, output_tokens=1, model=self.name)
+
+
+def _chain(monkeypatch, *providers):
+    monkeypatch.setattr(rule_suggestions, "provider_chain", AsyncMock(return_value=list(providers)))
+    note = AsyncMock()
+    monkeypatch.setattr(rule_suggestions, "note_gateway_failure", note)
+    return note
+
+
+async def _yes(raw):
+    return True
+
+
+async def _no(raw):
+    return False
+
+
+async def test_gateway_answer_is_used_when_readable(monkeypatch):
+    gateway, anthropic = _Fake("gateway", raw="local"), _Fake("anthropic", raw="cloud")
+    note = _chain(monkeypatch, gateway, anthropic)
+    assert await rule_suggestions.ask_ai([pair("Swim")], usable=_yes) == "local"
+    assert anthropic.calls == 0
+    note.assert_not_called()
+
+
+async def test_unreadable_gateway_answer_falls_through(monkeypatch):
+    gateway, anthropic = _Fake("gateway", raw="junk"), _Fake("anthropic", raw="cloud")
+    note = _chain(monkeypatch, gateway, anthropic)
+    assert await rule_suggestions.ask_ai([pair("Swim")], usable=_no) == "cloud"
+    note.assert_awaited_once_with("not_json")
+
+
+async def test_gateway_gets_fifteen_seconds(monkeypatch):
+    monkeypatch.setattr(rule_suggestions, "RULES_SECONDS", 0.01)
+    gateway, anthropic = _Fake("gateway", raw="local", delay=1), _Fake("anthropic", raw="cloud")
+    note = _chain(monkeypatch, gateway, anthropic)
+    assert await rule_suggestions.ask_ai([pair("Swim")]) == "cloud"
+    note.assert_awaited_once_with("timeout")
+
+
+async def test_gateway_failure_falls_through(monkeypatch):
+    gateway = _Fake("gateway", exc=GatewayFailure("not_laptop"))
+    anthropic = _Fake("anthropic", raw="cloud")
+    note = _chain(monkeypatch, gateway, anthropic)
+    assert await rule_suggestions.ask_ai([pair("Swim")]) == "cloud"
+    note.assert_awaited_once_with("not_laptop")
+
+
+async def test_gateway_alone_failing_is_a_failure(monkeypatch):
+    _chain(monkeypatch, _Fake("gateway", exc=GatewayFailure("unreachable")))
+    with pytest.raises(SuggestionsFailed):
+        await rule_suggestions.ask_ai([pair("Swim")])
