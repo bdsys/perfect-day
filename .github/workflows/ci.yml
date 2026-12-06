@@ -183,11 +183,19 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements-dev.lock
 
+      # Fails the build on a known vulnerability (since 2026-12-06; it used to end in
+      # `|| true`, so findings went unseen). A finding with no fix that was judged not to
+      # reach this app goes in pip-audit-accepted.txt, one ID per line with the reason.
       - name: pip-audit
         working-directory: apps/api
         run: |
           pip install pip-audit
-          pip-audit --requirement requirements.lock || true
+          ignore=()
+          while read -r id _; do
+            case "$id" in ''|'#'*) continue ;; esac
+            ignore+=(--ignore-vuln "$id")
+          done < pip-audit-accepted.txt
+          pip-audit --requirement requirements.lock "${ignore[@]}"
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -200,7 +208,8 @@ jobs:
         working-directory: apps/web
         run: |
           npm ci
-          npm audit --prod || true
+          # Production packages only; fails on high or critical (dev tools are not shipped).
+          npm audit --omit=dev --audit-level=high
 
   # ---------------------------------------------------------------------------
   # Docker build (no push — verify images build cleanly)

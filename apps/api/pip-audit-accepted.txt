@@ -1,0 +1,4 @@
+# Known vulnerabilities CI's pip-audit is told to ignore: one ID per line, then why.
+# Only for a finding with no fixed version that was checked and does not reach this app.
+# Remove a line as soon as a fix exists. Empty since 2026-12-06 (PyJWT replaced python-jose,
+# which removed PYSEC-2026-4298 and ecdsa's PYSEC-2026-1325).
