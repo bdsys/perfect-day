@@ -43,20 +43,21 @@ def record_offsite(
 
 
 @router.post("/llm-gateway")
-def flip_llm_gateway(
+def set_llm_gateway(
     csrf: str = Form(""),
+    enabled: str = Form(""),
     admin: Admin = Depends(require_admin),
     db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
     """Turn the local AI gateway on or off for the next draft (row 28).
 
-    Does nothing while the gateway is not set up: the card offers no button then.
+    The form names the state it wants, so a double submit or a second tab never flips it
+    back. Does nothing while the gateway is not set up: the card offers no button then.
     """
     check_csrf(csrf, admin.session)
-    if not get_settings().llm_gateway_url:
+    if not get_settings().llm_gateway_url or enabled not in ("on", "off"):
         return redirect("/")
-    current = status_store.get_status(db, status_store.LLM_GATEWAY) or {}
-    enabled = current.get("enabled") is not True
-    status_store.set_status(db, status_store.LLM_GATEWAY, {"enabled": enabled}, datetime.now(UTC))
-    audit.record(db, admin.user.id, "admin.llm_gateway.on" if enabled else "admin.llm_gateway.off")
+    on = enabled == "on"
+    status_store.set_status(db, status_store.LLM_GATEWAY, {"enabled": on}, datetime.now(UTC))
+    audit.record(db, admin.user.id, "admin.llm_gateway.on" if on else "admin.llm_gateway.off")
     return redirect("/")

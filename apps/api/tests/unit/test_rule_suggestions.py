@@ -419,3 +419,12 @@ async def test_gateway_alone_failing_is_a_failure(monkeypatch):
     _chain(monkeypatch, _Fake("gateway", exc=GatewayFailure("unreachable")))
     with pytest.raises(SuggestionsFailed):
         await rule_suggestions.ask_ai([pair("Swim")])
+
+
+async def test_readable_needs_at_least_one_suggestion(monkeypatch):
+    """An empty list from the laptop goes on to Claude: otherwise the person sees "no
+    suggestions" and loses the try, though Claude might find some (final review M-2)."""
+    monkeypatch.setattr(rule_suggestions, "check_reply", lambda raw, data: [])
+    assert await rule_suggestions._readable("{}", data()) is False
+    monkeypatch.setattr(rule_suggestions, "check_reply", lambda raw, data: ["one"])
+    assert await rule_suggestions._readable("{}", data()) is True

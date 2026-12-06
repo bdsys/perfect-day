@@ -164,3 +164,18 @@ def test_not_configured_without_url_or_key():
             assert GatewayProvider().is_configured() is False
     assert GatewayProvider().is_configured() is True
     assert GatewayProvider.name == "gateway"
+
+
+async def test_request_disables_litellm_fallbacks():
+    """Belt and braces: LiteLLM itself may never fall back for this request.
+
+    https://docs.litellm.ai/docs/proxy/reliability ("Disable Fallbacks (Per Request/Key)")
+    """
+    seen: list[httpx.Request] = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=_body(), headers=LAPTOP)
+
+    await _provider(handler).generate("s", "c", "d")
+    assert json.loads(seen[0].content)["disable_fallbacks"] is True

@@ -543,13 +543,26 @@ async def _gateway_draft(
         await note_gateway_failure("error")
         return None
     parsed = _parse_json_reply(result.raw_text)
-    if parsed is None:
+    if not isinstance(parsed, dict):
         await note_gateway_failure("not_json")
         return None
-    for key in ("title", "body_markdown"):
-        if isinstance(parsed.get(key), str):
-            parsed[key] = _strip_markdown(parsed[key])
-    valid, _err, flagged = check(parsed)
+    # A small local model gets the shape wrong more often than Claude: anything but a
+    # text body (and a text title, or none) goes on to the next provider, never to the
+    # plain event list (final review I-2).
+    title, body = parsed.get("title"), parsed.get("body_markdown")
+    if not isinstance(body, str) or not body.strip() or not isinstance(title, (str, type(None))):
+        await note_gateway_failure("unusable")
+        return None
+    try:
+        for key in ("title", "body_markdown"):
+            if isinstance(parsed.get(key), str):
+                parsed[key] = _strip_markdown(parsed[key])
+        valid, _err, flagged = check(parsed)
+    except Exception as e:
+        # A malformed reply (e.g. a null facts list) must not end the draft (I-1).
+        log.warning("llm_gateway_reply_unreadable", error=type(e).__name__)
+        await note_gateway_failure("unusable")
+        return None
     if not valid:
         await note_gateway_failure("fact_check")
         return None

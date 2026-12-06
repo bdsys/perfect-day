@@ -190,3 +190,39 @@ async def test_provider_chain_order():
     with patch("app.services.llm_gateway.gateway_usable", new=AsyncMock(return_value=False)):
         chain = await provider_chain(cloud=[anthropic, gemini])
         assert [p.name for p in chain] == ["anthropic", "gemini"]
+
+
+# ---------------------------------------------------------------------------
+# Final review I-1 / I-2: any oddly shaped laptop answer goes on to Anthropic
+# ---------------------------------------------------------------------------
+
+
+def _raw(payload) -> LLMResult:
+    return LLMResult(
+        raw_text=json.dumps(payload), input_tokens=1, output_tokens=1,
+        model="gateway:laptop-perfect-day",
+    )
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"title": "T", "body_markdown": "b", "facts_used": [1], "title_facts_used": None},
+        {"title": "T", "body_markdown": ["b"], "facts_used": [1], "title_facts_used": [1]},
+        {"title": "T", "body_markdown": "b", "facts_used": "1", "title_facts_used": [1]},
+        {},
+        {"entry": "There was a Standup."},
+        {"title": "Park"},
+        {"title": "T", "body_markdown": "   ", "facts_used": [1], "title_facts_used": [1]},
+        {"title": 5, "body_markdown": "There was a Standup.", "facts_used": [1]},
+        [1, 2],
+    ],
+)
+async def test_malformed_or_empty_gateway_answer_falls_through(payload):
+    entry_id, ctx, entry_update, gateway, anthropic, gemini = _setup({"result": _raw(payload)})
+    note = await _run([gateway, anthropic, gemini], entry_id, ctx)
+    assert anthropic.generate.call_count == 1
+    assert entry_update.title == "A Great Day"
+    assert entry_update.body_source == "llm"
+    assert note.await_count == 1
+    assert note.await_args.args[0] in ("unusable", "not_json", "fact_check")

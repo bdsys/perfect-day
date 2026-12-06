@@ -237,6 +237,9 @@ class GatewayProvider:
         payload = {
             "model": GATEWAY_MODEL,
             "stream": False,
+            # LiteLLM itself may never fall back for this request, whatever its config
+            # says: https://docs.litellm.ai/docs/proxy/reliability (final review I-3).
+            "disable_fallbacks": True,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": diary_context + "\n\n" + entry_data},

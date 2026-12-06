@@ -585,7 +585,7 @@ Perfect Day can write drafts with a model on Andrew's laptop before it asks Clau
 
 **How a draft uses it.** When the admin panel's switch is on, the gateway is set up, and the last 10-minute check passed (under 30 minutes old), the worker asks the gateway first, for the model group `perfect-day`, with 90 seconds at most (15 inside "Generate rules with AI"). Anything that goes wrong (no answer, a timeout, a reply that isn't JSON or fails the fact check, a reply not from a laptop model) sends the same request on to Claude at once, with no second try on the laptop. A timeout skips the gateway for 10 minutes. A laptop draft counts toward the free plan's 5 AI drafts a month like any other.
 
-**Laptop only, checked twice.** Every 10 minutes the worker asks LiteLLM's `/model/info` which deployments are in `perfect-day`, and refuses the group unless every one has a `model_info.id` starting `laptop-`. Every reply must also carry LiteLLM's `x-litellm-model-id` header naming a `laptop-` deployment, and no fallback count; otherwise it is thrown away, Claude writes the draft, and the check is marked failed until the next good one. **Never add a fallback for `perfect-day` in `router_settings.fallbacks`**: `/model/info` cannot see fallbacks, so up to one request could reach that model before the reply check stops the rest.
+**Laptop only, checked twice.** Every 10 minutes the worker asks LiteLLM's `/model/info` which deployments are in `perfect-day`, and refuses the group unless every one has a `model_info.id` starting `laptop-`. Every reply must also carry LiteLLM's `x-litellm-model-id` header naming a `laptop-` deployment, and no fallback count; otherwise it is thrown away, Claude writes the draft, and **the switch turns itself off** until a person turns it on again (the card says so). Each request also tells LiteLLM never to fall back (`disable_fallbacks`). **Never add a fallback for `perfect-day` in `router_settings.fallbacks`**: `/model/info` cannot see fallbacks. LiteLLM documents that `disable_fallbacks` stops every fallback for the request, and the reply check plus the switch turning off are there in case it does not.
 
 **The network.** Perfect Day's compose file creates `perfect-day-llm-gateway`. Only `api` and `worker` join it; LiteLLM joins it from `llm-hub` (as an external network). Nothing else of either project is on it: LiteLLM's own network holds a Docker socket proxy, which is why Perfect Day does not join that one. `docker compose down` leaves the network while LiteLLM is attached (it prints "Resource is still in use"); `up` reuses it.
 
@@ -618,7 +618,7 @@ The **Turn on** / **Turn off** button on the card (admin panel, `http://<NUC add
 
 The card says:
 - **Not set up**: no URL in `app.env`. No button.
-- **Off: drafts go to Claude**.
+- **Off: drafts go to Claude**. With a warning and "Turned off by itself" when a reply came from a model not on the laptop: look at LiteLLM's `perfect-day` group before turning it on again.
 - **On**: the last check passed; it shows when, and how many drafts the laptop wrote in the last 24 hours.
 - **On, but not in use: drafts go to Claude** (warning): the check failed (it names the reason: `unreachable`, `error`, `no_group`, `not_laptop_only`, `not_laptop`), is older than 30 minutes, or has not run yet.
 

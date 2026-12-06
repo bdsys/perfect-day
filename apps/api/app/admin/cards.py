@@ -359,7 +359,20 @@ def llm_gateway_card(
     if not set_up:
         return Card(title, "ok", now, [("Status", "Not set up")])
     if not switch or switch.get("enabled") is not True:
-        return Card(title, "ok", now, [("Status", "Off: drafts go to Claude")])
+        lines = [("Status", "Off: drafts go to Claude")]
+        if switch and switch.get("auto_off") == "not_laptop":
+            try:
+                when = f"{_ago(_when(switch.get('at')), now)}: "
+            except _Unreadable:
+                when = ""
+            lines.append(
+                (
+                    "Turned off by itself",
+                    f"{when}a reply came from a model that is not on the laptop",
+                )
+            )
+            return Card(title, "warning", now, lines)
+        return Card(title, "ok", now, lines)
 
     check = check or {}
     try:

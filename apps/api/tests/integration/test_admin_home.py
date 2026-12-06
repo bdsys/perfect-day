@@ -110,15 +110,33 @@ async def test_gateway_switch_flips_and_audits(admin_client, sync_engine, monkey
     assert "Off: drafts go to Claude" in home.text
     assert GATEWAY_KEY not in home.text
 
-    r = await admin_client.post("/llm-gateway", data={"csrf": csrf})
+    assert 'name="enabled" value="on"' in home.text
+
+    r = await admin_client.post("/llm-gateway", data={"csrf": csrf, "enabled": "on"})
     assert r.status_code == 303
     with Session(sync_engine) as db:
         assert db.get(AdminStatus, "llm_gateway").value == {"enabled": True}
-    r = await admin_client.post("/llm-gateway", data={"csrf": csrf})
+    # A double submit sets the same value again; it never flips back (final review M-3).
+    await admin_client.post("/llm-gateway", data={"csrf": csrf, "enabled": "on"})
+    with Session(sync_engine) as db:
+        assert db.get(AdminStatus, "llm_gateway").value == {"enabled": True}
+    home = await admin_client.get("/")
+    assert 'name="enabled" value="off"' in home.text
+    r = await admin_client.post("/llm-gateway", data={"csrf": csrf, "enabled": "off"})
     with Session(sync_engine) as db:
         assert db.get(AdminStatus, "llm_gateway").value == {"enabled": False}
         actions = [a.action for a in db.query(AuditLog).order_by(AuditLog.created_at)]
-    assert actions[-2:] == ["admin.llm_gateway.on", "admin.llm_gateway.off"]
+    assert actions[-3:] == ["admin.llm_gateway.on", "admin.llm_gateway.on", "admin.llm_gateway.off"]
+
+
+async def test_gateway_switch_refuses_an_unknown_value(admin_client, sync_engine, monkeypatch):
+    _gateway_set_up(monkeypatch)
+    make_admin(sync_engine)
+    csrf = await admin_sign_in(admin_client)
+    r = await admin_client.post("/llm-gateway", data={"csrf": csrf, "enabled": "maybe"})
+    assert r.status_code == 303
+    with Session(sync_engine) as db:
+        assert db.get(AdminStatus, "llm_gateway") is None
 
 
 async def test_gateway_switch_does_nothing_when_not_set_up(admin_client, sync_engine, monkeypatch):
@@ -128,7 +146,7 @@ async def test_gateway_switch_does_nothing_when_not_set_up(admin_client, sync_en
     home = await admin_client.get("/")
     assert "Not set up" in home.text
     assert 'action="/llm-gateway"' not in home.text
-    r = await admin_client.post("/llm-gateway", data={"csrf": csrf})
+    r = await admin_client.post("/llm-gateway", data={"csrf": csrf, "enabled": "on"})
     assert r.status_code == 303
     with Session(sync_engine) as db:
         assert db.get(AdminStatus, "llm_gateway") is None
@@ -139,7 +157,7 @@ async def test_gateway_switch_needs_csrf(admin_client, sync_engine, monkeypatch)
     _gateway_set_up(monkeypatch)
     make_admin(sync_engine)
     await admin_sign_in(admin_client)
-    r = await admin_client.post("/llm-gateway", data={"csrf": "wrong"})
+    r = await admin_client.post("/llm-gateway", data={"csrf": "wrong", "enabled": "on"})
     assert r.status_code == 403
     with Session(sync_engine) as db:
         assert db.get(AdminStatus, "llm_gateway") is None

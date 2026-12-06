@@ -296,3 +296,14 @@ def test_gateway_card_on_but_not_in_use(check, shown) -> None:
     assert card.state == "warning"
     assert ("Status", "On, but not in use: drafts go to Claude") in card.lines
     assert ("Last check", shown) in card.lines
+
+
+def test_gateway_card_turned_off_by_a_cloud_reply() -> None:
+    switch = {"enabled": False, "auto_off": "not_laptop", "at": iso(timedelta(hours=3))}
+    card = cards.llm_gateway_card(True, switch, _check(ok=False, reason="not_laptop"), 0, NOW)
+    assert card.state == "warning"
+    assert ("Status", "Off: drafts go to Claude") in card.lines
+    assert (
+        "Turned off by itself",
+        "3 h ago: a reply came from a model that is not on the laptop",
+    ) in card.lines

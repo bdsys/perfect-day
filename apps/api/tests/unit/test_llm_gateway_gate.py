@@ -162,12 +162,19 @@ async def test_not_laptop_marks_the_check_failed():
         written.append((key, value))
 
     await note_gateway_failure("not_laptop", redis=FakeRedis(), write_status=write)
-    assert len(written) == 1
+    assert len(written) == 2
     key, value = written[0]
     assert key == LLM_GATEWAY_CHECK
     assert value["ok"] is False
     assert value["reason"] == "not_laptop"
     assert datetime.fromisoformat(value["checked_at"])
+    # Final review I-3: a cloud reply turns the switch off until a person turns it on,
+    # so a fallback added in LiteLLM can't leak once every 10-minute check.
+    key, value = written[1]
+    assert key == LLM_GATEWAY
+    assert value["enabled"] is False
+    assert value["auto_off"] == "not_laptop"
+    assert datetime.fromisoformat(value["at"])
 
 
 async def test_note_never_raises():

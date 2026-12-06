@@ -122,7 +122,7 @@ async def note_gateway_failure(
 ) -> None:
     """Log why a request left the gateway; a timeout skips it for a while, a non-laptop
     reply marks the check failed so nothing more is sent until the next good check."""
-    from app.admin.status_store import LLM_GATEWAY_CHECK
+    from app.admin.status_store import LLM_GATEWAY, LLM_GATEWAY_CHECK
 
     log.warning("llm_gateway_fell_through", reason=reason)
     try:
@@ -133,15 +133,16 @@ async def note_gateway_failure(
                 redis = get_redis()
             await redis.set(SKIP_KEY, "1", ex=SKIP_SECONDS)
         elif reason == "not_laptop":
-            write = write_status or _write_status
+            write = _write_status if write_status is None else write_status
+            now = datetime.now(UTC).isoformat()
             await write(
-                LLM_GATEWAY_CHECK,
-                {
-                    "checked_at": datetime.now(UTC).isoformat(),
-                    "ok": False,
-                    "reason": "not_laptop",
-                },
+                LLM_GATEWAY_CHECK, {"checked_at": now, "ok": False, "reason": "not_laptop"}
             )
+            # And the switch goes off until a person turns it on again: the 10-minute
+            # check cannot see a LiteLLM fallback, so it would otherwise clear this and
+            # the next laptop failure could reach that model again (final review I-3).
+            await write(LLM_GATEWAY, {"enabled": False, "auto_off": "not_laptop", "at": now})
+            log.error("llm_gateway_switched_off", reason="not_laptop")
     except Exception as e:
         log.warning("llm_gateway_note_failed", reason=reason, error=type(e).__name__)
 

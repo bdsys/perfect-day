@@ -390,11 +390,12 @@ async def ask_ai(
 
 
 async def _readable(raw: str, data: SuggestionInput) -> bool:
+    """Whether a gateway answer is worth showing: readable, with at least one suggestion."""
     try:
-        await asyncio.to_thread(check_reply, raw, data)
+        found = await asyncio.to_thread(check_reply, raw, data)
     except SuggestionsFailed:
         return False
-    return True
+    return bool(found)
 
 
 async def suggest(owner_id: uuid.UUID, data: SuggestionInput, now: datetime) -> list[Suggestion]:
