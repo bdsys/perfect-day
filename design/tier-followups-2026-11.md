@@ -84,12 +84,13 @@ Revisit once the NUC is live and there are real numbers.
 
 **Tests that could be stronger or are missing**
 - No positive control for the read-only worker skips: a draft in the writable diary should call the provider. There are no tests for the rules and backfill worker skips, or for unguarded routes beyond entry and diary delete (diary restore, backfill cancel, import cancel/dismiss, `DELETE /photos`).
+  - Positive control for drafting done 2026-12-05: `test_read_only_diary_skips_drafting_but_the_writable_one_drafts` (`tests/integration/test_ai_drafts.py`), with a configured provider (the older skip test leaves it unconfigured, so on its own it could pass with nothing drafting); checked that it fails when the read-only check is removed. The rules and backfill skips and the other unguarded routes are still open.
 - The release-on-exception backstop in `generate_draft_for_entry` is untested. The keep/release split on the suggestion path is untested.
 - The timezone test has no "oldest diary / soft-deleted older diary in another zone" case.
-- The editor-quota worker test is trivially true. A stronger version: a Free owner at 5 of 5 with a Family editor, asserting the provider is not awaited.
+- ~~The editor-quota worker test is trivially true. A stronger version: a Free owner at 5 of 5 with a Family editor, asserting the provider is not awaited.~~ Done 2026-12-05: `test_family_editor_cannot_lift_a_free_owners_limit` (`tests/integration/test_ai_drafts.py`); checked that it fails when the reservation is skipped.
 - No regenerate test for a Plus owner, and no test that read-only wins over the AI gate.
 - `test_rule_creates_entry_past_old_auto_limit` could assert 4 automatic entries in total.
-- No `limitColor(0, 0)` test.
+- ~~No `limitColor(0, 0)` test.~~ Already there (`src/lib/__tests__/plan.test.ts`, "limitColor edge"); found 2026-12-05.
 
 **Code tidiness**
 - The `rules.py` `_entry_for_event` docstring has a run-on line.
