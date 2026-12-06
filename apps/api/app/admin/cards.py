@@ -361,12 +361,11 @@ def llm_gateway_card(
     if not switch or switch.get("enabled") is not True:
         return Card(title, "ok", now, [("Status", "Off: drafts go to Claude")])
 
-    checked_at = None
-    if check is not None:
-        try:
-            checked_at = _when(check.get("checked_at"))
-        except _Unreadable:
-            checked_at = None
+    check = check or {}
+    try:
+        checked_at: datetime | None = _when(check.get("checked_at"))
+    except _Unreadable:
+        checked_at = None
     if checked_at is not None and check.get("ok") is True:
         if now - checked_at < GATEWAY_CHECK_FRESH:
             return Card(

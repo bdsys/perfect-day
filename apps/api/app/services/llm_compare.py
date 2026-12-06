@@ -21,6 +21,7 @@ from sqlalchemy.orm import selectinload
 from app.core.auth import deletion_state
 from app.models import Diary, Entry, Event, LLMGeneration, User
 from app.services.llm_gateway import DRAFT_SECONDS
+from app.services.temperature import TemperatureUnit
 from app.workers.llm import (
     SYSTEM_PROMPT_EVENTS,
     _parse_json_reply,
@@ -65,7 +66,7 @@ async def _entries(db: AsyncSession, limit: int) -> list[Entry]:
 
 
 async def _one(entry: Entry, diary: Diary, owner: User | None, provider: LLMProvider) -> CompareRow:
-    unit = "C" if owner is not None and owner.temperature_unit == "C" else "F"
+    unit: TemperatureUnit = "C" if owner is not None and owner.temperature_unit == "C" else "F"
     events = sorted(entry.events, key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC))
     context, data = build_prompt(
         diary, entry, events, entry.enrichments, mode="events", body_seed="", temperature_unit=unit
