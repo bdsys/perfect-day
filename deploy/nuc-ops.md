@@ -583,24 +583,43 @@ and stayed frozen until the power was pulled. `sudo ./scripts/nuc/05-watchdog.sh
 |---|---|---|
 | Kernel panic reboots | `kernel.panic = 10` (`/etc/sysctl.d/90-perfect-day-panic.conf`) | A panic, or an oops (`panic_on_oops` is already 1). Before, `kernel.panic` was 0: a panic froze the box for good. |
 | Lockups panic | `kernel.softlockup_panic = 1`, `kernel.hardlockup_panic = 1` (same file) | A CPU stuck in the kernel. |
-| Hardware watchdog | `iTCO_wdt` loaded at boot (`/etc/modules-load.d/perfect-day-watchdog.conf`; Ubuntu blacklists it from loading on its own), `RuntimeWatchdogSec=60s` (`/etc/systemd/system.conf.d/90-perfect-day-watchdog.conf`) | A kernel too stuck to panic: systemd stops feeding the chipset's timer and the chipset reboots the machine after 60 s. |
+| Hardware watchdog | `iTCO_wdt` loaded early in every boot by `perfect-day-watchdog-module.service` (`/etc/systemd/system/`, enabled into `sysinit.target`), `RuntimeWatchdogSec=60s` (`/etc/systemd/system.conf.d/90-perfect-day-watchdog.conf`) | A kernel too stuck to panic: systemd stops feeding the chipset's timer and the chipset reboots the machine after 60 s. |
 
 A hung task (waiting on a slow disk or the NAS) is deliberately not a panic. The cost of
 the rest: a soft lockup that the kernel used to survive (a stuck NAS mount during the 03:00
 backup, a graphics driver hiccup) is now a reboot, and so is PID 1 stalling for 60 s while
 memory thrashes. Neither loops: the backup and the image build don't re-run at boot.
 
-**Not yet proven on this NUC:** that a panic or a watchdog expiry really reboots it (some
-boards ignore the chipset reset). To prove it, in a quiet moment on the shared box:
-`echo c | sudo tee /proc/sysrq-trigger` crashes the kernel on purpose; the NUC should be
-back about 10 s plus boot time later. Then check the two lines below again (systemd must
-have opened `/dev/watchdog0` after the driver loaded at boot).
+**Why a unit and not `modules-load.d`:** Ubuntu blacklists `iTCO_wdt`
+(`/lib/modprobe.d/blacklist_linux_*.conf`), and `systemd-modules-load` obeys the blacklist.
+The first version of this script (2026-12-05) used `/etc/modules-load.d/perfect-day-watchdog.conf`;
+on the next reboot the journal said "Module 'iTCO_wdt' is deny-listed (by kmod)" and "Failed to
+open any watchdog device before the initial transaction completed", and the box had no
+hardware watchdog until it was loaded by hand. `modprobe iTCO_wdt` by name ignores the
+blacklist; the unit runs exactly that before `sysinit.target`, and re-running the script
+removes the old file.
+
+**Crash test, 2026-12-06 04:58 UTC** (Andrew's OK): `echo c | sudo tee /proc/sysrq-trigger`.
+The panic booted kdump's crash kernel (Ubuntu's `kdump-tools` is on), which started saving
+kernel memory to `/var/crash/`; that boot's log stops at 04:58:51 mid-dump and the normal boot
+starts at 04:59:18, 60 s after the panic: most likely the hardware watchdog, armed before the
+crash and not fed in the crash kernel, reset the box (the dump was left `dump-incomplete`).
+SSH was back 89 s after the panic; Postgres ran its normal crash recovery; nothing was lost.
+So a panic reboots this NUC, and its chipset timer does reset it. With the unit, the crash
+kernel also loads the driver and systemd feeds it, so a later dump can finish. kdump writes
+`/var/crash/<time>/dump*` readable by every local user: on this shared box, delete a dump you
+don't need (`sudo rm -rf /var/crash/<time>`; the test's was deleted).
+
+**After a reboot, check** that systemd opened the timer by itself:
+`sudo journalctl -b 0 | grep -iE "watchdog|iTCO"` shows "Using hardware watchdog
+/dev/watchdog0" and no "deny-listed"; `systemctl status perfect-day-watchdog-module` is
+"active (exited)" or "inactive (dead)" with status 0.
 
 Check it: `sudo wdctl` (Identity iTCO_wdt, Timeout 60 seconds, Timeleft counting down and
 refilling; `kernel.nmi_watchdog` is 1, which `hardlockup_panic` needs) and
 `systemctl show -p RuntimeWatchdogUSec` (1min). After an unexpected reboot,
 `sudo journalctl --list-boots` and `sudo journalctl -b -1 -e` show how the last boot ended.
-Undo: delete the three files and reboot. A rebuilt NUC runs the script once after
+Undo: delete the unit, its `sysinit.target.wants` link, the systemd and the sysctl file, and reboot. A rebuilt NUC runs the script once after
 `00-bootstrap.sh`.
 
 ## B-Rollback
