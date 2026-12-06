@@ -32,4 +32,6 @@ api_bind_addr = "[::]:3900"
 # Garage's admin API, for the admin panel's Storage card (tracker row 62). Reachable
 # only inside the compose network: no port is published. The bearer token comes from
 # GARAGE_ADMIN_TOKEN (generated on the NUC by 40-update.sh), so none is written here.
+# Since v2.6.0 this port also serves Garage's web admin page; it needs the same token,
+# and the unit tests check that no compose file publishes the port.
 api_bind_addr = "[::]:3903"
