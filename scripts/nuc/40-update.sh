@@ -208,6 +208,9 @@ if [ -f "${DDNS_CONFIG}" ]; then
     docker compose --profile nuc up -d --no-deps --force-recreate cloudflare-ddns
 fi
 echo '  Services restarted'
+# The local AI gateway (row 28): join api and worker to llm-hub's network if it is set up
+# and there, and keep the 10-minute timer that re-joins them in step. Never fails a deploy.
+./scripts/nuc/llm-gateway-attach.sh --install || true
 
 echo '[7/8] Waiting for readiness...'
 ELAPSED=0

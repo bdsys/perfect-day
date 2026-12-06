@@ -102,7 +102,6 @@ services:
       redis:
         condition: service_healthy
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
-    networks: [default, llm-gateway]
 
   worker:
     restart: unless-stopped
@@ -122,7 +121,6 @@ services:
       redis:
         condition: service_healthy
     command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2
-    networks: [default, llm-gateway]
 
   beat:
     restart: unless-stopped
@@ -231,13 +229,10 @@ services:
       - admin
     restart: unless-stopped
 
-networks:
-  default: {}
-  # The local AI gateway (row 28). Only api and worker join; Andrew's LiteLLM joins it
-  # from the llm-hub project (external there). Empty, and harmless, until it does.
-  # A fixed name, so llm-hub can find it: deploy/nuc-ops.md § B-LocalAI.
-  llm-gateway:
-    name: perfect-day-llm-gateway
+# The local AI gateway (row 28) is reached on llm-hub's own network, `llm-hub-clients`,
+# which this file deliberately does not name: Perfect Day is only a user of the gateway, and
+# neither project may need the other to start (Andrew, 2026-12-06).
+# scripts/nuc/llm-gateway-attach.sh joins api and worker to it at run time.
 
 volumes:
   postgres_data:

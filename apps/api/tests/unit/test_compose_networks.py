@@ -1,4 +1,9 @@
-"""The local AI gateway's network: only the two containers that call the AI join it (row 28)."""
+"""The local AI gateway's network belongs to llm-hub, never to Perfect Day (row 28).
+
+Andrew, 2026-12-06: Perfect Day is only a user of the gateway; the gateway is independent.
+So Perfect Day's compose file names no gateway network (neither project needs the other to
+start); scripts/nuc/llm-gateway-attach.sh attaches api and worker at run time instead.
+"""
 
 from __future__ import annotations
 
@@ -13,15 +18,14 @@ def _compose() -> dict:
     return yaml.safe_load((REPO / "docker-compose.yml").read_text())
 
 
-def test_only_api_and_worker_join_the_gateway_network():
+def test_compose_names_no_gateway_network():
     compose = _compose()
-    assert compose["networks"]["llm-gateway"]["name"] == "perfect-day-llm-gateway"
-    joined = {
-        s for s, d in compose["services"].items() if "llm-gateway" in (d.get("networks") or [])
-    }
-    assert joined == {"api", "worker"}
-    for s in ("api", "worker"):
-        assert "default" in compose["services"][s]["networks"]
+    names = {k for k in (compose.get("networks") or {})}
+    names |= {(v or {}).get("name") for v in (compose.get("networks") or {}).values()}
+    assert not {"llm-gateway", "perfect-day-llm-gateway", "llm-hub-clients"} & names
+    for svc, d in compose["services"].items():
+        nets = d.get("networks") or []
+        assert not {"llm-gateway", "llm-hub-clients"} & set(nets), svc
 
 
 def test_admin_container_never_gets_the_gateway_key():
