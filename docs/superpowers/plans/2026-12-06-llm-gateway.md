@@ -320,14 +320,14 @@ Shell (`update-config.test.sh`, feeding stdin `printf 'http://litellm:4000/v1\ns
 
 ---
 
-### Task 9: Documentation
+### Task 9: Operating docs (needed to set it up)
+
+Architecture and design docs wait for Task 11 (Andrew, 2026-12-06: "update architecture and design docs AFTER we get this thing working local and in prod").
 
 **Files:**
 - `deploy/nuc-ops.md`: new § "B-LocalAI — the local AI gateway (row 28)": what it is; set-up order (deploy Perfect Day first, which creates the network; then the `local-llm-project` PR: LiteLLM joins `perfect-day-llm-gateway` and gets the `perfect-day` group with `laptop-` ids and **no fallback**, merged by Andrew, `scripts/restart-litellm.sh` with his OK; then `sudo ./scripts/nuc/15-update-config.sh --llm-gateway`, then a Perfect Day deploy so `api`/`worker` read it; wait for the card's check; `sudo ./scripts/admin.sh llm compare`); flipping the switch; never add a cloud fallback to `perfect-day` (the one gap in the checks); how to turn it off (the button), and how to remove it (empty the two settings).
-- `design/08-security-privacy.md` § "What goes to the AI": one line on where the text goes with the switch on.
-- `CLAUDE.md` tech-stack LLM row: add "optional local-first gateway (LiteLLM, off by default, row 28)".
-- `POC_PHASE2_TODO.md` row 28: status "built, off" with the PR number (after the PR exists).
-- [ ] **Step 1:** Write them. **Step 2: Commit** `docs: local AI gateway runbook, privacy line, tracker (row 28)`.
+- `scripts/ADMIN_CLI.md` (`llm compare`, done in Task 7) and `apps/api/.env.example` (done in Task 1): check both are in.
+- [ ] **Step 1:** Write them. **Step 2: Commit** `docs(nuc-ops): B-LocalAI runbook (row 28)`.
 
 ---
 
@@ -343,6 +343,18 @@ In a clone or worktree of `bdsys/local-llm-project` (never on the NUC's checkout
 ### Finish
 
 - [ ] `make test-all` (COMPOSE_PROJECT_NAME, ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL, GEMINI_API_KEY unset) → green; then the dev-stack check (`make up`, `make migrate`, `make down`, `make up`, `make test-smoke`, `make down`).
+- [ ] **Working locally.** On the dev stack, a throwaway fake gateway (a scratch script outside the repo, run as a container named `litellm` on the dev `perfect-day-llm-gateway` network) answers `/model/info` with a `laptop-` deployment and `/chat/completions` with a valid draft and laptop headers. With `LLM_GATEWAY_URL`/`KEY` set in the dev `.env`: the check row turns ok; the switch flips in the dev admin panel; a Regenerate writes a draft whose generation model is `gateway:laptop-…` and the card counts it; with the fake answering a non-laptop header, the next draft comes from Anthropic and the check row says `not_laptop`; with the fake stopped, the next draft comes from Anthropic; switch off → no request reaches the fake. Remove the fake and the dev settings afterwards.
 - [ ] Final whole-branch review; PR with rulings and deferred minors in the body; 12/12 CI; merge with `--match-head-commit` (standing OK).
 - [ ] Deploy (clock outside 10:30-11:30 UTC, database dump with `umask 077` inside the command): creates the empty network; switch stays off. Check: smoke 17/17, `docker network inspect perfect-day-llm-gateway` lists only `perfect-day-api-1` and `perfect-day-worker-1`, the card says "Not set up".
-- [ ] Then stop and ask Andrew before Task 10's LiteLLM restart and the `--llm-gateway` set-up.
+- [ ] **Stop and ask Andrew** before Task 10's LiteLLM restart and the `--llm-gateway` set-up.
+- [ ] **Working in production** (each step with Andrew's OK): Task 10 merged by Andrew; LiteLLM restarted with its canary script; `--llm-gateway` set (Andrew types the key); Perfect Day redeployed; the card's check is ok; `admin.sh llm compare` with the laptop on, results shown to Andrew; with Andrew, the switch on and one Regenerate on his own diary written by the laptop (`gateway:laptop-perfect-day`, card count 1); the switch then left as Andrew decides.
+
+### Task 11: Architecture and design docs (after it works locally and in production)
+
+A docs-only PR (no local tests; CI must pass). Describe what was built and verified, with the switch, the order of providers, the laptop-only checks and the fall-through rules, including a flow diagram:
+- `design/01-architecture.md`: the diagram (worker/API → gateway → laptop; else Anthropic, then Gemini), "LLM placement (C1)" and "Worker ↔ LLM".
+- `design/04-llm-integration.md`: "Where LLM calls happen", a new § "The local gateway and its switch" (order, switch, before/after checks, time limits, the 10-minute skip, what is recorded), "Model choice and cost", "Rule suggestions", "Failure handling" (the gateway's rules next to Anthropic's).
+- `design/08-security-privacy.md` § "What goes to the AI"; `design/THREATMODEL.md` (the new network and its one member, the shared master key, the laptop-only checks and their one gap); `design/secrets.md` (`LLM_GATEWAY_KEY`); `design/testing.md` (the fake gateway); `design/README.md` index line; `docs/local-dev.md` (optional, off by default).
+- `CLAUDE.md`: tech-stack LLM row and the "LLM integration" constraints.
+- `POC_PHASE2_TODO.md` row 28: done, with PRs and the production check.
+
