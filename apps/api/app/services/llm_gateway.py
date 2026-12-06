@@ -52,8 +52,8 @@ def reply_is_laptop(headers: Mapping[str, str]) -> bool:
 
 
 async def _read_status(key: str) -> dict | None:
-    from app.models import AdminStatus
     from app.core.database import get_session_factory
+    from app.models import AdminStatus
 
     async with get_session_factory()() as db:
         row = await db.get(AdminStatus, key)
