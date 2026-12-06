@@ -208,8 +208,13 @@ jobs:
         working-directory: apps/web
         run: |
           npm ci
-          # Production packages only; fails on high or critical (dev tools are not shipped).
-          npm audit --omit=dev --audit-level=high
+          # Production packages only (dev tools are not shipped). A WARNING, not a failure:
+          # it has no accept list, so an unfixed hole in e.g. Next.js would otherwise block
+          # every merge (Andrew asked for the Python scan only to fail, 2026-12-06). A high
+          # or critical finding shows as a yellow annotation on the run and the PR.
+          if ! npm audit --omit=dev --audit-level=high; then
+            echo "::warning title=npm audit::high or critical vulnerability in a shipped web package; see this step's log"
+          fi
 
   # ---------------------------------------------------------------------------
   # Docker build (no push — verify images build cleanly)
