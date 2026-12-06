@@ -19,7 +19,16 @@ def _services() -> dict:
 
 
 def test_garage_image_pinned():
-    assert _services()["garage"]["image"] == "dxflrs/garage:v2.5.0"
+    assert _services()["garage"]["image"] == "dxflrs/garage:v2.6.0"
+
+
+def test_garage_admin_port_never_published():
+    """Since v2.6.0 Garage also serves a web admin page on its admin API port (3903).
+    It stays reachable only inside the compose network: no compose file publishes it."""
+    for path in COMPOSE_FILES:
+        services = yaml.safe_load(path.read_text()).get("services") or {}
+        ports = (services.get("garage") or {}).get("ports") or []
+        assert not any("3903" in str(port) for port in ports), path.name
 
 
 def test_garage_health_check_needs_no_shell():

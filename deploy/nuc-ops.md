@@ -506,6 +506,11 @@ and maintained in 2025, so Andrew chose Garage for its long-term support (2026-1
   service, the switch script, the NUC's MinIO container, image and data volume, and the
   image backup on the dev PC. The encrypted NAS backups are the older copies.
 
+**Garage updates** arrive through a deploy (`40-update.sh` pulls the pinned tag and
+recreates Garage). `50-rollback.sh` does not undo them: see [B-Rollback](#b-rollback) for
+going back a version by hand. v2.6.0 (2026-12-06) also serves a web admin page on the admin
+port (3903); no compose file publishes that port, and a unit test keeps it that way.
+
 Moving photos to another S3 server later uses the same pieces: `manage.py photos export`
 piped into `photos import --exact`, then `photos digest` on both sides and `photos verify`
 (see `docs/superpowers/specs/2026-11-18-garage-design.md`).
@@ -642,6 +647,31 @@ sudo ./scripts/nuc/50-rollback.sh
 It goes back exactly one deploy: it checks out the commit in `previous-deployed-sha`, retags the `:previous` images as `:latest`, recreates the app services and Caddy, and waits for `/readyz`. It keeps the current Caddyfile and `app.env`, which follow the hostnames rather than the code. The next `40-update.sh` returns to `main`.
 
 **Migrations are not reverted.** If the older code cannot run on the newer schema, the downgrade must run with the newer image, the only one that has the newer migration files: while it is still `:latest`, run `docker compose --profile nuc run --rm api alembic downgrade <revision>`, where `<revision>` is the newest file in `git ls-tree --name-only <previous sha> apps/api/alembic/versions/`. Then roll back. `downgrade -1` goes back only one migration.
+
+**Rollback does not touch Garage, the photo store.** It recreates only the app services
+and Caddy, so Garage stays on whatever version the last deploy gave it. If a Garage update
+(a new `dxflrs/garage` tag in `docker-compose.yml`) breaks photos, go back by hand:
+
+1. Usually: revert the bump on `main` (`git revert -m 1 <merge commit>`, PR, CI), then
+   `sudo ./scripts/nuc/40-update.sh`. Step 6 pulls the pinned image and recreates Garage.
+2. If photos are broken now and can't wait for CI, on the NUC (old tag shown for the
+   v2.6.0 update; use the one the bad change replaced):
+   ```bash
+   cd /opt/perfect-day
+   sudo sed -i 's|dxflrs/garage:v2.6.0|dxflrs/garage:v2.5.0|' docker-compose.yml
+   sudo docker compose --profile nuc up -d --no-deps --wait --wait-timeout 120 garage
+   curl -s https://perfectday-api.andrewlass.com/readyz | jq -r .checks.storage   # expect: ok
+   sudo sh -c 'umask 022; git checkout -- docker-compose.yml'
+   ```
+   The last line puts the committed file back, so the next `git pull` is clean. The
+   running container keeps the old version until something recreates Garage, so still do
+   step 1, or the next deploy brings the new version back.
+
+Garage data stays readable across this: on 2026-12-06 data written by v2.6.0 read back
+byte for byte on v2.5.0 and then on v2.6.0 again (a throwaway volume on the dev PC, the
+committed `garage.toml`, SQLite; PR replacing Dependabot #102). Test again before relying
+on it for another version pair, and dump the database and check the latest NAS backup
+first. A downgrade across a release whose notes list a metadata migration is not safe.
 
 **If `40-update.sh` stops at the migration step,** run `50-rollback.sh` straight away. The database is unchanged (each migration runs in one transaction), but `:latest` already holds the new images, and a reboot would start them on the old schema.
 
