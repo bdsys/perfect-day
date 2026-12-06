@@ -8,7 +8,9 @@ A Celery task `generate_entry_draft(entry_id)` runs **per Entry** (not per scan)
 Celery task: generate_entry_draft(entry_id)
     ├── Load Entry + attached Events + Photo metadata + Enrichments
     ├── Build prompt (system | diary context | per-entry data)
-    ├── Call Anthropic API (Claude Sonnet 4.6 primary)
+    ├── OPTIONAL, SWITCHED: ask the local LLM gateway first (see below);
+    │     a usable, laptop-made answer skips straight to "Save"
+    ├── Call Anthropic API (claude-opus-5-5 primary)
     │     ├── Rate limit/5xx → exponential backoff (1s, 4s, 16s, max 3)
     │     ├── Hard failure  → fall back to Gemini if configured
     │     └── Both fail     → mark llm_generations failed, leave Entry as
@@ -99,6 +101,69 @@ Residual risk is documented in [`design/THREATMODEL.md`](THREATMODEL.md) § Prom
 - The entry page shows the text, source events, photos, an Edit button and a Regenerate button. A pending suggestion shows in a box under the text, with its own warnings, Accept and Dismiss; its text can be selected and copied. The box is hidden while editing.
 - On publish, if `body_markdown` was edited from the original LLM output, write a row to `entry_edit_diffs` capturing before/after. No consumer in PoC; future signal for fine-tuning.
 
+## Local AI gateway (optional, switched)
+
+Tracker row 28, built and deployed **off** on 2026-12-06 (PR #132). Spec: [`docs/superpowers/specs/2026-12-06-llm-gateway-design.md`](../docs/superpowers/specs/2026-12-06-llm-gateway-design.md). Runbook: [`deploy/nuc-ops.md`](../deploy/nuc-ops.md) § B-LocalAI.
+
+**What it is.** Andrew's LiteLLM router (his separate llm-hub project, on the same NUC) in front of a model on his laptop's GPU. Perfect Day asks it for model group `perfect-day`, fixed in code, before Claude. **Why it waits behind a switch:** Andrew, 2026-12-06: local models and his hardware are not good enough yet; the code is written now and turned on when they are. Every local draft that works is one fewer family's calendar text sent to a cloud vendor, which serves the vision's privacy; a weaker draft costs its "true and warm". So the gateway gets one try and Claude catches everything else.
+
+**When it is used: all four, checked before every AI call.**
+1. It is set up: `LLM_GATEWAY_URL` and `LLM_GATEWAY_KEY` in `app.env` (`15-update-config.sh --llm-gateway`). Not set up, the code never reads the switch: the old path exactly.
+2. The admin panel's switch is on (`admin_status` row `llm_gateway`, `{"enabled": true}`; read on each call, so no restart). Ships off.
+3. A beat task (`check-llm-gateway`, every 10 minutes) found, in the last 30 minutes, that every deployment behind `perfect-day` has an id starting `laptop-` (LiteLLM's `/model/info`).
+4. No timeout in the last 10 minutes (Redis key `llm_gateway:skip`), so a hung laptop doesn't make every draft wait.
+
+```
+before every draft / rule-suggestion call
+  │
+  ├─ set up? ── no ──────────────────────────────┐
+  ├─ switch on? ── no ───────────────────────────┤
+  ├─ check ok and < 30 min old? ── no ───────────┤
+  ├─ skipped after a timeout (10 min)? ── yes ───┤
+  │                                              │
+  ▼ yes to all                                   │
+ask the gateway (90 s for a draft, 15 s for rules,
+  request says disable_fallbacks)                │
+  │                                              │
+  ├─ reply not from a laptop- model ─► switch turns ITSELF OFF ─┤
+  ├─ timeout ─► skip 10 min ─────────────────────┤
+  ├─ unreachable / error / not JSON / no text /  │
+  │  odd shape / fact check fails ───────────────┤
+  │                                              ▼
+  ▼ usable                              Claude, then Gemini, exactly as before
+save the draft, model "gateway:laptop-…"
+```
+
+```mermaid
+flowchart TD
+    start(["A draft or a rule suggestion is due"]) --> setup{"Gateway set up?"}
+    setup -- no --> cloud
+    setup -- yes --> sw{"Admin switch on?"}
+    sw -- no --> cloud
+    sw -- yes --> chk{"Laptop-only check passed<br/>in the last 30 min?"}
+    chk -- no --> cloud
+    chk -- yes --> skip{"Timed out in the<br/>last 10 min?"}
+    skip -- yes --> cloud
+    skip -- no --> ask["Ask the gateway, model perfect-day<br/>90 s draft, 15 s rules<br/>disable_fallbacks"]
+    ask --> who{"Reply from a<br/>laptop model?"}
+    who -- no --> off["Switch turns itself off<br/>until a person turns it on"] --> cloud
+    who -- yes --> ok{"Usable?<br/>JSON, text, facts check"}
+    ok -- no --> cloud
+    ok -- yes --> save["Save the draft<br/>model gateway:laptop-..."]
+    ask -- "timeout" --> skipset["Skip the gateway 10 min"] --> cloud
+    ask -- "unreachable or error" --> cloud
+    cloud["Claude, then Gemini<br/>exactly as with the switch off"]
+
+    classDef optional stroke-dasharray: 6 4;
+    class ask,who,ok,save,off,skipset optional;
+```
+
+**Laptop only, three ways.** Before: the 10-minute `/model/info` check. During: every request sets `disable_fallbacks` ([LiteLLM: Disable Fallbacks per request](https://docs.litellm.ai/docs/proxy/reliability)). After: the reply's `x-litellm-model-id` must start `laptop-` and `x-litellm-attempted-fallbacks` must be empty or 0. A reply that fails that is thrown away, Claude writes the draft, and the switch turns itself off (the admin card says "Turned off by itself"), because the 10-minute check cannot see a fallback added inside LiteLLM.
+
+**What a local draft keeps and loses.** It goes through the same JSON parse, markdown strip and citation check as Claude's, and counts toward the free plan's 5 AI drafts a month (Andrew, 2026-12-06). It has none of Claude's request settings (thinking effort, the refusal fallback, cut-off checks); those stay on the direct Claude call, which is why the cloud backup is in the app and not in the gateway. One try only: no retry on the laptop.
+
+**Judging it.** `sudo ./scripts/admin.sh llm compare [--limit N] [--summary]` runs recent entries through the laptop and prints its drafts next to the stored ones. It writes nothing and never calls Claude. The admin card shows the last check and how many drafts the laptop wrote in the last 24 hours.
+
 ## Model choice and cost
 
 Built 2026-11-11 as follow-up 25.2; decisions in [`docs/superpowers/specs/2026-11-11-code-review-decisions-design.md`](../docs/superpowers/specs/2026-11-11-code-review-decisions-design.md) section 2.
@@ -118,7 +183,7 @@ Built 2026-11-11 as follow-up 25.2; decisions in [`docs/superpowers/specs/2026-1
 
 - **Sent:** the newest 100 distinct title-and-place pairs from Google Calendar events on the diary's published, undeleted entries, without events a rule that is on already catches (Andrew, 2026-12-03: the AI would only suggest the same rule again), each field cut to 200 characters, in `<event>` tags with the tags neutralized as for drafts. Never entry text, guests, descriptions, rules, the diary's name or the child's name (a name inside a title is sent with the title).
 - **Back:** `{"suggestions": [{field, op, value}]}`. The app drops, without a message, any that isn't `title` or `location` with `contains_word` or `equals` and a value of 2 to 100 characters; matches nothing that was sent; matches no calendar event that ended in the last 90 days; is covered by a rule that is on (one rule matching all the same events); is the same as a rule that is off; or matches the same events as one above it. At most 5 are shown, and only the first 20 items of a reply are looked at. A reply with no readable list is a failure (502), not "nothing to suggest". A steered reply can therefore only produce a plain rule about the owner's own events, and only the owner's **Add** saves it.
-- **The call:** the drafts' providers, unchanged. Not made, and no try used, when nothing is left to send or the diary has no calendar event that ended in the last 90 days. 60 seconds in all; the first provider gets 40, so Gemini has time when Anthropic hangs. No database connection is held meanwhile. No retry: the owner can tap again.
+- **The call:** the drafts' providers, unchanged; with the gateway switched on it goes first, with 15 seconds at most, and an empty or unreadable answer from it goes on to Claude. Not made, and no try used, when nothing is left to send or the diary has no calendar event that ended in the last 90 days. 60 seconds in all; the first provider gets 40, so Gemini has time when Anthropic hangs. No database connection is held meanwhile. No retry: the owner can tap again.
 - **The daily count:** 5 tries per owner per UTC day, in Redis (`rule_suggestions:{owner}:{date}`, kept 2 days). An outage isn't counted; a useless or declined answer is, because it was paid for. If Redis is down nothing is sent.
 - **Not counted** as one of the month's AI drafts, and not written to `llm_generations`. Logs hold the model, tokens, counts and error types, never titles, places or an error's text.
 - **Measured cost:** about **$0.01 per tap** (2026-12-03, `claude-opus-5-5`, $4 / $20 per million tokens): 30 pairs, 1,056 input and 217 output tokens, 2.9 seconds, one run. 100 pairs would cost more; that has not been measured.
@@ -128,6 +193,8 @@ Built 2026-11-11 as follow-up 25.2; decisions in [`docs/superpowers/specs/2026-1
 
 | Failure | Behavior |
 |---|---|
+| Gateway (switched on): no answer, timeout, not JSON, no text, odd shape, fact check fails | Straight on to Anthropic, no retry on the laptop. A timeout skips the gateway for 10 minutes. |
+| Gateway reply not from a laptop model | Thrown away; Anthropic writes the draft; the switch turns itself off until a person turns it on. |
 | Anthropic 429 / 5xx | Exponential backoff: 1s, 4s, 16s. Max 3 retries. |
 | All Anthropic retries fail | Fall back to Gemini if configured. Gemini-generated entries still use `body_source='llm'`; the actual model id (e.g. `gemini-2.5-pro`) is recorded in `llm_generations.model`. |
 | Both providers fail | `llm_generations.status='failed'`. Entry stays draft, empty body. Notification: "Draft generation failed — tap to retry." |

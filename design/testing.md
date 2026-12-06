@@ -67,6 +67,7 @@ Deferred. Stub the directory now: `apps/mobile/e2e/placeholder.test.ts`. Add one
 | Garage (S3) | Real (testcontainers, the image pinned in `docker-compose.yml`) | Not used |
 | Google Calendar / Photos API | `responses` library (HTTP mock) | `responses` or pure stubs |
 | Anthropic API | `vcrpy` cassette or custom HTTP mock | Inline stub |
+| LLM gateway (LiteLLM, row 28) | `httpx.MockTransport` handed to `GatewayProvider` / `run_check`; a fake chain via `provider_chain` | Fake providers |
 | SendGrid | `responses` library | Inline stub |
 | Expo Push | `responses` library | Inline stub |
 | AES-GCM | **Never mocked** | Real `cryptography` library |

@@ -39,12 +39,65 @@
           │ - per-diary scans  │◄──────────┤ Celery broker│
           │ - LLM draft jobs   │           │ + result back│
           └─┬───────────┬──────┘           └──────────────┘
-            │           │
-            ▼           ▼
-      Google APIs    LLM API
-      (Calendar,     (Anthropic
-       Photos)        Claude)
+            │           │  AI calls, tried in this order
+            │           │  (the API makes them too, for "Generate rules with AI")
+            ▼           │
+      Google APIs       ├──────────────────────────────┐   1. only when switched on
+      (Calendar,        │                              ▼
+       Photos)          │             ┌─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐
+                        │             │ LLM gateway   OPTIONAL, SWITCHED │
+                        │               LiteLLM (llm-hub), same NUC
+                        │             │ model "perfect-day"              │
+                        │               → laptop GPU only (Ollama)
+                        │             │ off by default; admin panel      │
+                        │               switch; own network
+                        │             │ perfect-day-llm-gateway          │
+                        │             └─ ─ ─ ─ ─ ─ ─ ─ ─┬─ ─ ─ ─ ─ ─ ─ ─ ┘
+                        │                               │ any failure, at once
+                        ▼                               ▼
+                 ┌───────────────────────────────────────────────┐
+                 │ Cloud LLM APIs (HTTPS)                        │
+                 │ 2. Anthropic Claude   3. Gemini               │
+                 └───────────────────────────────────────────────┘
 ```
+
+The same picture in Mermaid. The dashed box and dashed arrows are the **optional, switched** part: with the switch off, or the gateway not set up, nothing ever goes that way.
+
+```mermaid
+flowchart TD
+    users["Internet / end users"] -->|"TLS 1"| cf["Cloudflare edge<br/>public TLS, WAF, DDoS"]
+    cf -->|"TLS 2"| fg["FortiGate edge<br/>WAF/IPS, vhost routing"]
+    fg -->|"perfectday.andrewlass.com"| web["Next.js web<br/>SSR for OG"]
+    fg -->|"perfectday-api.andrewlass.com"| api["FastAPI API"]
+    mobile["Expo mobile"] -->|"HTTPS + JWT"| api
+    web --> api
+    api --> pg[("PostgreSQL")]
+    api --> s3[("Garage S3<br/>encrypted photos")]
+    api --> redis[("Redis<br/>Celery broker")]
+    redis --> worker["Celery worker<br/>scans, LLM drafts"]
+    worker --> pg
+    worker --> s3
+    worker --> google["Google APIs<br/>Calendar, Photos"]
+    admin["Admin panel<br/>home network only"] -->|"gateway on/off switch"| pg
+
+    subgraph ai["AI calls, tried in this order"]
+        gw["First: LLM gateway<br/>OPTIONAL, SWITCHED, off by default<br/>LiteLLM on the same NUC<br/>model perfect-day, laptop GPU only"]
+        anthropic["Second: Anthropic Claude"]
+        gemini["Third: Gemini"]
+        gw -.->|"any failure, at once"| anthropic
+        anthropic -->|"API error"| gemini
+    end
+
+    worker -.->|"only when switched on"| gw
+    api -.->|"rule suggestions, only when switched on"| gw
+    worker --> anthropic
+    api --> anthropic
+
+    classDef optional stroke-dasharray: 6 4;
+    class gw optional;
+```
+
+**The LLM gateway (optional, switched; tracker row 28, 2026-12-06).** Andrew's own LiteLLM router, from his separate llm-hub project on the same NUC, answering with a model on his laptop's GPU. It ships **off**: it is used only when it is set up (`LLM_GATEWAY_URL`, `LLM_GATEWAY_KEY`), the admin panel's switch is on, and a check in the last 30 minutes found only laptop models behind it. It goes first; anything wrong with its answer goes straight on to Claude, so the diary never depends on it. How it works, the switch and every fall-through: [`04-llm-integration.md`](04-llm-integration.md) § Local AI gateway. Running it: [`deploy/nuc-ops.md`](../deploy/nuc-ops.md) § B-LocalAI.
 
 On the home-lab deployment the edge is Cloudflare (public TLS, edge WAF, DDoS protection) in front of FortiGate 7.2+ (CF↔origin TLS termination via Cloudflare Origin Certificate, WAF/IPS, host-based routing) — see [`deploy/nuc.md`](../deploy/nuc.md).
 
@@ -67,6 +120,7 @@ Three deployment targets are supported. The application code does not depend on 
   - TLS termination and CORS allowlist at the edge proxy. Mobile uses the API subdomain directly.
   - **CORS policy:** Public TLS terminates at Cloudflare; FortiGate terminates the CF↔origin hop and enforces CORS. Production CORS allowlist is exact-match origins only (`perfectday.andrewlass.com`, `perfectday-api.andrewlass.com`). Expo dev tunnel (`*.exp.direct`, `*.expo.dev`) is added to the allowlist **only when `ENV=development`**. This must be enforced in code — a misconfigured dev tunnel in a production CORS allowlist would allow any Expo app to make cross-origin API calls. Never deploy with `ENV=development` to the production host.
 - **LLM placement (C1):** FastAPI/Celery worker calls cloud LLM (Anthropic Claude primary, Gemini fallback) directly over HTTPS. No cloud-side processing service for PoC. Future migration path to a Lambda/Cloud Run shim is left open.
+- **LLM gateway first, cloud direct as backup (row 28, Andrew, 2026-12-06):** not "every call through a gateway". The gateway is a third provider placed before the two direct ones, behind a switch, so turning it off puts the app back exactly where it was. Cloud fallback stays in the app, never in the gateway: the gateway route would lose Claude's settings (thinking, the refusal fallback, the cut-off checks, token counts), and a gateway-side cloud fallback would send a family's calendar text to a model nobody chose. Andrew's reason for building it now while it is off: local models and his hardware are not good enough yet; the code waits for them.
 
 ## Flow notes
 
@@ -76,6 +130,7 @@ Three deployment targets are supported. The application code does not depend on 
 - **API ↔ Garage (S3):** boto3 S3 client. Photo delivery and uploads both go through the API (encrypt or decrypt and stream); no signed URLs. Garage replaced MinIO on 2026-11-18 (tracker row 41).
 - **Worker ↔ Google APIs:** stored per-user OAuth refresh tokens (encrypted at rest — see [08-security-privacy.md](08-security-privacy.md)).
 - **Worker ↔ LLM:** outbound HTTPS to Anthropic. Retries and backoff handled inside the Celery task.
+- **Worker and API ↔ LLM gateway (optional, switched):** plain HTTP inside the NUC, to `http://litellm:4000/v1` on the Docker network `perfect-day-llm-gateway`. Perfect Day's compose file owns that network; only `api` and `worker` join it from Perfect Day, and only LiteLLM joins it from llm-hub, so neither side can reach anything else of the other's. The admin container never holds the gateway key.
 
 ## Deferred / out-of-scope for PoC architecture
 

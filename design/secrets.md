@@ -18,6 +18,7 @@ All secrets the application handles, where each is stored, who needs it at runti
 | `apple_signin_private_key` | Apple Sign In private key (asymmetric; `AuthKey_*.p8`) | API process | sops YAML | KMS secret | Not present | N/A (asymmetric; revoke+reissue via Apple developer portal) |
 | `anthropic_api_key` | Anthropic API access | API process | sops YAML | KMS secret | Not present | On staff change or suspected leak |
 | `gemini_api_key` | Gemini API access (LLM fallback) | API process | sops YAML | KMS secret | Not present | On staff change or suspected leak |
+| `llm_gateway_key` | Optional, switched (row 28): the local LiteLLM gateway's master key (`LLM_GATEWAY_KEY`, with `LLM_GATEWAY_URL`). Set with `15-update-config.sh --llm-gateway` (hidden prompt); blanked for the admin container | API and worker | Not present | Not present | Not present | When llm-hub's master key changes |
 | `sendgrid_api_key` | Email delivery | API process | sops YAML | KMS secret | Not present | On staff change or suspected leak |
 | `expo_push_access_token` | Expo Push Notification service | API process | sops YAML | KMS secret | Not present | On staff change or suspected leak |
 | `postgres_password` | Database access | API process, Celery worker, Alembic | sops YAML | KMS secret | Replica password only (separate credential, read-only access) | On staff change or suspected leak |
