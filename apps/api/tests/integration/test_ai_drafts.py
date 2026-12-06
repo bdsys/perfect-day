@@ -544,3 +544,60 @@ async def test_suggestion_records_its_reservation_key(
     assert [g.reservation_key for g in gens if g.status == "success"] == ["k2"]
     spend = (await db_session.execute(select(AiDraftSpend))).scalar_one()
     assert spend.sweepable is True
+
+
+# ---------------------------------------------------------------------------
+# Tier follow-ups backlog (design/tier-followups-2026-11.md, "Tests that could be
+# stronger or are missing"), added 2026-12-05.
+# ---------------------------------------------------------------------------
+
+
+async def test_family_editor_cannot_lift_a_free_owners_limit(
+    db_url: str, db_session: AsyncSession
+) -> None:
+    """The owner's plan decides: a Family editor regenerating in a Free owner's diary at 5
+    of 5 gets no AI draft, and nothing more is spent (the stronger editor-quota test)."""
+    owner, entry = await _owner_with_entry(db_session)
+    editor = await make_user(db_session, subscription_tier="family")
+    db_session.add(DiaryPermission(diary_id=entry.diary_id, user_id=editor.id, role="editor"))
+    await db_session.commit()
+    await _spend(db_session, owner, 5)
+    provider = _provider()
+
+    await _run_draft(db_url, entry.id, provider, trigger="regenerate")
+
+    provider.generate.assert_not_awaited()
+    assert await _used(db_session, owner) == 5
+    assert await _used(db_session, editor) == 0
+    [gen] = await _generations(db_session, entry.id)
+    assert gen.error == AI_DRAFT_LIMIT_ERROR
+
+
+async def test_read_only_diary_skips_drafting_but_the_writable_one_drafts(
+    db_url: str, db_session: AsyncSession
+) -> None:
+    """Positive control for the read-only skip: with a configured provider, the Free owner's
+    oldest diary drafts and the newer, read-only one does not. Without the control, a skip
+    test passes even when nothing drafts at all."""
+    owner = await make_user(db_session, subscription_tier="free")
+    older = await make_diary(db_session, owner, name="Older", timezone="UTC")
+    newer = await make_diary(db_session, owner, name="Newer", timezone="UTC")
+    long_ago = datetime.now(UTC) - timedelta(days=10)
+    older.created_at = older.owned_since = long_ago
+    await db_session.commit()
+    entries = {}
+    for diary in (older, newer):
+        e = await make_entry(db_session, diary, entry_date=date(2026, 5, 19), title=None)
+        await make_event(db_session, entry=e, payload=_PICNIC)
+        entries[diary.name] = e
+
+    writable = _provider()
+    await _run_draft(db_url, entries["Older"].id, writable)
+    read_only = _provider()
+    await _run_draft(db_url, entries["Newer"].id, read_only)
+
+    writable.generate.assert_awaited_once()
+    assert (await _reload(db_session, entries["Older"].id)).body_source == "llm"
+    read_only.generate.assert_not_awaited()
+    assert await _generations(db_session, entries["Newer"].id) == []
+    assert await _used(db_session, owner) == 1
