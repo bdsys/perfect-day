@@ -68,19 +68,15 @@ class TestJWT:
         assert payload["admin"] is True
 
     def test_tampered_token_rejected(self):
-        from jose import JWTError
-
-        from app.core.security import create_access_token, decode_access_token
+        from app.core.security import InvalidToken, create_access_token, decode_access_token
 
         uid = uuid.uuid4()
         token = create_access_token(uid)
         tampered = token[:-4] + "xxxx"
-        with pytest.raises(JWTError):
+        with pytest.raises(InvalidToken):
             decode_access_token(tampered)
 
     def test_wrong_key_rejected(self, monkeypatch):
-        from jose import JWTError
-
         from app.core import config
         from app.core.security import create_access_token
 
@@ -88,13 +84,70 @@ class TestJWT:
         token = create_access_token(uid)
 
         # Patch settings to use a different key for decoding
-        monkeypatch.setenv("SECRET_KEY", "completely-different-key")
+        monkeypatch.setenv("SECRET_KEY", "a-completely-different-key-of-40-bytes!!")
         config.get_settings.cache_clear()
 
+        from app.core.security import InvalidToken, decode_access_token
+
+        with pytest.raises(InvalidToken):
+            decode_access_token(token)
+
+    # Tokens minted on 2026-12-06 by python-jose 3.5.0 with the test secret. PyJWT replaced it
+    # (python-jose has PYSEC-2026-4298 and pulls in ecdsa with PYSEC-2026-1325, neither fixed);
+    # a token signed before the switch must still work, so nobody is signed out by a deploy.
+    JOSE_HS256 = (
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3YjBjMWYwZS0zYTUyLTRkOGUtOWE0My0wZjFkMmMzYjRh"
+        "NTkiLCJpYXQiOjE3OTY1MTUyMDAsImV4cCI6NDA3MDkwODgwMCwidHlwZSI6ImFjY2VzcyIsImFkbWluIjpmYWxzZX0."
+        "1yr5P_1A5sgXuXlcnxOeomsDPHeJO-PWPgMYaHMCPhY"
+    )
+    JOSE_HS512 = (
+        "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI3YjBjMWYwZS0zYTUyLTRkOGUtOWE0My0wZjFkMmMzYjRh"
+        "NTkiLCJpYXQiOjE3OTY1MTUyMDAsImV4cCI6NDA3MDkwODgwMCwidHlwZSI6ImFjY2VzcyIsImFkbWluIjpmYWxzZX0."
+        "QvBbTcRA61aVy7Ar42dzUas4XuYYv_LzikufrBzIOxmcMBuoNCTf_3UoZ4qgRpfCVt1tkmvjc6tSaPak89wf7g"
+    )
+
+    def test_token_signed_before_the_switch_still_works(self):
         from app.core.security import decode_access_token
 
-        with pytest.raises(JWTError):
+        payload = decode_access_token(self.JOSE_HS256)
+        assert payload["sub"] == "7b0c1f0e-3a52-4d8e-9a43-0f1d2c3b4a59"
+        assert payload["type"] == "access"
+        assert payload["admin"] is False
+
+    def test_only_hs256_is_accepted(self):
+        """The same secret with another algorithm, and an unsigned token, are both refused."""
+        import base64
+        import json
+
+        from app.core.security import InvalidToken, decode_access_token
+
+        with pytest.raises(InvalidToken):
+            decode_access_token(self.JOSE_HS512)
+        header = base64.urlsafe_b64encode(json.dumps({"alg": "none"}).encode()).rstrip(b"=")
+        body = self.JOSE_HS256.split(".")[1].encode()
+        with pytest.raises(InvalidToken):
+            decode_access_token(f"{header.decode()}.{body.decode()}.")
+
+    def test_expired_token_rejected(self, monkeypatch):
+        from app.core import config
+        from app.core.security import InvalidToken, create_access_token, decode_access_token
+
+        monkeypatch.setenv("ACCESS_TOKEN_EXPIRE_MINUTES", "-1")
+        config.get_settings.cache_clear()
+        token = create_access_token(uuid.uuid4())
+        with pytest.raises(InvalidToken):
             decode_access_token(token)
+
+    def test_python_jose_is_gone(self):
+        """No code imports python-jose, and it is not installed (it has unfixed advisories)."""
+        import importlib.util
+        import pathlib
+
+        assert importlib.util.find_spec("jose") is None
+        assert importlib.util.find_spec("ecdsa") is None
+        app_dir = pathlib.Path(__file__).resolve().parents[2] / "app"
+        for path in app_dir.rglob("*.py"):
+            assert "from jose" not in path.read_text(), path
 
 
 # ---------------------------------------------------------------------------
