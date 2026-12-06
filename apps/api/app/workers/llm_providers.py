@@ -1,9 +1,10 @@
-"""LLM provider abstraction: Anthropic (primary) and Gemini (fallback)."""
+"""LLM provider abstraction: the local gateway (row 28, when switched on), Anthropic, Gemini."""
 
 from __future__ import annotations
 
 from typing import NamedTuple, Protocol, runtime_checkable
 
+import httpx
 import structlog
 
 from app.core.config import get_settings
@@ -188,4 +189,91 @@ class GeminiProvider:
             input_tokens=getattr(usage, "prompt_token_count", None) if usage else None,
             output_tokens=getattr(usage, "candidates_token_count", None) if usage else None,
             model=model_id,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Local AI gateway (tracker row 28)
+# ---------------------------------------------------------------------------
+
+# The callers' own limits (90 s for a draft, 15 s for rule suggestions) govern; this
+# only keeps a forgotten request from hanging for ever.
+_GATEWAY_HTTP_TIMEOUT = 120.0
+
+
+class GatewayFailure(Exception):
+    """The gateway did not produce a usable laptop answer. Always: next provider.
+
+    ``reason`` is one of unreachable | error | timeout | unusable | not_laptop. The
+    message is the reason only: an error's own text could carry the key or event text.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class GatewayProvider:
+    """Andrew's LiteLLM gateway, OpenAI-style, laptop models only.
+
+    Design: docs/superpowers/specs/2026-12-06-llm-gateway-design.md
+    """
+
+    name = "gateway"
+
+    def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        self._transport = transport
+
+    def is_configured(self) -> bool:
+        from app.services.llm_gateway import is_set_up
+
+        return is_set_up()
+
+    async def generate(self, system: str, diary_context: str, entry_data: str) -> LLMResult:
+        from app.services.llm_gateway import GATEWAY_MODEL, reply_is_laptop
+
+        settings = get_settings()
+        url = settings.llm_gateway_url.rstrip("/") + "/chat/completions"
+        payload = {
+            "model": GATEWAY_MODEL,
+            "stream": False,
+            # LiteLLM itself may never fall back for this request, whatever its config
+            # says: https://docs.litellm.ai/docs/proxy/reliability (final review I-3).
+            "disable_fallbacks": True,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": diary_context + "\n\n" + entry_data},
+            ],
+        }
+        headers = {"Authorization": f"Bearer {settings.llm_gateway_key}"}
+        try:
+            async with httpx.AsyncClient(
+                transport=self._transport, timeout=_GATEWAY_HTTP_TIMEOUT
+            ) as client:
+                response = await client.post(url, json=payload, headers=headers)
+        except httpx.TimeoutException:
+            raise GatewayFailure("timeout") from None
+        except httpx.HTTPError:
+            raise GatewayFailure("unreachable") from None
+
+        if response.status_code >= 500:
+            raise GatewayFailure("unreachable")
+        if response.status_code != 200:
+            raise GatewayFailure("error")
+        if not reply_is_laptop(response.headers):
+            raise GatewayFailure("not_laptop")
+        try:
+            body = response.json()
+            choice = body["choices"][0]
+            text = choice["message"]["content"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise GatewayFailure("unusable") from None
+        if not isinstance(text, str) or not text.strip() or choice.get("finish_reason") == "length":
+            raise GatewayFailure("unusable")
+        usage = body.get("usage") or {}
+        return LLMResult(
+            raw_text=text,
+            input_tokens=usage.get("prompt_tokens"),
+            output_tokens=usage.get("completion_tokens"),
+            model="gateway:" + response.headers["x-litellm-model-id"],
         )

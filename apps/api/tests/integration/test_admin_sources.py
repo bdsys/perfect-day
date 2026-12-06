@@ -192,3 +192,27 @@ def test_beat_fresh_stale_after_15_minutes(redis_container):
     assert not beat_fresh(r, NOW)
     r.delete(HEARTBEAT_KEY)
     assert not beat_fresh(r, NOW)
+
+
+def test_gateway_drafts_day_counts_only_recent_gateway_successes(sync_engine):
+    from app.admin.sources import gateway_drafts_day
+
+    with Session(sync_engine) as db:
+        u = _user(db, "g@example.com")
+        d = _diary(db, u)
+        e = Entry(id=uuid.uuid4(), diary_id=d.id, entry_date=NOW.date(), status="draft",
+                  created_by="manual", body_source="fallback")
+        db.add(e)
+        db.flush()
+        rows = [
+            ("gateway:laptop-perfect-day", "success", 1),
+            ("gateway:laptop-perfect-day", "success", 23),
+            ("gateway:laptop-perfect-day", "success", 25),  # too old
+            ("gateway:laptop-perfect-day", "failed", 1),  # not a success
+            ("claude-opus-5-5", "success", 1),  # not the gateway
+        ]
+        for model, status, hours in rows:
+            db.add(LLMGeneration(entry_id=e.id, model=model, prompt_hash="h", status=status,
+                                 mode="events", created_at=NOW - timedelta(hours=hours)))
+        db.commit()
+        assert gateway_drafts_day(db, NOW) == 2

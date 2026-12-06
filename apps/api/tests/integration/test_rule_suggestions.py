@@ -285,7 +285,12 @@ async def hang():
 def ai(monkeypatch) -> list[FakeProvider]:
     """The AI providers, in order. No test here can reach a real one."""
     chain = [FakeProvider()]
-    monkeypatch.setattr(rule_suggestions, "providers", lambda: chain)
+
+
+    async def provider_chain(**_):
+        return chain
+
+    monkeypatch.setattr(rule_suggestions, "provider_chain", provider_chain)
     return chain
 
 

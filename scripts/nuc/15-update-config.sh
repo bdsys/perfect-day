@@ -2,6 +2,7 @@
 # scripts/nuc/15-update-config.sh — Update an existing NUC's config in place.
 #
 # Usage: sudo ./scripts/nuc/15-update-config.sh [--google-client <client.json>] [--ddns-credentials]
+#                                                [--llm-gateway]
 #
 # Sets the public hostnames in /etc/perfect-day/app.env, and, with --google-client,
 # the Google OAuth client from the JSON file Google Cloud lets you download for a
@@ -9,7 +10,9 @@
 # Also rewrites /etc/perfect-day/cloudflare-ddns.config.json with the current names
 # and proxied: true, keeping its API token and zone ID. With --ddns-credentials it
 # asks for the Cloudflare API token (hidden) and zone ID instead, and creates the
-# file if it is missing.
+# file if it is missing. With --llm-gateway it asks for the local AI gateway's URL and
+# key (hidden) and sets LLM_GATEWAY_URL and LLM_GATEWAY_KEY (row 28; runbook
+# deploy/nuc-ops.md § B-LocalAI).
 #
 # Never re-run 10-secrets.sh on a running NUC instead: it regenerates MASTER_SECRET,
 # and the photos and Google tokens already stored are encrypted with it.
@@ -32,10 +35,12 @@ fi
 
 GOOGLE_CLIENT=""
 DDNS_PROMPT=""
-USAGE="Usage: $0 [--google-client <client.json>] [--ddns-credentials]"
+GATEWAY_PROMPT=""
+USAGE="Usage: $0 [--google-client <client.json>] [--ddns-credentials] [--llm-gateway]"
 while [ $# -gt 0 ]; do
     case "$1" in
         --ddns-credentials) DDNS_PROMPT=1; shift ;;
+        --llm-gateway) GATEWAY_PROMPT=1; shift ;;
         --google-client)
             if [ $# -lt 2 ] || [ -z "$2" ]; then
                 echo "${USAGE}" >&2; exit 2
@@ -61,8 +66,18 @@ if [ -n "${DDNS_PROMPT}" ]; then
     read -r -p "Cloudflare zone ID for andrewlass.com: " CF_ZONE
 fi
 
+GW_URL=""
+GW_KEY=""
+if [ -n "${GATEWAY_PROMPT}" ]; then
+    # The LiteLLM master key from local-llm-project's nuc/.env (LITELLM_MASTER_KEY).
+    read -r -p "LiteLLM gateway URL [http://litellm:4000/v1]: " GW_URL
+    read -r -s -p "LiteLLM gateway key (hidden): " GW_KEY; echo >&2
+    GW_URL="${GW_URL:-http://litellm:4000/v1}"
+fi
+
 WEB_HOST="${WEB_HOST}" API_HOST="${API_HOST}" DDNS_SUBDOMAINS="${DDNS_SUBDOMAINS}" \
 STAMP="${STAMP}" CF_TOKEN="${CF_TOKEN}" CF_ZONE="${CF_ZONE}" DDNS_PROMPT="${DDNS_PROMPT}" \
+GATEWAY_PROMPT="${GATEWAY_PROMPT}" GW_URL="${GW_URL}" GW_KEY="${GW_KEY}" \
 python3 -I - "${APP_ENV}" "${DDNS_CONFIG}" "${GOOGLE_CLIENT}" <<'PY'
 import json, os, re, shutil, sys
 
@@ -90,6 +105,15 @@ if typed:
     if not ZONE_RE.fullmatch(zone):
         sys.exit("ERROR: that is not a Cloudflare zone ID (expected 32 hex characters). Nothing changed.")
 
+gateway = os.environ.get("GATEWAY_PROMPT") == "1"
+if gateway:
+    gw_url, gw_key = os.environ["GW_URL"].strip(), os.environ["GW_KEY"].strip()
+    if not re.fullmatch(r"https?://[^\s/]+(/\S*)?", gw_url):
+        sys.exit("ERROR: the gateway URL must start with http:// or https://. Nothing changed.")
+    if not (gw_key.startswith("sk-") and len(gw_key) >= 20 and re.fullmatch(r"\S+", gw_key)):
+        sys.exit("ERROR: that is not a LiteLLM key (it starts with sk- and is at least "
+                 "20 characters). Nothing changed.")
+
 values = {
     "CORS_ORIGINS": json.dumps([f"https://{web}"]),
     "GOOGLE_REDIRECT_URI": redirect,
@@ -110,6 +134,10 @@ if google_client:
     values["GOOGLE_CLIENT_ID"] = client["client_id"]
     values["GOOGLE_CLIENT_SECRET"] = client["client_secret"]
     values["NEXT_PUBLIC_GOOGLE_CLIENT_ID"] = client["client_id"]
+
+if gateway:
+    values["LLM_GATEWAY_URL"] = gw_url
+    values["LLM_GATEWAY_KEY"] = gw_key
 
 
 def backup(path):

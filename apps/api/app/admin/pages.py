@@ -1,4 +1,4 @@
-"""The admin home page and the offsite-copy button (tracker row 62)."""
+"""The admin home page, the offsite-copy button (row 62) and the local AI switch (row 28)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from app.admin.config import get_admin_settings
 from app.admin.db import get_sync_session
 from app.admin.guards import Admin, check_csrf, page, redirect, require_admin
 from app.admin.sources import build_cards
+from app.core.config import get_settings
 
 router = APIRouter()
 
@@ -38,4 +39,25 @@ def record_offsite(
     now = datetime.now(UTC)
     status_store.set_status(db, status_store.OFFSITE, {"date": now.date().isoformat()}, now)
     audit.record(db, admin.user.id, "admin.offsite.record")
+    return redirect("/")
+
+
+@router.post("/llm-gateway")
+def set_llm_gateway(
+    csrf: str = Form(""),
+    enabled: str = Form(""),
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_sync_session, scope="function"),
+) -> Response:
+    """Turn the local AI gateway on or off for the next draft (row 28).
+
+    The form names the state it wants, so a double submit or a second tab never flips it
+    back. Does nothing while the gateway is not set up: the card offers no button then.
+    """
+    check_csrf(csrf, admin.session)
+    if not get_settings().llm_gateway_url or enabled not in ("on", "off"):
+        return redirect("/")
+    on = enabled == "on"
+    status_store.set_status(db, status_store.LLM_GATEWAY, {"enabled": on}, datetime.now(UTC))
+    audit.record(db, admin.user.id, "admin.llm_gateway.on" if on else "admin.llm_gateway.off")
     return redirect("/")

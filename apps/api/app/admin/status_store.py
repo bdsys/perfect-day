@@ -12,6 +12,8 @@ from app.models import AdminStatus
 
 OFFSITE = "offsite_copy"  # {"date": "YYYY-MM-DD"}
 MODEL_CHECK = "model_check"  # {"checked_at", "configured", "warnings", "skipped"}
+LLM_GATEWAY = "llm_gateway"  # {"enabled": bool}: the local AI switch (row 28)
+LLM_GATEWAY_CHECK = "llm_gateway_check"  # {"checked_at", "ok", "reason"}
 
 
 def _upsert(key: str, value: dict, now: datetime):

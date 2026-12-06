@@ -23,6 +23,7 @@ def create_celery() -> Celery:
             "app.workers.tasks",
             "app.workers.beat_tasks",
             "app.workers.model_check",
+            "app.workers.llm_gateway_check",
             "app.workers.guest_photos",
             "app.workers.shared_photos",
         ],
@@ -56,6 +57,12 @@ def create_celery() -> Celery:
             },
             "sweep-stuck-photo-imports": {
                 "task": "app.workers.beat_tasks.sweep_stuck_photo_imports",
+                "schedule": timedelta(minutes=10),
+            },
+            # The local AI gateway's group is still laptop-only (row 28). Does nothing
+            # until the gateway is set up.
+            "check-llm-gateway": {
+                "task": "app.workers.llm_gateway_check.check_llm_gateway",
                 "schedule": timedelta(minutes=10),
             },
             "release-lost-ai-drafts": {

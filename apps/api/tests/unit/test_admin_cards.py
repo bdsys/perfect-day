@@ -248,3 +248,62 @@ def test_every_card_has_title_and_time() -> None:
         assert card.title
         assert card.as_of is not None
         assert card.lines
+
+
+# ---------------------------------------------------------------------------
+# Local AI (gateway), row 28
+# ---------------------------------------------------------------------------
+
+
+def _check(minutes_ago: int = 5, ok: bool = True, reason: str | None = None) -> dict:
+    return {"checked_at": iso(timedelta(minutes=minutes_ago)), "ok": ok, "reason": reason}
+
+
+def test_gateway_card_not_set_up() -> None:
+    card = cards.llm_gateway_card(False, {"enabled": True}, _check(), 3, NOW)
+    assert card.title == "Local AI (gateway)"
+    assert card.state == "ok"
+    assert card.lines == [("Status", "Not set up")]
+
+
+@pytest.mark.parametrize("switch", [None, {"enabled": False}, {"enabled": "yes"}])
+def test_gateway_card_off(switch) -> None:
+    card = cards.llm_gateway_card(True, switch, _check(), 0, NOW)
+    assert card.state == "ok"
+    assert ("Status", "Off: drafts go to Claude") in card.lines
+
+
+def test_gateway_card_on_and_in_use() -> None:
+    card = cards.llm_gateway_card(True, {"enabled": True}, _check(minutes_ago=4), 7, NOW)
+    assert card.state == "ok"
+    assert ("Status", "On") in card.lines
+    assert ("Last check", "4 min ago, laptop only") in card.lines
+    assert ("Drafts by the laptop, last 24 h", "7") in card.lines
+
+
+@pytest.mark.parametrize(
+    "check,shown",
+    [
+        (None, "none yet"),
+        (_check(minutes_ago=31), "31 min ago, too old"),
+        (_check(ok=False, reason="unreachable"), "unreachable"),
+        (_check(ok=False, reason="not_laptop_only"), "not_laptop_only"),
+        ({"checked_at": "garbage", "ok": True}, "none yet"),
+    ],
+)
+def test_gateway_card_on_but_not_in_use(check, shown) -> None:
+    card = cards.llm_gateway_card(True, {"enabled": True}, check, 0, NOW)
+    assert card.state == "warning"
+    assert ("Status", "On, but not in use: drafts go to Claude") in card.lines
+    assert ("Last check", shown) in card.lines
+
+
+def test_gateway_card_turned_off_by_a_cloud_reply() -> None:
+    switch = {"enabled": False, "auto_off": "not_laptop", "at": iso(timedelta(hours=3))}
+    card = cards.llm_gateway_card(True, switch, _check(ok=False, reason="not_laptop"), 0, NOW)
+    assert card.state == "warning"
+    assert ("Status", "Off: drafts go to Claude") in card.lines
+    assert (
+        "Turned off by itself",
+        "3 h ago: a reply came from a model that is not on the laptop",
+    ) in card.lines

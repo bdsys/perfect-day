@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
 
+    # Local AI gateway (tracker row 28): Andrew's LiteLLM, tried before Anthropic when
+    # the admin panel's switch is on. Empty URL means not set up. The key is LiteLLM's
+    # master key: never logged, never shown. Set on the NUC with
+    # `15-update-config.sh --llm-gateway`.
+    llm_gateway_url: str = ""
+    llm_gateway_key: str = ""
+
     # CORS
     cors_origins: list[str] = ["http://localhost:3000"]
 
