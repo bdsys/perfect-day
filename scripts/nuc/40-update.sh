@@ -16,6 +16,12 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
+# The API image runs as uid 10001 and copies this checkout (`COPY . .`), so every file git
+# writes must stay world-readable. A caller's `umask 077` (the runbook dumps the database
+# with one) survives sudo and would make `git pull` write 0600 files the app cannot read.
+# Files that hold secrets set their own modes (app.env, the status folder, kept logs).
+umask 022
+
 # Step 1 pulls a new copy of this script; carry on with that copy (lib/self-update.sh).
 # shellcheck source=lib/self-update.sh
 source "$(dirname "$(readlink -f "$0")")/lib/self-update.sh"
