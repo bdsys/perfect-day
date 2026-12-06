@@ -6,9 +6,9 @@ import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from jose import jwt
 
 from app.core.config import get_settings
 
@@ -53,9 +53,20 @@ def create_access_token(user_id: uuid.UUID, is_admin: bool = False) -> str:
     return jwt.encode(payload, settings.secret_key, algorithm=settings.jwt_algorithm)
 
 
+# Any reason a token can't be trusted: bad signature, wrong algorithm, expired, malformed.
+InvalidToken = jwt.InvalidTokenError
+
+
 def decode_access_token(token: str) -> dict:
+    """The token's claims; raises InvalidToken. Only the configured algorithm (HS256) is
+    accepted, and a token must carry "exp" and "sub"."""
     settings = get_settings()
-    return jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
+    return jwt.decode(
+        token,
+        settings.secret_key,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["exp", "sub"]},
+    )
 
 
 # ---------------------------------------------------------------------------

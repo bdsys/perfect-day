@@ -183,11 +183,19 @@ jobs:
           cache: pip
           cache-dependency-path: apps/api/requirements-dev.lock
 
+      # Fails the build on a known vulnerability (since 2026-12-06; it used to end in
+      # `|| true`, so findings went unseen). A finding with no fix that was judged not to
+      # reach this app goes in pip-audit-accepted.txt, one ID per line with the reason.
       - name: pip-audit
         working-directory: apps/api
         run: |
           pip install pip-audit
-          pip-audit --requirement requirements.lock || true
+          ignore=()
+          while read -r id _; do
+            case "$id" in ''|'#'*) continue ;; esac
+            ignore+=(--ignore-vuln "$id")
+          done < pip-audit-accepted.txt
+          pip-audit --requirement requirements.lock "${ignore[@]}"
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -200,7 +208,13 @@ jobs:
         working-directory: apps/web
         run: |
           npm ci
-          npm audit --prod || true
+          # Production packages only (dev tools are not shipped). A WARNING, not a failure:
+          # it has no accept list, so an unfixed hole in e.g. Next.js would otherwise block
+          # every merge (Andrew asked for the Python scan only to fail, 2026-12-06). A high
+          # or critical finding shows as a yellow annotation on the run and the PR.
+          if ! npm audit --omit=dev --audit-level=high; then
+            echo "::warning title=npm audit::high or critical vulnerability in a shipped web package; see this step's log"
+          fi
 
   # ---------------------------------------------------------------------------
   # Docker build (no push — verify images build cleanly)

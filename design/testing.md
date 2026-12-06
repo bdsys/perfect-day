@@ -70,7 +70,7 @@ Deferred. Stub the directory now: `apps/mobile/e2e/placeholder.test.ts`. Add one
 | SendGrid | `responses` library | Inline stub |
 | Expo Push | `responses` library | Inline stub |
 | AES-GCM | **Never mocked** | Real `cryptography` library |
-| JWT signing | **Never mocked** | Real `python-jose` / `cryptography` |
+| JWT signing | **Never mocked** | Real `PyJWT` (replaced `python-jose` 2026-12-06) |
 | Password hashing | **Never mocked** | Real `argon2-cffi` |
 
 **Google OAuth in Playwright E2E:** use real credentials in a dedicated test Google Cloud project. The test account has synthetic calendar data. Do not use production credentials in CI.

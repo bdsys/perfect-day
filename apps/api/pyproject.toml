@@ -24,7 +24,9 @@ dependencies = [
     "celery[redis]>=5.4",
     "redis>=5.0",
     # Auth / crypto
-    "python-jose[cryptography]>=3.4",  # 3.4.0 fixes CVE-2024-33663 / CVE-2024-33664
+    # PyJWT replaced python-jose on 2026-12-06: python-jose has PYSEC-2026-4298 and pulls in
+    # ecdsa (PYSEC-2026-1325), neither with a fix. 2.10 checks that "sub" is a string.
+    "PyJWT>=2.10",
     "argon2-cffi>=23",
     "cryptography>=43",
     # Google OAuth
@@ -68,7 +70,6 @@ dev = [
     "mypy>=1.13",
     "types-python-dateutil",
     "types-pytz",
-    "types-python-jose",
     "boto3-stubs[s3]",
     "celery-types",
     "faker>=33",

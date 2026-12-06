@@ -6,12 +6,11 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import decode_access_token
+from app.core.security import InvalidToken, decode_access_token
 from app.models import User
 
 _bearer = HTTPBearer(auto_error=False)
@@ -52,7 +51,7 @@ async def _user_from_token(
 
     try:
         payload = decode_access_token(credentials.credentials)
-    except JWTError:
+    except InvalidToken:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized")
 
     if payload.get("type") != "access":
