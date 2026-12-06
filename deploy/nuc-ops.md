@@ -18,6 +18,7 @@ This document is the **runbook** — step-by-step commands you run to take actio
 | Bad deploy, need to revert | [B-Rollback](#b-rollback) |
 | Nightly backup failing, restore, or drill | [B7 — Backups](#b7--backups) |
 | Photo storage (Garage), and how it moved from MinIO | [B-Storage](#b-storage--photo-storage-garage-and-how-it-moved) |
+| Local AI gateway (laptop first, then Claude): set up, switch, remove | [B-LocalAI](#b-localai--the-local-ai-gateway-row-28) |
 | Validate prod after deploy | [B8 — Validate production deployment](#b8--validate-production-deployment) |
 
 ---
@@ -577,6 +578,58 @@ and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` 
 
 **Deploys** check the panel after the smoke test (`/login` on the NUC's address must answer
 200). A rollback past this release leaves the newer `admin` container running.
+
+## B-LocalAI — the local AI gateway (row 28)
+
+Perfect Day can write drafts with a model on Andrew's laptop before it asks Claude. The laptop's models sit behind LiteLLM, which runs on this NUC in Andrew's other project (`llm-hub`, from `local-llm-project`). It ships **off**: with the switch off, or the gateway not set up, drafts go to Claude, then Gemini, exactly as before.
+
+**How a draft uses it.** When the admin panel's switch is on, the gateway is set up, and the last 10-minute check passed (under 30 minutes old), the worker asks the gateway first, for the model group `perfect-day`, with 90 seconds at most (15 inside "Generate rules with AI"). Anything that goes wrong (no answer, a timeout, a reply that isn't JSON or fails the fact check, a reply not from a laptop model) sends the same request on to Claude at once, with no second try on the laptop. A timeout skips the gateway for 10 minutes. A laptop draft counts toward the free plan's 5 AI drafts a month like any other.
+
+**Laptop only, checked twice.** Every 10 minutes the worker asks LiteLLM's `/model/info` which deployments are in `perfect-day`, and refuses the group unless every one has a `model_info.id` starting `laptop-`. Every reply must also carry LiteLLM's `x-litellm-model-id` header naming a `laptop-` deployment, and no fallback count; otherwise it is thrown away, Claude writes the draft, and the check is marked failed until the next good one. **Never add a fallback for `perfect-day` in `router_settings.fallbacks`**: `/model/info` cannot see fallbacks, so up to one request could reach that model before the reply check stops the rest.
+
+**The network.** Perfect Day's compose file creates `perfect-day-llm-gateway`. Only `api` and `worker` join it; LiteLLM joins it from `llm-hub` (as an external network). Nothing else of either project is on it: LiteLLM's own network holds a Docker socket proxy, which is why Perfect Day does not join that one. `docker compose down` leaves the network while LiteLLM is attached (it prints "Resource is still in use"); `up` reuses it.
+
+### Set it up (once)
+
+Each step that changes `llm-hub` needs Andrew's OK: it is his other project.
+
+1. Deploy a Perfect Day release with row 28 (`40-update.sh`). This creates the empty network. Check:
+   ```bash
+   docker network inspect perfect-day-llm-gateway --format '{{range .Containers}}{{.Name}} {{end}}'
+   # perfect-day-api-1 perfect-day-worker-1
+   ```
+2. In `local-llm-project`: merge the PR that adds the `perfect-day` group (laptop deployments only, ids starting `laptop-`, no fallback) and puts `litellm` on the external network `perfect-day-llm-gateway`. On the NUC, deploy it and restart LiteLLM **only** with its canary script, `scripts/restart-litellm.sh` (never `docker compose restart litellm`). The network must exist first (step 1), or LiteLLM will not start.
+3. Give Perfect Day the address and key. The key is `LITELLM_MASTER_KEY` from `local-llm-project`'s `nuc/.env`; type it at the hidden prompt, never on the command line:
+   ```bash
+   cd /opt/perfect-day && sudo ./scripts/nuc/15-update-config.sh --llm-gateway
+   # LiteLLM gateway URL [http://litellm:4000/v1]:   (Enter)
+   # LiteLLM gateway key (hidden):
+   sudo ./scripts/nuc/40-update.sh      # api and worker read app.env only at start
+   ```
+4. Within 10 minutes the admin panel's **Local AI (gateway)** card shows the check. It stays "Off" until someone turns it on.
+5. With the laptop awake, judge the model on real entries (writes nothing, uses nobody's AI drafts):
+   ```bash
+   sudo ./scripts/admin.sh llm compare --limit 10
+   ```
+
+### Turn it on or off
+
+The **Turn on** / **Turn off** button on the card (admin panel, `http://<NUC address>:8081`). It takes effect on the next draft, with no deploy or restart, and each flip is in the audit list (`admin.llm_gateway.on` / `.off`). Off is always safe.
+
+The card says:
+- **Not set up**: no URL in `app.env`. No button.
+- **Off: drafts go to Claude**.
+- **On**: the last check passed; it shows when, and how many drafts the laptop wrote in the last 24 hours.
+- **On, but not in use: drafts go to Claude** (warning): the check failed (it names the reason: `unreachable`, `error`, `no_group`, `not_laptop_only`, `not_laptop`), is older than 30 minutes, or has not run yet.
+
+Why a draft left the gateway is in the worker log, without any event text:
+```bash
+docker logs perfect-day-worker-1 --since 1h 2>&1 | grep -E 'llm_gateway_(fell_through|check_failed)'
+```
+
+### Remove it
+
+Turn it off on the card. To take the settings out too, remove both with `sudo python3 scripts/nuc/lib/envfile.py unset /etc/perfect-day/app.env LLM_GATEWAY_URL` (and the same for `LLM_GATEWAY_KEY`), then `sudo ./scripts/nuc/40-update.sh`. The network stays until LiteLLM leaves it (revert the `llm-hub` change and restart LiteLLM with its canary script); then `docker network rm perfect-day-llm-gateway`. `99-teardown.sh` says so if it finds the network still attached.
 
 ## B-Watchdog — the NUC restarts itself after a hang
 
