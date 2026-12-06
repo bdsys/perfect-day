@@ -188,6 +188,23 @@ A deploy or rollback replaces the app containers, and their Docker logs went wit
 - **Not in the backups.** The nightly backup takes the database, the photos and `/etc/perfect-day/`, not `/var/log/perfect-day/`.
 - **Not covered.** A container replaced another way (a hand-run `docker compose up`) loses its log as before; a reboot keeps them. Postgres, Redis and Garage are not replaced by a deploy unless their settings change, and are not copied.
 
+## Containers and the host (built 2026-12-05 and 06)
+
+- **The app runs unprivileged.** The API image ends with `USER app` (uid/gid 10001), so the API,
+  worker, beat and the admin CLI's one-off container are not root (tracker row 46, PR #122).
+  The admin panel stays root: it reads root-only status files (`0600`) from the host. Ruling:
+  a panel compromise is root in its container; the panel answers on the home network only.
+- **The checkout stays readable.** The image copies the NUC's checkout, so the deploy,
+  first-deploy and rollback scripts set `umask 022` before git writes it (PR #128). Files with
+  secrets set their own modes: `app.env` 640/600, the status folder 700/600, kept logs 700/600.
+  Dumps take `umask 077` inside their own command.
+- **Kernel crash dumps.** Ubuntu's kdump is on: a kernel panic saves kernel memory to
+  `/var/crash/<time>/`, and the dump file is readable by every local user on this shared box.
+  `makedumpfile -d 31` leaves out user-process pages (where the app's keys live), but kernel
+  memory still holds network buffers and other kernel data. Delete a dump you don't need; the
+  2026-12-06 crash test's was deleted. Moving dumps to a root-only folder is not done (it
+  changes host-wide kdump settings).
+
 ## Link-only pages: data inventory (wish lists, built 2026-11-24)
 
 - **What is stored.** Wish lists (name, date, an optional link to a list kept elsewhere), their items (name, store link, note), and claims. A claim made by a guest who is not signed in holds the name the guest typed. A claim made by a signed-in person is linked to their account.
