@@ -540,5 +540,61 @@ def photos_verify(limit: int) -> None:
         sys.exit(1)
 
 
+# ---------------------------------------------------------------------------
+# llm (row 28: the local AI gateway)
+# ---------------------------------------------------------------------------
+
+
+@cli.group()
+def llm() -> None:
+    """The local AI gateway."""
+
+
+@llm.command("compare")
+@click.option("--limit", default=10, show_default=True, help="How many recent entries.")
+@click.option("--summary", is_flag=True, default=False, help="Only PASS/FAIL and times.")
+def llm_compare(limit: int, summary: bool) -> None:
+    """Run the local model on recent entries and show its drafts next to the stored ones.
+
+    Writes nothing and never calls Claude or Gemini. Works with the switch on or off.
+    """
+    import asyncio
+    import statistics
+
+    _load_api_env(API_ENV_FILE)
+    from app.services.llm_gateway import is_set_up
+
+    if not is_set_up():
+        click.echo("The gateway is not set up (LLM_GATEWAY_URL, LLM_GATEWAY_KEY).")
+        sys.exit(1)
+
+    async def run():
+        from app.services.llm_compare import compare_entries
+        from app.workers import llm_gateway_check
+
+        check = await llm_gateway_check.run_check()
+        if not check or not check.get("ok"):
+            return check, None
+        return check, await compare_entries(limit)
+
+    check, rows = asyncio.run(run())
+    if rows is None:
+        reason = (check or {}).get("reason") or "unknown"
+        click.echo(f"The gateway check failed: {reason}. Nothing was sent.")
+        sys.exit(1)
+    for row in rows:
+        verdict = "PASS" if row.passed else f"FAIL ({row.reason})"
+        click.echo(f"{row.entry_date}  {verdict}  {row.seconds}s")
+        if not summary:
+            click.echo(f"  local:  {row.local_title or '-'}")
+            click.echo(f"          {row.local_body or '-'}")
+            click.echo(f"  stored (may be edited by the parent): {row.stored_title or '-'}")
+            click.echo(f"          {row.stored_body or '-'}")
+            click.echo("")
+    passed = sum(1 for r in rows if r.passed)
+    median = statistics.median([r.seconds for r in rows]) if rows else 0
+    click.echo(f"passed {passed} of {len(rows)}, median {median}s")
+
+
 if __name__ == "__main__":
     cli()

@@ -139,6 +139,20 @@ Shows all entries including soft-deleted ones (marked `[deleted]`).
 
 ---
 
+## Local AI (row 28)
+
+### Is the local model good enough yet?
+```bash
+./scripts/admin.sh llm compare              # the 10 most recently drafted entries
+./scripts/admin.sh llm compare --limit 25 --summary
+```
+
+Runs the local model behind the gateway on recent entries, one at a time (up to 90 s each), with the same JSON and fact checks a real draft gets, and prints each entry's PASS or FAIL, its time, and (without `--summary`) the local draft next to the stored one. It always builds the plain events-only draft: the stored text may have been edited by the parent, so it is labelled that way. It ends with `passed N of M, median Xs`.
+
+It writes nothing, uses no AI draft from anyone's month, and never calls Claude or Gemini. It works whether the admin panel's switch is on or off. It refuses when the gateway is not set up, and when the gateway's `perfect-day` group is not laptop-only (it runs the 10-minute check first and sends nothing unless that passes). Setup: `deploy/nuc-ops.md` § B-LocalAI.
+
+---
+
 ## How it works
 
 `admin.sh` checks for `apps/api/.venv/bin/python`:
