@@ -587,27 +587,31 @@ Perfect Day can write drafts with a model on Andrew's laptop before it asks Clau
 
 **Laptop only, checked twice.** Every 10 minutes the worker asks LiteLLM's `/model/info` which deployments are in `perfect-day`, and refuses the group unless every one has a `model_info.id` starting `laptop-`. Every reply must also carry LiteLLM's `x-litellm-model-id` header naming a `laptop-` deployment, and no fallback count; otherwise it is thrown away, Claude writes the draft, and **the switch turns itself off** until a person turns it on again (the card says so). Each request also tells LiteLLM never to fall back (`disable_fallbacks`). **Never add a fallback for `perfect-day` in `router_settings.fallbacks`**: `/model/info` cannot see fallbacks. LiteLLM documents that `disable_fallbacks` stops every fallback for the request, and the reply check plus the switch turning off are there in case it does not.
 
-**The network.** Perfect Day's compose file creates `perfect-day-llm-gateway`. Only `api` and `worker` join it; LiteLLM joins it from `llm-hub` (as an external network). Nothing else of either project is on it: LiteLLM's own network holds a Docker socket proxy, which is why Perfect Day does not join that one. `docker compose down` leaves the network while LiteLLM is attached (it prints "Resource is still in use"); `up` reuses it.
+**The network: llm-hub's, never Perfect Day's.** Perfect Day is only a user of the gateway, and the gateway is independent (Andrew, 2026-12-06): nothing in `llm-hub` may need Perfect Day. So `llm-hub` owns a network, `llm-hub-clients`, with only its LiteLLM on it (its other network holds a Docker socket proxy, which is why Perfect Day never joins that one). Perfect Day's compose file does not name it. `scripts/nuc/llm-gateway-attach.sh` joins Perfect Day's **own** `api` and `worker` to it when the gateway is set up and the network exists, and otherwise does nothing (drafts go to Claude). It runs after every deploy and rollback, and from a timer every 10 minutes (`perfect-day-llm-gateway-attach.timer`, installed by `40-update.sh` while the gateway is set up), because a reboot or a deploy recreates the containers without the attachment and `llm-hub` may come up later than Perfect Day. Either project can be stopped, redeployed or removed without the other failing to start.
+
+It also self-heals: Docker will not start a stopped container whose network was deleted (seen 2026-12-06), so an `api` or `worker` stopped with "network … not found" is recreated on the next run. And it removes `perfect-day-llm-gateway`, the network the first version (PR #132) had Perfect Day own, once nothing is on it.
 
 ### Set it up (once)
 
 Each step that changes `llm-hub` needs Andrew's OK: it is his other project.
 
-1. Deploy a Perfect Day release with row 28 (`40-update.sh`). This creates the empty network. Check:
+1. In `local-llm-project`: merge the PR that adds the `perfect-day` group (laptop deployments only, ids starting `laptop-`, no fallback) and the `llm-hub-clients` network that LiteLLM sits on (llm-hub owns it). On the NUC copy in only the changed files (the PR names them) and restart LiteLLM **only** with its canary script, `scripts/restart-litellm.sh` (never `docker compose restart litellm`). Check the network exists with only LiteLLM on it:
    ```bash
-   docker network inspect perfect-day-llm-gateway --format '{{range .Containers}}{{.Name}} {{end}}'
-   # perfect-day-api-1 perfect-day-worker-1
+   docker network inspect llm-hub-clients --format '{{range .Containers}}{{.Name}} {{end}}'
+   # llm-hub-litellm-1
    ```
-2. In `local-llm-project`: merge the PR that adds the `perfect-day` group (laptop deployments only, ids starting `laptop-`, no fallback) and puts `litellm` on the external network `perfect-day-llm-gateway`. On the NUC, deploy it and restart LiteLLM **only** with its canary script, `scripts/restart-litellm.sh` (never `docker compose restart litellm`). The network must exist first (step 1), or LiteLLM will not start.
-3. Give Perfect Day the address and key. The key is `LITELLM_MASTER_KEY` from `local-llm-project`'s `nuc/.env`; type it at the hidden prompt, never on the command line:
+2. Give Perfect Day the address and key. The key is `LITELLM_MASTER_KEY` from `local-llm-project`'s `nuc/.env`; type it at the hidden prompt, never on the command line:
    ```bash
    cd /opt/perfect-day && sudo ./scripts/nuc/15-update-config.sh --llm-gateway
    # LiteLLM gateway URL [http://litellm:4000/v1]:   (Enter)
    # LiteLLM gateway key (hidden):
-   sudo ./scripts/nuc/40-update.sh      # api and worker read app.env only at start
+   sudo ./scripts/nuc/40-update.sh      # api and worker read app.env only at start; it also attaches them
+   docker network inspect llm-hub-clients --format '{{range .Containers}}{{.Name}} {{end}}'
+   # llm-hub-litellm-1 perfect-day-api-1 perfect-day-worker-1
+   systemctl list-timers perfect-day-llm-gateway-attach.timer
    ```
-4. Within 10 minutes the admin panel's **Local AI (gateway)** card shows the check. It stays "Off" until someone turns it on.
-5. With the laptop awake, judge the model on real entries (writes nothing, uses nobody's AI drafts):
+3. Within 10 minutes the admin panel's **Local AI (gateway)** card shows the check. It stays "Off" until someone turns it on.
+4. With the laptop awake, judge the model on real entries (writes nothing, uses nobody's AI drafts):
    ```bash
    sudo ./scripts/admin.sh llm compare --limit 10
    ```
@@ -629,7 +633,7 @@ docker logs perfect-day-worker-1 --since 1h 2>&1 | grep -E 'llm_gateway_(fell_th
 
 ### Remove it
 
-Turn it off on the card. To take the settings out too, remove both with `sudo python3 scripts/nuc/lib/envfile.py unset /etc/perfect-day/app.env LLM_GATEWAY_URL` (and the same for `LLM_GATEWAY_KEY`), then `sudo ./scripts/nuc/40-update.sh`. The network stays until LiteLLM leaves it (revert the `llm-hub` change and restart LiteLLM with its canary script); then `docker network rm perfect-day-llm-gateway`. `99-teardown.sh` says so if it finds the network still attached.
+Turn it off on the card. To take the settings out too, remove both with `sudo python3 scripts/nuc/lib/envfile.py unset /etc/perfect-day/app.env LLM_GATEWAY_URL` (and the same for `LLM_GATEWAY_KEY`), then `sudo ./scripts/nuc/40-update.sh`: with no URL it removes the timer, and the recreated `api` and `worker` are no longer on `llm-hub-clients`. Nothing in `llm-hub` needs changing, in any order; `99-teardown.sh` removes the timer too.
 
 ## B-Watchdog — the NUC restarts itself after a hang
 

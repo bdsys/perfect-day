@@ -66,7 +66,10 @@ The model group name is fixed in code (`perfect-day`), not a setting, so a typo 
 
 Set with `15-update-config.sh` like the other in-place settings *(my call: a new `--llm-gateway` option that asks for the key without echoing it, like `--ddns-credentials`)*. Andrew types the key at that prompt himself; it is never pasted into a chat. Dev and CI leave them empty.
 
-### The network (option C)
+### The network (option C) — SUPERSEDED 2026-12-06 evening
+
+> **Changed after the first deploy (Andrew, 2026-12-06):** "Perfect day is just a user of that gateway. The gateway is independent. We need a new gateway just for PD if it needs to be tightly coupled." Option C below made llm-hub depend on Perfect Day (LiteLLM could not start if Perfect Day's network was missing), which breaks that. **Now:** llm-hub owns a network, `llm-hub-clients`, with only LiteLLM on it. Perfect Day's compose file names no gateway network; `scripts/nuc/llm-gateway-attach.sh` joins Perfect Day's own `api` and `worker` to it at run time when the gateway is set up and the network exists (after each deploy and rollback, and from a 10-minute timer), recreates them if they are stuck on a deleted network, and removes the old `perfect-day-llm-gateway` once empty. Neither project needs the other to start; with the network missing, drafts go to Claude. `LLM_GATEWAY_URL` stays `http://litellm:4000/v1`. Runbook: `deploy/nuc-ops.md` § B-LocalAI. The text below is kept as the record of the first version.
+
 
 `docker-compose.yml` declares one more network, named exactly `perfect-day-llm-gateway` (compose `name:`), created by Perfect Day like its own default network. Only `api` and `worker` (the two that call the AI) join it, always: no override file and no condition. It is empty until LiteLLM joins from the other project, so in dev, CI and production with the gateway not set up it does nothing. The `admin` container does not join it. With LiteLLM on it, `LLM_GATEWAY_URL` is `http://litellm:4000/v1`.
 

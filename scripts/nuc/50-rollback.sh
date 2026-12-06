@@ -99,6 +99,9 @@ UP_SERVICES="$(compose_defined_services docker-compose.yml ${APP_SERVICES})"
 docker compose --profile nuc up -d --no-deps --force-recreate ${UP_SERVICES}
 docker compose --profile nuc up -d --no-deps --force-recreate edge
 echo '  Services restarted'
+# The local AI gateway (row 28). Rolled back to a release without this script, the
+# 10-minute timer's runs fail (harmlessly, in the journal) until the next deploy.
+if [ -x ./scripts/nuc/llm-gateway-attach.sh ]; then ./scripts/nuc/llm-gateway-attach.sh || true; fi
 
 echo '[3/4] Waiting for readiness...'
 ELAPSED=0
