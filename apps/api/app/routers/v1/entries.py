@@ -7,7 +7,8 @@ from typing import Annotated, Literal
 import pytz
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -15,10 +16,12 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import (
     Diary,
+    DiaryDraftView,
     Entry,
     EntryPhoto,
     EntryRuleMatch,
     Event,
+    LLMGeneration,
     User,
 )
 from app.routers.v1.diaries import _get_diary_or_404
@@ -406,6 +409,9 @@ async def list_deleted_entries(
 
 class AiStatusMapOut(BaseModel):
     entries: dict[str, AiStatus]
+    # Row 100: drafts that are new for the caller (see new_draft_count). The diary page
+    # opens on Published and polls this endpoint anyway, so the count rides along.
+    new_drafts: int = 0
 
 
 @router.get("/diaries/{diary_id}/entries/ai-status", response_model=AiStatusMapOut)
@@ -424,7 +430,73 @@ async def diary_ai_status(
     if role == "viewer":
         return AiStatusMapOut(entries={})
     statuses = await diary_ai_statuses(db, diary_id, published_only=False)
-    return AiStatusMapOut(entries={str(k): v for k, v in statuses.items()})
+    new_drafts = await new_draft_count(db, diary_id, user.id, being_written=set(statuses))
+    return AiStatusMapOut(entries={str(k): v for k, v in statuses.items()}, new_drafts=new_drafts)
+
+
+async def new_draft_count(
+    db: AsyncSession, diary_id: uuid.UUID, user_id: uuid.UUID, *, being_written: set[uuid.UUID]
+) -> int:
+    """Row 100: live drafts that are new for this person.
+
+    New = not made by them by hand, and since they last opened the diary's Draft list either
+    the AI finished writing it (unless they asked for that rewrite) or someone else made it. Drafts still being written are left
+    out (the page says "Writing…" for those). Never opened the list: everything counts.
+    """
+    seen = func.coalesce(
+        select(DiaryDraftView.seen_at)
+        .where(DiaryDraftView.user_id == user_id, DiaryDraftView.diary_id == diary_id)
+        .scalar_subquery(),
+        datetime(1970, 1, 1, tzinfo=UTC),
+    )
+    ai_since = and_(
+        exists().where(
+            LLMGeneration.entry_id == Entry.id,
+            LLMGeneration.status == "success",
+            LLMGeneration.created_at > seen,
+        ),
+        # A rewrite they asked for themselves (Regenerate) isn't news to them.
+        or_(Entry.ai_requested_by_user_id.is_(None), Entry.ai_requested_by_user_id != user_id),
+    )
+    typed_since = and_(Entry.created_by_user_id.is_not(None), Entry.created_at > seen)
+    stmt = (
+        select(func.count())
+        .select_from(Entry)
+        .where(
+            Entry.diary_id == diary_id,
+            Entry.status == "draft",
+            Entry.deleted_at.is_(None),
+            or_(Entry.created_by_user_id.is_(None), Entry.created_by_user_id != user_id),
+            or_(ai_since, typed_since),
+        )
+    )
+    if being_written:
+        stmt = stmt.where(Entry.id.not_in(being_written))
+    return (await db.scalar(stmt)) or 0
+
+
+@router.post("/diaries/{diary_id}/drafts/seen", status_code=204)
+async def mark_drafts_seen(
+    diary_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """Row 100: the caller opened this diary's Draft list; its drafts are no longer new for
+    them. The page calls this before loading the list, so a draft finishing in between is
+    shown, not lost. Viewers never see drafts: nothing is stored for them."""
+    _, role = await _get_diary_or_404(diary_id, user, db)
+    if role == "viewer":
+        return
+    now = datetime.now(UTC)
+    await db.execute(
+        pg_insert(DiaryDraftView)
+        .values(user_id=user.id, diary_id=diary_id, seen_at=now)
+        .on_conflict_do_update(
+            index_elements=[DiaryDraftView.user_id, DiaryDraftView.diary_id],
+            set_={"seen_at": now},
+        )
+    )
+    await db.commit()
 
 
 @router.get("/diaries/{diary_id}/entries", response_model=list[EntryOut])
@@ -515,6 +587,7 @@ async def create_entry(
         body_source="user" if (body.body_markdown or "").strip() else "llm",
         status="draft",
         created_by="manual",
+        created_by_user_id=user.id,  # row 100: new for everyone else
     )
     db.add(entry)
     await db.flush()
@@ -755,7 +828,7 @@ async def regenerate_entry(
     from app.workers.tasks import enqueue_entry_draft
 
     # Nothing about the entry changes here, so there is no commit to wait for.
-    await enqueue_entry_draft(entry.id, trigger="regenerate")
+    await enqueue_entry_draft(entry.id, trigger="regenerate", requested_by=user.id)
     out = _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
     out.ai_status = (await ai_statuses(db, [entry.id])).get(entry.id)
     return out

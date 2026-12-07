@@ -673,3 +673,18 @@ async def test_diary_list_guest_photos_one_query(client):
     touching = [s for s in statements if "guest_photos" in s]
     assert len(touching) == 1, touching
     assert "GROUP BY" in touching[0].upper()
+
+
+# Row 100: an entry made from a guest photo records who added it, so it is a new draft for
+# everyone else in the diary and not for them.
+async def test_add_to_new_entry_records_who_added_it(client, monkeypatch):
+    monkeypatch.setattr("app.workers.tasks.queue_location_refresh", lambda _id: None)
+    owner, did, token = await _live_request(client, "gr-who@example.com")
+    gid = await _ready(client, token, did)
+    editor = await _member(client, owner, did, "gr-who-e@example.com", "editor")
+    r = await _add(client, editor, gid, entry_date="2026-11-30")
+    from app.models import Entry
+
+    editor_id = (await client.get("/v1/auth/me", headers=editor)).json()["id"]
+    entry = await _get(Entry, r.json()["entry_id"])
+    assert str(entry.created_by_user_id) == editor_id

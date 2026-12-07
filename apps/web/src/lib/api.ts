@@ -1189,6 +1189,20 @@ export const api = {
       const r = await apiFetch<{ entries: Record<string, AiStatus> }>(`/v1/diaries/${diaryId}/entries/ai-status`)
       return r.entries
     },
+    /**
+     * Row 100: drafts new for the caller (not seen since they last opened the Draft list),
+     * and how many the AI is writing now. Same endpoint as aiStatus; a viewer gets zeros.
+     */
+    async draftSummary(diaryId: string): Promise<{ newDrafts: number; writing: number }> {
+      const r = await apiFetch<{ entries: Record<string, AiStatus>; new_drafts?: number }>(
+        `/v1/diaries/${diaryId}/entries/ai-status`,
+      )
+      return { newDrafts: r.new_drafts ?? 0, writing: Object.keys(r.entries).length }
+    },
+    /** Row 100: the caller opened this diary's Draft list; its drafts are no longer new for them. */
+    async markDraftsSeen(diaryId: string): Promise<void> {
+      await apiFetch(`/v1/diaries/${diaryId}/drafts/seen`, { method: 'POST' })
+    },
     async get(id: string): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}`)
     },

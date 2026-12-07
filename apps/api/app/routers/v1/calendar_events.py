@@ -132,6 +132,7 @@ async def create_entry_from_event(
     entry_date, entry_end_date = google_event_to_entry_date(raw_event, diary.timezone)
     if entry_date is None:
         from datetime import date as _date
+
         entry_date = event.occurred_at.date() if event.occurred_at else _date.today()
 
     entry = Entry(
@@ -140,6 +141,7 @@ async def create_entry_from_event(
         entry_end_date=entry_end_date,
         status="draft",
         created_by="manual",
+        created_by_user_id=user.id,  # row 100: new for everyone else
         creation_source="calendar_pick",
     )
     db.add(entry)
@@ -147,15 +149,18 @@ async def create_entry_from_event(
 
     event.entry_id = entry.id
     await db.flush()
-    await db.refresh(entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"])
+    await db.refresh(
+        entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"]
+    )
     out = _entry_out_from_orm(entry, can_edit=True, exact_places=True)  # owner-only route
     # Commit before queuing so the worker can see the entry and its event.
     await db.commit()
 
     try:
-        await enqueue_entry_draft(out.id)
+        await enqueue_entry_draft(out.id, requested_by=user.id)
     except Exception:
         import logging
+
         logging.getLogger(__name__).exception(
             "Failed to queue generate_entry_draft for entry %s", out.id
         )

@@ -60,8 +60,7 @@ def scan_backoff_seconds(failures: int, interval_minutes: int) -> int:
 _CALENDAR_DISCONNECTED = {
     "source": "google_calendar",
     "error_class": "calendar_disconnected",
-    "message": "Google Calendar is disconnected. "
-    "Reconnect it to keep your diary up to date.",
+    "message": "Google Calendar is disconnected. Reconnect it to keep your diary up to date.",
     "retried_count": 0,
 }
 _CALENDAR_UNAVAILABLE = {
@@ -530,9 +529,7 @@ async def _release_from_untouched_draft(db, event) -> uuid.UUID | None:
 
     if event.entry_id is None:
         return None
-    entry = (
-        await db.execute(select(Entry).where(Entry.id == event.entry_id))
-    ).scalar_one_or_none()
+    entry = (await db.execute(select(Entry).where(Entry.id == event.entry_id))).scalar_one_or_none()
     if entry is None or not is_untouched_rule_draft(entry):
         return None
     return await release_event_from_entry(db, event, photos_count_as_touched=True)
@@ -820,12 +817,14 @@ def _build_attendees(raw: list | None) -> list[dict]:
         display_name = _strip_injection(str(a.get("displayName", "") or ""))
         email = str(a.get("email", "") or "")
         if display_name or email:
-            attendees.append({
-                "displayName": display_name,
-                "email": email,
-                "organizer": bool(a.get("organizer", False)),
-                "responseStatus": str(a.get("responseStatus", "") or ""),
-            })
+            attendees.append(
+                {
+                    "displayName": display_name,
+                    "email": email,
+                    "organizer": bool(a.get("organizer", False)),
+                    "responseStatus": str(a.get("responseStatus", "") or ""),
+                }
+            )
     return attendees
 
 
@@ -838,8 +837,6 @@ def _strip_injection(text: str) -> str:
     for p in patterns:
         text = re.sub(p, "", text, flags=re.MULTILINE)
     return text.strip()
-
-
 
 
 # ---------------------------------------------------------------------------
@@ -1024,14 +1021,20 @@ async def enqueue_entry_draft(
     *,
     trigger: Literal["background", "regenerate"] = "background",
     coalesced: bool = False,
+    requested_by: uuid.UUID | None = None,
 ) -> None:
     """Queue a draft of *entry_id*, and record it so the entry shows "AI is working" (row 38).
 
     The only place a draft is queued. The job row is committed before the send,
-    so the worker can find it. The indicator is best-effort: if the row cannot
+    so the worker can find it. Row 100: the entry also records who asked
+    (``requested_by``; None when the app queued it itself), so the finished draft is
+    new for everyone but them. The indicator is best-effort: if the row cannot
     be written the draft is still queued, without one. If the send fails the row
     is removed and the error raised, as before.
     """
+    from sqlalchemy import update
+
+    from app.models import Entry
     from app.services import ai_draft_jobs
     from app.workers.utils import db_session
 
@@ -1042,6 +1045,11 @@ async def enqueue_entry_draft(
                 db,
                 uuid.UUID(str(entry_id)),
                 delay_seconds=REDRAFT_WINDOW_SECONDS if coalesced else 0,
+            )
+            await db.execute(
+                update(Entry)
+                .where(Entry.id == uuid.UUID(str(entry_id)))
+                .values(ai_requested_by_user_id=requested_by)
             )
     except Exception:
         job_id = None
@@ -1184,9 +1192,7 @@ async def _refresh_entry_location(entry_id_str: str, *, refetch_weather: bool = 
     from app.workers.utils import db_session
 
     async with db_session() as db:
-        await update_place_and_weather(
-            uuid.UUID(entry_id_str), db, refetch_weather=refetch_weather
-        )
+        await update_place_and_weather(uuid.UUID(entry_id_str), db, refetch_weather=refetch_weather)
 
 
 @celery_app.task(name="app.workers.tasks.refresh_diary_locations", bind=True, max_retries=3)
@@ -1206,14 +1212,18 @@ async def _refresh_diary_locations(diary_id_str: str) -> None:
 
     async with db_session() as db:
         entry_ids = (
-            await db.execute(
-                select(Entry.id).where(
-                    Entry.diary_id == uuid.UUID(diary_id_str),
-                    Entry.deleted_at.is_(None),
-                    or_(Entry.location_source.is_(None), Entry.location_source == "home"),
+            (
+                await db.execute(
+                    select(Entry.id).where(
+                        Entry.diary_id == uuid.UUID(diary_id_str),
+                        Entry.deleted_at.is_(None),
+                        or_(Entry.location_source.is_(None), Entry.location_source == "home"),
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     for entry_id in entry_ids:
         queue_location_refresh(entry_id)
 
@@ -1233,9 +1243,7 @@ def queue_location_refresh(entry_id: uuid.UUID | str, *, refetch_weather: bool =
 
 BACKFILL_LOCK_RETRIES = 5
 BACKFILL_LOCK_RETRY_SECONDS = 60
-BACKFILL_LOCKED_MESSAGE = (
-    "Another scan was still running. Try the backfill again in a few minutes."
-)
+BACKFILL_LOCKED_MESSAGE = "Another scan was still running. Try the backfill again in a few minutes."
 
 
 @celery_app.task(
@@ -1282,8 +1290,7 @@ async def _fail_locked_backfill(backfill_run_id_str: str) -> None:
 
 
 _BACKFILL_DISCONNECTED_MESSAGE = (
-    "Google Calendar was disconnected during the backfill. "
-    "Reconnect it and run the backfill again."
+    "Google Calendar was disconnected during the backfill. Reconnect it and run the backfill again."
 )
 _BACKFILL_FAILED_MESSAGE = "The backfill stopped because of a problem. Try again later."
 _BACKFILL_READ_ONLY_MESSAGE = "This diary is read-only on your plan, so the backfill didn't run."
@@ -1443,7 +1450,6 @@ async def _backfill_diary(backfill_run_id_str: str) -> None:
             run.completed_at = datetime.now(tz=UTC)
             run.error = message
         raise
-
 
 
 # ---------------------------------------------------------------------------

@@ -513,6 +513,7 @@ async def add_received(
             body_source="llm",  # nothing a person wrote yet, as for a blank manual entry
             status="draft",
             created_by="manual",
+            created_by_user_id=user.id,  # row 100: new for everyone else
         )
         db.add(entry)
         await db.flush()
