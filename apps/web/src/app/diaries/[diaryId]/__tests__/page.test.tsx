@@ -19,7 +19,7 @@ jest.mock('@/lib/api', () => {
         listScanRuns: jest.fn(),
         triggerScan: jest.fn(),
       },
-      entries: { list: jest.fn(), get: jest.fn(), aiStatus: jest.fn(), draftSummary: jest.fn() },
+      entries: { list: jest.fn(), get: jest.fn(), aiStatus: jest.fn(), draftSummary: jest.fn(), markDraftsSeen: jest.fn() },
       sharing: { remove: jest.fn(), decline: jest.fn() },
       integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
       wishLists: { comingUp: jest.fn() },
@@ -84,7 +84,8 @@ beforeEach(() => {
   })
   ;(api.diaries.listScanRuns as jest.Mock).mockResolvedValue([])
   ;(api.entries.list as jest.Mock).mockResolvedValue([])
-  ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ draftsWaiting: 0, writing: 0 })
+  ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ newDrafts: 0, writing: 0 })
+  ;(api.entries.markDraftsSeen as jest.Mock).mockResolvedValue(undefined)
   ;(api.integrations.list as jest.Mock).mockResolvedValue([])
   ;(api.wishLists.comingUp as jest.Mock).mockResolvedValue({ wish_lists: [] })
 })
@@ -772,9 +773,10 @@ describe('row 93: entry filter order', () => {
   })
 })
 
-// Row 100 (Andrew, 2026-12-07, both): the page opens on Published, so it says when drafts are
-// waiting or being written, and the Draft button carries the count.
-describe('row 100: drafts waiting', () => {
+// Row 100 (Andrew, 2026-12-07): the page opens on Published, so it says when drafts are new or
+// being written. "Draft (N)" and the card count only drafts this person hasn't seen; opening the
+// Draft list marks them seen (Andrew: "When I look at the Draft list").
+describe('row 100: new drafts', () => {
   beforeEach(() => jest.useFakeTimers())
   afterEach(() => jest.useRealTimers())
 
@@ -782,51 +784,84 @@ describe('row 100: drafts waiting', () => {
     await act(async () => { await jest.advanceTimersByTimeAsync(ms) })
   }
 
-  it('the Draft button shows how many are waiting', async () => {
-    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ draftsWaiting: 3, writing: 0 })
+  it('the Draft button shows how many are new', async () => {
+    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ newDrafts: 3, writing: 0 })
     render(<DiaryDetailPage />)
     expect(await screen.findByRole('button', { name: 'Draft (3)' })).toBeInTheDocument()
   })
 
-  it('says how many are waiting, and its button shows them', async () => {
-    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ draftsWaiting: 3, writing: 0 })
+  it('says how many are new, and its button shows the drafts', async () => {
+    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ newDrafts: 2, writing: 0 })
     render(<DiaryDetailPage />)
-    expect(await screen.findByText('3 drafts are waiting for your review.')).toBeInTheDocument()
+    expect(await screen.findByText('2 new drafts to look at.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Show drafts' }))
     await waitFor(() =>
       expect(api.entries.list as jest.Mock).toHaveBeenLastCalledWith('diary-1', { status: 'draft' }),
     )
-    // On the Draft list the drafts are on screen; the notice would only repeat them.
-    expect(screen.queryByText(/waiting for your review\./)).not.toBeInTheDocument()
+    expect(api.entries.markDraftsSeen).toHaveBeenCalledWith('diary-1')
+    // On the Draft list the drafts are on screen; the card would only repeat them.
+    expect(screen.queryByText(/to look at\./)).not.toBeInTheDocument()
   })
 
-  it('one draft reads in the singular', async () => {
-    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ draftsWaiting: 1, writing: 0 })
+  it('one new draft reads in the singular', async () => {
+    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ newDrafts: 1, writing: 0 })
     render(<DiaryDetailPage />)
-    expect(await screen.findByText('1 draft is waiting for your review.')).toBeInTheDocument()
+    expect(await screen.findByText('1 new draft to look at.')).toBeInTheDocument()
+  })
+
+  it('opening the Draft list marks them seen first, then loads the list, and clears the number', async () => {
+    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ newDrafts: 3, writing: 0 })
+    const order: string[] = []
+    ;(api.entries.markDraftsSeen as jest.Mock).mockImplementation(async () => { order.push('seen') })
+    ;(api.entries.list as jest.Mock).mockImplementation(async (_id: string, q: { status?: string }) => {
+      order.push(`list:${q.status ?? 'all'}`)
+      return []
+    })
+    render(<DiaryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft (3)' }))
+    await waitFor(() => expect(order).toContain('list:draft'))
+    expect(order.indexOf('seen')).toBeLessThan(order.indexOf('list:draft'))
+    expect(screen.getByRole('button', { name: 'Draft' })).toBeInTheDocument()
+  })
+
+  it('still opens the Draft list if marking them seen fails', async () => {
+    ;(api.entries.markDraftsSeen as jest.Mock).mockRejectedValue(new Error('down'))
+    render(<DiaryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft' }))
+    await waitFor(() =>
+      expect(api.entries.list as jest.Mock).toHaveBeenLastCalledWith('diary-1', { status: 'draft' }),
+    )
+  })
+
+  it('Published and All do not mark anything seen', async () => {
+    render(<DiaryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'All' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Published' }))
+    await tick(10)
+    expect(api.entries.markDraftsSeen).not.toHaveBeenCalled()
   })
 
   it('says when the AI is writing', async () => {
-    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ draftsWaiting: 0, writing: 2 })
+    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ newDrafts: 0, writing: 2 })
     render(<DiaryDetailPage />)
     expect(await screen.findByText('Writing 2 drafts…')).toBeInTheDocument()
   })
 
-  it('shows nothing extra when no drafts are waiting or being written', async () => {
+  it('shows nothing extra when nothing is new or being written', async () => {
     render(<DiaryDetailPage />)
     expect(await screen.findByRole('button', { name: 'Draft' })).toBeInTheDocument()
-    expect(screen.queryByText(/waiting for your review|Writing \d/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/to look at|Writing \d/)).not.toBeInTheDocument()
   })
 
   it('updates when the AI finishes, without a reload', async () => {
     ;(api.entries.draftSummary as jest.Mock)
-      .mockResolvedValueOnce({ draftsWaiting: 1, writing: 1 })
-      .mockResolvedValue({ draftsWaiting: 2, writing: 0 })
+      .mockResolvedValueOnce({ newDrafts: 1, writing: 1 })
+      .mockResolvedValue({ newDrafts: 2, writing: 0 })
     render(<DiaryDetailPage />)
     expect(await screen.findByText('Writing 1 draft…')).toBeInTheDocument()
     await tick(3000)
     expect(await screen.findByRole('button', { name: 'Draft (2)' })).toBeInTheDocument()
-    expect(screen.getByText('2 drafts are waiting for your review.')).toBeInTheDocument()
+    expect(screen.getByText('2 new drafts to look at.')).toBeInTheDocument()
     expect(screen.queryByText(/^Writing/)).not.toBeInTheDocument()
   })
 
@@ -840,14 +875,14 @@ describe('row 100: drafts waiting', () => {
     expect((api.entries.draftSummary as jest.Mock).mock.calls.length).toBeGreaterThan(before)
   })
 
-  it('a viewer gets no count and no notice', async () => {
+  it('a viewer gets no count and no card', async () => {
     ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role: 'viewer', owner_name: 'Sam' })
     ;(api.diaries.getScanConfig as jest.Mock).mockResolvedValue({ can_scan: false, calendar: 'connected' })
-    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ draftsWaiting: 3, writing: 1 })
+    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ newDrafts: 3, writing: 1 })
     render(<DiaryDetailPage />)
     await screen.findByText('Shared by Sam')
     await tick(30000)
     expect(api.entries.draftSummary).not.toHaveBeenCalled()
-    expect(screen.queryByText(/waiting for your review|Writing/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/to look at|Writing/)).not.toBeInTheDocument()
   })
 })

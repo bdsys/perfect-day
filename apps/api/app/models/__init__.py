@@ -277,6 +277,23 @@ class Diary(TimestampMixin, SoftDeleteMixin, Base):
     )
 
 
+class DiaryDraftView(Base):
+    """Row 100: when a person last opened a diary's Draft list. A draft is new for them if
+    the AI finished it, or someone else made it, after this. One row per person and diary."""
+
+    __tablename__ = "diary_draft_views"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    diary_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), primary_key=True
+    )
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_diary_draft_views_diary_id", "diary_id"),)
+
+
 class DiaryPermission(TimestampMixin, Base):
     __tablename__ = "diary_permissions"
 
@@ -801,6 +818,17 @@ class Entry(TimestampMixin, SoftDeleteMixin, Base):
     body_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="llm")
     status: Mapped[str] = mapped_column(String(10), nullable=False, server_default="draft")
     created_by: Mapped[str] = mapped_column(String(10), nullable=False)
+    # Row 100: the person who made it by hand, so it counts as a new draft for everyone else.
+    # NULL for automatic entries, entries made before this was recorded, and once that
+    # person's account is gone.
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    # Row 100: who asked for the AI's latest draft (Regenerate); NULL when the app queued it
+    # itself. The finished draft is new for everyone but them.
+    ai_requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
     creation_source: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="manual"
     )

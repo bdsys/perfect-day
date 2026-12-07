@@ -321,18 +321,28 @@ describe("shared token refresh", () => {
 
 // Row 100: the diary page's "Draft (N)" and "Writing…" come from the AI-status endpoint.
 describe("api.entries.draftSummary", () => {
-  it("counts drafts waiting and entries being written", async () => {
+  it("counts new drafts and entries being written", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ entries: { a: "queued", b: "writing" }, drafts_waiting: 3 }),
+      json: async () => ({ entries: { a: "queued", b: "writing" }, new_drafts: 3 }),
     });
-    await expect(api.entries.draftSummary("diary-1")).resolves.toEqual({ draftsWaiting: 3, writing: 2 });
+    await expect(api.entries.draftSummary("diary-1")).resolves.toEqual({ newDrafts: 3, writing: 2 });
     expect((global.fetch as jest.Mock).mock.calls[0][0]).toMatch(/\/v1\/diaries\/diary-1\/entries\/ai-status$/);
   });
 
-  it("an API without the count reads as none waiting", async () => {
+  it("an API without the count reads as none new", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ entries: {} }) });
-    await expect(api.entries.draftSummary("diary-1")).resolves.toEqual({ draftsWaiting: 0, writing: 0 });
+    await expect(api.entries.draftSummary("diary-1")).resolves.toEqual({ newDrafts: 0, writing: 0 });
+  });
+});
+
+describe("api.entries.markDraftsSeen", () => {
+  it("POSTs /v1/diaries/{id}/drafts/seen", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 204, json: async () => null });
+    await api.entries.markDraftsSeen("diary-1");
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0];
+    expect(url).toMatch(/\/v1\/diaries\/diary-1\/drafts\/seen$/);
+    expect(init.method).toBe("POST");
   });
 });

@@ -412,9 +412,10 @@ export default function DiaryDetailPage() {
   const isViewer = diary?.role === 'viewer'
   const isMember = diary?.role === 'editor' || isViewer
 
-  // Row 100: the page opens on Published, so say when drafts are waiting or being written.
+  // Row 100: the page opens on Published, so say when drafts are new or being written.
+  // New = not seen since this person last opened the Draft list (the API decides).
   // Owners and editors only: viewers never see drafts. Every 3 s while the AI writes, else 30 s.
-  const [draftSummary, setDraftSummary] = useState({ draftsWaiting: 0, writing: 0 })
+  const [draftSummary, setDraftSummary] = useState({ newDrafts: 0, writing: 0 })
   const summaryOn = diary != null && !isViewer
   useEffect(() => {
     if (!summaryOn) return
@@ -441,6 +442,24 @@ export default function DiaryDetailPage() {
       clearTimeout(timer)
     }
   }, [summaryOn, diaryId])
+
+  // Opening the Draft list marks its drafts seen *before* loading it, so a draft that
+  // finishes in between is on screen rather than marked seen unseen. A failure to mark
+  // still opens the list.
+  const chooseFilter = useCallback(
+    async (f: string) => {
+      if (f === 'draft') {
+        try {
+          await api.entries.markDraftsSeen(diaryId)
+          setDraftSummary((s) => ({ ...s, newDrafts: 0 }))
+        } catch {
+          // The number stays until the next look; the list still opens.
+        }
+      }
+      setStatusFilter(f)
+    },
+    [diaryId],
+  )
 
   // Scan and Backfill read the owner's Google Calendar and only the owner may
   // start them (decision 2026-11-12). The hint says why they are switched off.
@@ -831,17 +850,17 @@ export default function DiaryDetailPage() {
 
         <ComingUp diaryId={diaryId} />
 
-        {!isViewer && statusFilter !== 'draft' && (draftSummary.draftsWaiting > 0 || draftSummary.writing > 0) && (
+        {!isViewer && statusFilter !== 'draft' && (draftSummary.newDrafts > 0 || draftSummary.writing > 0) && (
           <div role="status" className="card" style={{ marginBottom: '0.75rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
             {draftSummary.writing > 0 && (
               <span>{`Writing ${draftSummary.writing} draft${draftSummary.writing === 1 ? '' : 's'}…`}</span>
             )}
-            {draftSummary.draftsWaiting > 0 && (
+            {draftSummary.newDrafts > 0 && (
               <>
                 <span>
-                  {`${draftSummary.draftsWaiting} draft${draftSummary.draftsWaiting === 1 ? ' is' : 's are'} waiting for your review.`}
+                  {`${draftSummary.newDrafts} new draft${draftSummary.newDrafts === 1 ? '' : 's'} to look at.`}
                 </span>
-                <button type="button" className="btn btn-secondary" onClick={() => setStatusFilter('draft')}>
+                <button type="button" className="btn btn-secondary" onClick={() => chooseFilter('draft')}>
                   Show drafts
                 </button>
               </>
@@ -855,12 +874,12 @@ export default function DiaryDetailPage() {
             <button
               key={f}
               className={`btn ${statusFilter === f ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setStatusFilter(f)}
+              onClick={() => chooseFilter(f)}
             >
               {f === ''
                 ? 'All'
-                : f === 'draft' && draftSummary.draftsWaiting > 0
-                  ? `Draft (${draftSummary.draftsWaiting})`
+                : f === 'draft' && draftSummary.newDrafts > 0
+                  ? `Draft (${draftSummary.newDrafts})`
                   : f.charAt(0).toUpperCase() + f.slice(1)}
             </button>
           ))}
