@@ -103,6 +103,8 @@ Residual risk is documented in [`design/THREATMODEL.md`](THREATMODEL.md) § Prom
 
 ## Local AI gateway (optional, switched)
 
+**Status (2026-12-07):** set up in production (llm-hub PR #28 applied, key set, api and worker attached, the 10-minute laptop-only check passing); the switch is **off** until Andrew turns it on. First measured run: 10 of 10 recent entries passed the JSON and fact checks, median 2.2 s, with drafts much shorter than Claude's.
+
 Tracker row 28, built and deployed **off** on 2026-12-06 (PR #132). Spec: [`docs/superpowers/specs/2026-12-06-llm-gateway-design.md`](../docs/superpowers/specs/2026-12-06-llm-gateway-design.md). Runbook: [`deploy/nuc-ops.md`](../deploy/nuc-ops.md) § B-LocalAI.
 
 **What it is.** Andrew's LiteLLM router (his separate llm-hub project, on the same NUC) in front of a model on his laptop's GPU. Perfect Day asks it for model group `perfect-day`, fixed in code, before Claude. **Why it waits behind a switch:** Andrew, 2026-12-06: local models and his hardware are not good enough yet; the code is written now and turned on when they are. Every local draft that works is one fewer family's calendar text sent to a cloud vendor, which serves the vision's privacy; a weaker draft costs its "true and warm". So the gateway gets one try and Claude catches everything else.
@@ -160,9 +162,11 @@ flowchart TD
 
 **Laptop only, three ways.** Before: the 10-minute `/model/info` check. During: every request sets `disable_fallbacks` ([LiteLLM: Disable Fallbacks per request](https://docs.litellm.ai/docs/proxy/reliability)). After: the reply's `x-litellm-model-id` must start `laptop-` and `x-litellm-attempted-fallbacks` must be empty or 0. A reply that fails that is thrown away, Claude writes the draft, and the switch turns itself off (the admin card says "Turned off by itself"), because the 10-minute check cannot see a fallback added inside LiteLLM.
 
+**No hidden reasoning.** Every gateway request also sends `reasoning_effort: "none"`, which LiteLLM turns into Ollama's `think=false`. The laptop's qwen3.5 9B otherwise reasons before it answers: on the NUC (2026-12-07) a 400-token answer was all reasoning and no text, and 5 real drafts all hit the 90 s limit. With it off the same comparison passed 10 of 10, median 2.2 s. Claude keeps its own thinking (below); this is only the laptop's request.
+
 **What a local draft keeps and loses.** It goes through the same JSON parse, markdown strip and citation check as Claude's, and counts toward the free plan's 5 AI drafts a month (Andrew, 2026-12-06). It has none of Claude's request settings (thinking effort, the refusal fallback, cut-off checks); those stay on the direct Claude call, which is why the cloud backup is in the app and not in the gateway. One try only: no retry on the laptop.
 
-**Judging it.** `sudo ./scripts/admin.sh llm compare [--limit N] [--summary]` runs recent entries through the laptop and prints its drafts next to the stored ones. It writes nothing and never calls Claude. The admin card shows the last check and how many drafts the laptop wrote in the last 24 hours.
+**Judging it.** `sudo ./scripts/admin.sh llm compare [--limit N] [--summary]` (on the NUC it runs inside the running `perfect-day-api-1`, the container joined to llm-hub's network; a one-off container can't reach the gateway) runs recent entries through the laptop and prints its drafts next to the stored ones. It writes nothing and never calls Claude. The admin card shows the last check and how many drafts the laptop wrote in the last 24 hours.
 
 ## Model choice and cost
 
