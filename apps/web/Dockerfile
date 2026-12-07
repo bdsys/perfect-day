@@ -39,4 +39,11 @@ USER nextjs
 EXPOSE 3000
 ENV PORT=3000
 
+# Row 99: which build this is, for the footer (read at request time by app/version/route.ts).
+# Set by scripts/nuc/40-update.sh; empty in dev. Last, so a new stamp rebuilds only this layer.
+ARG BUILD_SHA=
+ARG BUILD_TIME=
+ENV PD_BUILD_SHA=${BUILD_SHA} \
+    PD_BUILD_TIME=${BUILD_TIME}
+
 CMD ["node", "server.js"]

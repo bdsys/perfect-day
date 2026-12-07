@@ -172,6 +172,9 @@ else
 fi
 
 echo '[4/8] Building app images...'
+# Row 99: the web image carries which build it is, for the footer.
+export BUILD_SHA="${NEW_SHA}"
+export BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # shellcheck disable=SC2086
 docker compose --profile nuc build ${APP_SERVICES}
 docker compose --profile nuc pull edge garage

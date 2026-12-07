@@ -800,3 +800,10 @@ input:focus {
 .site-footer a:focus-visible {
   text-decoration: underline;
 }
+
+/* Row 99: the deployed version, under the footer link. */
+.site-footer-version {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
