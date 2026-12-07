@@ -190,6 +190,16 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
         <div style={{ marginTop: "0.75rem", display: "grid", gap: "1rem" }}>
           <div role="group" aria-label="From this phone">
             <h3>From this phone</h3>
+            {/* Google Photos first (row 91, Andrew 2026-12-06): above "Choose files", not below the whole library. */}
+            {googlePhotos && (
+              <div
+                role="group"
+                aria-label="From Google Photos"
+                style={{ display: "flex", justifyContent: "flex-end", marginBottom: "0.5rem" }}
+              >
+                {googlePhotos}
+              </div>
+            )}
             <input type="file" accept="image/*" multiple={room !== 1} onChange={handleFiles} aria-label="Choose photos" />
             {items.length > 0 && (
               <ul style={{ listStyle: "none", padding: 0, margin: "0.5rem 0 0" }}>
@@ -245,13 +255,6 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
             </ul>
           </div>
 
-          {/* Slot for the Google Photos option (the entry page passes the `googlePhotos` prop). */}
-          {googlePhotos && (
-            <div role="group" aria-label="From Google Photos">
-              <h3>From Google Photos</h3>
-              {googlePhotos}
-            </div>
-          )}
         </div>
       )}
     </div>

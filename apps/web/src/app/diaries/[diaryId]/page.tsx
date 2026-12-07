@@ -799,7 +799,8 @@ export default function DiaryDetailPage() {
         <ComingUp diaryId={diaryId} />
 
         {!isViewer && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
-          {['', 'draft', 'published'].map((f) => (
+          {/* Published first (row 93, Andrew 2026-12-06); All stays selected on open. */}
+          {['published', 'draft', ''].map((f) => (
             <button
               key={f}
               className={`btn ${statusFilter === f ? 'btn-primary' : 'btn-secondary'}`}
