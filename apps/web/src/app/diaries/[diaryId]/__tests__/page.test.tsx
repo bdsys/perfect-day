@@ -707,7 +707,8 @@ describe('diary page: guest photos', () => {
 })
 
 describe('row 93: entry filter order', () => {
-  it('reads Published, Draft, All, with All selected when the page opens', async () => {
+  // Andrew, 2026-12-07: "it defaults to showing 'all'. Can you default it to showing 'Published'?"
+  it('reads Published, Draft, All, with Published selected when the page opens', async () => {
     render(<DiaryDetailPage />)
     const published = await screen.findByRole('button', { name: 'Published' })
     const draft = screen.getByRole('button', { name: 'Draft' })
@@ -715,8 +716,44 @@ describe('row 93: entry filter order', () => {
     const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     expect(follows(published, draft)).toBe(true)
     expect(follows(draft, all)).toBe(true)
-    expect(all).toHaveClass('btn-primary')
-    expect(published).toHaveClass('btn-secondary')
+    expect(published).toHaveClass('btn-primary')
+    expect(all).toHaveClass('btn-secondary')
+  })
+
+  it('asks only for published entries when the page opens', async () => {
+    render(<DiaryDetailPage />)
+    await screen.findByRole('button', { name: 'Published' })
+    await waitFor(() => expect(api.entries.list as jest.Mock).toHaveBeenCalled())
+    expect((api.entries.list as jest.Mock).mock.calls[0]).toEqual(['diary-1', { status: 'published' }])
+  })
+
+  // With Published first, an empty list no longer means the diary is empty: drafts may be waiting.
+  it('an owner with nothing published is pointed at Draft, and still gets the ways to add entries', async () => {
+    render(<DiaryDetailPage />)
+    expect(await screen.findByText(/No published entries yet\. Drafts waiting for review are under Draft\./)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'set up auto-creation rules' })).toHaveAttribute('href', '/diaries/diary-1/rules')
+    expect(screen.queryByText(/^No entries yet/)).not.toBeInTheDocument()
+  })
+
+  it('an editor with nothing published is pointed at Draft', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role: 'editor', owner_name: 'Sam' })
+    ;(api.diaries.getScanConfig as jest.Mock).mockResolvedValue({ can_scan: false, calendar: 'connected' })
+    render(<DiaryDetailPage />)
+    expect(
+      await screen.findByText('No published entries yet. Drafts waiting for review are under Draft, or create one manually.'),
+    ).toBeInTheDocument()
+  })
+
+  it('an empty Draft list says no drafts are waiting', async () => {
+    render(<DiaryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft' }))
+    expect(await screen.findByText('No drafts waiting for review.')).toBeInTheDocument()
+  })
+
+  it('an empty All list keeps the first-time message', async () => {
+    render(<DiaryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'All' }))
+    expect(await screen.findByText(/^No entries yet\. Create one manually, pick from Google Calendar, or/)).toBeInTheDocument()
   })
 
   it('each button still filters', async () => {

@@ -450,6 +450,8 @@ test.describe('Backfill UI', () => {
     })
 
     await loginAndNavigateToDiary(page)
+    // The pre-created entry is a draft; Published is selected on open (row 93).
+    await page.getByRole('button', { name: 'All' }).click()
 
     // Wait for the initial entries load before registering the refresh watcher
     await expect(page.locator('.entry-card')).toBeVisible({ timeout: 5_000 })

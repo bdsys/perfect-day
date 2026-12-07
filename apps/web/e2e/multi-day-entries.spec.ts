@@ -67,6 +67,8 @@ test.describe('Multi-day entry date range', () => {
     await page.waitForURL('**/diaries')
 
     await page.goto(`/diaries/${diaryId}`)
+    // The entry is a draft; Published is selected on open (row 93).
+    await page.getByRole('button', { name: 'All' }).click()
 
     const card = page.locator('.entry-card').first()
     await expect(card).toBeVisible()
