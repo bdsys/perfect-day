@@ -313,3 +313,48 @@ describe('row 61: behaviour kept through the React Compiler lint rules', () => {
     expect(getEntry).toHaveBeenCalledWith('e1')
   })
 })
+
+describe('row 91: the Google Photos button sits at the top, under "From this phone"', () => {
+  async function openWithGoogle() {
+    listForUser.mockResolvedValue([photo('lib1')])
+    render(
+      <AddPhotos
+        entry={entry()}
+        onChanged={jest.fn()}
+        googlePhotos={<button type="button">Search Google Photos for 16 May 2026</button>}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add photos' }))
+    await screen.findByRole('group', { name: 'From your library' })
+  }
+  const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it('is inside the "From this phone" group, above the file chooser', async () => {
+    await openWithGoogle()
+    const phone = screen.getByRole('group', { name: 'From this phone' })
+    const google = screen.getByRole('button', { name: 'Search Google Photos for 16 May 2026' })
+    expect(phone).toContainElement(google)
+    expect(before(google, screen.getByLabelText('Choose photos'))).toBe(true)
+  })
+
+  it('comes before the library grid', async () => {
+    await openWithGoogle()
+    const google = screen.getByRole('button', { name: 'Search Google Photos for 16 May 2026' })
+    expect(before(google, screen.getByRole('group', { name: 'From your library' }))).toBe(true)
+  })
+
+  it('keeps its screen-reader group label', async () => {
+    await openWithGoogle()
+    expect(screen.getByRole('group', { name: 'From Google Photos' })).toContainElement(
+      screen.getByRole('button', { name: 'Search Google Photos for 16 May 2026' }),
+    )
+  })
+
+  it('without the slot, there is no Google Photos group', async () => {
+    listForUser.mockResolvedValue([])
+    render(<AddPhotos entry={entry()} onChanged={jest.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add photos' }))
+    await screen.findByRole('group', { name: 'From your library' })
+    expect(screen.queryByRole('group', { name: 'From Google Photos' })).toBeNull()
+  })
+})

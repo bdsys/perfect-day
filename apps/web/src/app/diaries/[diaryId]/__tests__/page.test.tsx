@@ -705,3 +705,31 @@ describe('diary page: guest photos', () => {
     expect(screen.queryByText(/from guests (is|are) waiting/)).not.toBeInTheDocument()
   })
 })
+
+describe('row 93: entry filter order', () => {
+  it('reads Published, Draft, All, with All selected when the page opens', async () => {
+    render(<DiaryDetailPage />)
+    const published = await screen.findByRole('button', { name: 'Published' })
+    const draft = screen.getByRole('button', { name: 'Draft' })
+    const all = screen.getByRole('button', { name: 'All' })
+    const follows = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(follows(published, draft)).toBe(true)
+    expect(follows(draft, all)).toBe(true)
+    expect(all).toHaveClass('btn-primary')
+    expect(published).toHaveClass('btn-secondary')
+  })
+
+  it('each button still filters', async () => {
+    render(<DiaryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Published' }))
+    await waitFor(() =>
+      expect(api.entries.list as jest.Mock).toHaveBeenLastCalledWith('diary-1', { status: 'published' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
+    await waitFor(() =>
+      expect(api.entries.list as jest.Mock).toHaveBeenLastCalledWith('diary-1', { status: 'draft' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    await waitFor(() => expect(api.entries.list as jest.Mock).toHaveBeenLastCalledWith('diary-1', {}))
+  })
+})
