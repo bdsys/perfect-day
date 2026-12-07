@@ -80,7 +80,8 @@ export default function DiaryDetailPage() {
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [leaving, setLeaving] = useState(false)
-  const [statusFilter, setStatusFilter] = useState('')
+  // Published first and selected on open (row 93, Andrew 2026-12-07).
+  const [statusFilter, setStatusFilter] = useState('published')
   const [showScanOptions, setShowScanOptions] = useState(false)
   const [pastDays, setPastDays] = useState(90)
   const [futureDays, setFutureDays] = useState(90)
@@ -799,7 +800,7 @@ export default function DiaryDetailPage() {
         <ComingUp diaryId={diaryId} />
 
         {!isViewer && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
-          {/* Published first (row 93, Andrew 2026-12-06); All stays selected on open. */}
+          {/* Published first (row 93, Andrew 2026-12-06), and selected on open (2026-12-07). */}
           {['published', 'draft', ''].map((f) => (
             <button
               key={f}
@@ -813,8 +814,19 @@ export default function DiaryDetailPage() {
 
         {entries.length === 0 ? (
           <div className="empty-state">
+            {/* An empty Published list doesn't mean an empty diary: drafts may be waiting (row 93). */}
             {isViewer ? (
               <p>No entries shared yet.</p>
+            ) : statusFilter === 'draft' ? (
+              <p>No drafts waiting for review.</p>
+            ) : statusFilter === 'published' && isOwner ? (
+              <p>
+                No published entries yet. Drafts waiting for review are under Draft. To add entries, create one
+                manually, pick from Google Calendar, or{' '}
+                <Link href={`/diaries/${diaryId}/rules`}>set up auto-creation rules</Link>.
+              </p>
+            ) : statusFilter === 'published' ? (
+              <p>No published entries yet. Drafts waiting for review are under Draft, or create one manually.</p>
             ) : isOwner ? (
               <p>
                 No entries yet. Create one manually, pick from Google Calendar, or{' '}

@@ -133,7 +133,10 @@ test.describe('Co-parent (scanning is owner-only, decision 2026-11-12)', () => {
   test('no rules button, and the empty diary offers only a manual entry (S-14)', async ({ page }) => {
     await openDiary(page, 'connected', false)
 
-    await expect(page.getByText('No entries yet. Create one manually.')).toBeVisible()
+    // Published is selected on open (row 93), so the empty list points at drafts too.
+    await expect(
+      page.getByText('No published entries yet. Drafts waiting for review are under Draft, or create one manually.'),
+    ).toBeVisible()
     await expect(page.getByRole('button', { name: 'Auto-Creation Rules' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'set up auto-creation rules' })).toHaveCount(0)
   })
