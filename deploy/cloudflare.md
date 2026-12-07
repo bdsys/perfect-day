@@ -337,6 +337,24 @@ Guests send photos from an invitation or an "Ask for photos" link. Same paths, n
 
 ---
 
+## Markdown for agents (tracker row 101)
+
+The web app answers `Accept: text/markdown` itself (`apps/web/src/proxy.ts`, `apps/web/src/lib/agentMarkdown.ts`). The home page, sign-in, sign-up and plans get a written markdown copy. Signed-in pages and link-only pages (`/p/`, `/s/`, `/invite/`) get a fixed note that holds nothing from the diary or the link. Browsers still get HTML.
+
+- [ ] **Leave Cloudflare's own "Markdown for Agents" off** (Agent Readiness > Markdown for Agents, or the `content_converter` zone setting; Pro plan and up). When on, Cloudflare converts the origin's HTML instead of passing the request through. These pages render in the browser, so the converted copy would say "Loading…" in place of the app's own markdown.
+- [ ] After a deploy, from off the home network:
+
+  ```bash
+  curl -s -D - -H 'Accept: text/markdown' 'https://perfectday.andrewlass.com/' | head -12
+  # Expect: 200; content-type: text/markdown; charset=utf-8; vary with Accept; cache-control: no-store;
+  # x-markdown-tokens; then "---" and "title: "Perfect Day"". A 403 or a challenge page means a bot
+  # rule (Security > Bots) is stopping agents.
+  curl -s -o /dev/null -w '%{content_type}\n' 'https://perfectday.andrewlass.com/'
+  # Expect: text/html; charset=utf-8
+  ```
+
+  - Result: ______________________
+
 ## Setup sequence summary (NUC)
 
 1. DNS: the three proxied A records in Section 1.
