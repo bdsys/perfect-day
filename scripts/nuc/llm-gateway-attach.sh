@@ -91,6 +91,9 @@ attach() {
         [ "$(docker inspect -f '{{.State.Running}}' "${c}" 2>/dev/null)" = true ] || continue
         if docker network connect "${NETWORK}" "${c}" >/dev/null 2>&1; then
             echo "  attached ${c} to ${NETWORK}"
+        elif [[ " $(docker network inspect "${NETWORK}" --format '{{range .Containers}}{{.Name}} {{end}}') " == *" ${c} "* ]]; then
+            # Another run (the timer's, started by --install) attached it first (seen 2026-12-07).
+            echo "  ${c} is on ${NETWORK}"
         else
             echo "  WARN: could not attach ${c} to ${NETWORK}"
         fi

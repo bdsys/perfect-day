@@ -19,6 +19,21 @@ if [[ -x "$VENV_PYTHON" ]]; then
     exec "$VENV_PYTHON" "$MANAGE" "$@"
 fi
 
+# `llm …` (row 28) runs inside the RUNNING api container: that one is joined to llm-hub's
+# gateway network by scripts/nuc/llm-gateway-attach.sh, and a one-off container is not.
+if [[ "${1:-}" == llm ]]; then
+    API=perfect-day-api-1
+    if [[ "$(docker inspect -f '{{.State.Running}}' "$API" 2>/dev/null)" != true ]]; then
+        echo "ERROR: $API is not running; start the stack (or deploy) first." >&2
+        exit 1
+    fi
+    docker cp "$MANAGE" "$API:/tmp/pd-manage.py" >/dev/null
+    rc=0
+    docker exec "$API" env PYTHONPATH=/app python /tmp/pd-manage.py "$@" || rc=$?
+    docker exec -u 0 "$API" rm -f /tmp/pd-manage.py || true  # docker cp wrote it as root; /tmp is sticky
+    exit "$rc"
+fi
+
 # The API image holds apps/api at /app but not scripts/, so mount scripts/ read-only.
 # --no-deps: never start or recreate Postgres and friends for an admin command.
 exec docker compose -f "$REPO_ROOT/docker-compose.yml" run --rm --no-deps \
