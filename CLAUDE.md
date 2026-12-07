@@ -24,7 +24,7 @@ Primary use case: a parent's diary of their child's life.
 | Backend API | Python, FastAPI |
 | Database | PostgreSQL |
 | File/photo storage | Garage (`dxflrs/garage`, S3-compatible, self-hosted; replaced MinIO on 2026-11-18, tracker row 41) — use the S3 API for portability to AWS S3 |
-| LLM | Anthropic Claude (Opus/Sonnet preferred); Gemini as fallback |
+| LLM | Anthropic Claude (Opus/Sonnet preferred); Gemini as fallback. Optional, switched (row 28, off by default): Andrew's local LiteLLM gateway (laptop GPU) tried first; see `design/04-llm-integration.md` § Local AI gateway |
 | Auth | Google OAuth, Facebook OAuth, email+password |
 
 ## Infrastructure

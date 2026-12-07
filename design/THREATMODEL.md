@@ -202,6 +202,25 @@ For each threat: actors, vectors, mitigations in place, residual risk, and re-ev
 
 ---
 
+## 11. Local AI gateway sends a family's text to a model nobody chose (row 28)
+
+**Actors:** a configuration mistake in Andrew's separate llm-hub project, or anyone who can change its LiteLLM config.
+
+**Vectors:**
+- A fallback added for the `perfect-day` model group (or the group pointed at a cloud model) sends calendar text to that vendor, possibly one that trains on free-tier traffic.
+- A container on the NUC that can reach Perfect Day's api or worker, or LiteLLM's master key, read from an over-shared environment.
+
+**Mitigations in place** (2026-12-06; [04-llm-integration.md](04-llm-integration.md) § Local AI gateway):
+- Off by default; used only when set up, switched on in the admin panel, and checked in the last 30 minutes.
+- Laptop only, three ways: the 10-minute `/model/info` check (every deployment id starts `laptop-`), `disable_fallbacks` on every request, and the reply's model id and fallback count checked on every answer. A failed reply check turns the switch off until a person turns it on.
+- A network llm-hub owns for its clients (`llm-hub-clients`), with only LiteLLM on it from llm-hub; Perfect Day attaches only its own `api` and `worker` (never llm-hub's default network, which holds a Docker socket proxy and a tailnet forwarder). Neither project needs the other to start. The admin container's copy of the key is blanked.
+
+**Residual risk:** the key is LiteLLM's master key (that LiteLLM has no database, so no scoped keys): whoever holds Perfect Day's `app.env` can use every model llm-hub offers. If LiteLLM ignored `disable_fallbacks`, one request could reach a cloud model before the reply check turned the switch off.
+
+**Re-evaluate trigger:** llm-hub gets a database (use a scoped key then); a new LiteLLM release changes the reply headers or fallback flag; the gateway moves off the NUC.
+
+---
+
 ## Out of scope
 
 The following are explicitly outside this threat model for the PoC:
