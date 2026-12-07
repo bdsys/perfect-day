@@ -203,7 +203,7 @@ services:
     # Pinned to the exact image the NUC ran on 2026-12-05 (review finding P-6): `latest`
     # has moved since and the 2.1.2 tag was re-pushed, so only the digest names it.
     # Deploys never pull this image; Dependabot proposes updates to the pin.
-    image: timothyjmiller/cloudflare-ddns:2.1.2@sha256:37c99677e997710c1bbe9d74c93f2e3b8de3457a5ca6e28643e251b38ed05311
+    image: timothyjmiller/cloudflare-ddns:2.3.1@sha256:7e43f85f03b94513d2f05d84ac0f39293e9d339e00b2d64b5cc7bf73e8429d94
     profiles:
       - nuc
     restart: unless-stopped
