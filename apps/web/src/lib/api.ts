@@ -1189,6 +1189,16 @@ export const api = {
       const r = await apiFetch<{ entries: Record<string, AiStatus> }>(`/v1/diaries/${diaryId}/entries/ai-status`)
       return r.entries
     },
+    /**
+     * Row 100: how many drafts are waiting for review, and how many the AI is writing now.
+     * Same endpoint as aiStatus; owners and editors only (a viewer gets zeros).
+     */
+    async draftSummary(diaryId: string): Promise<{ draftsWaiting: number; writing: number }> {
+      const r = await apiFetch<{ entries: Record<string, AiStatus>; drafts_waiting: number }>(
+        `/v1/diaries/${diaryId}/entries/ai-status`,
+      )
+      return { draftsWaiting: r.drafts_waiting ?? 0, writing: Object.keys(r.entries).length }
+    },
     async get(id: string): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}`)
     },

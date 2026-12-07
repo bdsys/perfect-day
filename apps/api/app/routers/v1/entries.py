@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 import pytz
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -406,6 +406,9 @@ async def list_deleted_entries(
 
 class AiStatusMapOut(BaseModel):
     entries: dict[str, AiStatus]
+    # Row 100: drafts waiting for review (live, not trashed). The diary page opens on
+    # Published and polls this endpoint anyway, so the count rides along.
+    drafts_waiting: int = 0
 
 
 @router.get("/diaries/{diary_id}/entries/ai-status", response_model=AiStatusMapOut)
@@ -424,7 +427,14 @@ async def diary_ai_status(
     if role == "viewer":
         return AiStatusMapOut(entries={})
     statuses = await diary_ai_statuses(db, diary_id, published_only=False)
-    return AiStatusMapOut(entries={str(k): v for k, v in statuses.items()})
+    drafts_waiting = await db.scalar(
+        select(func.count())
+        .select_from(Entry)
+        .where(Entry.diary_id == diary_id, Entry.status == "draft", Entry.deleted_at.is_(None))
+    )
+    return AiStatusMapOut(
+        entries={str(k): v for k, v in statuses.items()}, drafts_waiting=drafts_waiting or 0
+    )
 
 
 @router.get("/diaries/{diary_id}/entries", response_model=list[EntryOut])

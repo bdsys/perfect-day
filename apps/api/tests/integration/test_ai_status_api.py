@@ -91,7 +91,7 @@ async def test_status_endpoint_owner(client: AsyncClient, db_session: AsyncSessi
     await _queued(db_session, elsewhere)
     r = await client.get(f"/v1/diaries/{diary.id}/entries/ai-status", headers=_auth(owner))
     assert r.status_code == 200
-    assert r.json() == {"entries": {str(q.id): "queued", str(w.id): "writing"}}
+    assert r.json()["entries"] == {str(q.id): "queued", str(w.id): "writing"}
 
 
 async def test_status_endpoint_viewer_sees_nothing(client: AsyncClient, db_session: AsyncSession):
@@ -107,7 +107,7 @@ async def test_status_endpoint_viewer_sees_nothing(client: AsyncClient, db_sessi
     await _queued(db_session, pub)
     r = await client.get(f"/v1/diaries/{diary.id}/entries/ai-status", headers=_auth(viewer))
     assert r.status_code == 200
-    assert r.json() == {"entries": {}}
+    assert r.json() == {"entries": {}, "drafts_waiting": 0}
 
 
 async def test_viewer_list_and_get_have_no_ai_status(client: AsyncClient, db_session: AsyncSession):
@@ -136,7 +136,7 @@ async def test_status_endpoint_excludes_trashed(client: AsyncClient, db_session:
     e.deleted_at = datetime.now(UTC)
     await db_session.commit()
     r = await client.get(f"/v1/diaries/{diary.id}/entries/ai-status", headers=_auth(owner))
-    assert r.json() == {"entries": {}}
+    assert r.json() == {"entries": {}, "drafts_waiting": 0}
 
 
 async def test_status_endpoint_non_member_404(client: AsyncClient, db_session: AsyncSession):
@@ -145,3 +145,36 @@ async def test_status_endpoint_non_member_404(client: AsyncClient, db_session: A
     diary = await make_diary(db_session, owner)
     r = await client.get(f"/v1/diaries/{diary.id}/entries/ai-status", headers=_auth(stranger))
     assert r.status_code == 404
+
+
+# Row 100: the diary page opens on Published, so it needs to know how many drafts are
+# waiting without loading them. It already polls this endpoint; the count rides along.
+async def test_status_endpoint_counts_drafts_waiting(client: AsyncClient, db_session: AsyncSession):
+    owner = await make_user(db_session)
+    diary = await make_diary(db_session, owner)
+    other = await make_diary(db_session, await make_user(db_session))
+    await make_entry(db_session, diary, status="draft")
+    being_written = await make_entry(db_session, diary, status="draft")
+    await _writing(db_session, being_written)
+    await make_entry(db_session, diary, status="published")
+    trashed = await make_entry(db_session, diary, status="draft")
+    trashed.deleted_at = datetime.now(UTC)
+    await make_entry(db_session, other, status="draft")
+    await db_session.commit()
+    r = await client.get(f"/v1/diaries/{diary.id}/entries/ai-status", headers=_auth(owner))
+    assert r.status_code == 200
+    assert r.json()["drafts_waiting"] == 2
+
+
+async def test_status_endpoint_editor_sees_drafts_waiting(
+    client: AsyncClient, db_session: AsyncSession
+):
+    owner = await make_user(db_session, subscription_tier="family")
+    editor = await make_user(db_session)
+    diary = await make_diary(db_session, owner)
+    db_session.add(DiaryPermission(diary_id=diary.id, user_id=editor.id, role="editor"))
+    await make_entry(db_session, diary, status="draft")
+    await db_session.commit()
+    r = await client.get(f"/v1/diaries/{diary.id}/entries/ai-status", headers=_auth(editor))
+    assert r.status_code == 200
+    assert r.json()["drafts_waiting"] == 1

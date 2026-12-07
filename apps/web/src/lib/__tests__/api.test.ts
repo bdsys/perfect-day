@@ -318,3 +318,21 @@ describe("shared token refresh", () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 });
+
+// Row 100: the diary page's "Draft (N)" and "Writing…" come from the AI-status endpoint.
+describe("api.entries.draftSummary", () => {
+  it("counts drafts waiting and entries being written", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ entries: { a: "queued", b: "writing" }, drafts_waiting: 3 }),
+    });
+    await expect(api.entries.draftSummary("diary-1")).resolves.toEqual({ draftsWaiting: 3, writing: 2 });
+    expect((global.fetch as jest.Mock).mock.calls[0][0]).toMatch(/\/v1\/diaries\/diary-1\/entries\/ai-status$/);
+  });
+
+  it("an API without the count reads as none waiting", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ entries: {} }) });
+    await expect(api.entries.draftSummary("diary-1")).resolves.toEqual({ draftsWaiting: 0, writing: 0 });
+  });
+});

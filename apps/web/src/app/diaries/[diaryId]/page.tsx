@@ -23,6 +23,8 @@ import { BACKFILL_LIMIT_NOTE, formatResetDate, limitMessage, readOnlyBanner } fr
 const ENTRIES_PAGE_SIZE = 20
 const MAX_POLL_FAILURES = 5
 const AI_STATUS_POLL_MS = 3000
+// Row 100: how often to look for new drafts when the AI isn't writing (a scan can add some).
+const DRAFT_SUMMARY_IDLE_MS = 30000
 
 function EntryCard({ entry, aiStalled, showStatus }: { entry: Entry; aiStalled: boolean; showStatus: boolean }) {
   const preview = entry.body_markdown?.slice(0, 120) ?? ''
@@ -409,6 +411,36 @@ export default function DiaryDetailPage() {
   const isDiaryOwner = diary?.role === 'owner'
   const isViewer = diary?.role === 'viewer'
   const isMember = diary?.role === 'editor' || isViewer
+
+  // Row 100: the page opens on Published, so say when drafts are waiting or being written.
+  // Owners and editors only: viewers never see drafts. Every 3 s while the AI writes, else 30 s.
+  const [draftSummary, setDraftSummary] = useState({ draftsWaiting: 0, writing: 0 })
+  const summaryOn = diary != null && !isViewer
+  useEffect(() => {
+    if (!summaryOn) return
+    let cancelled = false
+    let failures = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const run = async () => {
+      let writing = 0
+      try {
+        const summary = await api.entries.draftSummary(diaryId)
+        if (cancelled) return
+        setDraftSummary(summary)
+        writing = summary.writing
+        failures = 0
+      } catch {
+        failures += 1
+      }
+      if (cancelled || failures >= MAX_POLL_FAILURES) return
+      timer = setTimeout(run, writing > 0 ? AI_STATUS_POLL_MS : DRAFT_SUMMARY_IDLE_MS)
+    }
+    run()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [summaryOn, diaryId])
 
   // Scan and Backfill read the owner's Google Calendar and only the owner may
   // start them (decision 2026-11-12). The hint says why they are switched off.
@@ -799,6 +831,24 @@ export default function DiaryDetailPage() {
 
         <ComingUp diaryId={diaryId} />
 
+        {!isViewer && statusFilter !== 'draft' && (draftSummary.draftsWaiting > 0 || draftSummary.writing > 0) && (
+          <div role="status" className="card" style={{ marginBottom: '0.75rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            {draftSummary.writing > 0 && (
+              <span>{`Writing ${draftSummary.writing} draft${draftSummary.writing === 1 ? '' : 's'}…`}</span>
+            )}
+            {draftSummary.draftsWaiting > 0 && (
+              <>
+                <span>
+                  {`${draftSummary.draftsWaiting} draft${draftSummary.draftsWaiting === 1 ? ' is' : 's are'} waiting for your review.`}
+                </span>
+                <button type="button" className="btn btn-secondary" onClick={() => setStatusFilter('draft')}>
+                  Show drafts
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
         {!isViewer && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
           {/* Published first (row 93, Andrew 2026-12-06), and selected on open (2026-12-07). */}
           {['published', 'draft', ''].map((f) => (
@@ -807,7 +857,11 @@ export default function DiaryDetailPage() {
               className={`btn ${statusFilter === f ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => setStatusFilter(f)}
             >
-              {f === '' ? 'All' : f.charAt(0).toUpperCase() + f.slice(1)}
+              {f === ''
+                ? 'All'
+                : f === 'draft' && draftSummary.draftsWaiting > 0
+                  ? `Draft (${draftSummary.draftsWaiting})`
+                  : f.charAt(0).toUpperCase() + f.slice(1)}
             </button>
           ))}
         </div>}
