@@ -32,7 +32,10 @@ case "$1 $2" in
     if [ "${4:-}" = "--format" ]; then
         for f in "${S}"/attached/"$3"__*; do [ -e "$f" ] && printf '%s ' "${f##*__}"; done; echo
     fi ;;
-  "network connect") touch "${S}/attached/$3__$4" ;;
+  "network connect")
+    # RACE_ATTACH: another run (the timer's) attaches it first, so this connect fails.
+    if [ -n "${RACE_ATTACH:-}" ]; then touch "${S}/attached/$3__$4"; exit 1; fi
+    touch "${S}/attached/$3__$4" ;;
   "network rm") rm -f "${S}/networks/$3" ;;
   "inspect -f")
     c="$4"
@@ -94,6 +97,23 @@ echo "already attached: no second connect"
 : > "${W}/docker.log"
 check "exits 0" run
 check "connects nothing" not_logged "network connect"
+
+echo "a race: another run attaches it first, so connect fails: not a warning"
+# Seen on the NUC 2026-12-07: --install starts the timer, whose run attached the worker first.
+setup "http://litellm:4000/v1"
+touch "${W}/state/networks/llm-hub-clients"
+RACE_ATTACH=1 run
+check "exits 0" true
+check "no WARN" bash -c "! grep -q WARN '${W}/out.txt'"
+check "says it is attached" grep -q "perfect-day-worker-1 is on llm-hub-clients" "${W}/out.txt"
+
+echo "a real failure still warns"
+setup "http://litellm:4000/v1"
+touch "${W}/state/networks/llm-hub-clients"
+# Make every connect fail without attaching.
+sed -i 's|"network connect")|"network connect") exit 1 ;; "network connect-unused")|' "${W}/bin/docker"
+run
+check "warns" grep -q "WARN: could not attach perfect-day-api-1" "${W}/out.txt"
 
 echo "a stopped container is skipped (it joins when it starts and the timer runs)"
 setup "http://litellm:4000/v1"

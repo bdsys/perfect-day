@@ -158,5 +158,6 @@ It writes nothing, uses no AI draft from anyone's month, and never calls Claude 
 `admin.sh` checks for `apps/api/.venv/bin/python`:
 - **Found** → runs `scripts/manage.py` via the local venv (used with `make infra`)
 - **Not found** → runs `docker compose exec api python /workspace/scripts/manage.py` (used with `make up`)
+- **`llm …` without a venv** → runs inside the running `perfect-day-api-1` container (copies `manage.py` in, runs it, removes it), because that container is the one joined to llm-hub's gateway network; a one-off container can't reach the gateway. It refuses when that container isn't running.
 
 `manage.py` reads `DATABASE_URL_SYNC` from `apps/api/.env` and opens a synchronous SQLAlchemy session. It imports models from `apps/api/app/models/` directly so the schema is always in sync with the ORM.

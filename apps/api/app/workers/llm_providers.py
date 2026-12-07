@@ -240,6 +240,10 @@ class GatewayProvider:
             # LiteLLM itself may never fall back for this request, whatever its config
             # says: https://docs.litellm.ai/docs/proxy/reliability (final review I-3).
             "disable_fallbacks": True,
+            # No hidden reasoning: the laptop's qwen3.5 otherwise spends its whole answer
+            # thinking and every draft hits the time limit (measured on the NUC 2026-12-07:
+            # 0.9 s instead of none in 90 s). LiteLLM turns this into Ollama's think=false.
+            "reasoning_effort": "none",
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": diary_context + "\n\n" + entry_data},

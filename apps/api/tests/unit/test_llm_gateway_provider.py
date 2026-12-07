@@ -179,3 +179,19 @@ async def test_request_disables_litellm_fallbacks():
 
     await _provider(handler).generate("s", "c", "d")
     assert json.loads(seen[0].content)["disable_fallbacks"] is True
+
+
+@pytest.mark.asyncio
+async def test_request_turns_off_thinking():
+    """The laptop model (qwen3.5 9B) thinks before answering unless told not to: on the NUC
+    (2026-12-07) a 400-token answer was all reasoning and no text, and 5 real drafts all hit the
+    90 s limit. With reasoning_effort "none" the same request answered in under a second
+    through LiteLLM, served by laptop-perfect-day."""
+    seen: list[httpx.Request] = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json=_body(), headers=LAPTOP)
+
+    await _provider(handler).generate("s", "c", "d")
+    assert json.loads(seen[0].content)["reasoning_effort"] == "none"
