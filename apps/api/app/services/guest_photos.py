@@ -581,8 +581,12 @@ async def add_to_entry(
     *,
     entry_id: uuid.UUID | None,
     entry_date: date | None,
+    added_by: uuid.UUID | None = None,
 ) -> tuple[Entry, Photo]:
     """Make the waiting photo a normal diary photo of one entry, then delete its copy.
+
+    ``added_by`` is the person adding it; a new entry records them (row 100), so it is a
+    new draft for everyone else in the diary.
 
     Exactly one of *entry_id* (an entry of this diary) and *entry_date* (a new manual
     draft entry) is given. The photo row is locked first; the owner's plan decides
@@ -626,6 +630,7 @@ async def add_to_entry(
             body_source="llm",  # nothing a person wrote yet, as for a blank manual entry
             status="draft",
             created_by="manual",
+            created_by_user_id=added_by,
         )
         db.add(entry)
         await db.flush()

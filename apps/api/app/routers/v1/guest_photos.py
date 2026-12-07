@@ -112,7 +112,7 @@ async def add_guest_photo(
     await ensure_diary_writable(db, diary)
     new_entry = body.entry_date is not None
     entry, photo = await add_to_entry(
-        db, gp, diary, entry_id=body.entry_id, entry_date=body.entry_date
+        db, gp, diary, entry_id=body.entry_id, entry_date=body.entry_date, added_by=user.id
     )
     if new_entry:
         # Work out its place (home place, for now) so it gets weather. The commit above
