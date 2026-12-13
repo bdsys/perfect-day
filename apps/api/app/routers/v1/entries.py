@@ -31,6 +31,7 @@ from app.services.flagged_words import still_present
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.read_only import ensure_diary_writable
 from app.services.tier import tier_limit_error
+from app.workers.twins import collapse as collapse_twins
 from app.workers.tz_utils import entry_dates_from_events
 
 router = APIRouter(tags=["entries"])
@@ -221,10 +222,13 @@ def _entry_out_from_orm(
     """
     from app.routers.v1.photos import _photo_out
 
-    events_out = sorted(
-        [_event_out_from_orm(e, exact_places=exact_places) for e in entry.events],
-        key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC),
-    )
+    # Each happening once (row 101): its copies in the calendar are one event here.
+    events_out = [
+        _event_out_from_orm(e, exact_places=exact_places)
+        for e in collapse_twins(
+            sorted(entry.events, key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC))
+        )
+    ]
     # Viewers get no capture rule and no AI details: an entry reads as the owner's own.
     rule_matches_out = [
         RuleMatchOut(

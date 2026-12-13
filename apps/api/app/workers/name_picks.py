@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import and_, func, or_, select, update
 
-from app.models import AutoCreationRule, Diary, EntryRuleMatch, Event, User
+from app.models import AutoCreationRule, Diary, Entry, EntryRuleMatch, Event, User
 from app.services.tier import limits_for
 from app.workers.rules import NAME_RULE_DAYS, match_event
+from app.workers.twins import are_twins
 from app.workers.utils import db_session
 
 if TYPE_CHECKING:
@@ -103,7 +104,7 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
         else:
             usable = and_(usable, Event.created_at > boundary)
         candidates = await db.execute(
-            select(Event.id, Event.payload)
+            select(Event)
             .where(
                 Event.diary_id == diary_id,
                 over >= now - timedelta(days=NAME_RULE_DAYS),
@@ -116,12 +117,27 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
                 Event.id,
             )
         )
+        rows = list(candidates.scalars())
+        # A happening counts once (row 101): a copy of one already chosen goes with it and
+        # takes no spot, and one whose copy is already in the diary takes none either.
+        in_diary = await _in_diary(db, diary_id, {e.occurred_at for e in rows})
+        taken = [*in_diary, *(e for e in rows if str(e.id) in chosen)]
         picks: list[uuid.UUID] = []
-        for event_id, payload in candidates.all():
-            if len(picks) == free:
-                break
-            if str(event_id) not in chosen and match_event(rule.condition, payload or {}):
-                picks.append(event_id)
+        counted = 0
+        for event in rows:
+            if str(event.id) in chosen or not match_event(rule.condition, event.payload or {}):
+                continue
+            copies = [other for other in taken if are_twins(event, other)]
+            if any(other.id in picks for other in copies):
+                picks.append(event.id)  # goes with the copy chosen now; no spot
+                continue
+            if any(not _same_entry(event, other) for other in copies):
+                continue  # its copy is in the diary already, or was chosen before
+            if counted == free:
+                continue  # a later copy of a chosen one still goes with it
+            picks.append(event.id)
+            taken.append(event)
+            counted += 1
 
         if first:
             if not picks and not synced:
@@ -135,6 +151,31 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
             .values(rules_evaluated_at=None)
             .execution_options(synchronize_session=False)
         )
+
+
+def _same_entry(a: Event, b: Event) -> bool:
+    """Both on one entry: a draft this rule made before, with its copies on it."""
+    return a.entry_id is not None and a.entry_id == b.entry_id
+
+
+async def _in_diary(db: AsyncSession, diary_id: uuid.UUID, starts: set) -> list[Event]:
+    """Events of the diary starting at one of *starts* that are on a live entry."""
+    starts.discard(None)
+    if not starts:
+        return []
+    return list(
+        (
+            await db.execute(
+                select(Event)
+                .join(Entry, Entry.id == Event.entry_id)
+                .where(
+                    Event.diary_id == diary_id,
+                    Event.occurred_at.in_(starts),
+                    Entry.deleted_at.is_(None),
+                )
+            )
+        ).scalars()
+    )
 
 
 async def run_past_picks(diary_id: uuid.UUID) -> NameRuleRun:
