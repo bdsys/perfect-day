@@ -143,6 +143,15 @@ class TestRules:
         await tasks.evaluate_due_events(diary.id)
         assert await _entry_of(db_session, a) == await _entry_of(db_session, b) is not None
 
+    async def test_a_copy_checked_first_that_no_rule_took_goes_along(self, db_session, diary):
+        await _add_rule(db_session, diary, ANYTHING)  # titles containing "a"
+        plain = await _copy(db_session, diary, "Swim", iCalUID="uid-2")
+        await tasks.evaluate_due_events(diary.id)  # matches nothing: stays out
+        assert await _entry_of(db_session, plain) is None
+        dads = await _copy(db_session, diary, "Emma swim (Dad)", iCalUID="uid-2")
+        await tasks.evaluate_due_events(diary.id)
+        assert await _entry_of(db_session, plain) == await _entry_of(db_session, dads) is not None
+
     async def test_another_event_at_the_same_time_still_gets_its_own(self, db_session, diary):
         await _add_rule(db_session, diary, ANYTHING)
         swim = await _copy(db_session, diary)

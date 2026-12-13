@@ -142,7 +142,7 @@ The end may differ: the copy a parent typed often ends at another time than the 
 
 | Where | What happens |
 |---|---|
-| Rules (`evaluate_event_against_rules`) | A copy of an event that is on a live entry joins that entry, whatever the rules say, and queues no draft. A copy of one whose entry is in the trash makes no entry: the parent already threw that happening out. It stays in the picker. |
+| Rules (`evaluate_event_against_rules`) | A copy of an event that is on a live entry joins that entry, whatever the rules say, and queues no draft. An event that gets an entry takes along its copies that have none (one checked earlier that no rule matched). A copy of one whose entry is in the trash makes no entry: the parent already threw that happening out. It stays in the picker. |
 | Picker list | One row per happening; none for a happening already on a live entry. |
 | Picking (`POST .../entries/from-event`) | The new entry takes the picked event's unattached copies too. Picking a copy of a happening already on a live entry attaches it there and returns that entry (201, no draft). |
 | Drafting, fallback body, entry page | Each happening counted once (`collapse`). The copy with the most details stands for the others: one with a place, then more guests, then a longer description. |
