@@ -2,7 +2,7 @@
 
 Andrew sent screenshots (2026-12-11) of a Punchbowl invitation's guest page. He asked: "Anything we can learn? See how they do interactive media on the letter opening sequence and animation. That would be good to add as a feature after ui overhaul." The invitation was private: the screenshots are not stored, and nothing about that party, its family or its place is written here.
 
-Our invitations (rows 34 and 69, design `docs/superpowers/specs/2026-11-23-invitations-and-wish-lists-design.md`) are already built. The guest page is `apps/web/src/app/p/[token]/PublicInvitation.tsx`. This note compares the two pages and lists what's worth taking. Only the envelope opening is in the tracker (row 101, Andrew's ask). The other ideas are *Claude's suggestions*, not in the tracker until Andrew picks them.
+Our invitations (rows 34 and 69, design `docs/superpowers/specs/2026-11-23-invitations-and-wish-lists-design.md`) are already built. The guest page is `apps/web/src/app/p/[token]/PublicInvitation.tsx`. This note compares the two pages and lists what's worth taking. Only the envelope opening is in the tracker (row 103, Andrew's ask). The other ideas are *Claude's suggestions*, not in the tracker until Andrew picks them.
 
 ## What the Punchbowl guest page has, top to bottom
 
@@ -22,7 +22,7 @@ Title ("You're invited" + title), date, time, place (one free-text field), note,
 
 | Idea | Cost | Core goal (`design/00-vision.md`) | Recommendation |
 |---|---|---|---|
-| **Envelope opening and a designed card** (Andrew's ask) | Medium: art, motion, a theme picker | Family sees it: makes the invitation feel like a real one, which is the moment guests judge the whole product. Private: unchanged if no photos (below) | **Row 101**, after row 39 (UI pass) |
+| **Envelope opening and a designed card** (Andrew's ask) | Medium: art, motion, a theme picker | Family sees it: makes the invitation feel like a real one, which is the moment guests judge the whole product. Private: unchanged if no photos (below) | **Row 103**, after row 39 (UI pass) |
 | **Add to Calendar** (`.ics` download plus a Google Calendar link) | Small: one endpoint or a client-built file from data the page already has | Less parent effort, and it closes our own loop: a guest who uses Perfect Day gets the party into their calendar, so their diary's calendar scan drafts the entry ("went to a birthday party") with no typing | Take; the cheapest and most on-mission idea here |
 | **Get Directions** (maps link from the address) | Small. Best with venue name and address as two fields instead of one `place` text | Less guest effort | Take, with the field split |
 | **"What's next" checklist after RSVP** (RSVP ✓, see the wish list / claim a gift, add to calendar, then "add your photos" on the day) | Small: UI over things we already have | Brings guests back for photos, which serves "family sees it" (pictures the parent couldn't take) | Take, in the UI pass |
@@ -35,7 +35,7 @@ Title ("You're invited" + title), date, time, place (one free-text field), note,
 | **Print Invitation** | Small (print stylesheet) | — | Later, if asked |
 | **App-store badges / sign-up pitch** | — | Our growth funnel, but no mobile app yet (`design/11-mobile-app.md`) | Later: a quiet "keep a diary like this" line after the party, once the mobile app exists |
 
-## The envelope opening (row 101), notes for its design
+## The envelope opening (row 103), notes for its design
 
 What Punchbowl does, from the screenshots and the usual pattern of such pages: a closed envelope, a tap (or a short pause), the flap swings open, the card slides up out of the envelope and settles in front of it, then the details scroll below.
 
