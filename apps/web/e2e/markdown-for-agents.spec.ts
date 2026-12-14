@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 
-// Tracker row 101: an agent asking for markdown gets it from the built image; a browser gets HTML.
+// Tracker row 102: an agent asking for markdown gets it from the built image; a browser gets HTML.
 test('Accept: text/markdown gets markdown, a browser still gets HTML', async ({ page, request }) => {
   const md = await request.get('/', { headers: { Accept: 'text/markdown, text/html;q=0.9' } })
   expect(md.status()).toBe(200)

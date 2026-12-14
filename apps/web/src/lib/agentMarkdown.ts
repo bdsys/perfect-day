@@ -70,7 +70,8 @@ export type MarkdownPage = { kind: PageKind; body: string }
 
 type Route = { pattern: string; kind: PageKind; title: string; render?: () => string }
 
-const DESCRIPTION = 'An automated family diary: AI drafts entries from your calendar, the weather and your photos.'
+const DESCRIPTION =
+  'An automated family diary: AI drafts entries from your calendar and the weather, and you add the photos.'
 
 function frontmatter(title: string, description = DESCRIPTION): string {
   return `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\n---\n\n`
@@ -82,9 +83,9 @@ function home(): string {
 Perfect Day is an automated diary, made for a parent keeping a diary of their child's life and
 sharing it with a few chosen family members, privately, instead of on social media.
 
-It reads the diary's Google Calendar, the day's weather and the photos you add, and an AI writes
-a short diary entry from those facts. Every entry starts as a draft: nothing is published until
-the parent has reviewed it.
+It reads the diary's Google Calendar and the day's weather, and an AI writes a short diary entry
+from those facts. You add the photos. Every entry starts as a draft: nothing is published until
+the parent publishes it.
 
 ## How it works
 
@@ -96,9 +97,12 @@ the parent has reviewed it.
 
 ## Privacy
 
-- A diary is private: only the people the parent invites can read it. Nothing is public.
-- The AI writes only from the facts it is given (event titles, times, places, the weather). It
-  does not invent feelings or details.
+- A diary is private: only the people the parent invites can read it.
+- The AI is sent the facts it writes from: the name of the person the diary is about and how you
+  are related, each event's title, time, place and notes, the names of the people on it, and the
+  day's weather. When it rewrites an entry, it is also sent that entry's title and text.
+- The AI is never sent your photos.
+- The AI is told to use only those facts and not to invent feelings or details.
 - Photos are encrypted by the app before they are stored.
 
 ## Links

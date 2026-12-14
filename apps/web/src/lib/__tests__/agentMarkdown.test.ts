@@ -86,6 +86,18 @@ describe('markdownFor', () => {
     expect(page.body).not.toMatch(/<[a-z]/i) // no HTML
   })
 
+  it('says what the AI is sent, and that photos are not (build_prompt, workers/llm.py)', () => {
+    const body = markdownFor('/')!.body.replace(/\s+/g, ' ')
+    expect(body).toContain('The AI is never sent your photos.')
+    for (const sent of ['name of the person', 'title, time, place and notes', 'names of the people', 'weather'])
+      expect(body).toContain(sent)
+  })
+
+  it.each(ROUTE_PATTERNS)('%s never says the AI writes from photos', (pattern) => {
+    const { body } = markdownFor(pattern.replace(/:[a-z]+/g, 'sample-id'))!
+    expect(body).not.toMatch(/weather and (your|the) photos/)
+  })
+
   it('plans is a markdown table of the same rows the page shows', () => {
     const body = markdownFor('/plans')!.body
     expect(body).toContain('| | Free | Plus | Family |')

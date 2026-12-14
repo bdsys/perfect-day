@@ -337,7 +337,7 @@ Guests send photos from an invitation or an "Ask for photos" link. Same paths, n
 
 ---
 
-## Markdown for agents (tracker row 101)
+## Markdown for agents (tracker row 102)
 
 The web app answers `Accept: text/markdown` itself (`apps/web/src/proxy.ts`, `apps/web/src/lib/agentMarkdown.ts`). The home page, sign-in, sign-up and plans get a written markdown copy. Signed-in pages and link-only pages (`/p/`, `/s/`, `/invite/`) get a fixed note that holds nothing from the diary or the link. Browsers still get HTML.
 
