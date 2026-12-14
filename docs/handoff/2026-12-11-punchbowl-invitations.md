@@ -2,7 +2,7 @@
 
 Andrew sent screenshots (2026-12-11) of a Punchbowl invitation's guest page. He asked: "Anything we can learn? See how they do interactive media on the letter opening sequence and animation. That would be good to add as a feature after ui overhaul." The invitation was private: the screenshots are not stored, and nothing about that party, its family or its place is written here.
 
-Our invitations (rows 34 and 69, design `docs/superpowers/specs/2026-11-23-invitations-and-wish-lists-design.md`) are already built. The guest page is `apps/web/src/app/p/[token]/PublicInvitation.tsx`. This note compares the two pages and lists what's worth taking. Only the envelope opening is in the tracker (row 103, Andrew's ask). The other ideas are *Claude's suggestions*, not in the tracker until Andrew picks them.
+Our invitations (rows 34 and 69, design `docs/superpowers/specs/2026-11-23-invitations-and-wish-lists-design.md`) are already built. The guest page is `apps/web/src/app/p/[token]/PublicInvitation.tsx`. This note compares the two pages and lists what's worth taking. The envelope opening is row 103 (Andrew's ask). The other ideas are *Claude's suggestions*; Andrew said yes to adding them on 2026-12-14, and the ones marked "Take" are row 107.
 
 ## What the Punchbowl guest page has, top to bottom
 
