@@ -19,7 +19,7 @@ from app.routers.v1.entries import EntryOut, _entry_out_from_orm
 from app.services.ai_draft_jobs import ai_statuses
 from app.services.read_only import ensure_diary_writable
 from app.workers import twins
-from app.workers.tasks import enqueue_entry_draft
+from app.workers.tasks import enqueue_entry_draft, queue_location_refresh
 
 log = logging.getLogger(__name__)
 
@@ -168,7 +168,6 @@ async def create_entry_from_event(
 
     # Its copies (row 101). One already on a live entry: this copy joins it, and that
     # entry is the answer. Otherwise the copies that have no entry go on the new one.
-    copies = await twins.twins_of(db, event)
     live_entry_id, _ = await twins.twin_entry(db, event)
     if live_entry_id is not None:
         event.entry_id = live_entry_id
@@ -180,6 +179,7 @@ async def create_entry_from_event(
         )
         out = _entry_out_from_orm(existing, can_edit=True, exact_places=True)
         await db.commit()
+        queue_location_refresh(live_entry_id)  # this copy may be the one with the address
         try:
             out.ai_status = (await ai_statuses(db, [out.id])).get(out.id)
         except Exception:
@@ -208,9 +208,7 @@ async def create_entry_from_event(
     await db.flush()
 
     event.entry_id = entry.id
-    for copy in copies:
-        if copy.entry_id is None:
-            copy.entry_id = entry.id
+    await twins.join_copies(db, event, entry.id)
     await db.flush()
     await db.refresh(
         entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"]

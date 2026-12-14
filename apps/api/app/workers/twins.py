@@ -29,9 +29,9 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol
 
 import structlog
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, exists, func, select, text, update
 
-from app.models import Entry, EntryPhoto, EntryRuleMatch, Event, Photo, RuleSeriesClaim
+from app.models import Diary, Entry, EntryRuleMatch, Event, PhotoImport, RuleSeriesClaim
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,12 +85,16 @@ def collapse[T: _EventLike](events: Sequence[T]) -> list[T]:
     """
     groups: list[list[T]] = []
     for event in events:
-        for group in groups:
-            if are_twins(group[0], event):
-                group.append(event)
-                break
-        else:
+        # Twins of a twin belong together: one copy may share an iCalUID with the second
+        # and a title with the third.
+        mine = [g for g in groups if any(are_twins(other, event) for other in g)]
+        if not mine:
             groups.append([event])
+            continue
+        for group in mine[1:]:
+            mine[0].extend(group)
+            groups.remove(group)
+        mine[0].append(event)
     # max keeps the first of equals, so the result doesn't depend on anything but order.
     return [max(group, key=_richness) for group in groups]
 
@@ -126,6 +130,17 @@ async def twins_of(db: AsyncSession, event: Event) -> list[Event]:
     return [other for other in rows.scalars() if are_twins(event, other)]
 
 
+async def join_copies(db: AsyncSession, event: Event, entry_id: uuid.UUID) -> None:
+    """Put *event*'s copies that are over and on no entry on *entry_id* with it.
+
+    One that has not ended is left alone, like any event: it joins when it is evaluated.
+    """
+    now = datetime.now(tz=UTC)
+    for copy in await twins_of(db, event):
+        if copy.entry_id is None and (copy.ends_at is None or copy.ends_at <= now):
+            copy.entry_id = entry_id
+
+
 async def twin_entry(db: AsyncSession, event: Event) -> tuple[uuid.UUID | None, bool]:
     """The entry a twin of *event* is on, and whether one of them is in the trash.
 
@@ -155,14 +170,17 @@ async def merge_twin_drafts(diary_id: uuid.UUID) -> set[uuid.UUID]:
     """Fold each duplicate draft of the diary into the entry its twins are on.
 
     A duplicate is an untouched AI draft (a rule or a calendar pick made it, nobody edited
-    its text or added a photo, not published) all of whose events are twins of events on
-    one other live entry. Its events move to that entry, its rule matches and series claims
-    follow them, and it goes to the trash, where the parent can restore it. Of two such
-    drafts the older stays. Nothing a person touched is ever moved or trashed.
+    its text, set its place, time zone or date, or added a photo, not published) all of
+    whose events are twins of events on one other live entry. Its events move to that entry, its
+    rule matches and series claims follow them, and it goes to the trash, where the parent
+    can restore it. Of two such drafts the older stays, or the one the AI wrote when the
+    other has only the plain list of events. Nothing a person touched is ever moved or
+    trashed.
 
-    Returns the drafts that went to the trash. Commits.
+    Returns the drafts that went to the trash. Commits after each one, so no lock is held
+    longer than one draft takes.
     """
-    from app.workers.event_changes import is_untouched_auto_draft
+    from app.workers.tasks import queue_location_refresh
     from app.workers.utils import db_session
 
     merged: set[uuid.UUID] = set()
@@ -195,8 +213,15 @@ async def merge_twin_drafts(diary_id: uuid.UUID) -> set[uuid.UUID]:
                 .order_by(Entry.created_at, Entry.id, Event.id)
             )
         ).all()
+        if not rows:
+            return merged
+        tz_name = (
+            await db.execute(select(Diary.timezone).where(Diary.id == diary_id))
+        ).scalar_one()
+        events_of: dict[uuid.UUID, list[Event]] = {}
         by_start: dict[datetime, list[tuple[Event, Entry]]] = {}
         for event, entry in rows:
+            events_of.setdefault(entry.id, []).append(event)
             by_start.setdefault(event.occurred_at, []).append((event, entry))  # type: ignore[arg-type]
         candidates: dict[uuid.UUID, Entry] = {}
         for pairs in by_start.values():
@@ -204,7 +229,7 @@ async def merge_twin_drafts(diary_id: uuid.UUID) -> set[uuid.UUID]:
             if len(entries) < 2:
                 continue
             for event, entry in pairs:
-                if is_untouched_auto_draft(entry) and any(
+                if _is_untouched(entry, events_of[entry.id], tz_name) and any(
                     other_entry.id != entry.id and are_twins(event, other_event)
                     for other_event, other_entry in pairs
                 ):
@@ -212,45 +237,149 @@ async def merge_twin_drafts(diary_id: uuid.UUID) -> set[uuid.UUID]:
         if not candidates:
             return merged
 
-        events_of: dict[uuid.UUID, list[Event]] = {}
-        for event, entry in rows:
-            events_of.setdefault(entry.id, []).append(event)
         all_events = [event for event, _ in rows]
         entry_by_id = {entry.id: entry for _, entry in rows}
 
-        # Oldest first: of two duplicate drafts the newer goes into the older.
-        for entry in sorted(candidates.values(), key=_age):
-            own = events_of.get(entry.id, [])
-            keeper_id = _keeper_for(entry, own, all_events, entry_by_id)
-            if keeper_id is None or await _has_photos(db, entry.id):
+        # Best first: of two duplicate drafts the later in this order goes into the other.
+        for entry in sorted(candidates.values(), key=_rank):
+            keeper_id = _keeper_for(
+                entry, events_of[entry.id], all_events, entry_by_id, untouched=set(candidates)
+            )
+            if keeper_id is None:
                 continue
-            # A parent may be editing it right now: look again under a lock. Its events
-            # first, then the entry: the order a cancellation locks in.
-            await db.execute(select(Event.id).where(Event.entry_id == entry.id).with_for_update())
-            await db.refresh(entry, with_for_update=True)
-            if not is_untouched_auto_draft(entry):
-                continue
-            await _fold_into(db, entry, keeper_id, own)
-            events_of.setdefault(keeper_id, []).extend(events_of.pop(entry.id, []))
-            merged.add(entry.id)
-            log.info("twin_draft_merged", entry_id=str(entry.id), into=str(keeper_id))
+            own = await _lock_and_recheck(db, entry.id, keeper_id, tz_name)
+            if own:
+                await _fold_into(db, entry, keeper_id, own)
+                merged.add(entry.id)
+                log.info("twin_draft_merged", entry_id=str(entry.id), into=str(keeper_id))
+            await db.commit()
+            if own:
+                # The kept entry may have had no place, and the copy that joined the address.
+                queue_location_refresh(keeper_id)  # logs a queue outage itself
     return merged
 
 
-def _age(entry: Entry) -> tuple[datetime, str]:
-    return (entry.created_at, str(entry.id))
+def _is_untouched(entry: Entry, events: list[Event], tz_name: str) -> bool:
+    """An AI draft no person has put anything into, as far as it and its events say.
+
+    Stricter than is_untouched_auto_draft, which is about the text: a place, a time zone or
+    a date a parent chose doesn't change body_source, and would be lost with the draft.
+    Who set a date isn't recorded, so any date its events don't give counts as a parent's.
+    """
+    from app.workers.event_changes import is_untouched_auto_draft
+    from app.workers.tz_utils import entry_dates_from_events
+
+    if (
+        not is_untouched_auto_draft(entry)
+        or entry.location_source == "parent"
+        or entry.tz_override is not None
+    ):
+        return False
+    dates = entry_dates_from_events([e.payload or {} for e in events], tz_name)
+    if dates is None or entry.entry_date != dates[0]:
+        return False
+    # Rules leave the end out unless told to span days; a pick always sets it.
+    return entry.entry_end_date == dates[1] or (
+        entry.entry_end_date is None and entry.creation_source == "rule"
+    )
+
+
+async def _photos_coming(db: AsyncSession, entry_id: uuid.UUID) -> bool:
+    """Whether someone is choosing Google photos for the entry, or they are being copied."""
+    return bool(
+        await db.scalar(
+            select(
+                exists().where(
+                    PhotoImport.entry_id == entry_id,
+                    PhotoImport.status.in_(("waiting", "copying")),
+                )
+            )
+        )
+    )
+
+
+async def _lock_and_recheck(
+    db: AsyncSession, entry_id: uuid.UUID, keeper_id: uuid.UUID, tz_name: str
+) -> list[Event]:
+    """Lock the draft and the entry it would join; the events to move if it still is a
+    duplicate of that entry, else none.
+
+    Everything read before the locks may be out of date: a parent may be editing or
+    deleting either one, adding a photo, or another event may have joined. If anything
+    doesn't hold any more the draft stays, and the next scan looks again.
+
+    Locks the draft's events, then the entries: the order a cancellation locks in. An
+    event that joined after the first lock is never locked here, only noticed, so the two
+    can't wait for each other.
+    """
+    from app.workers.event_changes import entry_has_photos
+
+    locked = set(
+        (
+            await db.execute(
+                select(Event.id)
+                .where(Event.entry_id == entry_id)
+                .order_by(Event.id)
+                .with_for_update()
+            )
+        ).scalars()
+    )
+    # FOR UPDATE also holds off a new photo or event: their foreign keys need the row. One
+    # that waited finds the draft in the trash (routers/v1/entries.py, lock_live_entry).
+    entries = {
+        e.id: e
+        for e in (
+            await db.execute(
+                select(Entry)
+                .where(Entry.id.in_([entry_id, keeper_id]))
+                .order_by(Entry.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    }
+    entry, keeper = entries.get(entry_id), entries.get(keeper_id)
+    if entry is None or keeper is None or keeper.deleted_at is not None:
+        return []
+    if await entry_has_photos(db, entry_id) or await _photos_coming(db, entry_id):
+        return []
+
+    events = list(
+        (
+            await db.execute(
+                select(Event)
+                .where(Event.entry_id.in_([entry_id, keeper_id]))
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    )
+    own = [e for e in events if e.entry_id == entry_id]
+    kept = [e for e in events if e.entry_id == keeper_id]
+    if {e.id for e in own} != locked or not _is_untouched(entry, own, tz_name):
+        return []
+    if not all(any(are_twins(event, other) for other in kept) for event in own):
+        return []
+    return own
+
+
+def _rank(entry: Entry) -> tuple[bool, datetime, str]:
+    """Which of two drafts to keep, the lower: the AI's over the plain list, then the older."""
+    return (entry.body_source == "fallback", entry.created_at, str(entry.id))
 
 
 def _keeper_for(
-    entry: Entry, own: list[Event], all_events: list[Event], entry_by_id: dict[uuid.UUID, Entry]
+    entry: Entry,
+    own: list[Event],
+    all_events: list[Event],
+    entry_by_id: dict[uuid.UUID, Entry],
+    *,
+    untouched: set[uuid.UUID],
 ) -> uuid.UUID | None:
     """The live entry *entry* folds into, or None.
 
-    It must hold a twin of every event of *entry*. An untouched draft newer than *entry*
-    doesn't count: that one is the duplicate. Of several, the oldest.
+    It must hold a twin of every event of *entry*. An untouched draft that comes after
+    *entry* in _rank doesn't count: that one is the duplicate. Of several, the first.
     """
-    from app.workers.event_changes import is_untouched_auto_draft
-
     keepers: set[uuid.UUID] | None = None
     for event in own:
         holding = {
@@ -265,21 +394,9 @@ def _keeper_for(
         entry_by_id[k]
         for k in keepers or ()
         if entry_by_id[k].deleted_at is None
-        and not (is_untouched_auto_draft(entry_by_id[k]) and _age(entry_by_id[k]) > _age(entry))
+        and not (k in untouched and _rank(entry_by_id[k]) > _rank(entry))
     ]
-    return min(usable, key=_age).id if usable else None
-
-
-async def _has_photos(db: AsyncSession, entry_id: uuid.UUID) -> bool:
-    count = (
-        await db.execute(
-            select(func.count())
-            .select_from(EntryPhoto)
-            .join(Photo, Photo.id == EntryPhoto.photo_id)
-            .where(EntryPhoto.entry_id == entry_id, Photo.deleted_at.is_(None))
-        )
-    ).scalar_one()
-    return count > 0
+    return min(usable, key=_rank).id if usable else None
 
 
 async def _fold_into(

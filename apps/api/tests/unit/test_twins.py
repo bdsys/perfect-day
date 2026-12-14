@@ -5,6 +5,9 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from itertools import permutations
+
+import pytest
 
 from app.workers.twins import are_twins, collapse
 
@@ -83,6 +86,16 @@ class TestCollapse:
         bare = Ev()
         with_guests = Ev(attendees=[{"displayName": "Dad"}])
         assert collapse([bare, with_guests]) == [with_guests]
+
+    @pytest.mark.parametrize("order", list(permutations(range(3))))
+    def test_copies_matching_in_a_chain_are_one(self, order):
+        # The last shares an iCalUID with the first and a title with the second.
+        chain = [
+            Ev(summary="Swim", ical_uid="u1"),
+            Ev(summary="Emma swim"),
+            Ev(summary="Emma swim", ical_uid="u1"),
+        ]
+        assert len(collapse([chain[i] for i in order])) == 1
 
     def test_nothing_to_collapse(self):
         events = [Ev(summary="A"), Ev(summary="B")]

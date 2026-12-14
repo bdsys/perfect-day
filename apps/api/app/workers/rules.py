@@ -323,6 +323,7 @@ async def evaluate_event_against_rules(
     twin_entry_id, twin_trashed = await twins.twin_entry(db, event)
     if twin_entry_id is not None:
         entry_id = twin_entry_id
+        joined_without_draft = True  # this copy may be the one with the address
     elif twin_trashed:
         matching = []
     elif matching:
@@ -333,9 +334,7 @@ async def evaluate_event_against_rules(
     if entry_id is not None:
         event.entry_id = entry_id
         # Its copies evaluated earlier, that no rule took, go with it (row 101).
-        for copy in await twins.twins_of(db, event):
-            if copy.entry_id is None:
-                copy.entry_id = entry_id
+        await twins.join_copies(db, event, entry_id)
         for rule in matching:
             # Several events can share an entry, so the pair may already be recorded.
             already = await db.execute(

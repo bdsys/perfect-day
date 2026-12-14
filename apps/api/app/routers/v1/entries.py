@@ -358,6 +358,22 @@ async def _get_entry_or_404(
     return entry, diary, role
 
 
+async def lock_live_entry(db: AsyncSession, entry_id: uuid.UUID) -> None:
+    """Hold the entry until commit; 404 if it went to the trash since it was read.
+
+    The scan puts duplicate and cancelled drafts in the trash (workers/twins.py,
+    workers/event_changes.py). Without this a save that waited for that would succeed, and
+    what the parent wrote would be in the trash.
+    """
+    live = await db.execute(
+        select(Entry.id)
+        .where(Entry.id == entry_id, Entry.deleted_at.is_(None))
+        .with_for_update(key_share=True)
+    )
+    if live.scalar_one_or_none() is None:
+        raise HTTPException(status_code=404, detail="not_found")
+
+
 # Timeline order, newest first. `id` is the final tie-breaker so the order is
 # total and a cursor always resumes at exactly one place.
 ENTRY_TIMELINE_ORDER = (Entry.entry_date.desc(), Entry.created_at.desc(), Entry.id.desc())
@@ -633,6 +649,7 @@ async def patch_entry(
 ) -> EntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
     await ensure_diary_writable(db, diary)
+    await lock_live_entry(db, entry_id)
 
     updates = body.model_dump(exclude_unset=True)
     location_set = "location" in updates
@@ -701,6 +718,7 @@ async def publish_entry(
 ) -> EntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
     await ensure_diary_writable(db, diary)
+    await lock_live_entry(db, entry_id)
     if entry.status == "published":
         return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
 
