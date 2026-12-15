@@ -16,7 +16,7 @@
 - Format: US → "Name, State" (admin1 name); elsewhere → "Name, Country". Web adds " (From a photo)", or " (From a photo; closest location found, further than 25 km away)" when `far`.
 - Far threshold: 25 km, great-circle distance.
 - "From a photo" alone never shows; a photo place with no name shows no place line.
-- Setting `PLACE_LIST_MAX_AGE_DAYS`, default 30; `0` turns refreshing off.
+- Setting `PLACE_LIST_MAX_AGE_DAYS`, default 30; `0` turns refreshing off (an empty table still loads the shipped copy).
 - Download from `https://download.geonames.org/export/dump/`: `cities1000.zip`, `admin1CodesASCII.txt`, `countryInfo.txt`. A downloaded list replaces the table only if it parses and has at least 100,000 towns.
 - A failed refresh keeps the old list, records why, and is retried no sooner than 24 hours later.
 - Credit: "Place names: GeoNames" linking `https://www.geonames.org/`, shown next to a photo place name (CC BY 4.0).
@@ -48,15 +48,15 @@
   - `FAR_KM = 25.0`
   - `def cell_of(lat: float, lon: float) -> int` — `(floor(lat*10) + 900) * 3600 + (floor(lon*10) + 1800) % 3600`
   - `@dataclass(frozen=True) class PlaceRow: geonameid: int; name: str; lat: float; lon: float; region: str; country_code: str; population: int`
-  - `def parse_place_files(directory: Path) -> list[PlaceRow]` (raises `PlaceListError` on a missing or unreadable file)
-  - `async def replace_place_list(db: AsyncSession, rows: list[PlaceRow], *, source_date: date, min_rows: int = 100_000) -> int` (raises `PlaceListError` below `min_rows`; one transaction; returns the count)
+  - `def iter_place_files(directory: Path) -> Iterator[PlaceRow]` (streams rows, so a load never holds the whole list in memory; raises `PlaceListError` on a missing file or a row that does not parse)
+  - `async def replace_place_list(db: AsyncSession, rows: Iterable[PlaceRow], *, source_date: date, min_rows: int = 100_000) -> int` (inserts in batches of 5,000 as it reads; raises `PlaceListError` and rolls back below `min_rows`; one transaction; returns the count)
   - `@dataclass(frozen=True) class NearestPlace: label: str; distance_km: float; far: bool`
   - `async def nearest_place(db: AsyncSession, lat: float, lon: float) -> NearestPlace | None` (None only when the table is empty)
   - `class PlaceListError(Exception)`
 
 - [ ] **Step 1: Write the failing tests**
   - Unit: `cell_of(47.97, -122.20)` equals `cell_of(47.99, -122.21)` and differs from `cell_of(48.01, -122.20)`; `cell_of(10, 179.99)` and `cell_of(10, -180.0)` are neighbours by the ring rule (lon index 3599 and 0).
-  - Unit: `parse_place_files(fixtures)` gives Everett with `region == "Washington"`, Paris with `region == "France"`; a directory missing `countryInfo.txt` raises `PlaceListError`.
+  - Unit: `list(iter_place_files(fixtures))` gives Everett with `region == "Washington"`, Paris with `region == "France"`; a directory missing `countryInfo.txt` raises `PlaceListError`; a `cities1000.txt` row with a non-numeric latitude raises `PlaceListError` (the spec: every row parses).
   - Integration: after `replace_place_list(db, rows, source_date=date(2026,12,15), min_rows=1)`:
     - `nearest_place(db, 47.98, -122.20)` → `label == "Everett, Washington"`, `far is False`
     - `nearest_place(db, 48.86, 2.35)` → `"Paris, France"`, `far is False`
@@ -88,7 +88,7 @@ fallback: the whole table, min by haversine   # far out at sea or near the poles
 ```
 
   - Ties: larger population.
-  - `replace_place_list`: DELETE then bulk INSERT in batches of 5,000, then upsert `place_list_status` (`source_date`, `loaded_at=now()`, `row_count`, clear `last_error`), all in one transaction.
+  - `replace_place_list`: DELETE, then INSERT in batches of 5,000 while reading the iterator, then upsert `place_list_status` (`source_date`, `loaded_at=now()`, `row_count`, clear `last_error`), all in one transaction.
 
 - [ ] **Step 4: Run the tests**
 
@@ -101,7 +101,7 @@ Expected: PASS; mypy clean.
 
 **Files:**
 - Modify: `apps/api/app/services/entry_location.py` (`_choose_place(entry, db)`, `resolve_entry_location`)
-- Modify: `apps/api/app/routers/v1/entries.py` (`LocationOut.far: bool = False`, set from `entry.location_far`)
+- Modify: `apps/api/app/routers/v1/entries.py` (`LocationOut.far: bool = False`, set from `entry.location_far`; the PATCH that sets or clears a parent place also sets `location_far = False`)
 - Modify: `apps/web/src/lib/api.ts` (`location.far: boolean`)
 - Modify: `apps/web/src/components/EntryPlace.tsx`; Create: `apps/web/src/components/GeoNamesCredit.tsx`
 - Test: `apps/api/tests/integration/test_entry_location.py`, `apps/web/src/components/__tests__/EntryPlace.test.tsx`
@@ -141,7 +141,7 @@ Expected: all pass.
 - Test: `apps/api/tests/integration/test_place_list_refresh.py`
 
 **Interfaces:**
-- Consumes: Task 1's `parse_place_files`, `replace_place_list`, `PlaceListError`.
+- Consumes: Task 1's `iter_place_files`, `replace_place_list`, `PlaceListError`.
 - Produces: `async def refresh_place_list(db_factory=db_session, *, now: datetime | None = None, transport: httpx.AsyncBaseTransport | None = None) -> str` returning one of `"loaded_shipped" | "downloaded" | "fresh" | "off" | "failed" | "busy" | "waiting"` (for tests and logs).
 
 - [ ] **Step 1: Write the failing tests** (fixture directory as the shipped copy; an `httpx.MockTransport` serving a zip built from the fixtures for downloads; `min_rows` lowered by patching the module constant `MIN_ROWS` to 1)
@@ -149,7 +149,7 @@ Expected: all pass.
   - empty table, no shipped copy, download OK → `"downloaded"`.
   - loaded 31 days ago, max age 30 → `"downloaded"`; status `source_date` and `loaded_at` move.
   - loaded 10 days ago → `"fresh"`, no request made.
-  - `PLACE_LIST_MAX_AGE_DAYS=0` and the table loaded → `"off"`, no request.
+  - `PLACE_LIST_MAX_AGE_DAYS=0` and the table loaded → `"off"`, no request; `0` and an empty table with the shipped copy → `"loaded_shipped"`.
   - download returns an HTML page (200, `text/html`) → `"failed"`; old rows kept; `last_error` says why; a second run within 24 h → `"waiting"`, no request.
   - a refresh already holding the lock → the second call returns `"busy"` (Postgres advisory lock `pg_try_advisory_xact_lock(89_001)`).
 
@@ -183,7 +183,7 @@ Expected: PASS.
 **Interfaces:**
 - Produces: `@dataclass class PlaceListInfo: row_count: int | None; loaded_at: datetime | None; last_error: str | None; last_error_at: datetime | None; max_age_days: int`
 
-- [ ] **Step 1: Write the failing tests:** loaded 3 days ago, 130,412 towns → line ("Town list", "130,412 towns, loaded 3 days ago"), card ok. Loaded 65 days ago with max age 30 → warn, note with `last_error`. Never loaded → warn, "Town list not loaded yet". `max_age_days` 0 → never warns for age.
+- [ ] **Step 1: Write the failing tests:** loaded 3 days ago, 130,412 towns → line ("Town list", "130,412 towns, loaded 3 days ago"), card ok. Loaded 45 days ago with max age 30 → still ok (the spec warns past twice the age). Loaded 65 days ago → warn, note with `last_error`. Never loaded → warn, "Town list not loaded yet". `max_age_days` 0 → never warns for age.
 - [ ] **Step 2: Run** `cd apps/api && .venv/bin/pytest tests/unit/test_admin_cards.py -q`; Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** the unit tests and the admin integration tests (`tests/integration/test_admin*.py`). Expected: PASS.
