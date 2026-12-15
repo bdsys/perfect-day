@@ -259,6 +259,10 @@ A deploy or rollback replaces the app containers, and their Docker logs went wit
 
 A photo's GPS becomes a town name ("Everett, Washington (From a photo)") from an offline copy of GeoNames' town list kept in Postgres (`app/services/places.py`). The lookup reads only the database: no photo location leaves the house. The list is downloaded from `download.geonames.org` when the API image is built and again once it is older than `PLACE_LIST_MAX_AGE_DAYS`; the download is the same public file for everyone and sends nothing about families. The town name is shown to everyone who can read the entry (it is no more exact than an event's place); exact coordinates still go to the diary owner only. An entry's place name is not part of what goes to the AI (below). Promise to families: not touched.
 
+## Messages to the developers (row 111, 2026-12-15)
+
+Signed-in families write to the developers from "Contact the developers" (`/contact`, linked from the footer when signed in and from the profile). A message and its callback email stay in Perfect Day's database (`developer_messages`), are read only in the admin panel's Mailbox (home network only), and are answered by email from pd@bdsys.net, outside Perfect Day. They are never sent to the AI, never shown to any user, and never logged: the API logs only the message's id and length. They are deleted with the account (ON DELETE CASCADE). At most 3 per account in any 24 hours. Marking one done is audited without its text. Promise to families: not touched (nothing new leaves Perfect Day).
+
 ## What goes to the AI
 
 - **Drafts:** an entry's calendar events, its weather, and the text being polished ([04-llm-integration.md](04-llm-integration.md)).

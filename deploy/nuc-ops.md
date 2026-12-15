@@ -554,6 +554,12 @@ known price is counted but not costed, and turns the card to warning: add its pr
 `apps/api/app/services/ai_costs.py`. Calls before 2026-12-15 are estimates. Compare with
 the Anthropic Console's bill now and then.
 
+**Mailbox (row 111):** families' messages from "Contact the developers" (`/mailbox`, in
+the menu; the home page says "N new messages" while any are open). Each shows the
+account, when it was sent, the text and the callback email: click it to reply from
+pd@bdsys.net in your own email app, then press Done. Done messages move to a second list
+and are kept; they go only when the family's account is deleted.
+
 **If it refuses you (403):** check the allowed networks, which `40-update.sh` set from the
 NUC's own subnet on the first deploy with the panel:
 ```bash
