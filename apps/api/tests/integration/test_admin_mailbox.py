@@ -167,3 +167,27 @@ async def test_the_menu_links_the_mailbox(admin_client, sync_engine):
     assert '<a href="/mailbox">Mailbox</a>' in (await admin_client.get("/")).text
     with Session(sync_engine) as db:
         assert db.scalars(select(User)).first() is not None
+
+
+def test_no_admin_template_uses_an_inline_style():
+    """The admin CSP (default-src 'self') makes browsers ignore style="…", so a template
+    that relies on one renders wrong while every test passes (row 111 review)."""
+    from pathlib import Path
+
+    templates = Path(__file__).resolve().parents[2] / "app" / "admin" / "templates"
+    offenders = [p.name for p in templates.glob("*.html") if 'style="' in p.read_text()]
+    assert offenders == []
+
+
+async def test_message_line_breaks_are_kept(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "lines@example.com")
+    _message(sync_engine, fam, body="First line\n\nSecond paragraph")
+    await admin_sign_in(admin_client)
+
+    r = await admin_client.get("/mailbox")
+
+    assert '<p class="message-body">First line\n\nSecond paragraph</p>' in r.text
+    css = (await admin_client.get("/static/admin.css")).text
+    assert ".message-body" in css
+    assert "white-space: pre-wrap" in css

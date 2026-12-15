@@ -13,3 +13,6 @@ th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #eee; 
 form.inline { display: inline; }
 label { display: block; margin: .5rem 0; }
 input, select, button { font: inherit; padding: .3rem .5rem; }
+
+/* Row 111: a family's message keeps its line breaks; long links wrap inside the card. */
+.message-body { white-space: pre-wrap; overflow-wrap: anywhere; }

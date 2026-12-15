@@ -25,7 +25,7 @@ export default function ContactPage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!loading && !user) router.replace('/login')
+    if (!loading && !user) router.replace(`/login?next=${encodeURIComponent('/contact')}`)
   }, [loading, user, router])
 
   // Prefill from the account until the person edits the field themselves.

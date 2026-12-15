@@ -32,10 +32,10 @@ function emailBox() {
 }
 
 describe('Contact the developers (row 111)', () => {
-  it('sends a signed-out visitor to sign in', () => {
+  it('sends a signed-out visitor to sign in, then back here', () => {
     mockUser = null
     render(<ContactPage />)
-    expect(mockReplace).toHaveBeenCalledWith('/login')
+    expect(mockReplace).toHaveBeenCalledWith('/login?next=%2Fcontact')
   })
 
   it('fills in the account email, which can be changed, and says what it is for', () => {
