@@ -73,6 +73,7 @@ test.describe('Invitations', () => {
         start_time: '14:00',
         end_time: '16:00',
         place: 'The park by the lake',
+        address: '1 Lake Rd, Seattle',
         note: 'Bring a hat',
         wish_list_id: listId,
       },
@@ -92,6 +93,24 @@ test.describe('Invitations', () => {
     await expect(stranger.locator('meta[property="og:title"]')).toHaveAttribute('content', /^You're invited: /)
     await expect(stranger.getByText('The park by the lake')).toBeVisible()
     await expect(stranger.getByText('Bring a hat')).toBeVisible()
+
+    // Row 107: directions and the calendar file, which links back to this invitation.
+    await expect(stranger.getByText('1 Lake Rd, Seattle')).toBeVisible()
+    const directions = new URL((await stranger.getByRole('link', { name: 'Get directions' }).getAttribute('href'))!)
+    expect(directions.searchParams.get('destination')).toBe('The park by the lake, 1 Lake Rd, Seattle')
+    const icsHref = (await stranger.getByRole('link', { name: 'Add to calendar' }).getAttribute('href'))!
+    expect(icsHref).toBe(`${linkPath}/calendar.ics`)
+    const ics = await stranger.request.get(icsHref)
+    expect(ics.status()).toBe(200)
+    expect(ics.headers()['content-type']).toBe('text/calendar; charset=utf-8')
+    const icsText = (await ics.text()).replace(/\r\n /g, '')
+    expect(icsText).toContain(`SUMMARY:${partyTitle}`)
+    expect(icsText).toContain('LOCATION:The park by the lake\\, 1 Lake Rd\\, Seattle')
+    expect(icsText).toMatch(/DTSTART:\d{8}T\d{6}Z/)
+    expect(icsText).toContain(`URL:https://perfectday.andrewlass.com${linkPath}`)
+    await expect(stranger.getByRole('link', { name: 'Add to Google Calendar' })).toHaveAttribute(
+      'href', /^https:\/\/calendar\.google\.com\/calendar\/render\?action=TEMPLATE/,
+    )
     await expect(stranger.getByRole('listitem').filter({ hasText: itemName })).toBeVisible()
 
     // 3. RSVP Yes, 1 adult and 2 children, with an allergy note.

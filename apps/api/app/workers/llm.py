@@ -17,6 +17,7 @@ import structlog
 from app.core.config import get_settings
 from app.core.redact import safe_error_text, scrubbing_on
 from app.services.llm_gateway import DRAFT_SECONDS, note_gateway_failure, provider_chain
+from app.services.private_links import strip_private_links
 from app.services.temperature import TemperatureUnit, enrichment_line, enrichment_source_text
 from app.workers.llm_providers import (
     AnthropicProvider,
@@ -152,7 +153,7 @@ def _format_duration(minutes: int) -> str:
 def _format_event_line(i: int, event) -> str:
     """Render one <event> line with time range, summary, and optional extras."""
     p = event.payload
-    summary = _neutralize_delimiters(p.get("summary", "(no title)"))
+    summary = _neutralize_delimiters(strip_private_links(p.get("summary", "(no title)")))
 
     # --- Time range ---
     start_dt_str = (p.get("start") or {}).get("dateTime")
@@ -179,7 +180,8 @@ def _format_event_line(i: int, event) -> str:
         time_str = event.occurred_at.isoformat() if event.occurred_at else "unknown time"
 
     # --- Optional extras ---
-    location = _neutralize_delimiters(p.get("location", "") or "")
+    # Perfect Day's own private links (an invitation's, row 107) never go to the AI.
+    location = _neutralize_delimiters(strip_private_links(p.get("location", "") or ""))
     loc_str = f', location: "{location}"' if location else ""
 
     # Names only: an email address is never sent to the model.
@@ -204,7 +206,7 @@ def _format_event_line(i: int, event) -> str:
         attendees_text = ""
     attendees_str = f', attendees: "{attendees_text}"' if attendees_text else ""
 
-    description = (p.get("description") or "").strip()
+    description = strip_private_links((p.get("description") or "").strip())
     if len(description) > MAX_DESCRIPTION_CHARS:
         description = description[:MAX_DESCRIPTION_CHARS].rstrip() + "…"
     description = _neutralize_delimiters(description)
@@ -458,7 +460,7 @@ def _build_fallback_body(events: list, entry_date) -> tuple[str, str]:
     lines: list[str] = []
     for event in events:
         p = event.payload if isinstance(event.payload, dict) else {}
-        summary = (p.get("summary") or "").strip() or "(no title)"
+        summary = strip_private_links((p.get("summary") or "").strip()) or "(no title)"
 
         start = p.get("start") or {}
         end = p.get("end") or {}
@@ -500,7 +502,7 @@ def _build_fallback_body(events: list, entry_date) -> tuple[str, str]:
     first_summary = ""
     if events:
         first_p = events[0].payload if isinstance(events[0].payload, dict) else {}
-        first_summary = (first_p.get("summary") or "").strip()
+        first_summary = strip_private_links((first_p.get("summary") or "").strip())
 
     n = len(events)
     if n == 1 and first_summary:

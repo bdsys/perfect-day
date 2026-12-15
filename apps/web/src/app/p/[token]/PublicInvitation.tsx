@@ -9,6 +9,8 @@ import MyPollAnswers from '@/components/MyPollAnswers'
 import RsvpForm from '@/components/RsvpForm'
 import GuestPhotoUpload from '@/components/GuestPhotoUpload'
 import PublicWishList from './PublicWishList'
+import { directionsUrl, googleCalendarUrl } from '@/lib/invitationCalendar'
+import { SITE_URL } from '@/lib/site'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const STORAGE_KEY = 'pd-rsvps'
@@ -221,6 +223,12 @@ export default function PublicInvitation({ token, initial }: { token: string; in
     ? `${formatClockTime(party.start_time)} – ${formatClockTime(party.end_time)}`
     : formatClockTime(party.start_time)
   const sharedBy = party.shared_by ?? 'the family'
+  const directions = directionsUrl(party.place, party.address)
+  // The link the calendar entry carries back to this page (Andrew, 2026-12-14).
+  const inviteUrl = `${SITE_URL}/p/${encodeURIComponent(token)}`
+  // Without a start instant (an API from before row 107) the calendar links stay hidden rather
+  // than break the page.
+  const calendarReady = !Number.isNaN(Date.parse(party.starts_at ?? ''))
 
   if (party.cancelled) {
     return (
@@ -251,6 +259,30 @@ export default function PublicInvitation({ token, initial }: { token: string; in
       <p>{formatListDate(party.party_date)}</p>
       <p>{when}</p>
       {party.place && <p>{party.place}</p>}
+      {party.address && <p>{party.address}</p>}
+      {/* Row 107. rel="noreferrer": the page's address holds the link's secret. */}
+      <p style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+        {directions && (
+          <a className="btn btn-secondary" href={directions} target="_blank" rel="noopener noreferrer">
+            Get directions
+          </a>
+        )}
+        {calendarReady && (
+          <>
+            <a className="btn btn-secondary" href={`/p/${encodeURIComponent(token)}/calendar.ics`} rel="noreferrer">
+              Add to calendar
+            </a>
+            <a
+              className="btn btn-secondary"
+              href={googleCalendarUrl(party, inviteUrl)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Add to Google Calendar
+            </a>
+          </>
+        )}
+      </p>
       {party.note && <p>{party.note}</p>}
       {party.rsvp_by && <p>{`RSVP by ${formatListDate(party.rsvp_by)}`}</p>}
       {party.no_gifts && <p>No gifts, please</p>}

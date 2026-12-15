@@ -82,6 +82,10 @@ One design; four pieces, each its own plan, PR, deploy and phone check (Andrew a
 - Results only to the parent and editors. Text answers follow the allergy-note rule only if the parent marks the question as being about the children *(my call: no marking in this version; text answers are kept with the invitation)*.
 - Caps: 10 questions per invitation, 10 choices per question, 500 characters per text answer.
 
+### Later: directions and Add to Calendar (row 107, built 2026-12-14)
+
+From the Punchbowl comparison (`docs/handoff/2026-12-11-punchbowl-invitations.md`). The parent's form has **Place** (the venue's name) and a new **Address**; an invitation made before keeps its one place line and no address (Andrew, 2026-12-14: two fields). The guest page shows the address, **Get directions** (Google Maps, to the place and address, or to the one place line of an older invitation), **Add to calendar** (a calendar file from `/p/{token}/calendar.ics`) and **Add to Google Calendar** (Google's new-event form). The public API gives the start and end as UTC instants (`starts_at`, `ends_at`), worked out from the party's wall times in the diary's time zone. No end time means an event that ends when it starts; nothing is made up. The calendar entry carries the invitation's link (Andrew, 2026-12-14), with a line saying the invitation always has the latest details, because the guest's calendar keeps its own copy. Core goal: less effort for guests, and a guest who uses Perfect Day gets the party into their calendar, so their own diary drafts the day. Privacy: § Address and calendar in `design/08-security-privacy.md`.
+
 ## Goals
 
 1. A grandparent who can see the diary finds an upcoming birthday or Christmas list, and the party invitation, by opening Perfect Day, without the parent sending anything.

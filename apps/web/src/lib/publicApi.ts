@@ -28,7 +28,12 @@ export interface PublicPartyData {
   party_date: string
   start_time: string
   end_time: string | null
+  /** Row 107: start and end as UTC instants (ISO), for Add to Calendar. */
+  starts_at: string
+  ends_at: string | null
   place: string | null
+  /** Row 107: the street address, for Get Directions. */
+  address: string | null
   note: string | null
   rsvp_by: string | null
   no_gifts: boolean

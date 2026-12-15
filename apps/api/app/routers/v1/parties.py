@@ -116,6 +116,7 @@ async def create_party(
         start_time=body.start_time,
         end_time=body.end_time,
         place=_clean(body.place),
+        address=_clean(body.address),
         note=_clean(body.note),
         rsvp_by=body.rsvp_by,
         no_gifts=False,
@@ -187,6 +188,8 @@ async def patch_party(
     check_times(party.start_time, party.end_time)
     if "place" in sent:
         party.place = _clean(body.place)
+    if "address" in sent:
+        party.address = _clean(body.address)
     if "note" in sent:
         party.note = _clean(body.note)
     if "rsvp_by" in sent:

@@ -8,6 +8,8 @@ export interface PartyFormValue {
   start_time: string
   end_time: string
   place: string
+  /** Row 107: the street address, for guests' Get Directions. */
+  address: string
   note: string
   rsvp_by: string
   /** '' = neither, 'none' = "No gifts, please", else a wish list's id. */
@@ -15,7 +17,7 @@ export interface PartyFormValue {
 }
 
 export const EMPTY_PARTY_FORM: PartyFormValue = {
-  title: '', party_date: '', start_time: '', end_time: '', place: '', note: '', rsvp_by: '', gift: '',
+  title: '', party_date: '', start_time: '', end_time: '', place: '', address: '', note: '', rsvp_by: '', gift: '',
 }
 
 export function partyToForm(p: Party): PartyFormValue {
@@ -25,6 +27,7 @@ export function partyToForm(p: Party): PartyFormValue {
     start_time: p.start_time.slice(0, 5),
     end_time: p.end_time ? p.end_time.slice(0, 5) : '',
     place: p.place ?? '',
+    address: p.address ?? '',
     note: p.note ?? '',
     rsvp_by: p.rsvp_by ?? '',
     gift: p.no_gifts ? 'none' : (p.wish_list?.id ?? ''),
@@ -42,6 +45,7 @@ export function formToBody(v: PartyFormValue, gifts: boolean): PartyFields & { t
     start_time: v.start_time,
     end_time: v.end_time || null,
     place: v.place.trim() || null,
+    address: v.address.trim() || null,
     note: v.note.trim() || null,
     rsvp_by: v.rsvp_by || null,
   }
@@ -92,7 +96,18 @@ export default function PartyFormFields({ value, onChange, wishLists, attached }
       </label>
       <label>
         Place (optional)
-        <input type="text" maxLength={300} value={value.place} onChange={set('place')} />
+        <input type="text" maxLength={300} placeholder="Jump Zone" value={value.place} onChange={set('place')} />
+      </label>
+      <label>
+        Address (optional)
+        <input
+          type="text"
+          maxLength={300}
+          autoComplete="street-address"
+          placeholder="123 Main St, Seattle"
+          value={value.address}
+          onChange={set('address')}
+        />
       </label>
       <label>
         Note (optional)

@@ -42,7 +42,7 @@ const rsvp = (over: Partial<Rsvp> = {}): Rsvp => ({
 })
 const party = (over: Partial<Party> = {}): Party => ({
   id: 'party-1', diary_id: 'diary-1', title: 'Pool party', party_date: '2026-03-14',
-  start_time: '14:00:00', end_time: '16:00:00', place: 'The pool', note: 'Bring towels',
+  start_time: '14:00:00', end_time: '16:00:00', place: 'The pool', address: null, note: 'Bring towels',
   rsvp_by: '2026-03-10', no_gifts: false, status: 'published', cancelled: false, rsvp_open: true,
   coming: 3, wish_list: null, my_rsvp: null, questions: [], rsvps: [rsvp()], link: { token: 't', path: '/p/t' },
   shared_by: 'Andrew', ...over,
@@ -462,6 +462,27 @@ describe('PartyPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Undo cancel' }))
     await waitFor(() => expect(api.parties.uncancel).toHaveBeenCalled())
     expect(await screen.findByLabelText('Place (optional)')).toHaveValue('New hall')
+  })
+
+  it('the address is its own field: shown, edited and saved beside the place (row 107)', async () => {
+    setup(party({ address: '1 Lake Rd' }))
+    ;(api.parties.update as jest.Mock).mockResolvedValue(party({ address: '9 Pine Rd' }))
+    render(<PartyPage />)
+    const address = await screen.findByLabelText('Address (optional)')
+    expect(address).toHaveValue('1 Lake Rd')
+    expect(screen.getByLabelText('Place (optional)')).toHaveValue('The pool')
+    fireEvent.change(address, { target: { value: '  9 Pine Rd ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }))
+    await waitFor(() => expect(api.parties.update).toHaveBeenCalled())
+    const body = (api.parties.update as jest.Mock).mock.calls[0][1]
+    expect(body).toMatchObject({ place: 'The pool', address: '9 Pine Rd' })
+  })
+
+  it('an invitation made before row 107 opens with its place line and an empty address', async () => {
+    setup(party({ place: 'Grandma, 4 Oak Ave', address: null }))
+    render(<PartyPage />)
+    expect(await screen.findByLabelText('Address (optional)')).toHaveValue('')
+    expect(screen.getByLabelText('Place (optional)')).toHaveValue('Grandma, 4 Oak Ave')
   })
 
   it('Save details resets the form to what the server returned', async () => {

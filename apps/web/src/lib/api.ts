@@ -764,6 +764,8 @@ export interface Party {
   start_time: string
   end_time: string | null
   place: string | null
+  /** Row 107: the street address, for Get Directions. Null on invitations made before. */
+  address: string | null
   note: string | null
   rsvp_by: string | null
   no_gifts: boolean
@@ -791,6 +793,7 @@ export type PartyFields = {
   start_time?: string
   end_time?: string | null
   place?: string | null
+  address?: string | null
   note?: string | null
   rsvp_by?: string | null
   wish_list_id?: string | null

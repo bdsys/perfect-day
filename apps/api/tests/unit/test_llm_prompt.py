@@ -431,6 +431,25 @@ class TestDelimiterNeutralisation:
         assert entry_data.count("</draft_body>") == 1
         assert entry_data.rstrip().endswith("</draft_body>")
 
+    def test_perfect_days_own_private_links_never_reach_the_ai(self):
+        # Row 107: a guest's calendar entry for an invitation carries its link.
+        link = "https://perfectday.andrewlass.com/p/SecretTok123"
+        ev = _make_event(payload={
+            "summary": f"Lena's party {link}",
+            "location": f"Jump Zone, 1 Lake Rd {link}",
+            "description": f"Bring socks\n\nThe invitation always has the latest details: {link}",
+        })
+        line = _format_event_line(1, ev)
+        assert "SecretTok123" not in line
+        assert "perfectday.andrewlass.com" not in line
+        assert "Bring socks" in line
+        assert 'location: "Jump Zone, 1 Lake Rd"' in line
+        assert "\"Lena's party\"" in line
+
+    def test_other_links_in_notes_are_kept(self):
+        ev = _make_event(payload={"summary": "Call", "description": "Zoom: https://zoom.us/j/1"})
+        assert 'description: "Zoom: https://zoom.us/j/1"' in _format_event_line(1, ev)
+
     def test_long_description_is_capped(self):
         from app.workers.llm import MAX_DESCRIPTION_CHARS, _format_event_line
 

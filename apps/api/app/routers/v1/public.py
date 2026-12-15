@@ -44,6 +44,7 @@ from app.services.parties import (
     coming_count,
     delete_rsvp,
     load_party,
+    party_instants,
     photos_open,
     rsvp_open,
     upsert_rsvp,
@@ -102,7 +103,12 @@ class PublicPartyOut(BaseModel):
     party_date: date
     start_time: time
     end_time: time | None
+    # Row 107, for Add to Calendar: the same start and end as UTC instants.
+    starts_at: datetime
+    ends_at: datetime | None
     place: str | None
+    # Row 107, for Get Directions. Null on invitations made before, and once cancelled.
+    address: str | None
     note: str | None
     rsvp_by: date | None
     no_gifts: bool
@@ -365,6 +371,7 @@ async def read_public_page(
             attached = None
         if attached is not None and attached.status == "published":
             wish_list = _public_list(attached, shared_by)
+    starts_at, ends_at = party_instants(party, diary.timezone)
     return PublicPartyPage(
         kind="party",
         party=PublicPartyOut(
@@ -372,7 +379,10 @@ async def read_public_page(
             party_date=party.party_date,
             start_time=party.start_time,
             end_time=party.end_time,
+            starts_at=starts_at,
+            ends_at=ends_at,
             place=None if cancelled else party.place,
+            address=None if cancelled else party.address,
             note=None if cancelled else party.note,
             rsvp_by=party.rsvp_by,
             no_gifts=party.no_gifts,
