@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}AI costs{% endblock %}
+{% block content %}
+<h1>AI costs</h1>
+<p class="muted">What the AI providers have cost, in US dollars, worked out from the tokens each call used and the prices in <code>app/services/ai_costs.py</code> (checked {{ r.prices_checked }}). Only admins see this; users never do. Days and months are UTC. Compare with the Anthropic Console's bill now and then: the bill is what counts.</p>
+
+<h2>Totals</h2>
+<table>
+  <tr><th>Period</th><th>Cost</th><th>Calls</th><th>Billed calls</th><th>Input tokens</th><th>Output tokens</th><th>No known price</th></tr>
+  {% for t in r.totals %}
+  <tr>
+    <th scope="row">{{ t.label }}</th>
+    <td>${{ "%.4f"|format(t.cost) }}</td>
+    <td>{{ t.calls }}</td>
+    <td>{{ t.billed }}</td>
+    <td>{{ "{:,}".format(t.input_tokens) }}</td>
+    <td>{{ "{:,}".format(t.output_tokens) }}</td>
+    <td>{% if t.unpriced %}<span class="state warning">{{ t.unpriced }}</span>{% else %}0{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+<h2>By month</h2>
+{% if r.months %}
+<table>
+  <tr><th>Month</th><th>Cost</th><th>Calls</th><th>AI drafts saved</th><th>Cost per draft</th></tr>
+  {% for m in r.months %}
+  <tr>
+    <th scope="row">{{ m.month }}</th>
+    <td>${{ "%.4f"|format(m.cost) }}</td>
+    <td>{{ m.calls }}</td>
+    <td>{{ m.drafts }}</td>
+    <td>{% if m.per_draft is not none %}${{ "%.4f"|format(m.per_draft) }}{% else %}–{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+<p class="muted">Cost per draft counts every call of the month, failed and rule suggestions included, over the drafts saved.</p>
+{% else %}
+<p class="muted">No AI calls yet.</p>
+{% endif %}
+
+<h2>This month, by use and model</h2>
+{% if r.kinds %}
+<table>
+  <tr><th>Use</th><th>Provider</th><th>Model</th><th>Answered</th><th>Unusable</th><th>Errors</th><th>Input tokens</th><th>Output tokens</th><th>Cache tokens</th><th>Cost</th></tr>
+  {% for k in r.kinds %}
+  <tr>
+    <td>{{ "Drafts" if k.purpose == "draft" else "Rule suggestions" }}</td>
+    <td>{{ k.provider }}</td>
+    <td>{{ k.model }}</td>
+    <td>{{ k.answered }}</td>
+    <td>{{ k.unusable }}</td>
+    <td>{{ k.errors }}</td>
+    <td>{{ "{:,}".format(k.input_tokens) }}</td>
+    <td>{{ "{:,}".format(k.output_tokens) }}</td>
+    <td>{{ "{:,}".format(k.cache_tokens) }}</td>
+    <td>{% if k.unpriced %}<span class="state warning">no price</span>{% else %}${{ "%.4f"|format(k.cost) }}{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+<p class="muted">Unusable: the model answered but its reply was cut off or declined; billed all the same. Errors: no reply, nothing billed. Local AI (gateway) calls cost $0.</p>
+{% else %}
+<p class="muted">No AI calls this month.</p>
+{% endif %}
+
+<h2>This month, by diary</h2>
+{% if r.diaries %}
+<table>
+  <tr><th>Diary</th><th>Owner</th><th>Calls</th><th>Cost</th></tr>
+  {% for d in r.diaries %}
+  <tr><td>{{ d.diary }}</td><td>{{ d.owner }}</td><td>{{ d.calls }}</td><td>${{ "%.4f"|format(d.cost) }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">No AI calls this month.</p>
+{% endif %}
+
+<h2>What these numbers leave out</h2>
+<ul>
+  <li>{% if r.estimated_calls %}Estimated, from before 2026-12-15: {{ r.estimated_calls }} {{ "call" if r.estimated_calls == 1 else "calls" }} (${{ "%.4f"|format(r.estimated_cost) }}). Back then only one call per draft was recorded, so retries are missing, and prompt-cache tokens were not recorded at all.{% else %}Nothing is estimated.{% endif %}</li>
+  <li>Calls of a model with no known price are counted but not costed; add its price to <code>app/services/ai_costs.py</code>. Priced: {{ r.priced_models|join(", ") }}.</li>
+  <li>Not counted, as they cost nothing: the weekly model check (it only lists models) and the local AI's comparison runs (on Andrew's own hardware).</li>
+</ul>
+{% endblock %}

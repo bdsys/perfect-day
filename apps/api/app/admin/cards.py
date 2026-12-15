@@ -11,6 +11,7 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
@@ -52,6 +53,9 @@ class ScanAiStats:
     dropped_google_7d: int
     ai_drafts_month: int
     ai_failed_month: int
+    # Row 109: what the AI cost this month, and its calls with no known price.
+    ai_cost_month: Decimal | None = None
+    ai_unpriced_month: int = 0
 
 
 @dataclass(frozen=True)
@@ -291,6 +295,12 @@ def scans_ai_card(stats: ScanAiStats | None, model_check: dict | None, now: date
         ("Google connections dropped, last 7 days", str(stats.dropped_google_7d)),
         ("AI drafts this month", f"{stats.ai_drafts_month} made, {stats.ai_failed_month} failed"),
     ]
+    if stats.ai_cost_month is not None:
+        cost = f"${stats.ai_cost_month:.2f}"
+        if stats.ai_unpriced_month:
+            cost += f", plus {stats.ai_unpriced_month} calls with no known price"
+            states.append("warning")
+        lines.append(("AI cost this month", cost))
     if stats.failed_scans_24h or stats.partial_scans_24h or stats.dropped_google_7d:
         states.append("warning")
     if stats.ai_failed_month:

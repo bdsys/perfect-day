@@ -22,6 +22,9 @@ class LLMResult(NamedTuple):
     input_tokens: int | None
     output_tokens: int | None
     model: str
+    # Row 109, for the cost: prompt-cache tokens, billed apart from input_tokens.
+    cache_write_tokens: int | None = None
+    cache_read_tokens: int | None = None
 
 
 class LLMTransientError(Exception):
@@ -37,7 +40,19 @@ class LLMUnusableResponseError(Exception):
 
     Not retried and not sent to another provider. The caller records a failed
     generation and leaves the entry as it was.
+
+    ``result`` holds the model and token counts of the reply, which was still billed
+    (row 109); its text is empty.
     """
+
+    def __init__(self, message: str, result: LLMResult | None = None) -> None:
+        super().__init__(message)
+        self.result = result
+
+
+def _count(value: object) -> int | None:
+    """A token count from a provider's usage block, or None when it gave none."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 # ---------------------------------------------------------------------------
@@ -119,20 +134,24 @@ class AnthropicProvider:
         except anthropic.APIError as e:
             raise LLMTransientError(str(e)) from e
 
+        usage = response.usage
+        billed = LLMResult(
+            raw_text="",
+            input_tokens=usage.input_tokens if usage else None,
+            output_tokens=usage.output_tokens if usage else None,
+            # The model that answered, which is the substitute after a refusal fallback.
+            model=response.model or model,
+            cache_write_tokens=_count(getattr(usage, "cache_creation_input_tokens", None)),
+            cache_read_tokens=_count(getattr(usage, "cache_read_input_tokens", None)),
+        )
         if response.stop_reason in _UNUSABLE_STOP_REASONS:
-            raise LLMUnusableResponseError(f"stop_reason={response.stop_reason}")
+            raise LLMUnusableResponseError(f"stop_reason={response.stop_reason}", billed)
         # The reply opens with a thinking block; the draft is the first text block.
         raw = next((block.text for block in response.content if block.type == "text"), None)
         if raw is None:
-            raise LLMUnusableResponseError("no text block in response")
+            raise LLMUnusableResponseError("no text block in response", billed)
 
-        return LLMResult(
-            raw_text=raw,
-            input_tokens=response.usage.input_tokens if response.usage else None,
-            output_tokens=response.usage.output_tokens if response.usage else None,
-            # The model that answered, which is the substitute after a refusal fallback.
-            model=response.model or model,
-        )
+        return billed._replace(raw_text=raw)
 
 
 # ---------------------------------------------------------------------------

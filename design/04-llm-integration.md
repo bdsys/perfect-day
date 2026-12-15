@@ -18,7 +18,8 @@ Celery task: generate_entry_draft(entry_id)
     ├── Parse JSON output
     ├── Validate output (citation check)
     ├── Save title + body_markdown to Entry, status = draft
-    ├── Insert llm_generations row (model, tokens, cost, latency)
+    ├── Insert llm_generations row (model, tokens, cost, latency), and one
+    │   ai_calls row per provider call (row 109)
     └── Trigger notification task
 ```
 
@@ -179,6 +180,7 @@ Built 2026-11-11 as follow-up 25.2; decisions in [`docs/superpowers/specs/2026-1
 - **Fallback:** Gemini (`GEMINI_MODEL`), tried when Anthropic fails with an API error. Unchanged.
 - **Caching:** the `cache_control` marker on the diary-context block has no effect, because the block is far below the minimum cacheable size (review finding L-2). At this prompt size caching would save almost nothing. Left as it is.
 - **Measured cost:** about **$0.006 per draft** for a single-event entry at $4 / $20 per million tokens. Three live calls on 2026-11-11 used 509 to 611 input tokens and 183 to 208 output tokens (thinking included). Entries with many events will cost more; that has not been measured.
+- **Production cost (row 109):** the 104 drafts made from 2026-11-16 to 2026-12-13 averaged 557 input and 380 output tokens, about **$0.0098 per draft**. From 2026-12-15 every call is recorded with what it cost; see **Recording what the AI costs** below.
 - **Not decided:** which model fabricates least on this prompt. Nobody has measured it. Before moving to a cheaper model, run the same 20 to 30 real calendar days through each candidate and count flagged words.
 
 ## Rule suggestions
@@ -216,7 +218,18 @@ Built 2026-11-11 as follow-up 25.2; decisions in [`docs/superpowers/specs/2026-1
 
 ## Observability
 
-- `llm_generations` table holds per-call metrics.
-- `GET /v1/admin/llm-usage` — cost/token totals per user/day.
+- `llm_generations` holds one row per draft run, with its total cost in `cost_usd` (row 109).
+- `ai_calls` holds one row per provider call, with its cost: see below.
 - Entry detail view (debug toggle) shows model + when generated.
 - Worker structured logs link Celery task → LLM call → resulting Entry via trace IDs.
+
+## Recording what the AI costs (row 109)
+
+Andrew, 2026-12-15: "I don't want users to see this. It's part of our platform and we provide it." Costs are on the admin panel only (`/ai-costs`, and a line on the home page's Scans and AI card). No user API names a cost, a price or token use; `tests/integration/test_ai_costs.py` checks the whole API schema for it.
+
+- **One row per call.** `AiMeter` (`app/services/ai_meter.py`) wraps every `provider.generate` of a draft run and of "Generate rules with AI", retries and the local gateway's tries included, and writes each one to `ai_calls` when the run ends, in its own session. A failure to write is logged (`ai_calls_not_saved`) and never fails the draft.
+- **What a row holds:** purpose (`draft` with its mode, or `rule_suggestions`), provider, model, outcome, input, output and prompt-cache tokens, cost, latency and the diary. No text of any kind. Outcome `answered` and `unusable` (cut off or declined) were billed; `error` (no reply) cost nothing. A deleted entry keeps its rows; a deleted diary keeps them with no diary (`SET NULL`), so past months stay right.
+- **Prices** are in one place, `app/services/ai_costs.py`, from Anthropic's pricing page, with the date they were checked. A model with no price there costs **None, never 0**: the page counts those calls apart and the home card turns to warning, so a missing price shows. The local gateway costs 0. Gemini has no price: no Gemini key is set in production, and its price was not checked. When a price changes, add the new one; rows keep the cost they were given.
+- **Before 2026-12-15:** migration 0035 copied each `llm_generations` row in as one estimated call (`estimated = true`), from its input and output tokens at the prices of 2026-12-15. Retries and cache tokens were not recorded then, so these undercount a little.
+- **Not counted:** the weekly model check (it only lists models) and the gateway comparison runs (`llm_compare`, on Andrew's own hardware): neither is billed.
+- **The bill is what counts.** These are worked out from token counts; compare with the Anthropic Console now and then.

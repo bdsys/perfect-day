@@ -10,7 +10,7 @@
   <header>
     <strong>Perfect Day admin</strong>
     {% if signed_in %}
-    <nav><a href="/">Home</a><a href="/users">Users</a></nav>
+    <nav><a href="/">Home</a><a href="/users">Users</a><a href="/ai-costs">AI costs</a></nav>
     <form class="inline" method="post" action="/logout">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button type="submit">Sign out</button>

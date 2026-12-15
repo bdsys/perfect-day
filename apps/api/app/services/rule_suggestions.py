@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import get_redis
 from app.models import AutoCreationRule, Entry, Event
+from app.services.ai_meter import AiMeter
 from app.services.llm_gateway import RULES_SECONDS, note_gateway_failure, provider_chain
 from app.services.private_links import strip_private_links
 from app.workers.llm import _neutralize_delimiters, _parse_json_reply
@@ -328,7 +329,10 @@ async def give_back_try(owner_id: uuid.UUID, now: datetime) -> None:
 
 
 async def ask_ai(
-    sent: list[dict], *, usable: Callable[[str], Awaitable[bool]] | None = None
+    sent: list[dict],
+    *,
+    usable: Callable[[str], Awaitable[bool]] | None = None,
+    diary_id: uuid.UUID | None = None,
 ) -> str:
     """The AI's raw reply.
 
@@ -341,13 +345,22 @@ async def ask_ai(
     chain = await provider_chain(cloud=[AnthropicProvider(), GeminiProvider()])
     prompt = build_prompt(sent)
     cloud = [p for p in chain if p.name != "gateway"]
+    # Every provider call and its cost (row 109), saved whatever happens.
+    meter = AiMeter("rule_suggestions", diary_id)
+    try:
+        return await _ask(chain, cloud, prompt, sent, usable, meter)
+    finally:
+        await meter.save()
+
+
+async def _ask(chain, cloud, prompt, sent, usable, meter: AiMeter) -> str:
     try:
         async with asyncio.timeout(TOTAL_SECONDS):
             for provider in chain:
                 if provider.name == "gateway":
                     try:
                         async with asyncio.timeout(RULES_SECONDS):
-                            result = await provider.generate(*prompt)
+                            result = await meter.generate(provider, *prompt)
                     except TimeoutError:
                         await note_gateway_failure("timeout")
                         continue
@@ -366,7 +379,7 @@ async def ask_ai(
                     limit = None if last else FIRST_PROVIDER_SECONDS
                     try:
                         async with asyncio.timeout(limit):
-                            result = await provider.generate(*prompt)
+                            result = await meter.generate(provider, *prompt)
                     except LLMUnusableResponseError:
                         log.warning("rule_suggestions_unusable", provider=provider.name)
                         raise
@@ -399,7 +412,12 @@ async def _readable(raw: str, data: SuggestionInput) -> bool:
     return bool(found)
 
 
-async def suggest(owner_id: uuid.UUID, data: SuggestionInput, now: datetime) -> list[Suggestion]:
+async def suggest(
+    owner_id: uuid.UUID,
+    data: SuggestionInput,
+    now: datetime,
+    diary_id: uuid.UUID | None = None,
+) -> list[Suggestion]:
     """Ask the AI and check its answer, using one of the owner's tries.
 
     Takes up to TOTAL_SECONDS: the caller must hold no database connection.
@@ -410,7 +428,9 @@ async def suggest(owner_id: uuid.UUID, data: SuggestionInput, now: datetime) -> 
         if not await take_try(owner_id, now):
             raise SuggestionLimitReached
         try:
-            raw = await ask_ai(data.sent, usable=lambda raw: _readable(raw, data))
+            raw = await ask_ai(
+                data.sent, usable=lambda raw: _readable(raw, data), diary_id=diary_id
+            )
         except SuggestionsFailed:
             await give_back_try(owner_id, now)
             raise

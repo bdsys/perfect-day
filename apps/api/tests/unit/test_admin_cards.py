@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -307,3 +308,20 @@ def test_gateway_card_turned_off_by_a_cloud_reply() -> None:
         "Turned off by itself",
         "3 h ago: a reply came from a model that is not on the laptop",
     ) in card.lines
+
+
+# --- AI cost on the home card (row 109) --------------------------------------
+
+
+def test_scans_ai_card_shows_the_months_ai_cost():
+    stats = ScanAiStats(0, 0, 0, 4, 0, ai_cost_month=Decimal("1.234"), ai_unpriced_month=0)
+    card = cards.scans_ai_card(stats, MODEL_OK, NOW)
+    assert ("AI cost this month", "$1.23") in card.lines
+    assert card.state == "ok"
+
+
+def test_scans_ai_card_warns_of_calls_with_no_known_price():
+    stats = ScanAiStats(0, 0, 0, 4, 0, ai_cost_month=Decimal("0.5"), ai_unpriced_month=3)
+    card = cards.scans_ai_card(stats, MODEL_OK, NOW)
+    assert ("AI cost this month", "$0.50, plus 3 calls with no known price") in card.lines
+    assert card.state == "warning"

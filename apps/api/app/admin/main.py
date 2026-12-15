@@ -9,6 +9,7 @@ from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.admin.action_routes import router as action_router
+from app.admin.ai_costs import router as ai_costs_router
 from app.admin.auth_routes import router as auth_router
 from app.admin.config import get_admin_settings
 from app.admin.guards import RedirectTo, redirect
@@ -37,6 +38,7 @@ def create_admin_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(pages_router)
     app.include_router(action_router)
+    app.include_router(ai_costs_router)
     # The stylesheet (a file: the CSP allows no inline <style>). Behind the same lock.
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 

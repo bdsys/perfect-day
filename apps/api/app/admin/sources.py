@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.admin import status_store
+from app.admin.ai_costs import month_cost
 from app.admin.cards import (
     Card,
     GarageInfo,
@@ -134,6 +135,7 @@ def scan_ai_stats(db: Session, now: datetime) -> ScanAiStats:
     gens = select(func.count()).select_from(LLMGeneration).where(
         LLMGeneration.created_at >= month_start
     )
+    cost, unpriced = month_cost(db, now)
     return ScanAiStats(
         failed_scans_24h=count(scans.where(ScanRun.status == "failed")),
         partial_scans_24h=count(scans.where(ScanRun.status == "partial")),
@@ -144,6 +146,8 @@ def scan_ai_stats(db: Session, now: datetime) -> ScanAiStats:
         ),
         ai_drafts_month=count(gens.where(LLMGeneration.status == "success")),
         ai_failed_month=count(gens.where(LLMGeneration.status == "failed")),
+        ai_cost_month=cost,
+        ai_unpriced_month=unpriced,
     )
 
 

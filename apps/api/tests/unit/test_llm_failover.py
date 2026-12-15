@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.models import LLMGeneration
 from app.workers.llm_providers import (
     LLMPermanentError,
     LLMResult,
@@ -500,7 +501,10 @@ class TestUnusableResponse:
             await generate_draft_for_entry(entry_id)
 
         db = await db_session.return_value.__aenter__()
-        (generation,) = [call.args[0] for call in db.add.call_args_list]
+        # The draft's record; the AI calls' cost rows (row 109) are added too.
+        (generation,) = [
+            c.args[0] for c in db.add.call_args_list if isinstance(c.args[0], LLMGeneration)
+        ]
         assert generation.status == "failed"
         assert generation.error == "LLMUnusableResponseError: stop_reason=max_tokens"
 
@@ -535,7 +539,10 @@ class TestSavedErrorIsSafe:
             await generate_draft_for_entry(entry_id)
 
         db = await db_session.return_value.__aenter__()
-        (generation,) = [call.args[0] for call in db.add.call_args_list]
+        # The draft's record; the AI calls' cost rows (row 109) are added too.
+        (generation,) = [
+            c.args[0] for c in db.add.call_args_list if isinstance(c.args[0], LLMGeneration)
+        ]
         assert generation.status == "failed"
         assert title not in generation.error
         assert "IntegrityError" in generation.error and "ck_x" in generation.error
