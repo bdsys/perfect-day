@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import structlog
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -12,9 +13,11 @@ from app.admin import audit, sessions, status_store
 from app.admin.config import get_admin_settings
 from app.admin.db import get_sync_session
 from app.admin.guards import Admin, check_csrf, page, redirect, require_admin
+from app.admin.mailbox import open_message_count
 from app.admin.sources import build_cards
 from app.core.config import get_settings
 
+log = structlog.get_logger()
 router = APIRouter()
 
 
@@ -26,7 +29,18 @@ def home(
 ) -> Response:
     now = datetime.now(UTC)
     cards = build_cards(db, sessions.get_redis_sync(), get_admin_settings(), now)
-    return page(request, "home.html", {"cards": cards, "audit": audit.recent(db)}, admin)
+    ctx = {"cards": cards, "audit": audit.recent(db), "new_messages": _new_messages(db)}
+    return page(request, "home.html", ctx, admin)
+
+
+def _new_messages(db: Session) -> int:
+    """Row 111: a database fault must not break the home page; the cards show it."""
+    try:
+        return open_message_count(db)
+    except Exception:
+        log.exception("admin_mailbox_count_failed")
+        db.rollback()
+        return 0
 
 
 @router.post("/offsite")
