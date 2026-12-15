@@ -216,3 +216,21 @@ def test_gateway_drafts_day_counts_only_recent_gateway_successes(sync_engine):
                                  mode="events", created_at=NOW - timedelta(hours=hours)))
         db.commit()
         assert gateway_drafts_day(db, NOW) == 2
+
+
+def test_place_list_info_reads_the_status_row(sync_engine):
+    """Row 89: the Site card's town list line comes from place_list_status."""
+    from app.admin.sources import place_list_info
+    from app.models import PlaceListStatus
+
+    with Session(sync_engine) as db:
+        empty = place_list_info(db)
+        assert empty.row_count is None and empty.loaded_at is None
+        assert empty.max_age_days == 30
+        when = datetime(2026, 12, 15, 12, tzinfo=UTC)
+        db.add(PlaceListStatus(id=1, row_count=172_415, loaded_at=when, last_error="HTTP 503"))
+        db.commit()
+        got = place_list_info(db)
+    assert got.row_count == 172_415
+    assert got.loaded_at == when
+    assert got.last_error == "HTTP 503"
