@@ -323,7 +323,7 @@ async def attach_photo_to_entry(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PhotoOut:
-    from app.routers.v1.entries import _get_entry_or_404
+    from app.routers.v1.entries import _get_entry_or_404, lock_live_entry
 
     # require_editor=True rejects viewers with 403
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
@@ -358,6 +358,7 @@ async def attach_photo_to_entry(
         owner = await db.get(User, diary.owner_user_id)
         assert owner is not None
         await ensure_photo_room(db, entry_id, owner)
+        await lock_live_entry(db, entry_id)
         ep = EntryPhoto(entry_id=entry_id, photo_id=body.photo_id, position=body.position)
         db.add(ep)
         await db.flush()

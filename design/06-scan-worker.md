@@ -126,9 +126,38 @@ A diary with a name has one rule, `source = 'auto_name'`, titled "Events that me
 - **In the dates** means the event overlaps them: `occurred_at < end` and (`ends_at > start` or `occurred_at >= start`). An event that only touches the start (it ends exactly at `start`) is out. An event with no start is in when its end is after `start` and not after `end`. Days are UTC.
 - **Order.** Events are handled newest first (by start), so on Free the month's 5 AI drafts go to roughly the newest events. This holds for the events a scan hands to ingestion, the sweep (`sweep_due_events`) and the look-back. The exception: in a diary with an enabled rule that has `recurring: per_series`, they go oldest first, because a series entry takes its date from the first event handled (`oldest_first` in `workers/rules.py`).
 
+### Copies of one happening
+
+Built 2026-12-13 for tracker row 101. Code: `workers/twins.py`, called from `workers/rules.py`, `workers/name_picks.py`, `workers/llm.py`, `routers/v1/calendar_events.py` and `routers/v1/entries.py`.
+
+**Why.** One happening often reaches the calendar more than once: both parents type "Swim class", a parent adds what the school's invite already added, Gmail adds a booking the parent also typed. Google gives each copy its own event id, events are stored by that id, and rules make one entry per event, so each copy made its own draft. The parent then had to find and delete the extras. That is a chore the app made, against goal point 1 (`design/00-vision.md`: almost no effort), and the family reading two entries about one swim class is point 2 done badly.
+
+**What counts as a copy ("twin").** Two `google_calendar` events of one diary that start at the same moment (`occurred_at`) and either:
+- carry the same `iCalUID` (Google's id for one meeting in every calendar it is in, stored in the payload since this change; events stored before have none until Google sends them again), or
+- have the same title as rules compare it (`fold`: capitals, spacing and apostrophes don't count). An empty title matches nothing.
+
+The end may differ: the copy a parent typed often ends at another time than the invite. The same iCalUID at another start is another instance of a recurring event, not a copy. Not caught, on purpose: copies at different starts ("4:00" and "4:05") and copies with different titles and no shared iCalUID ("Swim" and "Emma swim class"). Loosening either would merge two different things that happen at once (two children's activities at 4 PM), which is worse than a duplicate, because a merged entry loses a happening silently and a duplicate is visible.
+
+**What follows.**
+
+| Where | What happens |
+|---|---|
+| Rules (`evaluate_event_against_rules`) | A copy of an event that is on a live entry joins that entry, whatever the rules say, and queues no draft. An event that gets an entry takes along its copies that have none and are over (one checked earlier that no rule matched). When a copy joins, the entry's place is looked up again: this copy may be the one with the address. A copy of one whose entry is in the trash makes no entry: the parent already threw that happening out. It stays in the picker. |
+| Picker list | One row per happening; none for a happening already on a live entry. |
+| Picking (`POST .../entries/from-event`) | The new entry takes the picked event's unattached copies that are over too, and still asks "Always add ...?" (`always_rule.py` counts them as one event). Picking a copy of a happening already on a live entry attaches it there and returns that entry (201, no draft). |
+| Drafting, fallback body, entry page | Each happening counted once (`collapse`). The copy with the most details stands for the others: one with a place, then more guests, then a longer description. |
+| Name rule's past picks (`pick_past_matches`) | A copy of a chosen event goes with it and takes no spot, then or at a later choice (`_free_spots` counts happenings). An unattached match whose copy is on an entry, live or in the trash, takes none. Copies on separate drafts the rule made take one between them. |
+| End of each scan (`merge_twin_drafts`) | Duplicate drafts made before this change are merged (below). |
+
+**Merging duplicates already made.** At the end of each scan, after the rules and the name rule. A draft is merged when it is an untouched AI draft (`is_untouched_auto_draft`: a rule or a calendar pick made it, nobody edited its text, not published) whose place, time zone and date no parent set (who set a date isn't stored, so any date its events don't give counts as a parent's), has no photo and no Google Photos pick in progress, and every one of its events has a copy on one other live entry. Its events move to that entry, its rule matches and series claims follow, and it goes to the trash, where the parent can restore it. The entry it joins is an entry a person touched, or else the better of two untouched drafts: one the AI wrote over the plain fallback list, then the older. Its place is looked up again. It never touches what a person put in, the same line as cancellations above. Just before the move both entries are locked and everything is checked again (`_lock_and_recheck`): an edit, a photo or another event added meanwhile keeps the draft, and so does the other entry being deleted or losing its copy. The next scan looks again. Each draft is committed on its own. A save that was already waiting when its draft went to the trash (edit, publish, add a photo) gets a 404 (`lock_live_entry`) instead of landing in the trash. A merged draft is not counted in the scan's `entries_created`. A failed merge is logged (`merge_twin_drafts_failed`, error type only) and tried again at the next scan; it is not shown as a scan error. The AI draft it already spent is not given back.
+
+**Locks.** Evaluation and picking take a transaction-scoped advisory lock on (diary, start) after the name rule and before the event row, so two copies evaluated at once can't each make an entry. The merge locks the draft's events, then both entries in id order: events before entries, as a cancellation does.
+
+**Cancelling or moving one copy.** As for any entry with several events: an untouched draft keeps the other copy and is redrafted (free). Nothing new.
+
 ## Idempotency
 
-1. `events.external_id` UNIQUE prevents duplicate calendar event ingestion.
+1. `events.external_id` UNIQUE prevents duplicate calendar event ingestion. Copies of one happening with different ids are a separate matter: [Copies of one happening](#copies-of-one-happening).
 2. `photos.external_id` UNIQUE prevents duplicate photo ingestion.
 3. Per-task `task_key` Redis marker (24h TTL) protects against Celery retries re-running completed work.
 

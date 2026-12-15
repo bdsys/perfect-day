@@ -28,6 +28,7 @@ from app.workers.llm_providers import (
     LLMTransientError,
     LLMUnusableResponseError,
 )
+from app.workers.twins import collapse as collapse_twins
 from app.workers.utils import db_session
 
 log = structlog.get_logger()
@@ -662,8 +663,9 @@ async def _generate_draft(
 
         temperature_unit: TemperatureUnit = "C" if owner and owner.temperature_unit == "C" else "F"
 
-        events = sorted(
-            entry.events, key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC)
+        # Each happening once (row 101): two copies of one swim lesson are one swim lesson.
+        events = collapse_twins(
+            sorted(entry.events, key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC))
         )
         enrichments = entry.enrichments
         body = (entry.body_markdown or "").strip() if isinstance(entry.body_markdown, str) else ""
