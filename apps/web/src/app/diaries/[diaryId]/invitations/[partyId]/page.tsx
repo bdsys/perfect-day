@@ -197,6 +197,7 @@ export default function InvitationPage() {
             {!manager && !party.cancelled && (
               <>
                 {party.place && <p>{party.place}</p>}
+                {party.address && <p>{party.address}</p>}
                 {party.note && <p>{party.note}</p>}
                 {party.rsvp_by && <p>{`RSVP by ${formatListDate(party.rsvp_by)}`}</p>}
                 {party.no_gifts && <p>No gifts, please</p>}

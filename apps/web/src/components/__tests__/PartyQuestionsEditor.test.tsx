@@ -19,7 +19,7 @@ const rsvp = (id: string, poll: Rsvp['poll']): Rsvp => ({
 })
 const party = (over: Partial<Party> = {}): Party => ({
   id: 'party-1', diary_id: 'd', title: 'Pool party', party_date: '2026-03-14', start_time: '14:00:00', end_time: null,
-  place: null, note: null, rsvp_by: null, no_gifts: false, status: 'published', cancelled: false, rsvp_open: true,
+  place: null, address: null, note: null, rsvp_by: null, no_gifts: false, status: 'published', cancelled: false, rsvp_open: true,
   coming: 0, wish_list: null, my_rsvp: null, questions: [], rsvps: [], link: null, shared_by: 'Andrew', ...over,
 })
 const answered = (): Rsvp[] => [

@@ -15,7 +15,10 @@ const party: PublicPartyData = {
   party_date: '2026-03-14',
   start_time: '14:00:00',
   end_time: '16:30:00',
+  starts_at: '2026-03-14T21:00:00Z',
+  ends_at: '2026-03-14T23:30:00Z',
   place: '12 Oak Street',
+  address: null,
   note: 'Bring a swimsuit',
   rsvp_by: '2026-03-10',
   no_gifts: false,
@@ -344,4 +347,58 @@ describe('PublicInvitation', () => {
     expect(screen.queryByText('Pizza or pasta?')).not.toBeInTheDocument()
     expect(screen.getByText('This party is cancelled')).toBeInTheDocument()
   })
+})
+
+describe('Get directions and Add to calendar (row 107)', () => {
+  const venue = { ...party, place: 'Jump Zone', address: '123 Main St, Seattle' }
+
+  it('shows the address under the place, and a directions link to both', () => {
+    render(<PublicInvitation token="tok" initial={venue} />)
+    expect(screen.getByText('Jump Zone')).toBeInTheDocument()
+    expect(screen.getByText('123 Main St, Seattle')).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: 'Get directions' })
+    const u = new URL(link.getAttribute('href')!)
+    expect(u.hostname).toBe('www.google.com')
+    expect(u.searchParams.get('destination')).toBe('Jump Zone, 123 Main St, Seattle')
+    // The page's address holds the link's secret: never sent on to Google.
+    expect(link.getAttribute('rel')).toContain('noreferrer')
+  })
+
+  it('an invitation made before has directions from its one place line', () => {
+    render(<PublicInvitation token="tok" initial={party} />)
+    const u = new URL(screen.getByRole('link', { name: 'Get directions' }).getAttribute('href')!)
+    expect(u.searchParams.get('destination')).toBe('12 Oak Street')
+  })
+
+  it('no place and no address: no directions, but the calendar links stay', () => {
+    render(<PublicInvitation token="tok" initial={{ ...party, place: null, address: null }} />)
+    expect(screen.queryByRole('link', { name: 'Get directions' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Add to calendar' })).toBeInTheDocument()
+  })
+
+  it('offers the calendar file and a Google Calendar form that link back to the invitation', () => {
+    render(<PublicInvitation token="tok/1" initial={venue} />)
+    expect(screen.getByRole('link', { name: 'Add to calendar' })).toHaveAttribute('href', '/p/tok%2F1/calendar.ics')
+    const google = screen.getByRole('link', { name: 'Add to Google Calendar' })
+    expect(google.getAttribute('rel')).toContain('noreferrer')
+    const u = new URL(google.getAttribute('href')!)
+    expect(u.hostname).toBe('calendar.google.com')
+    expect(u.searchParams.get('dates')).toBe('20260314T210000Z/20260314T233000Z')
+    expect(u.searchParams.get('details')).toContain('The invitation always has the latest details: https://perfectday.andrewlass.com/p/tok%2F1')
+  })
+
+  it('a cancelled party offers neither', () => {
+    render(<PublicInvitation token="tok" initial={{ ...venue, cancelled: true, photos_open: false }} />)
+    expect(screen.queryByRole('link', { name: 'Get directions' })).toBeNull()
+    expect(screen.queryByRole('link', { name: /Add to/ })).toBeNull()
+  })
+})
+
+it('without a start instant (an older API) the calendar links are hidden and the page still shows', () => {
+  const { starts_at: _drop, ...older } = { ...party }
+  void _drop
+  render(<PublicInvitation token="tok" initial={older as unknown as PublicPartyData} />)
+  expect(screen.getByText("Emma's party")).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /Add to/ })).toBeNull()
+  expect(screen.getByRole('link', { name: 'Get directions' })).toBeInTheDocument()
 })

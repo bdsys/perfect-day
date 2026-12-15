@@ -471,6 +471,9 @@ class Party(TimestampMixin, Base):
     start_time: Mapped[time] = mapped_column(Time, nullable=False)
     end_time: Mapped[time | None] = mapped_column(Time)
     place: Mapped[str | None] = mapped_column(String(300))
+    # Row 107: the street address for Get Directions; `place` is the venue's name. Invitations
+    # made before keep their one `place` line and no address.
+    address: Mapped[str | None] = mapped_column(String(300))
     note: Mapped[str | None] = mapped_column(String(500))
     rsvp_by: Mapped[date | None] = mapped_column(Date)
     wish_list_id: Mapped[uuid.UUID | None] = mapped_column(

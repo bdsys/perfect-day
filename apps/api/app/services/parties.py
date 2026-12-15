@@ -57,6 +57,7 @@ class PartyCreate(BaseModel):
     start_time: time
     end_time: time | None = None
     place: Place = None
+    address: Place = None
     note: Note = None
     rsvp_by: date | None = None
     wish_list_id: uuid.UUID | None = None
@@ -69,6 +70,7 @@ class PartyPatch(BaseModel):
     start_time: time | None = None
     end_time: time | None = None
     place: Place = None
+    address: Place = None
     note: Note = None
     rsvp_by: date | None = None
     wish_list_id: uuid.UUID | None = None
@@ -117,6 +119,7 @@ class PartyOut(BaseModel):
     start_time: time
     end_time: time | None
     place: str | None
+    address: str | None
     note: str | None
     rsvp_by: date | None
     no_gifts: bool
@@ -163,6 +166,17 @@ def rsvp_open(party: Party, diary_tz: str, now: datetime | None = None) -> bool:
         return False
     now = now or datetime.now(tz=UTC)
     return now.astimezone(ZoneInfo(diary_tz)).date() <= party.party_date
+
+
+def party_instants(party: Party, diary_tz: str) -> tuple[datetime, datetime | None]:
+    """Start and end as UTC instants: the party's wall times in the diary's time zone (row 107,
+    for Add to Calendar). check_times keeps the end after the start on the same day."""
+    zone = ZoneInfo(diary_tz)
+    start = datetime.combine(party.party_date, party.start_time, tzinfo=zone).astimezone(UTC)
+    if party.end_time is None:
+        return start, None
+    end = datetime.combine(party.party_date, party.end_time, tzinfo=zone).astimezone(UTC)
+    return start, end
 
 
 def photos_open(party: Party, diary_tz: str, now: datetime | None = None) -> bool:
@@ -305,6 +319,7 @@ async def party_out(
         start_time=party.start_time,
         end_time=party.end_time,
         place=party.place,
+        address=party.address,
         note=party.note,
         rsvp_by=party.rsvp_by,
         no_gifts=party.no_gifts,
