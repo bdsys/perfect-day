@@ -103,6 +103,17 @@ async function loginViaUI(page: import("@playwright/test").Page) {
 }
 
 test.describe("Photo library (/photos)", () => {
+  test("signed out → sign-in → back to /photos (row 108)", async ({ page }) => {
+    await page.goto("/photos");
+    await page.waitForURL(/\/login\?next=%2Fphotos$/, { timeout: 10_000 });
+    await page.fill("#email", email);
+    await page.fill("#password", password);
+    await page.click("button[type=submit]");
+    await page.waitForURL(/\/photos$/, { timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: /photo library/i })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  });
+
   test("upload → thumbnail appears → lightbox → escape", async ({ page }) => {
     await loginViaUI(page);
 
