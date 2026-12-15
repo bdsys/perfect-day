@@ -135,9 +135,13 @@ test.describe('Entry place', () => {
     )
   })
 
-  test('a place from a photo says so', async ({ page }) => {
+  test('a place from a photo names its town and says so (row 89)', async ({ page }) => {
     const id = await newEntry()
-    await seedAndOpen(page, shared.owner, id, null, 'photo', /From a photo/)
+    await seedAndOpen(page, shared.owner, id, 'Everett, Washington', 'photo', /Everett, Washington \(From a photo\)/)
+
+    await expect(page.getByRole('link', { name: 'Place names: GeoNames' })).toHaveAttribute(
+      'href', 'https://www.geonames.org/',
+    )
   })
 
   test('the parent picks a place with the city search', async ({ page }) => {

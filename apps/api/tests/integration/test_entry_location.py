@@ -424,7 +424,7 @@ class TestParentSetsThePlace:
         r = await _patch(client, entry["id"], auth, {"location": PLACE_IN}, queued)
 
         assert r.status_code == 200, r.text
-        assert r.json()["location"] == {**PLACE_IN, "source": "parent"}
+        assert r.json()["location"] == {**PLACE_IN, "source": "parent", "far": False}
         assert queued == [(entry["id"], {"refetch_weather": True})]
 
     async def test_null_location_returns_to_automatic(self, client, db_session):
@@ -484,7 +484,7 @@ class TestParentSetsThePlace:
         # The place's name, but never its coordinates: only the owner gets those.
         assert r.status_code == 200
         assert r.json()["location"] == {
-            "name": PLACE_IN["name"], "lat": None, "lon": None, "source": "parent",
+            "name": PLACE_IN["name"], "lat": None, "lon": None, "source": "parent", "far": False,
         }  # fmt: skip
 
 
@@ -549,7 +549,9 @@ class TestCoordinatesStayWithTheOwner:
         ).json()
 
         for body in (one, listed[0]):
-            assert body["location"] == {"name": None, "lat": None, "lon": None, "source": "photo"}
+            assert body["location"] == {
+                "name": None, "lat": None, "lon": None, "source": "photo", "far": False
+            }  # fmt: skip
             assert [(p["lat"], p["lon"]) for p in body["photos"]] == [(None, None)]
 
     async def test_editor_gets_no_coordinates_even_when_editing(self, client, db_session):
@@ -930,3 +932,100 @@ class TestMoreChangesQueueARefresh:
 
         assert r.status_code == 201
         assert seen == [(r.json()["id"], True)]
+
+
+# ---------------------------------------------------------------------------
+# Row 89: a photo place names the nearest town from the offline list
+# ---------------------------------------------------------------------------
+
+from pathlib import Path  # noqa: E402
+
+from app.services.places import iter_place_files, replace_place_list  # noqa: E402
+
+GEONAMES = Path(__file__).resolve().parents[1] / "fixtures" / "geonames"
+AT_SEA = (47.5, -125.5)  # about 240 km west of Seattle
+
+
+async def _load_places(db_session):
+    await replace_place_list(
+        db_session, iter_place_files(GEONAMES), source_date=date(2026, 12, 15), min_rows=1
+    )
+
+
+async def _entry_with_photo_at(db_session, lat, lon):
+    owner, _, entry = await _entry_in_diary(db_session, home=HOME)
+    photo = await make_photo(db_session, user=owner, lat=lat, lon=lon)
+    await make_entry_photo(db_session, entry=entry, photo=photo)
+    await db_session.commit()
+    return entry
+
+
+class TestPhotoPlaceNames:
+    async def test_photo_place_names_the_nearest_town(self, client, db_session):
+        await _load_places(db_session)
+        entry = await _entry_with_photo_at(db_session, *PHOTO)
+
+        stored = await _refresh(db_session, entry)
+
+        assert stored.location_source == "photo"
+        assert stored.location_name == "Seattle, Washington"
+        assert stored.location_far is False
+
+    async def test_far_from_any_town_is_marked_far(self, client, db_session):
+        await _load_places(db_session)
+        entry = await _entry_with_photo_at(db_session, *AT_SEA)
+
+        stored = await _refresh(db_session, entry)
+
+        assert stored.location_name is not None
+        assert stored.location_name.endswith(", Washington")
+        assert stored.location_far is True
+
+    async def test_no_list_loaded_leaves_the_photo_place_unnamed(self, client, db_session):
+        entry = await _entry_with_photo_at(db_session, *PHOTO)
+
+        stored = await _refresh(db_session, entry)
+
+        assert stored.location_source == "photo"
+        assert stored.location_name is None
+        assert stored.location_far is False
+
+    async def test_a_parent_place_is_never_renamed_by_a_photo(self, client, db_session):
+        await _load_places(db_session)
+        entry = await _entry_with_photo_at(db_session, *PHOTO)
+        entry.location_source, entry.location_name = "parent", "Grandma's house"
+        entry.lat, entry.lon = HOME
+        await db_session.commit()
+
+        stored = await _refresh(db_session, entry)
+
+        assert stored.location_name == "Grandma's house"
+        assert stored.location_far is False
+
+    async def test_the_api_says_when_the_town_is_far(self, client, db_session):
+        auth, _, entry = await _api_entry(client, "row89-far@example.com")
+        row = await db_session.get(Entry, _uuid.UUID(entry["id"]))
+        row.lat, row.lon = AT_SEA
+        row.location_source, row.location_far = "photo", True
+        row.location_name = "Seattle, Washington"
+        await db_session.commit()
+
+        body = (await client.get(f"/v1/entries/{entry['id']}", headers=auth)).json()
+
+        assert body["location"]["far"] is True
+        assert body["location"]["name"] == "Seattle, Washington"
+
+    async def test_a_parent_place_clears_far(self, client, db_session):
+        auth, _, entry = await _api_entry(client, "row89-clear@example.com")
+        row = await db_session.get(Entry, _uuid.UUID(entry["id"]))
+        row.lat, row.lon = AT_SEA
+        row.location_source, row.location_far = "photo", True
+        row.location_name = "Seattle, Washington"
+        await db_session.commit()
+
+        r = await _patch(client, entry["id"], auth, {"location": PLACE_IN})
+
+        assert r.status_code == 200, r.text
+        assert r.json()["location"]["far"] is False
+        db_session.expire_all()
+        assert (await db_session.get(Entry, _uuid.UUID(entry["id"]))).location_far is False

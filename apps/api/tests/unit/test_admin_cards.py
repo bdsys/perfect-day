@@ -67,9 +67,7 @@ def test_backups_warning_result_warning() -> None:
     assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW).state == "warning"
 
 
-@pytest.mark.parametrize(
-    "drill", [None, {**GOOD_DRILL, "finished_at": iso(timedelta(days=91))}]
-)
+@pytest.mark.parametrize("drill", [None, {**GOOD_DRILL, "finished_at": iso(timedelta(days=91))}])
 def test_backups_warning_no_drill_90_days(drill) -> None:
     assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW).state == "warning"
 
@@ -79,9 +77,7 @@ def test_backups_problem_failed_drill() -> None:
     assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW).state == "problem"
 
 
-@pytest.mark.parametrize(
-    "offsite", [None, {"date": (NOW - timedelta(days=91)).date().isoformat()}]
-)
+@pytest.mark.parametrize("offsite", [None, {"date": (NOW - timedelta(days=91)).date().isoformat()}])
 def test_backups_warning_no_offsite_90_days(offsite) -> None:
     assert cards.backups_card(good_status(), GOOD_DRILL, offsite, NOW).state == "warning"
 
@@ -126,6 +122,54 @@ CERT_OK = date(2027, 11, 16)
 
 def test_site_ok() -> None:
     assert cards.site_card(DEPLOY, UP, CERT_OK, NOW).state == "ok"
+
+
+# Site: the offline town list (row 89) -------------------------------------
+
+
+def _places(days: int | None, *, rows: int | None = 130_412, error: str | None = None, max_age=30):
+    from app.admin.cards import PlaceListInfo
+
+    return PlaceListInfo(
+        row_count=rows if days is not None else None,
+        loaded_at=NOW - timedelta(days=days) if days is not None else None,
+        last_error=error,
+        last_error_at=NOW - timedelta(hours=3) if error else None,
+        max_age_days=max_age,
+    )
+
+
+def _town_line(card) -> str:
+    return dict(card.lines)["Town list"]
+
+
+def test_site_town_list_loaded_recently() -> None:
+    card = cards.site_card(DEPLOY, UP, CERT_OK, NOW, places=_places(3))
+    assert card.state == "ok"
+    assert _town_line(card) == "130,412 towns, loaded 3 days ago"
+
+
+def test_site_town_list_within_twice_its_age_is_still_ok() -> None:
+    card = cards.site_card(DEPLOY, UP, CERT_OK, NOW, places=_places(45, error="HTTP 503"))
+    assert card.state == "ok"
+
+
+def test_site_town_list_past_twice_its_age_warns_with_the_reason() -> None:
+    card = cards.site_card(DEPLOY, UP, CERT_OK, NOW, places=_places(65, error="HTTP 503"))
+    assert card.state == "warning"
+    assert "HTTP 503" in (card.note or "")
+
+
+def test_site_town_list_never_loaded_warns() -> None:
+    card = cards.site_card(DEPLOY, UP, CERT_OK, NOW, places=_places(None))
+    assert card.state == "warning"
+    assert _town_line(card) == "not loaded yet"
+
+
+def test_site_town_list_never_warns_for_age_when_refreshing_is_off() -> None:
+    card = cards.site_card(DEPLOY, UP, CERT_OK, NOW, places=_places(400, max_age=0))
+    assert card.state == "ok"
+    assert _town_line(card) == "130,412 towns, loaded 400 days ago (refreshing off)"
 
 
 def test_cert_warning_under_60_days() -> None:

@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -850,6 +851,10 @@ class Entry(TimestampMixin, SoftDeleteMixin, Base):
     lat: Mapped[float | None] = mapped_column(Numeric(9, 6))
     lon: Mapped[float | None] = mapped_column(Numeric(9, 6))
     location_source: Mapped[str | None] = mapped_column(String(10))
+    # A photo place whose nearest town is more than 25 km away (row 89).
+    location_far: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     # IANA time zone for this entry's event times and date; None = the diary's.
     tz_override: Mapped[str | None] = mapped_column(Text)
 
@@ -1578,3 +1583,34 @@ class AdminStatus(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class Place(Base):
+    """A GeoNames town (cities1000), for naming a photo's place on the NUC (row 89)."""
+
+    __tablename__ = "places"
+
+    geonameid: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    lat: Mapped[float] = mapped_column(Float, nullable=False)
+    lon: Mapped[float] = mapped_column(Float, nullable=False)
+    # US: the state's name; elsewhere: the country's name.
+    region: Mapped[str] = mapped_column(Text, nullable=False)
+    country_code: Mapped[str] = mapped_column(String(2), nullable=False)
+    population: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # Map square, 0.1 degree: see app.services.places.cell_of.
+    cell: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+
+
+class PlaceListStatus(Base):
+    """One row: the loaded town list and its last failed refresh (row 89)."""
+
+    __tablename__ = "place_list_status"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_place_list_status_one_row"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    source_date: Mapped[date | None] = mapped_column(Date)
+    loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    row_count: Mapped[int | None] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

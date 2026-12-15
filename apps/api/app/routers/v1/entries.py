@@ -64,12 +64,14 @@ class LocationIn(BaseModel):
 
 
 class LocationOut(BaseModel):
-    name: str | None  # None for a photo's GPS: there is no town name for it
+    name: str | None  # None for a photo's GPS until the town list is loaded (row 89)
     # Exact coordinates go to the diary owner only: a photo's GPS can pinpoint a
     # home or a school. Everyone else gets None (item 24).
     lat: float | None
     lon: float | None
     source: str  # parent | photo | event | home
+    # A photo place whose nearest town is more than 25 km away (row 89).
+    far: bool = False
 
 
 class EntryPatch(BaseModel):
@@ -299,6 +301,7 @@ def _entry_out_from_orm(
                 lat=float(entry.lat) if exact_places else None,
                 lon=float(entry.lon) if exact_places else None,
                 source=entry.location_source or "parent",
+                far=entry.location_far,
             )
             if entry.lat is not None and entry.lon is not None
             else None
@@ -677,10 +680,12 @@ async def patch_entry(
     if location_set:
         if body.location is None:  # back to the automatic place, worked out by the worker
             entry.location_name = entry.lat = entry.lon = entry.location_source = None
+            entry.location_far = False
         else:
             entry.location_name = body.location.name
             entry.lat, entry.lon = body.location.lat, body.location.lon
             entry.location_source = "parent"
+            entry.location_far = False
         refetch_weather = True
     if tz_set and new_tz != entry.tz_override:
         entry.tz_override = new_tz

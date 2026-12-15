@@ -110,7 +110,8 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `published_at` timestamptz NULL
 - `deleted_at` timestamptz NULL
 - `location_name` text NULL, `lat` / `lon` numeric(9,6) NULL  *(where the entry happened; item 24)*
-- `location_source` text NULL  *(CHECK: `parent | photo | event | home`. First match wins: the parent's choice, a photo's GPS, the calendar event's location text, the diary's home place. A `parent` place is never replaced automatically. See [the item 24 spec](../docs/superpowers/specs/2026-11-12-per-entry-location-design.md).)*
+- `location_far` boolean NOT NULL DEFAULT false  *(a photo place whose nearest town is more than 25 km away; the web adds "closest location found, further than 25 km away". Row 89, migration 0037)*
+- `location_source` text NULL  *(CHECK: `parent | photo | event | home`. A `photo` place is named from the offline town list (`places`, row 89), or unnamed until that list loads. First match wins: the parent's choice, a photo's GPS, the calendar event's location text, the diary's home place. A `parent` place is never replaced automatically. See [the item 24 spec](../docs/superpowers/specs/2026-11-12-per-entry-location-design.md).)*
 - `tz_override` text NULL  *(IANA zone; when set, the entry's event times are shown in it and its dates follow its events there. NULL = `diaries.timezone`.)*
 
 Coordinates in API responses go to the diary owner only; co-parents and viewers get the place name (a photo's GPS can pinpoint a home or a school).
@@ -126,6 +127,16 @@ INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_da
 - `occurred_at` timestamptz NULL  *(used for ordering events within an entry)*
 - `payload` jsonb NOT NULL  *(provider-specific normalized data)*
 - UNIQUE (`source`, `external_id`) WHERE external_id IS NOT NULL
+
+### `places`
+*(the offline town list for naming a photo's place on the NUC: GeoNames `cities1000`, CC BY 4.0, about 170,000 towns in December 2026; row 89, migration 0037. Spec: [2026-12-15-photo-place-names-design.md](../docs/superpowers/specs/2026-12-15-photo-place-names-design.md))*
+- `geonameid` int PK, `name` text, `lat`/`lon` float8, `region` text *(the state's name in the US, the country's elsewhere)*, `country_code` char(2), `population` bigint
+- `cell` int, INDEX  *(the 0.1 degree map square, `app.services.places.cell_of`; the lookup reads the photo's square and the rings around it)*
+- Replaced whole, in one transaction, by `app.workers.place_list` (hourly check; refreshed once older than `PLACE_LIST_MAX_AGE_DAYS`, default 30, 0 = never).
+
+### `place_list_status`
+*(one row, `id = 1`: the loaded town list and the last failed refresh; the admin Site card's "Town list" line)*
+- `source_date` date, `loaded_at` timestamptz, `row_count` int, `last_error` text, `last_error_at` timestamptz
 
 ### `photos`
 *(per-user library — read authorization rules are defined in [03-api-surface.md](03-api-surface.md) § Photo authorization)*

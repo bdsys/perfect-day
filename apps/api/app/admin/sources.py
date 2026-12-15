@@ -23,6 +23,7 @@ from app.admin.cards import (
     GarageInfo,
     OverdueRow,
     PeopleStats,
+    PlaceListInfo,
     ScanAiStats,
     backups_card,
     llm_gateway_card,
@@ -34,7 +35,7 @@ from app.admin.cards import (
 )
 from app.admin.config import AdminSettings
 from app.core.config import get_settings
-from app.models import Diary, LLMGeneration, OAuthToken, ScanRun, User
+from app.models import Diary, LLMGeneration, OAuthToken, PlaceListStatus, ScanRun, User
 
 log = structlog.get_logger()
 
@@ -132,17 +133,19 @@ def scan_ai_stats(db: Session, now: datetime) -> ScanAiStats:
         return int(db.scalar(stmt) or 0)
 
     scans = select(func.count()).select_from(ScanRun).where(ScanRun.started_at >= day_ago)
-    gens = select(func.count()).select_from(LLMGeneration).where(
-        LLMGeneration.created_at >= month_start
+    gens = (
+        select(func.count())
+        .select_from(LLMGeneration)
+        .where(LLMGeneration.created_at >= month_start)
     )
     cost, unpriced = month_cost(db, now)
     return ScanAiStats(
         failed_scans_24h=count(scans.where(ScanRun.status == "failed")),
         partial_scans_24h=count(scans.where(ScanRun.status == "partial")),
         dropped_google_7d=count(
-            select(func.count()).select_from(OAuthToken).where(
-                OAuthToken.provider == "google", OAuthToken.revoked_at >= week_ago
-            )
+            select(func.count())
+            .select_from(OAuthToken)
+            .where(OAuthToken.provider == "google", OAuthToken.revoked_at >= week_ago)
         ),
         ai_drafts_month=count(gens.where(LLMGeneration.status == "success")),
         ai_failed_month=count(gens.where(LLMGeneration.status == "failed")),
@@ -192,9 +195,9 @@ def people_stats(db: Session, now: datetime) -> PeopleStats:
 
     pending = int(
         db.scalar(
-            select(func.count()).select_from(User).where(
-                *real, User.deleted_at.is_not(None), User.hard_delete_after > now
-            )
+            select(func.count())
+            .select_from(User)
+            .where(*real, User.deleted_at.is_not(None), User.hard_delete_after > now)
         )
         or 0
     )
@@ -230,6 +233,15 @@ def overdue_deletes(db: Session, now: datetime) -> list[OverdueRow]:
 # ---------------------------------------------------------------------------
 # The cards
 # ---------------------------------------------------------------------------
+
+
+def place_list_info(db: Session) -> PlaceListInfo:
+    """The offline town list's status row (row 89)."""
+    row = db.get(PlaceListStatus, 1)
+    max_age = get_settings().place_list_max_age_days
+    if row is None:
+        return PlaceListInfo(None, None, None, None, max_age)
+    return PlaceListInfo(row.row_count, row.loaded_at, row.last_error, row.last_error_at, max_age)
 
 
 def _safe(fn, *args):
@@ -269,6 +281,7 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
         scans = _safe(scan_ai_stats, db, now)
         people = _safe(people_stats, db, now)
         overdue = _safe(overdue_deletes, db, now)
+        places = _safe(place_list_info, db)
         beat = beat_fresh(r, now)
 
         probes = {
@@ -282,7 +295,7 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
     return [
         backups_card(backup, drill, offsite, now),
         storage_card(garage, now),
-        site_card(deploy, probes, settings.origin_cert_not_after, now),
+        site_card(deploy, probes, settings.origin_cert_not_after, now, places=places),
         scans_ai_card(scans, model_check, now),
         # Set up means a URL: the admin container is never given the gateway's key.
         llm_gateway_card(

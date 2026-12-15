@@ -12,6 +12,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.lock .
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 
+# Row 89: the GeoNames town list (CC BY 4.0, https://www.geonames.org/) ships in the image,
+# so photo places get town names from the first start. Before COPY, so code changes reuse
+# this layer; the worker refreshes the list itself (PLACE_LIST_MAX_AGE_DAYS). A failed
+# download must not fail the build: the image then ships without it and the worker
+# downloads it within the hour.
+RUN mkdir -p /app/data/geonames && cd /app/data/geonames \
+    && for f in cities1000.zip admin1CodesASCII.txt countryInfo.txt; do \
+         curl -fsSL --max-time 120 -o "$f" "https://download.geonames.org/export/dump/$f" \
+           || { echo "GeoNames download failed; shipping without the town list" >&2; rm -f ./*; break; }; \
+       done; true
+
 COPY . .
 ENV PYTHONPATH=/app
 

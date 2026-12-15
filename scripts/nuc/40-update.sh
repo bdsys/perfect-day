@@ -120,6 +120,9 @@ if [ -f "${ENV_FILE}" ]; then
     # panel accepts. Existing values, changed by hand or not, are kept.
     python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" GARAGE_ADMIN_TOKEN hex32
     python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" ORIGIN_CERT_NOT_AFTER 2027-11-16
+    # Row 89: how many days the offline town list is kept before the worker downloads it
+    # again (0 = never). Change it with envfile.py set, then restart; deploy/nuc-ops.md.
+    python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" PLACE_LIST_MAX_AGE_DAYS 30
     if LAN_SUBNET="$(pd_lan_subnet)" && [ -n "${LAN_SUBNET}" ]; then
         python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" ADMIN_ALLOWED_NETWORKS "${LAN_SUBNET}"
     else
