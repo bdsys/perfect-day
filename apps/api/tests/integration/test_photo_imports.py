@@ -1172,3 +1172,23 @@ async def test_library_import_cancel_keeps_copied_photos(client, db_session):
     assert row.status == "cancelled"
     photos = await _user_photos(db_session, "pi-lib-cancel@example.com")
     assert "g-item-1" in {p.external_id for p in photos}
+
+
+@pytest.mark.asyncio
+async def test_library_import_redelivered_copy_does_not_count_twice(client, db_session):
+    # Celery acks late: a worker restarted mid-copy runs the whole copy pass again.
+    auth = await _connected_user(client, db_session, "pi-lib-redeliver")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif())])
+    imp = await _start_library(client, auth, fake)
+    await _run_worker(imp["id"], fake)
+    await db_session.execute(
+        update(PhotoImport).where(PhotoImport.id == uuid.UUID(imp["id"])).values(status="copying")
+    )
+    await db_session.commit()
+
+    await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert row.status == "done"
+    assert row.added_count == 2
+    assert sorted(fake.downloads) == ["g-item-1", "g-item-2"]  # nothing downloaded twice

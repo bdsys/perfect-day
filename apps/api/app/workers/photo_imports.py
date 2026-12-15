@@ -276,9 +276,13 @@ async def _copy(
         return None
 
     # A pass copies every item; a re-delivered task starts the pass again, so
-    # per-pass counts restart. Items already attached are not counted twice.
+    # per-pass counts restart. Items already attached to an entry are not counted
+    # twice (_attach says so). A library import counts every pick in the pass, so
+    # its count restarts with the pass too (row 110 review).
     imp.skipped_videos = 0
     imp.failed_names = []
+    if entry_id is None:
+        imp.added_count = 0
     await db.commit()
 
     added_any = False
