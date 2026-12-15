@@ -430,6 +430,15 @@ The script:
 
 Tests: `bash scripts/nuc/tests/update-config.test.sh` (not in CI).
 
+**Town list for photo places (row 89).** The worker keeps GeoNames' town list in the database and downloads it again once it is older than `PLACE_LIST_MAX_AGE_DAYS` days (default 30; `0` = never download, keep what is loaded). `40-update.sh` adds the setting at 30. To change it:
+
+```bash
+sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env PLACE_LIST_MAX_AGE_DAYS 60
+cd /opt/perfect-day && sudo docker compose up -d worker beat admin
+```
+
+The admin panel's Site card shows "Town list: N towns, loaded … ago". It turns yellow when the list never loaded or is older than twice the setting (refreshes failing), with the last failure's reason. A failed download keeps the old list and is retried after 24 hours. The image build downloads a copy too; if GeoNames was down then, the worker loads the list within the hour.
+
 **After a Google client change,** every user's Calendar and Photos connection belongs to the old client, so each user reconnects Google once. The move to the production project is one such change: [`google-production-project.md`](google-production-project.md).
 
 ## B-Update — routine update

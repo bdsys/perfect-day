@@ -38,6 +38,17 @@ class Card:
 
 
 @dataclass(frozen=True)
+class PlaceListInfo:
+    """The offline town list (row 89): what is loaded and the last failed refresh."""
+
+    row_count: int | None
+    loaded_at: datetime | None
+    last_error: str | None
+    last_error_at: datetime | None
+    max_age_days: int
+
+
+@dataclass(frozen=True)
 class GarageInfo:
     healthy: bool
     objects: int
@@ -233,7 +244,12 @@ def storage_card(garage: GarageInfo | None, now: datetime) -> Card:
 
 
 def site_card(
-    deploy: dict | None, probes: dict[str, bool] | None, cert_not_after: date | None, now: datetime
+    deploy: dict | None,
+    probes: dict[str, bool] | None,
+    cert_not_after: date | None,
+    now: datetime,
+    *,
+    places: PlaceListInfo | None = None,
 ) -> Card:
     title = "Site"
     states: list[State] = ["ok"]
@@ -276,7 +292,28 @@ def site_card(
             states.append("problem")
         elif days < CERT_WARNING_DAYS:
             states.append("warning")
+
+    if places is not None:
+        state, line, note = _town_list(places, now)
+        states.append(state)
+        lines.append(("Town list", line))
+        if note:
+            notes.append(note)
     return Card(title, _worst(*states), now, lines, " ".join(notes) or None)
+
+
+def _town_list(p: PlaceListInfo, now: datetime) -> tuple[State, str, str | None]:
+    """Row 89: warns when the list never loaded, or is past twice its refresh age."""
+    if p.loaded_at is None or not p.row_count:
+        why = f" Last try: {p.last_error}" if p.last_error else ""
+        return "warning", "not loaded yet", f"Photo places stay unnamed until it loads.{why}"
+    line = f"{p.row_count:,} towns, loaded {_ago(p.loaded_at, now)}"
+    if p.max_age_days <= 0:
+        return "ok", f"{line} (refreshing off)", None
+    if now - p.loaded_at > timedelta(days=2 * p.max_age_days):
+        why = f": {p.last_error}" if p.last_error else ""
+        return "warning", line, f"The town list has not refreshed{why}"
+    return "ok", line, None
 
 
 # ---------------------------------------------------------------------------

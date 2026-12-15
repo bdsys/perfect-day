@@ -60,7 +60,6 @@ describe('EntryPlace after a change', () => {
 
 describe('EntryPlace label for an unnamed place (TR-24)', () => {
   it.each([
-    ['photo', 'From a photo'],
     ['home', 'Home'],
     ['event', 'From the event'],
     ['parent', 'Your place'],
@@ -93,5 +92,45 @@ describe('EntryPlace on a read-only diary', () => {
   it('disables Edit location', () => {
     render(<EntryPlace entry={entry()} onUpdated={jest.fn()} readOnly />)
     expect(screen.getByRole('button', { name: 'Edit location' })).toBeDisabled()
+  })
+})
+
+describe('EntryPlace names a photo place (row 89)', () => {
+  it('names the town and says it came from a photo, with the GeoNames credit', () => {
+    render(
+      <EntryPlace
+        entry={entry({ location: { name: 'Everett, Washington', lat: null, lon: null, source: 'photo', far: false } })}
+        onUpdated={jest.fn()}
+      />,
+    )
+    expect(screen.getByTestId('entry-place')).toHaveTextContent('📍 Everett, Washington (From a photo)')
+    expect(screen.getByRole('link', { name: 'Place names: GeoNames' })).toHaveAttribute('href', 'https://www.geonames.org/')
+  })
+
+  it('adds the note when the nearest town is more than 25 km away', () => {
+    render(
+      <EntryPlace
+        entry={entry({ location: { name: 'Mill Creek, Washington', lat: null, lon: null, source: 'photo', far: true } })}
+        onUpdated={jest.fn()}
+      />,
+    )
+    expect(screen.getByTestId('entry-place')).toHaveTextContent(
+      '📍 Mill Creek, Washington (From a photo; closest location found, further than 25 km away)',
+    )
+  })
+
+  it('shows no place line for a photo place without a town yet', () => {
+    render(
+      <EntryPlace entry={entry({ location: { name: null, lat: null, lon: null, source: 'photo' } })} onUpdated={jest.fn()} />,
+    )
+    expect(screen.queryByTestId('entry-place')).toBeNull()
+    expect(screen.queryByText(/From a photo/)).toBeNull()
+  })
+
+  it('gives no GeoNames credit for a place that did not come from a photo', () => {
+    render(<EntryPlace entry={entry()} onUpdated={jest.fn()} />)
+    expect(screen.queryByRole('link', { name: 'Place names: GeoNames' })).toBeNull()
+    expect(screen.getByTestId('entry-place')).toHaveTextContent('📍 Mukilteo, Washington')
+    expect(screen.getByTestId('entry-place')).not.toHaveTextContent('From a photo')
   })
 })

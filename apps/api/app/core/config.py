@@ -80,6 +80,12 @@ class Settings(BaseSettings):
     open_meteo_archive_url: str = "https://archive-api.open-meteo.com/v1/archive"
     open_meteo_timeout_seconds: int = 30
 
+    # Offline town list for naming photo places (row 89; GeoNames, CC BY 4.0).
+    # Refreshed once older than this many days; 0 turns refreshing off.
+    place_list_max_age_days: int = 30
+    place_list_dir: str = "/app/data/geonames"  # the copy shipped in the image
+    place_list_url: str = "https://download.geonames.org/export/dump/"
+
     @field_validator("master_secret", "oauth_token_secret")
     @classmethod
     def validate_hex_32(cls, v: str) -> str:
