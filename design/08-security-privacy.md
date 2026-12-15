@@ -1,5 +1,18 @@
 # Security & Privacy Design
 
+## Our promise to families (Andrew, 2026-12-15)
+
+**We ask first, for anything new.** Any change that sends a child's photos or data somewhere new (a new AI company, a print partner, any other outside service) needs the family's yes before it happens. Other changes to how families' data is handled are announced before they take effect. The public "What we do with AI" page (tracker row 95) states this and shows the date it last changed.
+
+Andrew: "This needs to be added to docs as a guiding light for any changes so we are true to our users."
+
+How to apply it:
+
+- Every design says whether it touches the promise. One that sends data somewhere new is not built until families have a way to say yes first, and until the public page is updated with it.
+- "Somewhere new" means a destination families have not already agreed to: a new company, a new kind of data to an existing one (photos to the AI, for example), or a new use of what is already sent.
+- Making something more private needs no yes; it is still announced on the page.
+- When in doubt, it counts as new.
+
 ## Photo encryption at rest
 
 Two-layer key hierarchy, app-level. All downloads proxied through the API (no signed URLs).
