@@ -232,6 +232,7 @@ async def evaluate_event_against_rules(
 
     An event gets at most one entry. Every matching rule is recorded against
     that entry; when they disagree about grouping, the oldest rule decides.
+    A copy of a happening already in the diary joins its entry instead (workers/twins.py).
     An event that has not ended yet is left alone, to be evaluated later.
 
     The name rule takes only what name_rule_may_take allows unless *lift_name_limit*.
@@ -271,6 +272,15 @@ async def evaluate_event_against_rules(
             )
         ).scalar_one_or_none()
 
+    # Then the happening (row 101): two copies of it evaluated at once must not each make
+    # an entry. Twins start together, so the start names it.
+    from app.workers import twins  # noqa: PLC0415 (twins imports this module)
+
+    occurred_at = (
+        await db.execute(select(Event.occurred_at).where(Event.id == event_uuid))
+    ).scalar_one_or_none()
+    await twins.lock_happening(db, diary_uuid, occurred_at)
+
     # Row lock: two evaluations of one event must not both create an entry.
     result = await db.execute(select(Event).where(Event.id == event_uuid).with_for_update())
     event = result.scalar_one_or_none()
@@ -308,13 +318,23 @@ async def evaluate_event_against_rules(
     needs_draft = False
     joined_without_draft = False
     joined_existing = False
-    if matching:
+    # Another copy of this happening is already in the diary (row 101): this one joins it,
+    # whatever the rules say, and makes no draft. One in the trash was thrown out: none.
+    twin_entry_id, twin_trashed = await twins.twin_entry(db, event)
+    if twin_entry_id is not None:
+        entry_id = twin_entry_id
+        joined_without_draft = True  # this copy may be the one with the address
+    elif twin_trashed:
+        matching = []
+    elif matching:
         entry_id, needs_draft, joined_without_draft, joined_existing = await _entry_for_event(
             db, event, diary_uuid, matching[0]
         )
 
     if entry_id is not None:
         event.entry_id = entry_id
+        # Its copies evaluated earlier, that no rule took, go with it (row 101).
+        await twins.join_copies(db, event, entry_id)
         for rule in matching:
             # Several events can share an entry, so the pair may already be recorded.
             already = await db.execute(

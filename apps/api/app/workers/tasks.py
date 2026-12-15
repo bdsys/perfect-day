@@ -85,7 +85,7 @@ async def _scan_diary(
     from app.models import Diary, OAuthToken, ScanJob, ScanRun, User
     from app.services.calendar_connection import calendar_state
     from app.services.read_only import is_diary_read_only
-    from app.workers import name_picks
+    from app.workers import name_picks, twins
     from app.workers.calendar_sync import sync_calendar
     from app.workers.token_refresh import ensure_fresh_access_token
     from app.workers.utils import db_session
@@ -234,6 +234,15 @@ async def _scan_diary(
                 }
             )
 
+        # Duplicate drafts of one happening, made before copies were recognised (row 101).
+        # Housekeeping: a failure is logged and tried again at the next scan, not shown.
+        try:
+            entry_ids -= await twins.merge_twin_drafts(diary_id)
+        except Exception as e:
+            log.warning(
+                "merge_twin_drafts_failed", diary_id=diary_id_str, error_class=type(e).__name__
+            )
+
         # Only a calendar error that may clear on its own is a failure to retry
         # sooner; a disconnected calendar waits for the person (the normal
         # interval) and a rules error is not about the calendar.
@@ -374,6 +383,8 @@ async def _ingest_calendar_event(
         "end": event_data.get("end", {}),
         "status": event_data.get("status", ""),
         "recurringEventId": event_data.get("recurringEventId"),
+        # Google's id for one meeting in every calendar it is in: tells copies apart (row 101).
+        "iCalUID": event_data.get("iCalUID"),
         "attendees": _build_attendees(event_data.get("attendees")),
     }
 

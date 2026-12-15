@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import AutoCreationRule, Diary, Entry
 from app.services.read_only import is_diary_read_only
 from app.workers.rules import match_event, same_as, tidy
+from app.workers.twins import collapse
 
 
 def always_condition(title: str) -> dict:
@@ -26,9 +27,11 @@ async def always_title(db: AsyncSession, entry: Entry, diary: Diary) -> str | No
     A rule that is off for another reason, such as a name rule switched off, still lets
     the owner be asked. *entry* has its events loaded.
     """
-    if entry.creation_source != "calendar_pick" or len(entry.events) != 1:
+    # The picked event's copies came with it (row 101): together they are one event.
+    picked = collapse(entry.events)
+    if entry.creation_source != "calendar_pick" or len(picked) != 1:
         return None
-    payload = entry.events[0].payload or {}
+    payload = picked[0].payload or {}
     title = tidy(str(payload.get("summary") or ""))
     if not title or await is_diary_read_only(db, diary):
         return None
@@ -39,7 +42,10 @@ async def always_title(db: AsyncSession, entry: Entry, diary: Diary) -> str | No
     )
     yes = always_condition(title)["children"][0]
     for condition, enabled in rules:
-        if same_as(condition, yes) if not enabled else match_event(condition, payload):
+        if not enabled:
+            if same_as(condition, yes):
+                return None
+        elif any(match_event(condition, e.payload or {}) for e in entry.events):
             return None
     return title
 
