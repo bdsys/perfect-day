@@ -103,6 +103,20 @@ async function loginViaUI(page: import("@playwright/test").Page) {
 }
 
 test.describe("Photo library (/photos)", () => {
+  test("signed out → sign-in → back to /photos (row 108)", async ({ page }) => {
+    await page.goto("/photos");
+    await page.waitForURL(/\/login\?next=%2Fphotos$/, { timeout: 10_000 });
+    await page.fill("#email", email);
+    await page.fill("#password", password);
+    await page.click("button[type=submit]");
+    await page.waitForURL(/\/photos$/, { timeout: 10_000 });
+    await expect(page.getByRole("heading", { name: /photo library/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Upload photos" })).toBeVisible();
+    // The page's own error line, inside main. Next.js's route announcer is also an alert
+    // (it reads out "Photo library" after the navigation), so the whole page cannot be asked.
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  });
+
   test("upload → thumbnail appears → lightbox → escape", async ({ page }) => {
     await loginViaUI(page);
 

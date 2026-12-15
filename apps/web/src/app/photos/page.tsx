@@ -6,6 +6,8 @@ import { PhotoThumbnail } from "@/components/PhotoThumbnail";
 import { UploadQueueList } from "@/components/UploadQueueList";
 import { usePhotoUploadQueue } from "@/lib/usePhotoUploadQueue";
 import { PhotoLightbox } from "@/components/PhotoLightbox";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/lib/auth-context";
 
 export default function UserPhotosPage() {
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -13,7 +15,16 @@ export default function UserPhotosPage() {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const { user, loading: authLoading } = useAuth();
+  const router = useRouter();
+  // Row 108: signed out, go to sign-in (and back here after), as /diaries and /shared do.
   useEffect(() => {
+    if (!authLoading && !user) router.replace(`/login?next=${encodeURIComponent("/photos")}`);
+  }, [user, authLoading, router]);
+
+  const signedIn = !!user;
+  useEffect(() => {
+    if (!signedIn) return;
     let cancelled = false;
     api.photos
       .listForUser()
@@ -26,7 +37,7 @@ export default function UserPhotosPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [signedIn]);
 
   const inputRef = useRef<HTMLInputElement>(null);
   // Several photos from one pick (row 104), three at a time; the library reloads once when they're done.
@@ -46,6 +57,8 @@ export default function UserPhotosPage() {
     input.value = "";
     addFiles(files);
   }
+
+  if (!user) return null;
 
   return (
     <>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import AppHeader from '@/components/AppHeader'
 import { useParams, useRouter } from 'next/navigation'
 import { api, type RuleCondition, type RuleOptions } from '@/lib/api'
@@ -10,10 +10,17 @@ import { RuleForm } from '@/components/RuleForm'
 
 export default function NewRulePage() {
   const { diaryId } = useParams<{ diaryId: string }>()
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
   const router = useRouter()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  // Row 108: signed out, go to sign-in and come back here, not a blank page.
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.replace(`/login?next=${encodeURIComponent(`/diaries/${diaryId}/rules/new`)}`)
+    }
+  }, [user, authLoading, router, diaryId])
 
   if (!user) return null
 

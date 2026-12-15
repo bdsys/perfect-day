@@ -5,6 +5,10 @@ import { api, ApiError, type Photo } from '@/lib/api'
 // Row 104: the Photos page takes several photos from one pick, like an entry's "Add photos".
 
 jest.mock('@/components/AppHeader', () => ({ __esModule: true, default: () => null }))
+const mockReplace = jest.fn()
+let mockAuth: { user: { id: string } | null; loading: boolean } = { user: { id: 'u1' }, loading: false }
+jest.mock('next/navigation', () => ({ useRouter: () => ({ replace: mockReplace, push: jest.fn() }) }))
+jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
 jest.mock('@/components/PhotoLightbox', () => ({ PhotoLightbox: () => null }))
 jest.mock('@/components/PhotoThumbnail', () => ({
   PhotoThumbnail: ({ photoId }: { photoId: string }) => <span data-testid={`thumb-${photoId}`} />,
@@ -42,7 +46,35 @@ async function pick(files: File[]) {
 
 beforeEach(() => {
   jest.resetAllMocks()
+  mockAuth = { user: { id: 'u1' }, loading: false }
   listForUser.mockResolvedValue([])
+})
+
+describe('signed out (row 108)', () => {
+  it('goes to sign-in, coming back to /photos, and never asks for the photos', async () => {
+    mockAuth = { user: null, loading: false }
+    render(<UserPhotosPage />)
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login?next=%2Fphotos'))
+    expect(listForUser).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Upload photos' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('waits while sign-in is still being checked: no redirect, no request', async () => {
+    mockAuth = { user: null, loading: true }
+    render(<UserPhotosPage />)
+    await act(async () => {})
+    expect(mockReplace).not.toHaveBeenCalled()
+    expect(listForUser).not.toHaveBeenCalled()
+  })
+
+  it('signed in, the library loads once and nothing redirects', async () => {
+    listForUser.mockResolvedValue([photo('a')])
+    render(<UserPhotosPage />)
+    expect(await screen.findByTestId('thumb-a')).toBeInTheDocument()
+    expect(listForUser).toHaveBeenCalledTimes(1)
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
 })
 
 it('the chooser takes several photos', async () => {
