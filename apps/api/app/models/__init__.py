@@ -1044,8 +1044,9 @@ class PhotoImport(TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    entry_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("entries.id", ondelete="CASCADE"), nullable=False
+    # None: picked on the Photos page, into the library only (row 110).
+    entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entries.id", ondelete="CASCADE"), nullable=True
     )
     google_session_id: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(

@@ -997,3 +997,91 @@ async def test_can_still_edit_owner_editor_viewer(client, db_session):
     )
     await db_session.commit()
     assert await _can_still_edit(db_session, entry_id, user_id) is False
+
+
+# ---------------------------------------------------------------------------
+# Library imports: picked on the Photos page, attached to no entry (row 110)
+# ---------------------------------------------------------------------------
+
+
+async def _connected_user(client, db_session, prefix: str, *, tier: str = "free") -> dict:
+    email = f"{prefix}@example.com"
+    auth = await register_and_login(client, email)
+    await db_session.execute(update(User).where(User.email == email).values(subscription_tier=tier))
+    await db_session.commit()
+    await _connect_photos(db_session, email)
+    return auth
+
+
+async def _start_library(client, auth, fake: FakeGoogle) -> dict:
+    with _google(fake), patch("app.workers.tasks.process_photo_import.apply_async") as queued:
+        r = await client.post("/v1/photo-imports", headers=auth)
+    assert r.status_code == 201, r.text
+    assert queued.call_count == 1
+    return r.json()
+
+
+@pytest.mark.asyncio
+async def test_library_import_starts_without_an_entry(client, db_session):
+    auth = await _connected_user(client, db_session, "pi-lib-create")
+    fake = FakeGoogle()
+
+    with _google(fake), patch("app.workers.tasks.process_photo_import.apply_async") as queued:
+        r = await client.post("/v1/photo-imports", headers=auth)
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert set(body) == {"id", "picker_uri", "status"}
+    assert body["status"] == "waiting"
+    assert "ya29" not in r.text
+    assert fake.max_items == [50]
+    queued.assert_called_once()
+    row = await _import_row(db_session, body["id"])
+    assert row.entry_id is None
+    assert row.status == "waiting"
+
+
+@pytest.mark.asyncio
+async def test_library_import_not_connected_returns_409(client, db_session):
+    auth = await register_and_login(client, "pi-lib-409@example.com")
+    fake = FakeGoogle()
+
+    with _google(fake), patch("app.workers.tasks.process_photo_import.apply_async") as queued:
+        r = await client.post("/v1/photo-imports", headers=auth)
+
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["message"] == "photos_not_connected"
+    assert fake.sessions == []
+    queued.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_library_and_entry_import_lists_stay_apart(client, db_session):
+    auth, entry = await _owner_with_entry(client, db_session, "pi-lib-apart")
+    fake = FakeGoogle()
+    entry_imp = await _start(client, auth, entry["id"], fake)
+    library_imp = await _start_library(client, auth, fake)
+
+    r = await client.get("/v1/photo-imports", headers=auth)
+    assert r.status_code == 200, r.text
+    assert [i["id"] for i in r.json()] == [library_imp["id"]]
+    assert r.json()[0]["entry_id"] is None
+
+    r = await client.get(f"/v1/entries/{entry['id']}/photo-imports", headers=auth)
+    assert [i["id"] for i in r.json()] == [entry_imp["id"]]
+
+
+@pytest.mark.asyncio
+async def test_library_import_is_private_to_its_user(client, db_session):
+    auth_a = await _connected_user(client, db_session, "pi-lib-a")
+    imp = await _start_library(client, auth_a, FakeGoogle())
+    auth_b = await _connected_user(client, db_session, "pi-lib-b")
+
+    r = await client.get("/v1/photo-imports", headers=auth_b)
+    assert r.status_code == 200 and r.json() == []
+    assert (await client.get(f"/v1/photo-imports/{imp['id']}", headers=auth_b)).status_code == 404
+    r = await client.post(f"/v1/photo-imports/{imp['id']}/cancel", headers=auth_b)
+    assert r.status_code == 404
+    r = await client.post(f"/v1/photo-imports/{imp['id']}/dismiss", headers=auth_b)
+    assert r.status_code == 404
+    assert (await _import_row(db_session, imp["id"])).status == "waiting"
