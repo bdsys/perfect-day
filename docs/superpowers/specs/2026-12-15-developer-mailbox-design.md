@@ -35,7 +35,7 @@ Does not send data anywhere new: messages stay in Perfect Day. The callback emai
 ## Design
 
 - **Form** ("Contact the developers"), signed-in only: a message box (up to 5,000 characters, Claude's call) and a callback email, filled in with the account's email and editable. Linked from the "What we do with AI" page, the site footer (shown to signed-in users) and the profile page. After sending: "Sent. We'll reply by email from pd@bdsys.net." The form says the callback email is used only to reply to that message.
-- **API:** `POST /v1/developer-messages` (path is the builder's call): signed in; checks the email's form; at most 5 messages per account per day (Claude's call), 429 past that.
+- **API:** `POST /v1/developer-messages` (path is the builder's call): signed in; checks the email's form; at most 3 messages per account per day (Andrew, 2026-12-15: "Let's move the limit from 5 to 3"; was 5, Claude's call), 429 past that.
 - **Data:** a table of messages: id, user (deleted with the account, so the message and callback email go with it), callback email, text, sent at, done at.
 - **Admin panel:**
   - A **Mailbox** page in the top menu: open messages newest first, each with the sender's account (link to the Users page), when, the text, the callback email as a `mailto:` link, and a "Done" button. Done messages move to a second list and stay.
@@ -45,7 +45,7 @@ Does not send data anywhere new: messages stay in Perfect Day. The callback emai
 ## Verify
 
 - A signed-in user sends a message; it appears on the Mailbox page with the callback email; the home page counts it; "Done" moves it and lowers the count.
-- A signed-out request is refused (401); the 6th message in a day gets 429.
+- A signed-out request is refused (401); the 4th message in a day gets 429.
 - Account deletion removes the user's messages.
 - The message text is not in the API's logs.
 

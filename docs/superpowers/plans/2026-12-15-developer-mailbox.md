@@ -4,7 +4,7 @@
 
 **Goal:** Signed-in families send a message with a callback email to the developers; it appears in a Mailbox page in the admin panel, counted on its home page, and Andrew answers by email from pd@bdsys.net outside Perfect Day.
 
-**Architecture:** A `developer_messages` table (user FK with ON DELETE CASCADE). `POST /v1/developer-messages` checks sign-in, the email's form, 5,000 characters and 5 per account per rolling 24 hours (counted in the table). The admin panel gets `/mailbox` (open and done lists, `mailto:` callback, a CSRF-protected Done button, audited) and a "N new messages" link on its home page. The web gets `/contact` and a "Contact the developers" link in the footer (signed-in only) and on the profile page.
+**Architecture:** A `developer_messages` table (user FK with ON DELETE CASCADE). `POST /v1/developer-messages` checks sign-in, the email's form, 5,000 characters and 3 per account per rolling 24 hours (counted in the table). The admin panel gets `/mailbox` (open and done lists, `mailto:` callback, a CSRF-protected Done button, audited) and a "N new messages" link on its home page. The web gets `/contact` and a "Contact the developers" link in the footer (signed-in only) and on the profile page.
 
 **Tech Stack:** FastAPI, async SQLAlchemy, Alembic, Jinja admin panel (sync sessions), Next.js 16, Jest, pytest with testcontainers.
 
@@ -16,7 +16,7 @@
 
 - Signed-in only; a signed-out request gets 401.
 - Message: 1 to 5,000 characters after trimming. Callback email: a valid address (pydantic `EmailStr`), up to 320 characters, prefilled with the account's email and editable.
-- At most 5 messages per account per rolling 24 hours; the 6th gets 429 with code `too_many_messages`.
+- At most 3 messages per account per rolling 24 hours (Andrew, 2026-12-15: "Let's move the limit from 5 to 3"); the 4th gets 429 with code `too_many_messages`.
 - Confirmation text after sending: "Sent. We'll reply by email from pd@bdsys.net."
 - The form says: "We use this email only to reply to this message."
 - Never sent to the AI, never shown to any user, never logged: logs carry only the message id and its length.
@@ -48,7 +48,7 @@
   - Table `developer_messages(id uuid PK, user_id uuid NOT NULL FK users.id ON DELETE CASCADE, callback_email text NOT NULL, body text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), done_at timestamptz NULL)`, index on `(done_at, created_at)` and on `(user_id, created_at)`.
   - `class DeveloperMessage(Base)` with those columns.
   - `POST /v1/developer-messages` body `{"body": str, "callback_email": str}` → 201 `{"id": uuid, "created_at": datetime}`.
-  - `MAX_BODY = 5000`, `PER_DAY = 5` in the router module.
+  - `MAX_BODY = 5000`, `PER_DAY = 3` in the router module.
 
 - [ ] **Step 1: Write the failing tests**
   - `test_signed_in_user_sends_a_message`: 201; one row with the user's id, trimmed body, callback email.
@@ -56,7 +56,7 @@
   - `test_whitespace_only_message_is_refused`: body `"   \n"` → 422, no row.
   - `test_too_long_message_is_refused`: 5,001 characters → 422; exactly 5,000 → 201.
   - `test_bad_callback_email_is_refused`: `"not-an-email"` → 422.
-  - `test_sixth_message_in_a_day_is_refused`: 5 → 201 each, the 6th → 429 with `error.code == "too_many_messages"`; a row dated 25 hours ago does not count.
+  - `test_fourth_message_in_a_day_is_refused`: 3 → 201 each, the 4th → 429 with `error.code == "too_many_messages"`; a row dated 25 hours ago does not count.
   - `test_messages_go_with_the_account`: after `DELETE FROM users WHERE id = …` (the hard delete's final step), no rows remain.
   - `test_message_text_is_not_logged`: with structlog output captured (`capsys`), POST a body containing `"SECRET-MSG-TEXT"`; it is absent from captured output.
 
@@ -121,7 +121,7 @@ Expected: FAIL (404)
   - Shows "We use this email only to reply to this message."
   - Send calls `developerMessages.send` with the trimmed text and the email; then shows "Sent. We'll reply by email from pd@bdsys.net." and clears the message box.
   - Send is disabled while the message is empty or only spaces, and while sending.
-  - A 429 shows "You've sent 5 messages today. Please try again tomorrow."; any other error shows "Couldn't send. Please try again." and keeps the text.
+  - A 429 shows "You've sent 3 messages today. Please try again tomorrow."; any other error shows "Couldn't send. Please try again." and keeps the text.
   - The message box has `maxLength={5000}` and shows a remaining-characters count under 500 left.
   - ContactLink: renders "Contact the developers" linking `/contact` when signed in; nothing when signed out or loading.
   - Profile page: has a "Contact the developers" link to `/contact`.
