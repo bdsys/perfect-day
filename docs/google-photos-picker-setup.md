@@ -2,7 +2,7 @@
 
 Written 2026-11-14 from Google's docs. The sources are linked under each step.
 
-**Do this once in the Google Cloud project.** Since 2026-11-16 that is one project (ID `perfect-day-dev-514922`), serving both localhost and the NUC (see `docs/local-dev.md` § Google Cloud). CI never calls Google. Google turns APIs on per project, so a future separate production project (backlog row 35) needs this too.
+**Do this once in the Google Cloud project.** Since 2026-11-16 that is one project (ID `perfect-day-dev-514922`), serving both localhost and the NUC (see `docs/local-dev.md` § Google Cloud). CI never calls Google. Google turns APIs on per project, so the separate production project (row 35, [`deploy/google-production-project.md`](../deploy/google-production-project.md)) needs this too.
 
 **Why:** if the API isn't enabled, connecting Google Photos still "works", but starting a pick fails. Google refuses, and the app shows "Google Photos isn't set up for this app yet. The app's owner needs to turn on the Photos Picker API in Google Cloud." (A lost or missing connection still shows the reconnect message.)
 
@@ -36,7 +36,7 @@ The app is unverified, so its project is most likely in **Testing** status.
 
 Things to know while it's in Testing:
 - Google shows an "unverified app" warning before consent. That's expected.
-- **Your consent expires after 7 days, refresh token included.** Google: *"Authorizations by a test user will expire seven days from the time of consent."* The exception covers only the email, profile and openid scopes, so it doesn't apply to Calendar or Photos. Expect "Reconnect Google" about weekly until the app is verified. This also explains Calendar connections "dying" after a week.
+- **Your consent expires after 7 days, refresh token included.** Google: *"Authorizations by a test user will expire seven days from the time of consent."* The exception covers only the email, profile and openid scopes, so it doesn't apply to Calendar or Photos. Expect "Reconnect Google" about weekly while the project is in Testing. Publishing it (**In production**) ends this without verification: [`deploy/google-production-project.md`](../deploy/google-production-project.md). This also explains Calendar connections "dying" after a week.
 - At most 100 test users.
 
 Source: <https://support.google.com/cloud/answer/15549945> ("Publishing status").
@@ -62,5 +62,5 @@ The Photos APIs require Google's app review: *"Before you can launch a public ap
 
 ## Not stated by Google's docs
 
-- Whether the picker scope counts as "sensitive". That affects verification and the 100-user cap.
+- Whether the picker scope counts as "sensitive". That affects verification and the 100-user cap. The production project's Data Access page shows Google's grouping (`deploy/google-production-project.md` Stage 1, step 5).
 - The API's exact name in the Library. The docs only say to search for "Photos". "Google Photos Picker API" is the name Google uses on its own pages.

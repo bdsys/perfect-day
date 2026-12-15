@@ -277,7 +277,7 @@ export MASTER_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))"
 
 ### Google Cloud — Project Strategy
 
-**As set up on 2026-11-16 (Andrew): one project in Andrew's new Google account (project ID `perfect-day-dev-514922`), with two Web OAuth clients.** A separate production project is backlog row 35 in `POC_PHASE2_TODO.md`. CI never calls Google, so it needs no project.
+**As set up on 2026-11-16 (Andrew): one project in Andrew's new Google account (project ID `perfect-day-dev-514922`), with two Web OAuth clients.** **Moving production to a project of its own** (row 35 in `POC_PHASE2_TODO.md`, Andrew chose this on 2026-12-14): steps in [`deploy/google-production-project.md`](../deploy/google-production-project.md). Until that is done, the table below is how things are. Afterwards this project keeps only `Perfect Day local` and stays in Testing. CI never calls Google, so it needs no project.
 
 | OAuth client | Used by | Authorized JavaScript origins | Authorized redirect URIs |
 |---|---|---|---|
@@ -287,7 +287,7 @@ export MASTER_SECRET=$(python3 -c "import secrets; print(secrets.token_hex(32))"
 - The JavaScript origins serve the "Sign in with Google" button; for local testing Google says to add both `http://localhost` and `http://localhost:<port>` (<https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid>).
 - The redirect URI serves Calendar and Photos connect and must match exactly, scheme and trailing slash included (<https://developers.google.com/identity/protocols/oauth2/web-server>).
 - **Changing clients or projects disconnects Google for every user:** stored Calendar/Photos tokens belong to the old client, so each user reconnects once. Photos Picker sessions only work with the client that created them.
-- The project is in **Testing**: only listed test users can connect, and their Calendar/Photos consent expires after 7 days (<https://support.google.com/cloud/answer/15549945>).
+- The project is in **Testing**: only listed test users can connect Calendar or Photos, and their consent expires after 7 days (<https://support.google.com/cloud/answer/15549945>). Sign in with Google alone is exempt: Google says such users need not be listed and never expire (same page). Publishing a project (**In production**) ends the expiry without verification; see [`deploy/google-production-project.md`](../deploy/google-production-project.md).
 
 The steps below create the project. Create both clients in Step 4.
 

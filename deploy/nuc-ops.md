@@ -99,7 +99,7 @@ Cloudflare becomes the authoritative DNS for `andrewlass.com`. GoDaddy stays as 
 
 ### A3 — Google Cloud: create a project and OAuth credentials
 
-Follow [`docs/local-dev.md` § Google Cloud](../docs/local-dev.md#google-cloud--project-strategy). One project (today `perfect-day-dev-514922`, in Andrew's Google account since 2026-11-16) has two Web clients: `Perfect Day local` and `Perfect Day NUC`. Enable the **Google Calendar API** and the **Google Photos Picker API**, add the scopes and your test users, then download each client's JSON from **Google Auth platform → Clients**. The NUC client's file is what [B-Config](#b-config--change-an-existing-nucs-config) reads. Keep both files in your password manager, not in Downloads.
+Follow [`docs/local-dev.md` § Google Cloud](../docs/local-dev.md#google-cloud--project-strategy). One project (today `perfect-day-dev-514922`, in Andrew's Google account since 2026-11-16) has two Web clients: `Perfect Day local` and `Perfect Day NUC`. Enable the **Google Calendar API** and the **Google Photos Picker API**, add the scopes and your test users, then download each client's JSON from **Google Auth platform → Clients**. The NUC client's file is what [B-Config](#b-config--change-an-existing-nucs-config) reads. Keep both files in your password manager, not in Downloads. **Production is moving to a Google project of its own** (row 35, decided 2026-12-14): [`google-production-project.md`](google-production-project.md). Until that is done, this paragraph describes production.
 
 ### A4 — SendGrid: create account and get API key
 
@@ -430,7 +430,7 @@ The script:
 
 Tests: `bash scripts/nuc/tests/update-config.test.sh` (not in CI).
 
-**After a Google client change,** every user's Calendar and Photos connection belongs to the old client, so each user reconnects Google once.
+**After a Google client change,** every user's Calendar and Photos connection belongs to the old client, so each user reconnects Google once. The move to the production project is one such change: [`google-production-project.md`](google-production-project.md).
 
 ## B-Update — routine update
 

@@ -153,11 +153,13 @@ Skipped for PoC. Stub endpoints present in the API surface for future plumbing; 
 | Photos | 10K queries/day per project, 30/sec/user | **Real bottleneck** — metadata-first filter mitigates |
 | Worker on 429 | Exponential backoff (use `Retry-After` header if present, else 1s/4s/16s) | |
 | Repeated 429 | Mark scan run `partial`, set `next_scan_after` to back off | |
-| App verification | Unverified OK for PoC. Hard cap: 100 users. Verification ($15K–$75K, months) deferred to public launch. | Start process early |
+| App verification | Unverified OK for PoC. Hard cap: 100 users. Verification deferred to public launch. (Corrected 2026-12-14: this said "$15K–$75K, months". Google asks for a paid outside security assessment only for restricted scopes such as Gmail and Drive, <https://support.google.com/cloud/answer/13464325>; Calendar is Google's own example of a sensitive scope, and sensitive-scope review "can take up to 10 days", <https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification>. Steps: `deploy/google-production-project.md` Stage 2.) | Start process early |
 
 ## Google Cloud project structure
 
-Separate dev and prod projects from day one. Avoids dev calls eating prod quota; cleaner credential management.
+Separate dev and prod projects from day one. Avoids dev calls eating prod quota; cleaner credential management. Google's policy also requires it (<https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance>).
+
+**Status (2026-12-14):** not done yet. Since 2026-11-16 one project serves localhost and the NUC. Production moves to its own project, published without verification, in row 35: [`deploy/google-production-project.md`](../deploy/google-production-project.md).
 
 ## Decisions locked
 
