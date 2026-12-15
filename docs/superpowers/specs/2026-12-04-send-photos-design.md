@@ -126,6 +126,8 @@ The share link joins the link-only pages in `design/00-vision.md` point 3. This 
 - Andrew checks the publishing status (Google Cloud console → Google Auth Platform → Audience, or "OAuth consent screen" in older consoles) before sending a real link.
 - The phone check below includes an email sign-up.
 
+**Later finding (2026-12-14):** Google's page says the opposite for sign-in alone: apps that only ask for name, email and profile, or use Sign in with Google, need no test-user list, show no warning and do not expire (<https://support.google.com/cloud/answer/15549945>, "Testing"). Not yet tried with an account outside the list. Moot once production's own project is published (row 35, `deploy/google-production-project.md`).
+
 ## How we'll know it works (phone check for Andrew)
 
 1. On an entry, send 2 photos and copy the link.

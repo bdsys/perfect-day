@@ -84,9 +84,9 @@ Add Turborepo if build times become painful.
 
 ## OQ-9: Google OAuth verification ✅ (noted, action required)
 
-App stays unverified for PoC. Hard cap: **100 users** on consent screen with "unverified app" warning. Verification + sensitive-scope security assessment ($15K–$75K, months) deferred to public launch.
+App stays unverified for PoC. Hard cap: **100 users** on consent screen with "unverified app" warning. Verification deferred to public launch. (Corrected 2026-12-14: this said a sensitive-scope security assessment costs "$15K–$75K, months". Google asks for a paid assessment only for restricted scopes, and sensitive-scope review "can take up to 10 days"; see `design/05-google-oauth-integrations.md` § Quotas and `deploy/google-production-project.md` Stage 2.)
 
-**Start the verification process well before hitting the 100-user wall.** Calendar and Photos are sensitive scopes — the assessment timeline is long.
+**Start the verification process well before hitting the 100-user wall.** Calendar is a sensitive scope, and apps using the Photos APIs "must pass the OAuth verification review" (<https://developers.google.com/photos/overview/authorization>).
 
 ---
 
