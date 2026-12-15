@@ -1241,6 +1241,16 @@ export const api = {
     },
   },
 
+  developerMessages: {
+    /** Row 111: a message to the developers. 429 with code too_many_messages past 3 a day. */
+    async send(body: string, callbackEmail: string): Promise<{ id: string; created_at: string }> {
+      return apiFetch('/v1/developer-messages', {
+        method: 'POST',
+        body: JSON.stringify({ body, callback_email: callbackEmail }),
+      })
+    },
+  },
+
   geocode: {
     /** City search. Throws ApiError with status 503 when search is down. */
     async search(q: string): Promise<GeocodeResult[]> {

@@ -1,3 +1,4 @@
+import { ContactLink } from './ContactLink'
 import { DeployedVersion } from './DeployedVersion'
 
 /**
@@ -5,7 +6,7 @@ import { DeployedVersion } from './DeployedVersion'
  *
  * The root layout puts it on /p/{token} and /s/{token} too, whose URL is the secret, so
  * the link never sends a referrer (next.config.js also sets no-referrer on those pages).
- * Row 99: the deployed version under it.
+ * Row 99: the deployed version under it. Row 111: "Contact the developers" for signed-in people.
  */
 export function SiteFooter() {
   return (
@@ -18,6 +19,7 @@ export function SiteFooter() {
       >
         Made in Everett, Washington by curious and rambunctious people
       </a>
+      <ContactLink />
       <DeployedVersion />
     </footer>
   )

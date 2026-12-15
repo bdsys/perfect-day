@@ -433,3 +433,10 @@ describe('Appearance', () => {
     expect(a.auth.updateProfile).toHaveBeenLastCalledWith({ theme: 'dark' })
   })
 })
+
+describe('ProfilePage contact link (row 111)', () => {
+  it('links to Contact the developers', async () => {
+    await renderPage()
+    expect(screen.getByRole('link', { name: 'Contact the developers' })).toHaveAttribute('href', '/contact')
+  })
+})

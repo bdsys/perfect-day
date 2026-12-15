@@ -21,8 +21,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <ThemeWatcher />
-        <AuthProvider>{children}</AuthProvider>
-        <SiteFooter />
+        <AuthProvider footer={<SiteFooter />}>{children}</AuthProvider>
       </body>
     </html>
   )

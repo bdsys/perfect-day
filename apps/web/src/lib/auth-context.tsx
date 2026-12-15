@@ -33,7 +33,11 @@ const AuthContext = createContext<AuthState>({
   restore: async () => {},
 })
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+/**
+ * `footer` is drawn after the page, and after the restore screen too, inside this provider
+ * so it can tell who is signed in (row 111's "Contact the developers").
+ */
+export function AuthProvider({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
@@ -163,6 +167,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {pendingDeletion ? <RestoreAccountScreen /> : children}
+      {footer}
     </AuthContext.Provider>
   )
 }

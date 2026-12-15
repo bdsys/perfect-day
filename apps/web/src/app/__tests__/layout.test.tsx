@@ -5,7 +5,15 @@ import RootLayout from '../layout'
 import { THEME_SCRIPT } from '@/lib/themeScript'
 
 jest.mock('../globals.css', () => ({}))
-jest.mock('@/lib/auth-context', () => ({ AuthProvider: ({ children }: { children: React.ReactNode }) => children }))
+jest.mock('@/lib/auth-context', () => ({
+  AuthProvider: ({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) => (
+    <div data-auth="">
+      {children}
+      {footer}
+    </div>
+  ),
+  useAuth: () => ({ user: null, loading: false }),
+}))
 
 it('sets the theme in the head, before anything is drawn', () => {
   const html = renderToStaticMarkup(<RootLayout><p>page</p></RootLayout>)
@@ -27,4 +35,12 @@ it('every page carries the footer', () => {
   const html = renderToStaticMarkup(<RootLayout><p>page</p></RootLayout>)
   expect(html).toContain('Made in Everett, Washington by curious and rambunctious people')
   expect(html.indexOf('<p>page</p>')).toBeLessThan(html.indexOf('Made in Everett'))
+})
+
+// Row 111: the footer's "Contact the developers" reads who is signed in, so the footer must
+// sit inside the sign-in provider; outside it, the link would never show.
+it('the footer is inside the sign-in provider', () => {
+  const html = renderToStaticMarkup(<RootLayout><p>page</p></RootLayout>)
+  const inside = html.slice(html.indexOf('<div data-auth="">'), html.lastIndexOf('</div>'))
+  expect(inside).toContain('Made in Everett, Washington')
 })
