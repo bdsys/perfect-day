@@ -434,7 +434,8 @@ export type PhotoImportStatus =
 
 export interface PhotoImport {
   id: string
-  entry_id: string
+  /** null: picked on the Photos page, into the library only (row 110). */
+  entry_id: string | null
   status: PhotoImportStatus
   added_count: number
   skipped_videos: number
@@ -1271,6 +1272,13 @@ export const api = {
     },
     async listForEntry(entryId: string): Promise<PhotoImport[]> {
       return apiFetch(`/v1/entries/${entryId}/photo-imports`)
+    },
+    /** Row 110: a pick from the Photos page, into the library, onto no entry. */
+    async createForLibrary(): Promise<{ id: string; picker_uri: string; status: PhotoImportStatus }> {
+      return apiFetch('/v1/photo-imports', { method: 'POST' })
+    },
+    async listForLibrary(): Promise<PhotoImport[]> {
+      return apiFetch('/v1/photo-imports')
     },
     async dismiss(id: string): Promise<void> {
       await apiFetch(`/v1/photo-imports/${id}/dismiss`, { method: 'POST' })

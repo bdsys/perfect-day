@@ -162,4 +162,30 @@ describe('GooglePhotosPick', () => {
     await waitFor(() => expect(authUrl).toHaveBeenCalledTimes(2))
   })
 
+
+  describe('on the Photos page, with no entry (row 110)', () => {
+    it('reads "Add from Google Photos"', async () => {
+      list.mockResolvedValue(connected)
+      render(<GooglePhotosPick inFlight={false} onStarted={jest.fn()} />)
+      expect(await screen.findByRole('button', { name: 'Add from Google Photos' })).toBeInTheDocument()
+    })
+
+    it('opens the library picker page in a new tab', async () => {
+      list.mockResolvedValue(connected)
+      const open = jest.spyOn(window, 'open').mockReturnValue(null)
+      render(<GooglePhotosPick inFlight={false} onStarted={jest.fn()} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Add from Google Photos' }))
+      expect(open).toHaveBeenCalledWith('/google-photos/open?library=1', '_blank', 'noopener')
+      open.mockRestore()
+    })
+
+    it('not connected: Connect comes back to /photos', async () => {
+      list.mockResolvedValue([{ ...connected[0], photos: false }])
+      authUrl.mockResolvedValue({ url: 'https://accounts.google.com/x' })
+      render(<GooglePhotosPick inFlight={false} onStarted={jest.fn()} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Connect Google Photos' }))
+      await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('https://accounts.google.com/x'))
+      expect(authUrl).toHaveBeenCalledWith('photos', '/photos')
+    })
+  })
 })

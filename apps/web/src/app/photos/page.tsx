@@ -8,12 +8,19 @@ import { usePhotoUploadQueue } from "@/lib/usePhotoUploadQueue";
 import { PhotoLightbox } from "@/components/PhotoLightbox";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
+import { GooglePhotosPick } from "@/components/GooglePhotosPick";
+import { PhotoImportNotice } from "@/components/PhotoImportNotice";
 
 export default function UserPhotosPage() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Google Photos into the library (row 110), wired as on an entry.
+  const [noticeKey, setNoticeKey] = useState(0);
+  const [pickerOpening, setPickerOpening] = useState(false);
+  const [importInFlight, setImportInFlight] = useState(false);
+  const [importCopying, setImportCopying] = useState(false);
 
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
@@ -51,6 +58,14 @@ export default function UserPhotosPage() {
     },
   });
 
+  async function reloadLibrary() {
+    try {
+      setPhotos(await api.photos.listForUser());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to refresh photos");
+    }
+  }
+
   function handleFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const input = e.target;
     const files = Array.from(input.files ?? []);
@@ -66,9 +81,18 @@ export default function UserPhotosPage() {
       <main className="container" style={{ paddingTop: "1.5rem" }}>
         <h1>Photo library</h1>
         {error && <p role="alert">{error}</p>}
-        <button type="button" className="btn btn-primary" onClick={() => inputRef.current?.click()}>
-          Upload photos
-        </button>
+        {/* Google Photos right next to Upload photos (Andrew, 2026-12-15, row 110). */}
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "flex-start" }}>
+          <button type="button" className="btn btn-primary" onClick={() => inputRef.current?.click()}>
+            Upload photos
+          </button>
+          <GooglePhotosPick
+            inFlight={importInFlight}
+            copying={importCopying}
+            onStarted={() => setNoticeKey((k) => k + 1)}
+            onOpeningChange={setPickerOpening}
+          />
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -77,6 +101,15 @@ export default function UserPhotosPage() {
           onChange={handleFiles}
           aria-label="Choose photos"
           style={{ display: "none" }}
+        />
+        <PhotoImportNotice
+          refreshKey={noticeKey}
+          watching={pickerOpening}
+          onFinished={() => void reloadLibrary()}
+          onInFlightChange={(inFlight, copying) => {
+            setImportInFlight(inFlight);
+            setImportCopying(copying);
+          }}
         />
         <UploadQueueList items={items} onRetry={retry} />
         <ul className="photo-grid">

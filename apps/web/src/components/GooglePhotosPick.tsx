@@ -18,7 +18,8 @@ export function formatEntryDate(iso: string): string {
 }
 
 interface Props {
-  entry: Entry;
+  /** The entry to add photos to; none on the Photos page, where picks go to the library (row 110). */
+  entry?: Entry;
   /** True while the page knows of an import that is waiting or copying. */
   inFlight: boolean;
   /** True once the import has moved from waiting for the user to copying. */
@@ -35,7 +36,8 @@ interface Props {
 const OPENING_TIMEOUT_MS = 60_000;
 
 /** Our own page that starts the picker session in the new tab, then replaces itself with Google's picker. */
-export const pickerOpenPath = (entryId: string) => `/google-photos/open?entry=${encodeURIComponent(entryId)}`;
+export const pickerOpenPath = (entryId?: string) =>
+  entryId ? `/google-photos/open?entry=${encodeURIComponent(entryId)}` : "/google-photos/open?library=1";
 
 type Phase = "loading" | "error" | "not_connected" | "ready";
 
@@ -83,7 +85,7 @@ export function GooglePhotosPick({ entry, inFlight, copying = false, onStarted, 
     setConnecting(true);
     setError(null);
     try {
-      const { url } = await api.integrations.getGoogleAuthUrl("photos", `/entries/${entry.id}`);
+      const { url } = await api.integrations.getGoogleAuthUrl("photos", entry ? `/entries/${entry.id}` : "/photos");
       navigateTo(url);
     } catch {
       connectingRef.current = false;
@@ -120,7 +122,7 @@ export function GooglePhotosPick({ entry, inFlight, copying = false, onStarted, 
     // Inside the tap, a real address: every browser opens it. The new tab starts the session
     // and moves itself to Google (iOS Chrome ignored a blank tab sent there afterwards).
     // noopener: Google's page can't reach back into ours.
-    window.open(pickerOpenPath(entry.id), "_blank", "noopener");
+    window.open(pickerOpenPath(entry?.id), "_blank", "noopener");
     setOpeningState(true);
     onStarted();
   }
@@ -162,7 +164,7 @@ export function GooglePhotosPick({ entry, inFlight, copying = false, onStarted, 
       <div>
         <p>Opening Google Photos in a new tab…</p>
         <p>
-          <a href={pickerOpenPath(entry.id)} target="_blank" rel="noopener noreferrer">Open Google Photos</a>
+          <a href={pickerOpenPath(entry?.id)} target="_blank" rel="noopener noreferrer">Open Google Photos</a>
         </p>
       </div>
     );
@@ -171,7 +173,7 @@ export function GooglePhotosPick({ entry, inFlight, copying = false, onStarted, 
   return (
     <div>
       <button type="button" className="btn btn-secondary" onClick={start} disabled={disabled}>
-        Search Google Photos for {formatEntryDate(entry.entry_date)}
+        {entry ? `Search Google Photos for ${formatEntryDate(entry.entry_date)}` : "Add from Google Photos"}
       </button>
       {error && <p role="alert" className="error-message">{error}</p>}
     </div>

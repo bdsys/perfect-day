@@ -7,7 +7,7 @@ import { replaceLocation } from '@/lib/navigate'
 jest.mock('@/lib/navigate', () => ({ navigateTo: jest.fn(), replaceLocation: jest.fn() }))
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
-  return { ...actual, api: { photoImports: { create: jest.fn() } } }
+  return { ...actual, api: { photoImports: { create: jest.fn(), createForLibrary: jest.fn() } } }
 })
 const mockAuth = { user: { id: 'u1' } as Record<string, unknown> | null, loading: false }
 jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
@@ -99,5 +99,35 @@ describe('Google Photos opener tab', () => {
     render(<GooglePhotosOpenPage />)
     expect(await screen.findByRole('alert')).toHaveTextContent(message)
     expect(replaceLocation).not.toHaveBeenCalled()
+  })
+
+  describe('for the Photos page (row 110)', () => {
+    const createForLibrary = () => api.photoImports.createForLibrary as jest.Mock
+
+    it('library=1 starts a library pick and goes to Google', async () => {
+      mockSearch = new URLSearchParams('library=1')
+      createForLibrary().mockResolvedValue({ id: 'i1', picker_uri: 'https://photos.google.com/picker/lib', status: 'waiting' })
+      render(<GooglePhotosOpenPage />)
+      await waitFor(() => expect(replaceLocation).toHaveBeenCalledWith('https://photos.google.com/picker/lib/autoclose'))
+      expect(create).not.toHaveBeenCalled()
+      expect(screen.queryByText(/doesn't say which entry/)).toBeNull()
+    })
+
+    it('neither entry nor library still asks for nothing', () => {
+      mockSearch = new URLSearchParams('')
+      render(<GooglePhotosOpenPage />)
+      expect(screen.getByRole('alert')).toHaveTextContent("This link doesn't say which entry to add photos to.")
+      expect(create).not.toHaveBeenCalled()
+      expect(createForLibrary()).not.toHaveBeenCalled()
+    })
+
+    it('not connected: the message no longer points at an entry', async () => {
+      mockSearch = new URLSearchParams('library=1')
+      createForLibrary().mockRejectedValue(new ApiError(409, 'photos_not_connected'))
+      render(<GooglePhotosOpenPage />)
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "Google Photos isn't connected yet. Close this tab and use Connect Google Photos on the Photos page.",
+      )
+    })
   })
 })
