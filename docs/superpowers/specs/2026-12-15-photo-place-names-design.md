@@ -54,9 +54,12 @@ Andrew asked whether a key-value (NoSQL) store would fit. The lookup is "nearest
 
 ### Lookup
 
-- Read the photo's square and its 8 neighbours, take the nearest town by great-circle distance. Ties: the larger population.
-- **No town within 25 km** (Claude's call): no name; the entry still shows "📍 From a photo".
-- Format: US → "Name, State"; elsewhere → "Name, Country", matching `placeName`. The web adds " (From a photo)" when `location.source` is `photo` and a name is present; with no name it shows "From a photo" as today.
+- Read the photo's square and its 8 neighbours, take the nearest town by great-circle distance. Ties: the larger population. If none is found, widen ring by ring until one is: there is always an answer once the list is loaded.
+- Format: US → "Name, State"; elsewhere → "Name, Country", matching `placeName`, then the source, always (Andrew, 2026-12-15: "always disclose it's from a photo even if it's closer than 25km"):
+  - within 25 km: "📍 Everett, Washington (From a photo)"
+  - farther than 25 km (Andrew: "Just add the further than 25km note if that matches"): "📍 Mill Creek, Washington (From a photo; closest location found, further than 25 km away)"
+- **"From a photo" alone never shows** (Andrew, 2026-12-15: "I don't want from a photo to show up at all", meaning without a town). If the list is not loaded yet (a new install before its first load), the entry shows no place line until it is, then fills in.
+- The API stores whether the town is farther than 25 km with the place (builder's call how), so the web can add the note.
 - `_choose_place` returns the name with the coordinates for `source = "photo"`.
 
 ### Keeping the list fresh
@@ -81,7 +84,8 @@ A line on an existing card (builder's call which): the list's age and town count
 ## Verify
 
 - A photo taken in Everett gives "Everett, Washington (From a photo)" on its entry; one taken in Paris gives "Paris, France (From a photo)".
-- A photo 40 km out at sea gives "📍 From a photo".
+- A photo 40 km out at sea gives the nearest town with "(From a photo; closest location found, further than 25 km away)".
+- No entry shows "From a photo" without a town; with the list not loaded, no place line shows.
 - No request leaves the NUC during a lookup (the lookup reads only Postgres; a test asserts no HTTP client is used).
 - With `PLACE_LIST_MAX_AGE_DAYS=1` and the list dated two days ago, the job downloads and replaces it; with a broken download, the old list stays and the admin line reports the failure.
 - An existing "From a photo" entry gets its town after the deploy.
