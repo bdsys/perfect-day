@@ -1,15 +1,5 @@
 import AppHeader from '@/components/AppHeader'
-
-const PLANS = ['Free', 'Plus', 'Family']
-const ROWS: { label: string; values: string[] }[] = [
-  { label: 'Diaries', values: ['1', '2', '4'] },
-  { label: 'AI drafts per month', values: ['5', 'Unlimited', 'Unlimited'] },
-  { label: 'Photos per entry', values: ['1', 'Unlimited', 'Unlimited'] },
-  { label: 'People who can read', values: ['3', '10 per diary', 'Unlimited'] },
-  { label: 'Editors', values: ['—', '—', '✓'] },
-  { label: 'Manual entries', values: ['Unlimited', 'Unlimited', 'Unlimited'] },
-  { label: 'Backfill', values: ['—', '✓', '✓'] },
-]
+import { PLANS, PLAN_ROWS, PLANS_NOTE } from '@/lib/plans'
 
 export default function PlansPage() {
   return (
@@ -31,7 +21,7 @@ export default function PlansPage() {
             </tr>
           </thead>
           <tbody>
-            {ROWS.map(r => (
+            {PLAN_ROWS.map(r => (
               <tr key={r.label}>
                 <th scope="row">{r.label}</th>
                 {r.values.map((v, i) => (
@@ -42,7 +32,7 @@ export default function PlansPage() {
           </tbody>
         </table>
 
-        <p className="limit-note">Paid plans are coming soon.</p>
+        <p className="limit-note">{PLANS_NOTE}</p>
       </div>
     </>
   )
