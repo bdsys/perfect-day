@@ -1,0 +1,139 @@
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import UserPhotosPage from '../page'
+import { api, ApiError, type Photo } from '@/lib/api'
+
+// Row 104: the Photos page takes several photos from one pick, like an entry's "Add photos".
+
+jest.mock('@/components/AppHeader', () => ({ __esModule: true, default: () => null }))
+jest.mock('@/components/PhotoLightbox', () => ({ PhotoLightbox: () => null }))
+jest.mock('@/components/PhotoThumbnail', () => ({
+  PhotoThumbnail: ({ photoId }: { photoId: string }) => <span data-testid={`thumb-${photoId}`} />,
+}))
+jest.mock('@/lib/api', () => {
+  const actual = jest.requireActual('@/lib/api')
+  return {
+    ...actual,
+    api: { photos: { upload: jest.fn(), listForUser: jest.fn(), delete: jest.fn(), attachToEntry: jest.fn() } },
+  }
+})
+
+const upload = api.photos.upload as jest.Mock
+const listForUser = api.photos.listForUser as jest.Mock
+const attach = api.photos.attachToEntry as jest.Mock
+
+function photo(id: string): Photo {
+  return { id, mime_type: 'image/jpeg', bytes: 1, taken_at: null, lat: null, lon: null, source: 'upload',
+    finalized_at: '', created_at: '', deleted_at: null, has_thumbnail: true }
+}
+const file = (n: string, size = 1) => {
+  const f = new File(['x'], n, { type: 'image/jpeg' })
+  if (size !== 1) Object.defineProperty(f, 'size', { value: size })
+  return f
+}
+const input = () => document.querySelector('input[type="file"]') as HTMLInputElement
+
+async function renderPage() {
+  render(<UserPhotosPage />)
+  await waitFor(() => expect(listForUser).toHaveBeenCalledTimes(1))
+}
+async function pick(files: File[]) {
+  await act(async () => { fireEvent.change(input(), { target: { files } }) })
+}
+
+beforeEach(() => {
+  jest.resetAllMocks()
+  listForUser.mockResolvedValue([])
+})
+
+it('the chooser takes several photos', async () => {
+  await renderPage()
+  expect(input().multiple).toBe(true)
+  expect(input().accept).toBe('image/*')
+  expect(screen.getByRole('button', { name: 'Upload photos' })).toBeInTheDocument()
+})
+
+it('uploads ten photos three at a time, a row each, and refreshes the library once at the end', async () => {
+  const resolvers: Array<() => void> = []
+  let pending = 0
+  let maxPending = 0
+  upload.mockImplementation((f: File) => new Promise<Photo>((res) => {
+    pending++; maxPending = Math.max(maxPending, pending)
+    resolvers.push(() => { pending--; res(photo(f.name)) })
+  }))
+  await renderPage()
+  const names = Array.from({ length: 10 }, (_, i) => `p${i}.jpg`)
+  await pick(names.map((n) => file(n)))
+  expect(upload).toHaveBeenCalledTimes(3)
+  for (const n of names) expect(screen.getByText(n)).toBeInTheDocument()
+  expect(screen.getAllByText('Waiting…')).toHaveLength(7)
+  expect(screen.getAllByRole('progressbar')).toHaveLength(3)
+
+  listForUser.mockResolvedValue(names.map((n) => photo(n)))
+  for (let i = 0; i < 10; i++) {
+    await waitFor(() => expect(resolvers.length).toBeGreaterThan(i))
+    await act(async () => { resolvers[i]() })
+  }
+  await waitFor(() => expect(screen.getAllByText('Added')).toHaveLength(10))
+  expect(upload).toHaveBeenCalledTimes(10)
+  expect(maxPending).toBe(3)
+  // The first load, then one refresh when the queue empties: not one per photo.
+  await waitFor(() => expect(listForUser).toHaveBeenCalledTimes(2))
+  expect(await screen.findByTestId('thumb-p9.jpg')).toBeInTheDocument()
+  // Nothing is attached anywhere: these photos only go into the library.
+  expect(attach).not.toHaveBeenCalled()
+})
+
+it('a dropped connection fails only its rows; Try again sends only those and the rest are not repeated', async () => {
+  let online = false
+  upload.mockImplementation((f: File) =>
+    f.name.startsWith('cut') && !online ? Promise.reject(new Error('upload network error')) : Promise.resolve(photo(f.name)))
+  await renderPage()
+  await pick([file('a.jpg'), file('cut1.jpg'), file('b.jpg'), file('cut2.jpg')])
+  expect(await screen.findAllByText('The upload didn\'t finish. Check your connection and try again.')).toHaveLength(2)
+  expect(screen.getAllByText('Added')).toHaveLength(2)
+  expect(upload).toHaveBeenCalledTimes(4)
+  await waitFor(() => expect(listForUser).toHaveBeenCalledTimes(2))
+
+  online = true
+  // Both taps before either finishes, so the library refreshes once more, not twice.
+  await act(async () => {
+    for (const button of screen.getAllByRole('button', { name: 'Try again' })) fireEvent.click(button)
+  })
+  await waitFor(() => expect(screen.getAllByText('Added')).toHaveLength(4))
+  expect(upload).toHaveBeenCalledTimes(6)
+  expect(upload.mock.calls.slice(4).map(([f]) => (f as File).name).sort()).toEqual(['cut1.jpg', 'cut2.jpg'])
+  await waitFor(() => expect(listForUser).toHaveBeenCalledTimes(3))
+})
+
+it('a photo over 50 MB or of the wrong type fails on its own row; the others finish', async () => {
+  upload.mockImplementation((f: File) =>
+    f.name === 'doc.pdf' ? Promise.reject(new ApiError(415, 'unsupported_mime', 'unsupported_mime')) : Promise.resolve(photo(f.name)))
+  await renderPage()
+  await pick([file('ok.jpg'), file('huge.jpg', 52428801), file('doc.pdf')])
+  expect(await screen.findByText('This photo is over 50 MB.')).toBeInTheDocument()
+  expect(await screen.findByText("This file isn't a photo we can use.")).toBeInTheDocument()
+  expect(await screen.findByText('Added')).toBeInTheDocument()
+  // The big one is never sent, and it offers no Try again (it would fail the same way).
+  expect(upload.mock.calls.map(([f]) => (f as File).name)).not.toContain('huge.jpg')
+  expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+})
+
+it('a second pick while the first is uploading shares the same three slots', async () => {
+  let pending = 0
+  let maxPending = 0
+  const resolvers: Array<() => void> = []
+  upload.mockImplementation((f: File) => new Promise<Photo>((res) => {
+    pending++; maxPending = Math.max(maxPending, pending)
+    resolvers.push(() => { pending--; res(photo(f.name)) })
+  }))
+  await renderPage()
+  await pick([file('a.jpg'), file('b.jpg')])
+  await pick([file('c.jpg'), file('d.jpg')])
+  expect(upload).toHaveBeenCalledTimes(3)
+  for (let i = 0; i < 4; i++) {
+    await waitFor(() => expect(resolvers.length).toBeGreaterThan(i))
+    await act(async () => { resolvers[i]() })
+  }
+  await waitFor(() => expect(screen.getAllByText('Added')).toHaveLength(4))
+  expect(maxPending).toBe(3)
+})

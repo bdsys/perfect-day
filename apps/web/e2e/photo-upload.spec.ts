@@ -130,6 +130,34 @@ test.describe("Photo library (/photos)", () => {
     await expect(page.getByRole("dialog")).not.toBeVisible();
   });
 
+  test("several photos from one pick → a row each, all added to the library (row 104)", async ({ page }) => {
+    test.setTimeout(60_000);
+    await loginViaUI(page);
+    const initialLoad = page.waitForResponse(
+      (r) => r.url().includes("/v1/photos") && r.request().method() === "GET" && r.ok(),
+    );
+    await page.goto("/photos");
+    await initialLoad;
+    const grid = page.locator("ul.photo-grid > li");
+    const before = await grid.count();
+
+    const bytes = fs.readFileSync(FIXTURE);
+    const names = ["one.jpg", "two.jpg", "three.jpg", "four.jpg"];
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name: "Upload photos" }).click(),
+    ]);
+    expect(fileChooser.isMultiple()).toBe(true);
+    await fileChooser.setFiles(names.map((name) => ({ name, mimeType: "image/jpeg", buffer: bytes })));
+
+    for (const name of names) {
+      await expect(page.getByRole("listitem").filter({ hasText: name }).getByText("Added")).toBeVisible({
+        timeout: 30_000,
+      });
+    }
+    await expect(grid).toHaveCount(before + names.length, { timeout: 10_000 });
+  });
+
   test("delete photo from library → thumbnail disappears", async ({ page }) => {
     // Upload + delete in Docker can take ~40s; give this test extra budget.
     test.setTimeout(60_000);

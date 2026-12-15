@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AppHeader from "@/components/AppHeader";
 import { api, Photo } from "@/lib/api";
 import { PhotoThumbnail } from "@/components/PhotoThumbnail";
-import { PhotoUploadButton } from "@/components/PhotoUploadButton";
+import { UploadQueueList } from "@/components/UploadQueueList";
+import { usePhotoUploadQueue } from "@/lib/usePhotoUploadQueue";
 import { PhotoLightbox } from "@/components/PhotoLightbox";
 
 export default function UserPhotosPage() {
@@ -27,14 +28,23 @@ export default function UserPhotosPage() {
     };
   }, []);
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  async function handleUploaded(_p: Photo) {
-    try {
-      const refreshed = await api.photos.listForUser();
-      setPhotos(refreshed);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to refresh photos");
-    }
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Several photos from one pick (row 104), three at a time; the library reloads once when they're done.
+  const { items, addFiles, retry } = usePhotoUploadQueue({
+    onSettled: async () => {
+      try {
+        setPhotos(await api.photos.listForUser());
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to refresh photos");
+      }
+    },
+  });
+
+  function handleFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const input = e.target;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    addFiles(files);
   }
 
   return (
@@ -43,7 +53,19 @@ export default function UserPhotosPage() {
       <main className="container" style={{ paddingTop: "1.5rem" }}>
         <h1>Photo library</h1>
         {error && <p role="alert">{error}</p>}
-        <PhotoUploadButton onUploaded={handleUploaded} />
+        <button type="button" className="btn btn-primary" onClick={() => inputRef.current?.click()}>
+          Upload photos
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          onChange={handleFiles}
+          aria-label="Choose photos"
+          style={{ display: "none" }}
+        />
+        <UploadQueueList items={items} onRetry={retry} />
         <ul className="photo-grid">
           {photos.map((p, i) => (
             <li key={p.id} data-photo-id={p.id}>
