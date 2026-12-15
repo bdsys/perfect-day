@@ -1,0 +1,78 @@
+"""Families message the developers (tracker row 111).
+
+Signed in only. Messages are read in the admin panel's Mailbox and answered by email
+from pd@bdsys.net, outside Perfect Day. They are never sent to the AI or shown to any
+user, and only a message's id and length are logged, never its text or callback email.
+Spec: docs/superpowers/specs/2026-12-15-developer-mailbox-design.md
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+import structlog
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, EmailStr, Field, field_validator
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth import get_current_user
+from app.core.database import get_db
+from app.models import DeveloperMessage, User
+
+log = structlog.get_logger()
+router = APIRouter(tags=["developer-messages"])
+
+MAX_BODY = 5000
+PER_DAY = 3  # per account, rolling 24 hours (Andrew, 2026-12-15)
+
+
+class DeveloperMessageIn(BaseModel):
+    body: Annotated[str, Field(max_length=MAX_BODY + 200)]
+    callback_email: Annotated[EmailStr, Field(max_length=320)]
+
+    @field_validator("body")
+    @classmethod
+    def _trimmed(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("the message is empty")
+        if len(v) > MAX_BODY:
+            raise ValueError(f"the message is longer than {MAX_BODY} characters")
+        return v
+
+
+class DeveloperMessageOut(BaseModel):
+    id: uuid.UUID
+    created_at: datetime
+
+
+@router.post("/developer-messages", status_code=201, response_model=DeveloperMessageOut)
+async def send_developer_message(
+    payload: DeveloperMessageIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> DeveloperMessageOut:
+    since = datetime.now(UTC) - timedelta(hours=24)
+    sent = (
+        await db.execute(
+            select(func.count())
+            .select_from(DeveloperMessage)
+            .where(DeveloperMessage.user_id == user.id, DeveloperMessage.created_at > since)
+        )
+    ).scalar_one()
+    if sent >= PER_DAY:
+        raise HTTPException(status_code=429, detail={"code": "too_many_messages"})
+    message = DeveloperMessage(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        callback_email=str(payload.callback_email),
+        body=payload.body,
+    )
+    db.add(message)
+    await db.commit()
+    await db.refresh(message)
+    log.info("developer_message_received", message_id=str(message.id), length=len(message.body))
+    return DeveloperMessageOut(id=message.id, created_at=message.created_at)

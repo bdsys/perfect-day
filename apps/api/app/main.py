@@ -64,6 +64,7 @@ def create_app() -> FastAPI:
     from app.routers.v1 import (
         auth,
         calendar_events,
+        developer_messages,
         diaries,
         entries,
         geocode,
@@ -101,6 +102,7 @@ def create_app() -> FastAPI:
     app.include_router(photos.router, prefix="/v1")
     app.include_router(photo_imports.router, prefix="/v1")
     app.include_router(geocode.router, prefix="/v1")
+    app.include_router(developer_messages.router, prefix="/v1")
 
     return app
 
