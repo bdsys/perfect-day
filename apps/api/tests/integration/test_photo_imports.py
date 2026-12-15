@@ -1085,3 +1085,90 @@ async def test_library_import_is_private_to_its_user(client, db_session):
     r = await client.post(f"/v1/photo-imports/{imp['id']}/dismiss", headers=auth_b)
     assert r.status_code == 404
     assert (await _import_row(db_session, imp["id"])).status == "waiting"
+
+
+async def _user_photos(db_session, email: str) -> list[Photo]:
+    user = await _user(db_session, email)
+    return list(
+        (
+            await db_session.execute(
+                select(Photo).where(Photo.user_id == user.id, Photo.deleted_at.is_(None))
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
+async def _all_entry_photo_links(db_session) -> int:
+    db_session.expire_all()
+    return len((await db_session.execute(select(EntryPhoto))).scalars().all())
+
+
+@pytest.mark.asyncio
+async def test_library_import_copies_into_library_only(client, db_session):
+    # Free plan: the per-entry photo limit has nothing to say about the library.
+    auth = await _connected_user(client, db_session, "pi-lib-copy", tier="free")
+    links_before = await _all_entry_photo_links(db_session)
+    fake = FakeGoogle(
+        [
+            _photo(1, read_fixture("sample.jpg")),
+            _video(2),
+            _photo(3, jpeg_with_exif()),
+            _photo(4, jpeg_with_exif(taken="2025:08:15 10:00:00")),
+        ]
+    )
+    imp = await _start_library(client, auth, fake)
+
+    _, location = await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert row.status == "done"
+    assert row.added_count == 3
+    assert row.skipped_videos == 1
+    assert row.failed_names == []
+    photos = await _user_photos(db_session, "pi-lib-copy@example.com")
+    assert sorted(p.external_id for p in photos) == ["g-item-1", "g-item-3", "g-item-4"]
+    assert {p.source for p in photos} == {"google_photos"}
+    assert await _all_entry_photo_links(db_session) == links_before
+    location.assert_not_called()
+    assert fake.deleted == ["sess-1"]
+
+
+@pytest.mark.asyncio
+async def test_library_import_counts_a_photo_already_in_the_library(client, db_session):
+    auth = await _connected_user(client, db_session, "pi-lib-again")
+    first = FakeGoogle([_photo(1, read_fixture("sample.jpg"))])
+    imp1 = await _start_library(client, auth, first)
+    await _run_worker(imp1["id"], first)
+
+    second = FakeGoogle([_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif())])
+    imp2 = await _start_library(client, auth, second)
+    await _run_worker(imp2["id"], second)
+
+    row = await _import_row(db_session, imp2["id"])
+    assert row.status == "done"
+    assert row.added_count == 2  # g-item-1 is in the library: picked, so it counts
+    assert second.downloads == ["g-item-2"]  # but it is not copied again
+    photos = await _user_photos(db_session, "pi-lib-again@example.com")
+    assert sorted(p.external_id for p in photos) == ["g-item-1", "g-item-2"]
+
+
+@pytest.mark.asyncio
+async def test_library_import_cancel_keeps_copied_photos(client, db_session):
+    auth = await _connected_user(client, db_session, "pi-lib-cancel")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif())])
+    imp = await _start_library(client, auth, fake)
+
+    async def cancel_after_first(item):
+        if item.id == "g-item-2":
+            r = await client.post(f"/v1/photo-imports/{imp['id']}/cancel", headers=auth)
+            assert r.json()["status"] == "cancelled"
+
+    fake.on_download = cancel_after_first
+    await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert row.status == "cancelled"
+    photos = await _user_photos(db_session, "pi-lib-cancel@example.com")
+    assert "g-item-1" in {p.external_id for p in photos}
