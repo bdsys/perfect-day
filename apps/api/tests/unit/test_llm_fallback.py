@@ -193,3 +193,11 @@ class TestBuildFallbackBodyMultipleEvents:
         )]
         _, body = _build_fallback_body(events, _DATE)
         assert body.strip() == "- 09:00–09:30  Standup — Zoom"
+
+
+def test_fallback_draft_never_holds_perfect_days_private_links():
+    # Row 107: the fallback draft is shown to the diary's family; the invitation's link stays out.
+    link = "https://perfectday.andrewlass.com/p/SecretTok123"
+    title, body = _build_fallback_body([_event(summary=f"Lena's party {link}")], _DATE)
+    assert "SecretTok123" not in title + body
+    assert title == "Lena's party"

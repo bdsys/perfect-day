@@ -113,6 +113,15 @@ async def test_sends_only_published_google_events_of_this_diary(client, db_sessi
     assert data.published == 1
 
 
+async def test_perfect_days_own_private_links_are_not_sent(client, db_session, mine):
+    # Row 107: an invitation's link in a place never reaches the AI.
+    auth, diary_id = mine
+    link = "https://perfectday.andrewlass.com/p/SecretTok123"
+    await publish(db_session, diary_id, f"Party {link}", f"Jump Zone {link}")
+    data = await load_input(db_session, diary_id, NOW, "UTC")
+    assert data.sent == [{"summary": "Party", "location": "Jump Zone"}]
+
+
 async def test_pairs_are_distinct_newest_first_and_cut(client, db_session, mine):
     _, diary_id = mine
     entry = await add_entry(db_session, diary_id)
