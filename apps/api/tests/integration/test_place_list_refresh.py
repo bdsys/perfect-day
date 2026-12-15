@@ -38,9 +38,9 @@ def _factory(db_session):
     return _session
 
 
-def _zip_bytes() -> bytes:
+def _zip_bytes(compression: int = zipfile.ZIP_STORED) -> bytes:
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as z:
+    with zipfile.ZipFile(buf, "w", compression) as z:
         z.write(FIXTURES / "cities1000.txt", "cities1000.txt")
     return buf.getvalue()
 
@@ -48,9 +48,10 @@ def _zip_bytes() -> bytes:
 class _Server:
     """Stands in for download.geonames.org."""
 
-    def __init__(self, *, html: bool = False):
+    def __init__(self, *, html: bool = False, broken_zip: bool = False):
         self.requests: list[str] = []
         self.html = html
+        self.broken_zip = broken_zip
 
     def transport(self) -> httpx.MockTransport:
         def handle(request: httpx.Request) -> httpx.Response:
@@ -59,10 +60,19 @@ class _Server:
             if self.html:
                 return httpx.Response(200, text="<html>Service unavailable</html>")
             if name == "cities1000.zip":
-                return httpx.Response(200, content=_zip_bytes())
+                return httpx.Response(200, content=_broken() if self.broken_zip else _zip_bytes())
             return httpx.Response(200, content=(FIXTURES / name).read_bytes())
 
         return httpx.MockTransport(handle)
+
+
+def _broken() -> bytes:
+    """A compressed zip with damaged data; its directory still opens (row 89 review)."""
+    out = bytearray(_zip_bytes(zipfile.ZIP_DEFLATED))
+    start = out.index(b"cities1000.txt") + len("cities1000.txt")
+    for i in range(start, start + 40):
+        out[i] ^= 0xFF
+    return bytes(out)
 
 
 def _settings(shipped: Path, max_age: int = 30):
@@ -179,3 +189,45 @@ async def test_a_refresh_already_running_wins(db_session, db_engine, tmp_path):
         assert await _run(db_session, server, tmp_path) == "busy"
         assert server.requests == []
         await other.rollback()
+
+
+async def test_a_damaged_download_is_recorded_and_waits_a_day(db_session, tmp_path):
+    """Row 89 review: a corrupted zip must not crash the job and retry every hour."""
+    await _loaded_days_ago(db_session, 31)
+    server = _Server(broken_zip=True)
+
+    assert await _run(db_session, server, tmp_path) == "failed"
+
+    assert await _count(db_session) == 8
+    db_session.expire_all()
+    assert (await db_session.get(PlaceListStatus, 1)).last_error
+    server.requests.clear()
+    assert await _run(db_session, server, tmp_path) == "waiting"
+    assert server.requests == []
+
+
+def _broken_shipped_copy(into: Path) -> Path:
+    for name in ("admin1CodesASCII.txt", "countryInfo.txt"):
+        (into / name).write_bytes((FIXTURES / name).read_bytes())
+    (into / "cities1000.zip").write_bytes(_broken())
+    return into
+
+
+async def test_a_broken_shipped_copy_falls_back_to_a_download(db_session, tmp_path):
+    server = _Server()
+    shipped = _broken_shipped_copy(tmp_path)
+
+    assert await _run(db_session, server, shipped) == "downloaded"
+    assert await _count(db_session) == 8
+
+
+async def test_a_broken_shipped_copy_with_refreshing_off_records_why(db_session, tmp_path):
+    server = _Server()
+    shipped = _broken_shipped_copy(tmp_path)
+
+    assert await _run(db_session, server, shipped, max_age=0) == "failed"
+
+    assert server.requests == []
+    db_session.expire_all()
+    status = await db_session.get(PlaceListStatus, 1)
+    assert status is not None and status.last_error

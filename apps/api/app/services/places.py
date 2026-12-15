@@ -19,6 +19,7 @@ import csv
 import io
 import math
 import zipfile
+import zlib
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -40,6 +41,13 @@ _BATCH = 5_000
 _CITIES = "cities1000.txt"
 _ADMIN1 = "admin1CodesASCII.txt"
 _COUNTRIES = "countryInfo.txt"
+# The real files have 51 US entries (states and DC) and about 250 countries. Fewer means
+# a file that is not what it claims (an error page), which would mislabel every town and
+# stick: names are not redone later (row 89 review).
+MIN_US_STATES = 50
+MIN_COUNTRIES = 200
+# Damage the zip and text readers can raise beyond OSError (row 89 review).
+_BROKEN = (OSError, UnicodeDecodeError, zlib.error, EOFError, csv.Error)
 
 
 class PlaceListError(Exception):
@@ -82,8 +90,8 @@ def cell_of(lat: float, lon: float) -> int:
 def _read_text(directory: Path, name: str) -> str:
     try:
         return (directory / name).read_text(encoding="utf-8")
-    except OSError as exc:
-        raise PlaceListError(f"{name}: {exc.strerror or exc}") from exc
+    except _BROKEN as exc:
+        raise PlaceListError(f"{name}: {exc}") from exc
 
 
 def _cities_lines(directory: Path) -> Iterator[str]:
@@ -95,7 +103,7 @@ def _cities_lines(directory: Path) -> Iterator[str]:
             return
         with open(directory / _CITIES, encoding="utf-8") as f:
             yield from f
-    except (OSError, KeyError, zipfile.BadZipFile) as exc:
+    except (*_BROKEN, KeyError, zipfile.BadZipFile) as exc:
         raise PlaceListError(f"{_CITIES}: {exc}") from exc
 
 
@@ -113,13 +121,18 @@ def iter_place_files(directory: Path) -> Iterator[PlaceRow]:
         cols = line.split("\t")
         if len(cols) >= 5:
             countries[cols[0]] = cols[4]
-    if not countries:
-        raise PlaceListError(f"{_COUNTRIES}: no countries")
+    if len(states) < MIN_US_STATES:
+        raise PlaceListError(f"{_ADMIN1}: only {len(states)} US states")
+    if len(countries) < MIN_COUNTRIES:
+        raise PlaceListError(f"{_COUNTRIES}: only {len(countries)} countries")
 
     for n, line in enumerate(_cities_lines(directory), start=1):
         if not line.strip():
             continue
-        cols = next(csv.reader([line.rstrip("\n")], delimiter="\t", quoting=csv.QUOTE_NONE))
+        try:
+            cols = next(csv.reader([line.rstrip("\n")], delimiter="\t", quoting=csv.QUOTE_NONE))
+        except csv.Error as exc:
+            raise PlaceListError(f"{_CITIES} line {n} does not parse") from exc
         try:
             geonameid, name = int(cols[0]), cols[1]
             lat, lon = float(cols[4]), float(cols[5])

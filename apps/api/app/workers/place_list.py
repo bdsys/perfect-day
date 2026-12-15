@@ -120,20 +120,25 @@ async def _refresh(
     status = await db.get(PlaceListStatus, 1)
     max_age = settings.place_list_max_age_days
 
+    shipped_failed = False
     if empty:
         shipped = Path(settings.place_list_dir)
         if _has_copy(shipped):
             try:
                 await _load(db, shipped, _copy_date(shipped))
                 return "loaded_shipped"
-            except PlaceListError as exc:
-                log.warning("place_list_shipped_copy_unusable", reason=str(exc))
+            except Exception as exc:  # any damage: record it and try a download instead
+                reason = f"shipped copy: {exc or type(exc).__name__}"
+                log.warning("place_list_shipped_copy_unusable", reason=reason)
+                await _record_failure(db, reason, now)
+                status = await db.get(PlaceListStatus, 1)
+                shipped_failed = True
     if max_age <= 0:
-        return "off"
+        return "failed" if shipped_failed else "off"
     if not empty and status is not None and status.loaded_at is not None:
         if now - status.loaded_at < timedelta(days=max_age):
             return "fresh"
-    if status is not None and status.last_error_at is not None:
+    if not shipped_failed and status is not None and status.last_error_at is not None:
         if now - status.last_error_at < RETRY_AFTER:
             return "waiting"
 
@@ -142,7 +147,7 @@ async def _refresh(
             await _download(settings.place_list_url, Path(tmp), transport)
             await _load(db, Path(tmp), now.date())
         return "downloaded"
-    except (PlaceListError, httpx.HTTPError, OSError) as exc:
+    except Exception as exc:  # anything: record it and wait a day, never retry hourly
         reason = str(exc) or type(exc).__name__
         log.warning("place_list_refresh_failed", reason=reason)
         await _record_failure(db, reason, now)
