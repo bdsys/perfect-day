@@ -2,16 +2,19 @@
 
 ## Our promise to families (Andrew, 2026-12-15)
 
-**We ask first, for anything new.** Any change that sends a child's photos or data somewhere new (a new AI company, a print partner, any other outside service) needs the family's yes before it happens. Other changes to how families' data is handled are announced before they take effect. The public "What we do with AI" page (tracker row 95) states this and shows the date it last changed.
+**We tell you first.** Changes to how families' data is handled, new partners and new features are announced before they take effect, on the public "What we do with AI" page (tracker row 95), which lists our AI partners, links to the project's public code and pull requests, and shows the date it last changed. Where something new needs a family's data sent to a third party, the app gives them a choice: a control to turn it off.
 
-Andrew: "This needs to be added to docs as a guiding light for any changes so we are true to our users."
+The AI that writes drafts and suggests rules is the product. Families agree to it once, with a required checkbox at sign-up that names what is sent and links to the page (tracker row 112).
+
+Andrew, 2026-12-15, replacing an earlier "we ask first, for anything new" the same day: "So we can't get user's permission on every singel change or we'll never progress. I want to change the policy to us telling users first. Then we'll be sure to add in UI elements to give users a choice on whether or not their data is sent to third parties when it's needed." And on the sign-up checkbox: "make it a required agreement, AI is the product." The promise is the guiding light for every change ("so we are true to our users").
 
 How to apply it:
 
-- Every design says whether it touches the promise. One that sends data somewhere new is not built until families have a way to say yes first, and until the public page is updated with it.
-- "Somewhere new" means a destination families have not already agreed to: a new company, a new kind of data to an existing one (photos to the AI, for example), or a new use of what is already sent.
-- Making something more private needs no yes; it is still announced on the page.
-- When in doubt, it counts as new.
+- Every design says whether it touches the promise, and, if it does, what the page will say and when.
+- A change is announced on the page before it ships, and the page's date moves.
+- A new third party receiving families' data (a new AI company, a print partner, any outside service), or a new kind of data sent to an existing one (photos to the AI, for example), ships with a way for families to turn it off, unless it is part of what they agreed to at sign-up. The sign-up agreement covers sending to our AI partners, as listed on the page, what drafts and rule suggestions need.
+- Making something more private needs no choice; it is still announced.
+- A lawyer reads the page and the sign-up agreement before the public launch: children's data has its own rules (US COPPA among them), which can require a parent's consent rather than a notice.
 
 ## Photo encryption at rest
 

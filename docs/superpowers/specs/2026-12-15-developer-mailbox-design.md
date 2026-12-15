@@ -6,7 +6,7 @@ Status: design approved by Andrew 2026-12-15. Came out of row 95's design: the "
 
 Andrew, 2026-12-15: "Let's give the admin page a mailbox. Users can submit a form from their authenticated session 'to the developers'. These will show up in a new mailbox featue in the admin portal. If we keep it contained to PD then it's a win-win for everyone." And: "Give a 'callback email' so we can reach out to people. I don't want to make a two-way communications tool within PD." And: "Replies will always come from pd@bdsys.net."
 
-No personal address goes on a public page; families ask questions, or say no to a change (row 95's promise), inside Perfect Day.
+No personal address goes on a public page; families ask questions, or tell us what they think of a change announced on the "What we do with AI" page (row 95), inside Perfect Day.
 
 ## Goals
 

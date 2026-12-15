@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Core goal:** [`design/00-vision.md`](design/00-vision.md), in Andrew's words. Weigh every design decision against it, and say in the design which part of the goal a choice serves or costs.
 
-**Promise to families:** we ask first, for anything new ([`design/08-security-privacy.md`](design/08-security-privacy.md) § Our promise to families, Andrew 2026-12-15). Every design says whether it touches it; anything that sends a child's photos or data somewhere new is not built until families can say yes first.
+**Promise to families:** we tell you first ([`design/08-security-privacy.md`](design/08-security-privacy.md) § Our promise to families, Andrew 2026-12-15). Every design says whether it touches it; changes are announced on the public "What we do with AI" page before they ship, and anything new that sends families' data to a third party ships with a way to turn it off, beyond what families agreed to at sign-up.
 
 **Perfect Day** is an automated diary app that synthesizes data from Google Calendar, Google Photos, weather, and Spotify into warm, narrative diary entries using an LLM. Entries are always saved as drafts for human review before publishing. The LLM must only use facts present in source data — never infer or fabricate emotional states or details.
 
