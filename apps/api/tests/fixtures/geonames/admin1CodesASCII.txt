@@ -1,0 +1,3 @@
+US.WA	Washington	Washington	5815135
+FR.11	Île-de-France	Ile-de-France	3012874
+FJ.02	Central	Central	2205218

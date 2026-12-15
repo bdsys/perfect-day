@@ -1,0 +1,7 @@
+# GeoNames country info (test fixture)
+#ISO	ISO3	ISO-Numeric	fips	Country	Capital
+US	XXX	000	XX	United States	Cap	0	0	NA	.xx	USD	Dollar	1			en	1	
+FR	XXX	000	XX	France	Cap	0	0	NA	.xx	USD	Dollar	1			en	1	
+FJ	XXX	000	XX	Fiji	Cap	0	0	NA	.xx	USD	Dollar	1			en	1	
+WS	XXX	000	XX	Samoa	Cap	0	0	NA	.xx	USD	Dollar	1			en	1	
+GL	XXX	000	XX	Greenland	Cap	0	0	NA	.xx	USD	Dollar	1			en	1	
