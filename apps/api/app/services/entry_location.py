@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models import Enrichment, Entry, EntryPhoto
 from app.services.geocoding import place_from_event_text
+from app.services.places import nearest_place
 
 _PRECISION = 6  # the columns are Numeric(9, 6)
 
@@ -41,8 +42,14 @@ async def load_entry_for_location(db: AsyncSession, entry_id: uuid.UUID) -> Entr
     return result.scalar_one_or_none()
 
 
-async def _choose_place(entry: Entry) -> tuple[str | None, tuple[float, float] | None, str | None]:
-    """(name, coordinates, source) for an entry without a parent-set place. Writes nothing."""
+async def _choose_place(
+    entry: Entry, db: AsyncSession
+) -> tuple[str | None, tuple[float, float] | None, str | None, bool]:
+    """(name, coordinates, source, far) for an entry without a parent-set place. Writes nothing.
+
+    A photo's place is named from the offline town list on the NUC (row 89): its
+    coordinates never leave the house. *far*: the nearest town is over 25 km away.
+    """
     photos = sorted(entry.entry_photos, key=lambda ep: (ep.position is None, ep.position or 0))
     for entry_photo in photos:
         photo = entry_photo.photo
@@ -50,7 +57,10 @@ async def _choose_place(entry: Entry) -> tuple[str | None, tuple[float, float] |
             continue
         coords = _rounded(photo.lat, photo.lon)
         if coords:
-            return None, coords, "photo"  # no name: Open-Meteo cannot turn GPS into a town
+            town = await nearest_place(db, *coords)  # None until the town list is loaded
+            if town is None:
+                return None, coords, "photo", False
+            return town.label, coords, "photo", town.far
 
     events = sorted(entry.events, key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC))
     for event in events:
@@ -59,13 +69,13 @@ async def _choose_place(entry: Entry) -> tuple[str | None, tuple[float, float] |
             continue
         place = await place_from_event_text(text)
         if place is not None:
-            return place.label, _rounded(place.lat, place.lon), "event"
+            return place.label, _rounded(place.lat, place.lon), "event", False
 
     if entry.diary is not None:
         home = _rounded(entry.diary.lat, entry.diary.lon)
         if home:
-            return entry.diary.location_name, home, "home"
-    return None, None, None
+            return entry.diary.location_name, home, "home", False
+    return None, None, None, False
 
 
 async def resolve_entry_location(entry: Entry, db: AsyncSession) -> bool:
@@ -78,12 +88,12 @@ async def resolve_entry_location(entry: Entry, db: AsyncSession) -> bool:
     """
     if entry.location_source == "parent":
         return False
-    name, coords, source = await _choose_place(entry)
+    name, coords, source, far = await _choose_place(entry, db)
 
     # FOR NO KEY UPDATE: does not wait on weather rows being inserted for this entry.
     await db.refresh(
         entry,
-        attribute_names=["location_name", "lat", "lon", "location_source"],
+        attribute_names=["location_name", "lat", "lon", "location_source", "location_far"],
         with_for_update={"key_share": True},
     )
     if entry.location_source == "parent":
@@ -96,6 +106,8 @@ async def resolve_entry_location(entry: Entry, db: AsyncSession) -> bool:
         entry.location_name = name
     if entry.location_source != source:
         entry.location_source = source
+    if entry.location_far != far:
+        entry.location_far = far
     return coords != before
 
 

@@ -412,11 +412,13 @@ export interface GeocodeResult {
 
 /** Where an entry happened. Coordinates are null unless you own the diary. */
 export interface EntryLocation {
-  /** null for a photo's GPS: there is no town name for it */
+  /** null for a photo's GPS until the town list is loaded (row 89) */
   name: string | null
   lat: number | null
   lon: number | null
   source: 'parent' | 'photo' | 'event' | 'home'
+  /** A photo place whose nearest town is more than 25 km away (row 89). */
+  far?: boolean
 }
 
 export interface Integration {

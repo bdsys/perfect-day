@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { api, type Entry, type GeocodeResult } from '@/lib/api'
 import { limitMessage } from '@/lib/plan'
+import { GeoNamesCredit } from './GeoNamesCredit'
 import { OpenMeteoCredit } from './OpenMeteoCredit'
 import { PlaceSearch } from './PlaceSearch'
 
@@ -34,11 +35,19 @@ const CATCH_UP_MS = [2000, 5000, 10000]
  * rarely-needed per-entry time zone under "Advanced" (item 24).
  */
 // What to call a place that has coordinates but no name, by where it came from.
-const UNNAMED_PLACE: Record<NonNullable<Entry['location']>['source'], string> = {
-  photo: 'From a photo',
+// A photo place has no label of its own: it shows only once its town is known (row 89).
+const UNNAMED_PLACE: Record<Exclude<NonNullable<Entry['location']>['source'], 'photo'>, string> = {
   home: 'Home',
   event: 'From the event',
   parent: 'Your place',
+}
+
+/** "Everett, Washington (From a photo)"; null while a photo place has no town yet (row 89). */
+function placeLine(location: NonNullable<Entry['location']>): string | null {
+  if (location.source !== 'photo') return location.name ?? UNNAMED_PLACE[location.source]
+  if (!location.name) return null
+  const note = location.far ? 'From a photo; closest location found, further than 25 km away' : 'From a photo'
+  return `${location.name} (${note})`
 }
 
 export function EntryPlace({ entry, onUpdated, readOnly = false }: Props) {
@@ -46,6 +55,7 @@ export function EntryPlace({ entry, onUpdated, readOnly = false }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const hasWeather = (entry.enrichments ?? []).some((e) => e.kind === 'weather')
+  const line = entry.location ? placeLine(entry.location) : null
   const [catchUpRound, setCatchUpRound] = useState(0)
   const [catchingUp, setCatchingUp] = useState(false)
   const entryId = useRef(entry.id)
@@ -84,12 +94,9 @@ export function EntryPlace({ entry, onUpdated, readOnly = false }: Props) {
   return (
     <div style={{ margin: '0.25rem 0 0.75rem', fontSize: '0.875rem', color: 'var(--text-muted)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-        {entry.location && (
-          <span data-testid="entry-place">
-            📍 {entry.location.name ?? UNNAMED_PLACE[entry.location.source]}
-          </span>
-        )}
-        {entry.location && !hasWeather && <OpenMeteoCredit />}
+        {line && <span data-testid="entry-place">📍 {line}</span>}
+        {line && entry.location?.source === 'photo' && <GeoNamesCredit />}
+        {line && !hasWeather && <OpenMeteoCredit />}
         {catchingUp && <span>Updating the place and weather…</span>}
         {entry.can_edit && (
           <button
