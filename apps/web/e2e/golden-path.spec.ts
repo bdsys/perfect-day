@@ -1,10 +1,16 @@
-import { test, expect, request as playwrightRequest } from '@playwright/test'
+import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 
 // Fixed credentials — beforeAll ensures the user exists before each test.
 const email = 'e2e-golden-path@example.com'
 const password = 'Password1!'
+
+// A diary opens on Published (row 93), so a new draft is one tap away, under Draft.
+// The button reads "Draft (N)" while there are drafts not seen yet (row 100).
+async function openDrafts(page: Page) {
+  await page.getByRole('button', { name: /^Draft( \(\d+\))?$/ }).click()
+}
 
 test.describe('Phase 1 golden path', () => {
   test.beforeAll(async () => {
@@ -120,6 +126,7 @@ test.describe('Phase 1 golden path', () => {
     )
 
     await page.reload()
+    await openDrafts(page)
     await expect(page.locator('text=E2E Test Entry').first()).toBeVisible({ timeout: 5_000 })
   })
 
@@ -132,6 +139,7 @@ test.describe('Phase 1 golden path', () => {
     await page.click('text=My Test Diary')
     await page.waitForURL('**/diaries/**')
 
+    await openDrafts(page)
     await page.locator('text=E2E Test Entry').first().click()
     await page.waitForURL('**/entries/**')
 
