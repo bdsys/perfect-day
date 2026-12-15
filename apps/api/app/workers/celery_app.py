@@ -26,6 +26,7 @@ def create_celery() -> Celery:
             "app.workers.llm_gateway_check",
             "app.workers.guest_photos",
             "app.workers.shared_photos",
+            "app.workers.place_list",
         ],
     )
 
@@ -82,6 +83,12 @@ def create_celery() -> Celery:
                 # The admin panel's Beat check (row 62); stale after 15 minutes.
                 "task": "app.workers.beat_tasks.heartbeat",
                 "schedule": timedelta(minutes=5),
+            },
+            # Row 89: load the town list, and refresh it once it is older than
+            # PLACE_LIST_MAX_AGE_DAYS. Most runs read one row and stop.
+            "refresh-place-list": {
+                "task": "app.workers.place_list.refresh_place_list",
+                "schedule": timedelta(hours=1),
             },
             "sweep-orphaned-photos": {
                 "task": "app.workers.beat_tasks.sweep_orphaned_photos",
