@@ -51,7 +51,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("purpose IN ('draft','rule_suggestions')", name="ck_ai_calls_purpose"),
         sa.CheckConstraint(
-            "outcome IN ('answered','unusable','error')", name="ck_ai_calls_outcome"
+            "outcome IN ('answered','unusable','error','abandoned')", name="ck_ai_calls_outcome"
         ),
     )
     op.create_index("ix_ai_calls_created_at", "ai_calls", ["created_at"])
@@ -79,7 +79,7 @@ def upgrade() -> None:
             CASE
                 WHEN g.input_tokens IS NULL AND g.output_tokens IS NULL THEN 0
                 WHEN g.model LIKE 'gateway:%' THEN 0
-                WHEN g.model = 'claude-opus-5-5' THEN round(
+                WHEN g.model ~ '^claude-opus-5-5(-[0-9]+)?$' THEN round(
                     (coalesce(g.input_tokens, 0) * 4 + coalesce(g.output_tokens, 0) * 20)
                     / 1000000.0, 6)
                 ELSE NULL

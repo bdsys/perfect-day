@@ -11,6 +11,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from app.admin.ai_costs import ai_cost_report
 from app.models import AiCall, Diary, Entry, LLMGeneration
 from app.workers.llm_providers import LLMPermanentError, LLMResult, LLMUnusableResponseError
 from tests.integration.admin_helpers import admin_sign_in, make_admin
@@ -175,6 +176,11 @@ async def test_no_user_api_has_a_cost_or_usage_field(client) -> None:
 # ---------------------------------------------------------------------------
 
 
+def ai_cost_report_for_test(sync_engine):
+    with Session(sync_engine) as db:
+        return ai_cost_report(db, datetime.now(UTC))
+
+
 def _add(sync_engine, when: datetime, **kw) -> None:
     values = {
         "purpose": "draft",
@@ -215,6 +221,9 @@ async def test_ai_costs_page_shows_totals_months_models_and_estimates(
     )
     _add(sync_engine, now - timedelta(days=400), cost_usd=Decimal("0.5"), estimated=True)
     _add(sync_engine, now, purpose="rule_suggestions", mode=None, cost_usd=Decimal("0.002"))
+    _add(
+        sync_engine, now, outcome="abandoned", input_tokens=None, output_tokens=None, cost_usd=None
+    )
     await admin_sign_in(admin_client)
 
     r = await admin_client.get("/ai-costs")
@@ -227,6 +236,10 @@ async def test_ai_costs_page_shows_totals_months_models_and_estimates(
     assert "$0.5160" in html
     assert "Rule suggestions" in html
     assert "no price" in html
+    # Today: answered, error, Gemini (no price), rule suggestions and one stopped waiting.
+    report = ai_cost_report_for_test(sync_engine)
+    today = report.totals[0]
+    assert (today.calls, today.billed, today.unpriced, today.abandoned) == (5, 3, 1, 1)
     assert "Estimated, from before 2026-12-15: 1 call ($0.5000)" in html
     assert 'href="/ai-costs"' in html
 

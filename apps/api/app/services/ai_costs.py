@@ -18,6 +18,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.workers.llm_providers import LLMResult
 
 PRICES_CHECKED = "2026-12-15"
 MILLION = Decimal(1_000_000)
@@ -76,4 +80,31 @@ def cost_usd(
         + (cache_read_tokens or 0) * price.cache_read
         + (output_tokens or 0) * price.output
     ) / MILLION
+    return total.quantize(Decimal("0.000001"))
+
+
+def result_cost(result: LLMResult) -> Decimal | None:
+    """What a provider's answer cost: each billed attempt at its own model's rates, or None
+    when one of them has no known price. No billed attempt costs 0 (a free refusal)."""
+    parts = result.billed_parts
+    if parts is None:
+        return cost_usd(
+            result.model,
+            input_tokens=result.input_tokens,
+            output_tokens=result.output_tokens,
+            cache_write_tokens=result.cache_write_tokens,
+            cache_read_tokens=result.cache_read_tokens,
+        )
+    total = Decimal(0)
+    for part in parts:
+        cost = cost_usd(
+            part.model,
+            input_tokens=part.input_tokens,
+            output_tokens=part.output_tokens,
+            cache_write_tokens=part.cache_write_tokens,
+            cache_read_tokens=part.cache_read_tokens,
+        )
+        if cost is None:
+            return None
+        total += cost
     return total.quantize(Decimal("0.000001"))

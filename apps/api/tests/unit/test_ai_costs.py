@@ -8,12 +8,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.services.ai_costs import PRICES, cost_usd, price_for
+from app.services.ai_costs import PRICES, cost_usd, price_for, result_cost
 from app.services.ai_meter import AiMeter
 from app.workers.llm_providers import (
     LLMPermanentError,
     LLMResult,
     LLMUnusableResponseError,
+    UsagePart,
 )
 from tests.unit.test_llm_providers import _anthropic_response, _FakeAnthropic, _generate, _text
 
@@ -176,3 +177,140 @@ class TestAnthropicUsage:
         assert caught.value.result is not None
         assert (caught.value.result.input_tokens, caught.value.result.output_tokens) == (100, 50)
         assert caught.value.result.raw_text == ""
+
+
+# --- Code review fixes (2026-12-15) -------------------------------------------
+
+
+def _iteration(kind, model, tin, tout, cw=0, cr=0):
+    return SimpleNamespace(
+        type=kind,
+        model=model,
+        input_tokens=tin,
+        output_tokens=tout,
+        cache_creation_input_tokens=cw,
+        cache_read_input_tokens=cr,
+    )
+
+
+def _fallback_block(category):
+    return SimpleNamespace(type="fallback", trigger=SimpleNamespace(category=category))
+
+
+def _fell_back(first_category, first_output=0):
+    """Opus 5.5 declined; Sonnet 5.5 answered (the shape in Anthropic's refusal docs)."""
+    response = _anthropic_response(
+        [_fallback_block(first_category), _text("the draft")], model="claude-sonnet-5-5"
+    )
+    response.usage = SimpleNamespace(
+        input_tokens=400,
+        output_tokens=300,
+        iterations=[
+            _iteration("message", "claude-opus-5-5", 500, first_output),
+            _iteration("fallback_message", "claude-sonnet-5-5", 400, 300),
+        ],
+    )
+    response.stop_details = None
+    return response
+
+
+class TestRefusalBilling:
+    """https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback, "How
+    refusals are billed" and "Billing and rate limits" (checked 2026-12-15)."""
+
+    async def test_a_free_refusal_then_fallback_bills_only_the_fallback(self):
+        result = await _generate(_FakeAnthropic(_fell_back("cyber")))
+        assert result.billed_parts == (UsagePart("claude-sonnet-5-5", 400, 300, 0, 0),)
+        # 400 × $2 + 300 × $10 per million, at Sonnet 5.5's rates.
+        assert result_cost(result) == Decimal("0.003800")
+
+    async def test_a_billed_category_refusal_is_paid_at_its_own_models_rates(self):
+        result = await _generate(_FakeAnthropic(_fell_back("bio")))
+        assert [p.model for p in result.billed_parts] == ["claude-opus-5-5", "claude-sonnet-5-5"]
+        # 500 × $4 (Opus) + 0.0038 (Sonnet).
+        assert result_cost(result) == Decimal("0.005800")
+
+    async def test_a_refusal_after_some_output_is_billed(self):
+        result = await _generate(_FakeAnthropic(_fell_back("cyber", first_output=50)))
+        assert len(result.billed_parts) == 2
+
+    async def test_a_free_refusal_with_no_fallback_costs_nothing(self):
+        response = _anthropic_response([], stop_reason="refusal")
+        response.usage = SimpleNamespace(input_tokens=412, output_tokens=0)
+        response.stop_details = SimpleNamespace(category="general_harms")
+        with pytest.raises(LLMUnusableResponseError) as caught:
+            await _generate(_FakeAnthropic(response))
+        assert caught.value.result.billed_parts == ()
+        assert result_cost(caught.value.result) == 0
+
+    async def test_a_billed_refusal_with_no_fallback_is_billed(self):
+        response = _anthropic_response([], stop_reason="refusal")
+        response.usage = SimpleNamespace(input_tokens=412, output_tokens=0)
+        response.stop_details = SimpleNamespace(category="reasoning_extraction")
+        with pytest.raises(LLMUnusableResponseError) as caught:
+            await _generate(_FakeAnthropic(response))
+        assert caught.value.result.billed_parts is None
+        assert result_cost(caught.value.result) == Decimal("0.001648")
+
+    async def test_an_ordinary_reply_is_priced_from_its_usage(self):
+        result = await _generate(_FakeAnthropic(_anthropic_response([_text("hi")])))
+        assert result.billed_parts is None
+        assert result_cost(result) == Decimal("0.001400")  # 100 × $4 + 50 × $20
+
+    def test_an_unpriced_attempt_makes_the_whole_cost_unknown(self):
+        result = LLMResult(
+            "x",
+            1,
+            1,
+            "claude-sonnet-5-5",
+            billed_parts=(
+                UsagePart("claude-opus-4-8", 10, 10),
+                UsagePart("claude-sonnet-5-5", 10, 10),
+            ),
+        )
+        assert result_cost(result) is None
+
+
+class TestStoppedWaiting:
+    async def test_a_cloud_call_we_stopped_waiting_for_has_an_unknown_cost(self):
+        import asyncio
+
+        meter = AiMeter("rule_suggestions", None)
+        with pytest.raises(TimeoutError):
+            await meter.generate(_provider(error=TimeoutError()), "s")
+        with pytest.raises(asyncio.CancelledError):
+            await meter.generate(_provider("gemini", error=asyncio.CancelledError()), "s")
+        assert [(c.outcome, c.cost) for c in meter.calls] == [
+            ("abandoned", None),
+            ("abandoned", None),
+        ]
+        assert meter.total_cost() is None
+
+    async def test_the_local_gateway_timing_out_costs_nothing(self):
+        meter = AiMeter("draft", None)
+        with pytest.raises(TimeoutError):
+            await meter.generate(_provider("gateway", error=TimeoutError()), "s")
+        assert [(c.outcome, c.cost) for c in meter.calls] == [("error", 0)]
+
+    async def test_an_unusable_reply_with_no_counts_has_an_unknown_cost(self):
+        meter = AiMeter("draft", None)
+        with pytest.raises(LLMUnusableResponseError):
+            await meter.generate(
+                _provider("gemini", error=LLMUnusableResponseError("cut off")), "s"
+            )
+        assert [(c.outcome, c.cost) for c in meter.calls] == [("unusable", None)]
+
+    async def test_billed_attempts_tokens_are_what_is_recorded(self):
+        meter = AiMeter("draft", None)
+        result = LLMResult(
+            "x",
+            400,
+            300,
+            "claude-sonnet-5-5",
+            billed_parts=(
+                UsagePart("claude-opus-5-5", 500, 0, 0, 0),
+                UsagePart("claude-sonnet-5-5", 400, 300, 0, 0),
+            ),
+        )
+        await meter.generate(_provider(result=result), "s")
+        assert meter.calls[0].tokens == (900, 300, 0, 0)

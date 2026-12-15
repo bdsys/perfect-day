@@ -6,7 +6,7 @@
 
 <h2>Totals</h2>
 <table>
-  <tr><th>Period</th><th>Cost</th><th>Calls</th><th>Billed calls</th><th>Input tokens</th><th>Output tokens</th><th>No known price</th></tr>
+  <tr><th>Period</th><th>Cost</th><th>Calls</th><th>Billed calls</th><th>Input tokens</th><th>Output tokens</th><th>No known price</th><th>Stopped waiting</th></tr>
   {% for t in r.totals %}
   <tr>
     <th scope="row">{{ t.label }}</th>
@@ -16,6 +16,7 @@
     <td>{{ "{:,}".format(t.input_tokens) }}</td>
     <td>{{ "{:,}".format(t.output_tokens) }}</td>
     <td>{% if t.unpriced %}<span class="state warning">{{ t.unpriced }}</span>{% else %}0{% endif %}</td>
+    <td>{{ t.abandoned }}</td>
   </tr>
   {% endfor %}
 </table>
@@ -42,7 +43,7 @@
 <h2>This month, by use and model</h2>
 {% if r.kinds %}
 <table>
-  <tr><th>Use</th><th>Provider</th><th>Model</th><th>Answered</th><th>Unusable</th><th>Errors</th><th>Input tokens</th><th>Output tokens</th><th>Cache tokens</th><th>Cost</th></tr>
+  <tr><th>Use</th><th>Provider</th><th>Model</th><th>Answered</th><th>Unusable</th><th>Errors</th><th>Stopped waiting</th><th>Input tokens</th><th>Output tokens</th><th>Cache tokens</th><th>Cost</th></tr>
   {% for k in r.kinds %}
   <tr>
     <td>{{ "Drafts" if k.purpose == "draft" else "Rule suggestions" }}</td>
@@ -51,6 +52,7 @@
     <td>{{ k.answered }}</td>
     <td>{{ k.unusable }}</td>
     <td>{{ k.errors }}</td>
+    <td>{{ k.abandoned }}</td>
     <td>{{ "{:,}".format(k.input_tokens) }}</td>
     <td>{{ "{:,}".format(k.output_tokens) }}</td>
     <td>{{ "{:,}".format(k.cache_tokens) }}</td>
@@ -58,7 +60,7 @@
   </tr>
   {% endfor %}
 </table>
-<p class="muted">Unusable: the model answered but its reply was cut off or declined; billed all the same. Errors: no reply, nothing billed. Local AI (gateway) calls cost $0.</p>
+<p class="muted">Unusable: the model answered but its reply was cut off or declined; billed all the same. Errors: the provider said no, nothing billed. Stopped waiting: the app gave up on the reply; the provider may still have billed it, so it is not costed. Local AI (gateway) calls cost $0. A declined reply that fell back to another model is priced attempt by attempt, each at its own model's rates, with free refusals left out.</p>
 {% else %}
 <p class="muted">No AI calls this month.</p>
 {% endif %}
@@ -78,6 +80,7 @@
 <h2>What these numbers leave out</h2>
 <ul>
   <li>{% if r.estimated_calls %}Estimated, from before 2026-12-15: {{ r.estimated_calls }} {{ "call" if r.estimated_calls == 1 else "calls" }} (${{ "%.4f"|format(r.estimated_cost) }}). Back then only one call per draft was recorded, so retries are missing, and prompt-cache tokens were not recorded at all.{% else %}Nothing is estimated.{% endif %}</li>
+  <li>Calls the app stopped waiting for (a time limit) are counted but not costed: the provider may have finished and billed them.</li>
   <li>Calls of a model with no known price are counted but not costed; add its price to <code>app/services/ai_costs.py</code>. Priced: {{ r.priced_models|join(", ") }}.</li>
   <li>Not counted, as they cost nothing: the weekly model check (it only lists models) and the local AI's comparison runs (on Andrew's own hardware).</li>
 </ul>

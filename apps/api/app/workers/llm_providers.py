@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple, Protocol, runtime_checkable
+from typing import Any, NamedTuple, Protocol, runtime_checkable
 
 import httpx
 import structlog
@@ -17,6 +17,16 @@ log = structlog.get_logger()
 # ---------------------------------------------------------------------------
 
 
+class UsagePart(NamedTuple):
+    """One billed attempt inside a call, at its own model's rates (row 109)."""
+
+    model: str
+    input_tokens: int | None
+    output_tokens: int | None
+    cache_write_tokens: int | None = None
+    cache_read_tokens: int | None = None
+
+
 class LLMResult(NamedTuple):
     raw_text: str
     input_tokens: int | None
@@ -25,6 +35,10 @@ class LLMResult(NamedTuple):
     # Row 109, for the cost: prompt-cache tokens, billed apart from input_tokens.
     cache_write_tokens: int | None = None
     cache_read_tokens: int | None = None
+    # Every billed attempt of the call, when the provider reports them apart (Anthropic's
+    # refusal fallback runs a second model inside one call). None: the fields above are
+    # the whole bill.
+    billed_parts: tuple[UsagePart, ...] | None = None
 
 
 class LLMTransientError(Exception):
@@ -143,6 +157,7 @@ class AnthropicProvider:
             model=response.model or model,
             cache_write_tokens=_count(getattr(usage, "cache_creation_input_tokens", None)),
             cache_read_tokens=_count(getattr(usage, "cache_read_input_tokens", None)),
+            billed_parts=_anthropic_billed_parts(response, model),
         )
         if response.stop_reason in _UNUSABLE_STOP_REASONS:
             raise LLMUnusableResponseError(f"stop_reason={response.stop_reason}", billed)
@@ -152,6 +167,64 @@ class AnthropicProvider:
             raise LLMUnusableResponseError("no text block in response", billed)
 
         return billed._replace(raw_text=raw)
+
+
+# Refusals before any output that are billed all the same, from "How refusals are billed" on
+# https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback (checked
+# 2026-12-15; Anthropic says the list may change). Any refusal that produced output is billed.
+BILLED_REFUSAL_CATEGORIES = frozenset({"bio", "frontier_llm", "reasoning_extraction"})
+
+
+def _declined_and_free(output_tokens: int | None, category: object) -> bool:
+    return not output_tokens and category not in BILLED_REFUSAL_CATEGORIES
+
+
+def _anthropic_billed_parts(response: Any, requested: str) -> tuple[UsagePart, ...] | None:
+    """What the call is billed for, attempt by attempt (row 109).
+
+    With the refusal fallback, `usage.iterations` lists every attempt and the top-level usage
+    only the one that wrote the reply; each attempt is billed at its own model's rates. An
+    attempt that declined before any output is free unless its category is billed. A `fallback`
+    content block marks each declined hop, in order, with its category.
+    """
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return None
+    final_declined = getattr(response, "stop_reason", None) == "refusal"
+    stop = getattr(response, "stop_details", None)
+    final_category = getattr(stop, "category", None)
+    iterations = getattr(usage, "iterations", None) or []
+    if not iterations:
+        out = _count(getattr(usage, "output_tokens", None))
+        if final_declined and _declined_and_free(out, final_category):
+            return ()
+        return None
+    hops = [
+        getattr(getattr(block, "trigger", None), "category", None)
+        for block in getattr(response, "content", None) or []
+        if getattr(block, "type", None) == "fallback"
+    ]
+    parts: list[UsagePart] = []
+    declined_seen = 0
+    for it in iterations:
+        out = _count(getattr(it, "output_tokens", None))
+        if getattr(it, "type", None) == "message" and declined_seen < len(hops):
+            category = hops[declined_seen]
+            declined_seen += 1
+            if _declined_and_free(out, category):
+                continue
+        elif final_declined and _declined_and_free(out, final_category):
+            continue
+        parts.append(
+            UsagePart(
+                model=getattr(it, "model", None) or requested,
+                input_tokens=_count(getattr(it, "input_tokens", None)),
+                output_tokens=out,
+                cache_write_tokens=_count(getattr(it, "cache_creation_input_tokens", None)),
+                cache_read_tokens=_count(getattr(it, "cache_read_input_tokens", None)),
+            )
+        )
+    return tuple(parts)
 
 
 # ---------------------------------------------------------------------------

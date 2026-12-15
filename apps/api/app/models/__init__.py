@@ -1179,13 +1179,14 @@ class AiCall(Base):
     provider: Mapped[str] = mapped_column(String(20), nullable=False)
     model: Mapped[str] = mapped_column(Text, nullable=False)
     # "answered" (a reply came back, billed), "unusable" (cut off or declined, billed),
-    # "error" (no reply: nothing billed).
+    # "error" (the provider said no: nothing billed), "abandoned" (we stopped waiting: a cloud
+    # provider may have billed it, so cost_usd is None).
     outcome: Mapped[str] = mapped_column(String(10), nullable=False)
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
     cache_write_tokens: Mapped[int | None] = mapped_column(Integer)
     cache_read_tokens: Mapped[int | None] = mapped_column(Integer)
-    # None when the model's price is not known (app/services/ai_costs.py).
+    # None when not known: a model with no price (app/services/ai_costs.py), or abandoned.
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     # True for rows copied from llm_generations when this table was made: one per draft run,
     # priced without cache tokens, which were not recorded then.
@@ -1199,7 +1200,9 @@ class AiCall(Base):
         Index("ix_ai_calls_created_at", "created_at"),
         Index("ix_ai_calls_diary_id", "diary_id"),
         CheckConstraint("purpose IN ('draft','rule_suggestions')", name="ck_ai_calls_purpose"),
-        CheckConstraint("outcome IN ('answered','unusable','error')", name="ck_ai_calls_outcome"),
+        CheckConstraint(
+            "outcome IN ('answered','unusable','error','abandoned')", name="ck_ai_calls_outcome"
+        ),
     )
 
 

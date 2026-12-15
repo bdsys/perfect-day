@@ -35,6 +35,7 @@ class Totals:
     output_tokens: int
     cost: Decimal
     unpriced: int  # calls whose model has no known price: not in `cost`
+    abandoned: int  # calls we stopped waiting for: maybe billed, not in `cost`
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ class KindRow:
     answered: int
     unusable: int
     errors: int
+    abandoned: int
     input_tokens: int
     output_tokens: int
     cache_tokens: int
@@ -97,11 +99,16 @@ def _money(value) -> Decimal:
 
 
 def _billed():
-    return func.count().filter(AiCall.outcome != "error")
+    return func.count().filter(AiCall.outcome.in_(("answered", "unusable")))
 
 
 def _unpriced():
-    return func.count().filter(AiCall.cost_usd.is_(None))
+    """Calls of a model with no known price (abandoned calls are counted apart)."""
+    return func.count().filter(AiCall.cost_usd.is_(None), AiCall.outcome != "abandoned")
+
+
+def _abandoned():
+    return func.count().filter(AiCall.outcome == "abandoned")
 
 
 def _totals(db: Session, label: str, since: datetime | None, until: datetime | None) -> Totals:
@@ -112,13 +119,14 @@ def _totals(db: Session, label: str, since: datetime | None, until: datetime | N
         func.coalesce(func.sum(AiCall.output_tokens), 0),
         func.coalesce(func.sum(AiCall.cost_usd), 0),
         _unpriced(),
+        _abandoned(),
     )
     if since is not None:
         stmt = stmt.where(AiCall.created_at >= since)
     if until is not None:
         stmt = stmt.where(AiCall.created_at < until)
-    calls, billed, tin, tout, cost, unpriced = db.execute(stmt).one()
-    return Totals(label, calls, billed, int(tin), int(tout), _money(cost), unpriced)
+    calls, billed, tin, tout, cost, unpriced, abandoned = db.execute(stmt).one()
+    return Totals(label, calls, billed, int(tin), int(tout), _money(cost), unpriced, abandoned)
 
 
 def ai_cost_report(db: Session, now: datetime) -> AiCostReport:
@@ -174,6 +182,7 @@ def ai_cost_report(db: Session, now: datetime) -> AiCostReport:
             func.count().filter(AiCall.outcome == "answered"),
             func.count().filter(AiCall.outcome == "unusable"),
             func.count().filter(AiCall.outcome == "error"),
+            _abandoned(),
             func.coalesce(func.sum(AiCall.input_tokens), 0),
             func.coalesce(func.sum(AiCall.output_tokens), 0),
             func.coalesce(
@@ -198,11 +207,12 @@ def ai_cost_report(db: Session, now: datetime) -> AiCostReport:
             answered=row[3],
             unusable=row[4],
             errors=row[5],
-            input_tokens=int(row[6]),
-            output_tokens=int(row[7]),
-            cache_tokens=int(row[8]),
-            cost=_money(row[9]),
-            unpriced=row[10],
+            abandoned=row[6],
+            input_tokens=int(row[7]),
+            output_tokens=int(row[8]),
+            cache_tokens=int(row[9]),
+            cost=_money(row[10]),
+            unpriced=row[11],
         )
         for row in kind_rows
     ]

@@ -33,8 +33,8 @@ def _alembic(url: str) -> Config:
 
 
 def _seed(url: str) -> uuid.UUID:
-    """A diary with one entry and four draft runs: Opus answered, Opus never answered, the
-    local gateway, and a model with no known price."""
+    """A diary with one entry and five draft runs: Opus answered, Opus never answered, the
+    local gateway, a model with no known price, and Opus under a dated id."""
     user_id, diary_id, entry_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     engine = sa.create_engine(url)
     with engine.begin() as conn:
@@ -61,6 +61,8 @@ def _seed(url: str) -> uuid.UUID:
             ("claude-opus-5-5", None, None, "failed"),
             ("gateway:qwen3-8b", 900, 400, "success"),
             ("gemini-2.5-flash", 500, 300, "success"),
+            # A dated id, as the API may name the model that answered.
+            ("claude-opus-5-5-20261101", 560, 375, "success"),
         ]:
             conn.execute(
                 sa.text(
@@ -107,7 +109,8 @@ def test_upgrade_copies_past_drafts_in_as_estimates_and_downgrade_drops_the_tabl
     command.upgrade(cfg, "0035")
 
     calls = _calls(scratch_db_url)
-    assert len(calls) == 4
+    assert len(calls) == 5
+    assert calls[("claude-opus-5-5-20261101", "answered")][3] == Decimal("0.009740")
     # 560 × $4 + 375 × $20 per million.
     assert calls[("claude-opus-5-5", "answered")] == (
         "anthropic",

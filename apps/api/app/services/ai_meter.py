@@ -8,6 +8,7 @@ three calls. Nothing here is shown to users.
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from collections.abc import Callable
@@ -17,7 +18,7 @@ from decimal import Decimal
 
 import structlog
 
-from app.services.ai_costs import cost_usd
+from app.services.ai_costs import result_cost
 from app.workers.llm_providers import LLMProvider, LLMResult, LLMUnusableResponseError
 
 log = structlog.get_logger()
@@ -29,7 +30,7 @@ class _Call:
     model: str
     outcome: str
     latency_ms: int
-    result: LLMResult | None
+    tokens: tuple[int | None, int | None, int | None, int | None]  # in, out, cache write, read
     cost: Decimal | None
 
 
@@ -43,45 +44,52 @@ class AiMeter:
     async def generate(self, provider: LLMProvider, *args: str) -> LLMResult:
         """`provider.generate(*args)`, noting the call whatever happens; errors pass through."""
         started = time.monotonic()
+        local = provider.name == "gateway"  # Andrew's own hardware: never billed
         try:
             result = await provider.generate(*args)
         except LLMUnusableResponseError as e:
-            self._note(provider, "unusable", started, e.result)
+            # Answered, so billed; a provider that gives no counts leaves the cost unknown.
+            cost = result_cost(e.result) if e.result is not None else None
+            self._note(provider, "unusable", started, e.result, Decimal(0) if local else cost)
+            raise
+        except (TimeoutError, asyncio.CancelledError):
+            # We stopped waiting; a cloud provider may have run the call to the end and billed
+            # it, so its cost is not known (code review, 2026-12-15).
+            if local:
+                self._note(provider, "error", started, None, Decimal(0))
+            else:
+                self._note(provider, "abandoned", started, None, None)
             raise
         except BaseException:
-            # No reply (an outage, a timeout, a cancel): nothing billed.
-            self._note(provider, "error", started, None)
+            # The provider said no (an outage, a bad key, a rate limit): nothing billed.
+            self._note(provider, "error", started, None, Decimal(0))
             raise
-        self._note(provider, "answered", started, result)
+        self._note(
+            provider, "answered", started, result, Decimal(0) if local else result_cost(result)
+        )
         return result
 
     def _note(
-        self, provider: LLMProvider, outcome: str, started: float, result: LLMResult | None
+        self,
+        provider: LLMProvider,
+        outcome: str,
+        started: float,
+        result: LLMResult | None,
+        cost: Decimal | None,
     ) -> None:
-        model = result.model if result is not None else _configured_model(provider)
-        if result is None:
-            cost: Decimal | None = Decimal(0)
-        else:
-            cost = cost_usd(
-                result.model,
-                input_tokens=result.input_tokens,
-                output_tokens=result.output_tokens,
-                cache_write_tokens=result.cache_write_tokens,
-                cache_read_tokens=result.cache_read_tokens,
-            )
         self.calls.append(
             _Call(
                 provider=provider.name,
-                model=model,
+                model=result.model if result is not None else _configured_model(provider),
                 outcome=outcome,
                 latency_ms=int((time.monotonic() - started) * 1000),
-                result=result,
+                tokens=_billed_tokens(result),
                 cost=cost,
             )
         )
 
     def total_cost(self) -> Decimal | None:
-        """What every call so far cost; None if any was of a model with no known price."""
+        """What every call so far cost; None if any one's cost is not known."""
         if any(c.cost is None for c in self.calls):
             return None
         return sum((c.cost for c in self.calls if c.cost is not None), Decimal(0))
@@ -102,7 +110,7 @@ class AiMeter:
         try:
             async with session() as db:
                 for c in calls:
-                    r = c.result
+                    tin, tout, twrite, tread = c.tokens
                     db.add(
                         AiCall(
                             purpose=self.purpose,
@@ -110,10 +118,10 @@ class AiMeter:
                             provider=c.provider,
                             model=c.model,
                             outcome=c.outcome,
-                            input_tokens=r.input_tokens if r else None,
-                            output_tokens=r.output_tokens if r else None,
-                            cache_write_tokens=r.cache_write_tokens if r else None,
-                            cache_read_tokens=r.cache_read_tokens if r else None,
+                            input_tokens=tin,
+                            output_tokens=tout,
+                            cache_write_tokens=twrite,
+                            cache_read_tokens=tread,
                             cost_usd=c.cost,
                             latency_ms=c.latency_ms,
                             diary_id=self.diary_id,
@@ -122,6 +130,33 @@ class AiMeter:
                 await db.commit()
         except Exception as e:  # noqa: BLE001
             log.warning("ai_calls_not_saved", error=type(e).__name__, calls=len(calls))
+
+
+def _billed_tokens(
+    result: LLMResult | None,
+) -> tuple[int | None, int | None, int | None, int | None]:
+    """The tokens billed: every billed attempt's when the provider reports them apart."""
+    if result is None:
+        return (None, None, None, None)
+    if result.billed_parts is None:
+        return (
+            result.input_tokens,
+            result.output_tokens,
+            result.cache_write_tokens,
+            result.cache_read_tokens,
+        )
+
+    def total(values: list[int | None]) -> int | None:
+        known = [v for v in values if v is not None]
+        return sum(known) if known else None
+
+    parts = result.billed_parts
+    return (
+        total([p.input_tokens for p in parts]),
+        total([p.output_tokens for p in parts]),
+        total([p.cache_write_tokens for p in parts]),
+        total([p.cache_read_tokens for p in parts]),
+    )
 
 
 def _configured_model(provider: LLMProvider) -> str:
