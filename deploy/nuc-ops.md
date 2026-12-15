@@ -171,7 +171,7 @@ The script will prompt for:
 - `GOOGLE_CLIENT_SECRET` — from [A3](#a3--google-cloud-create-a-project-and-oauth-credentials)
 - `SENDGRID_API_KEY` — from [A4](#a4--sendgrid-create-account-and-get-api-key)
 - `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID` — from [A2](#a2--cloudflare-create-app-dns-records-and-ddns-token) (optional, for DDNS sidecar)
-- `FORTIGATE_LAN_IP` — the FortiGate's own address on the NUC's LAN: the address Cloudflare's traffic arrives from, which is the NUC's default gateway (`ip route show default`). Not the NUC's address. The Caddy edge trusts `CF-Connecting-IP` only from this address, and passes the visitor's address to the API, whose rate limits key on it (tracker row 71). A wrong value makes every visitor look like the FortiGate, so one person can use up everyone's login attempts; `render-caddyfile.sh` warns at each deploy if it isn't the default gateway. Change it with `sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env FORTIGATE_LAN_IP <address>`, then deploy. Leave empty for local dev (falls back to RFC1918 `private_ranges`).
+- `FORTIGATE_LAN_IP` — the FortiGate's own address on the NUC's LAN: the address Cloudflare's traffic arrives from, which is the NUC's default gateway (`ip route show default`). Not the NUC's address. The Caddy edge trusts `CF-Connecting-IP` only from this address, and passes the visitor's address to the API, whose rate limits key on it (tracker row 71). A wrong value makes every visitor look like the FortiGate, so one person can use up everyone's login attempts; `render-caddyfile.sh` warns at each deploy if it isn't the default gateway. Change it with `sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env FORTIGATE_LAN_IP <address>`, then deploy. It must follow the NUC whenever it moves to another network or port (2026-12-15: from Wi-Fi to the Ethernet port, on another FortiGate network). Keep only one link up on the NUC: with two links on two networks, replies to home devices leave by the link that is directly on their network, not the one the request came in on, and never arrive (the admin panel hung until Wi-Fi was turned off). Leave empty for local dev (falls back to RFC1918 `private_ranges`).
 
 Auto-generates all crypto keys. Output: `/etc/perfect-day/app.env` (mode 640, `root:docker`).
 
@@ -536,6 +536,14 @@ It asks for the password twice (at least 12 characters). That account can't use 
 public site. Sign-in locks an address for 15 minutes after 5 wrong passwords; sessions end
 after 30 idle minutes or 8 hours; deletes and plan changes ask for the password again after
 15 minutes. Every action goes to `audit_log` (Recent admin actions on the home page).
+
+**AI costs (row 109):** the AI costs page (`/ai-costs`, in the menu) shows what the AI
+providers cost: today, the last 7 days, this month, last month and all time; the last 12
+months with the cost per draft; this month by use and model, and by diary. The home page's
+Scans and AI card shows this month's total. Users never see any of it. A model with no
+known price is counted but not costed, and turns the card to warning: add its price to
+`apps/api/app/services/ai_costs.py`. Calls before 2026-12-15 are estimates. Compare with
+the Anthropic Console's bill now and then.
 
 **If it refuses you (403):** check the allowed networks, which `40-update.sh` set from the
 NUC's own subnet on the first deploy with the panel:

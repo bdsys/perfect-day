@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from structlog.testing import capture_logs
 
 from app.core.dependencies import get_redis
-from app.models import AutoCreationRule, Diary, Entry, User
+from app.models import AiCall, AutoCreationRule, Diary, Entry, User
 from app.routers.v1 import rules as rules_router
 from app.services import rule_suggestions
 from app.services.rule_suggestions import count_published, load_input
@@ -772,3 +772,28 @@ class TestAdd:
             await first.commit()
             assert (await waiting).json()["id"] == str(rule.id)
         assert await rule_count(db_session) == 1
+
+
+class TestCost:
+    """Row 109: every call is counted for the admin's AI costs page, never shown to users."""
+
+    async def test_each_call_is_recorded_for_the_diary(self, client, db_session, ready, ai):
+        ai.insert(0, FakeProvider(RuntimeError("down"), name="gemini"))
+        r = await client.post(url(ready[1]), headers=ready[0])
+        assert r.status_code == 200, r.text
+        assert "cost" not in r.text
+
+        rows = (
+            (await db_session.execute(select(AiCall).order_by(AiCall.created_at)))
+            .scalars()
+            .all()
+        )
+        assert [(c.purpose, c.provider, c.outcome) for c in rows] == [
+            ("rule_suggestions", "gemini", "error"),
+            ("rule_suggestions", "anthropic", "answered"),
+        ]
+        assert {c.diary_id for c in rows} == {ready[1]}
+        answered = rows[1]
+        assert (answered.model, answered.input_tokens, answered.output_tokens) == ("fake-1", 11, 22)
+        assert answered.cost_usd is None  # "fake-1" has no known price
+        assert rows[0].cost_usd == 0

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime, time
+from decimal import Decimal
 
 from sqlalchemy import (
     CHAR,
@@ -1139,7 +1140,7 @@ class LLMGeneration(TimestampMixin, Base):
     prompt_hash: Mapped[str] = mapped_column(Text, nullable=False)
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
-    cost_usd: Mapped[float | None] = mapped_column(Numeric(10, 6))
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(10), nullable=False)
     mode: Mapped[str] = mapped_column(String(10), nullable=False)
@@ -1154,6 +1155,53 @@ class LLMGeneration(TimestampMixin, Base):
         CheckConstraint("status IN ('success','failed')", name="ck_llm_generations_status"),
         CheckConstraint(
             "mode IN ('events','polish','hybrid','none')", name="ck_llm_generations_mode"
+        ),
+    )
+
+
+class AiCall(Base):
+    """One call to an AI provider and what it cost (tracker row 109). Admin only.
+
+    Every call is a row, retries and unusable replies included, unlike llm_generations
+    (one row per draft run). Not tied to an entry, so deleting an entry keeps the cost;
+    deleting the diary keeps the row without the diary (SET NULL): no text, no names.
+    """
+
+    __tablename__ = "ai_calls"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    # What the call was for: "draft" (with its mode) or "rule_suggestions".
+    purpose: Mapped[str] = mapped_column(String(20), nullable=False)
+    mode: Mapped[str | None] = mapped_column(String(10))
+    provider: Mapped[str] = mapped_column(String(20), nullable=False)
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    # "answered" (a reply came back, billed), "unusable" (cut off or declined, billed),
+    # "error" (the provider said no: nothing billed), "abandoned" (we stopped waiting: a cloud
+    # provider may have billed it, so cost_usd is None).
+    outcome: Mapped[str] = mapped_column(String(10), nullable=False)
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    cache_write_tokens: Mapped[int | None] = mapped_column(Integer)
+    cache_read_tokens: Mapped[int | None] = mapped_column(Integer)
+    # None when not known: a model with no price (app/services/ai_costs.py), or abandoned.
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    # True for rows copied from llm_generations when this table was made: one per draft run,
+    # priced without cache tokens, which were not recorded then.
+    estimated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    diary_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        Index("ix_ai_calls_created_at", "created_at"),
+        Index("ix_ai_calls_diary_id", "diary_id"),
+        CheckConstraint("purpose IN ('draft','rule_suggestions')", name="ck_ai_calls_purpose"),
+        CheckConstraint(
+            "outcome IN ('answered','unusable','error','abandoned')", name="ck_ai_calls_outcome"
         ),
     )
 

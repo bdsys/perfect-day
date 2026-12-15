@@ -323,7 +323,7 @@ async def suggest_rules(
         data = await load_input(db, diary_id, now, diary.timezone)
         # The AI can take a minute: hold no database connection meanwhile.
         await db.close()
-        found = await suggest(user.id, data, now)
+        found = await suggest(user.id, data, now, diary_id)
     except SuggestionLimitReached:
         raise HTTPException(status_code=429, detail={"code": "suggestion_limit"}) from None
     except SuggestionsFailed:

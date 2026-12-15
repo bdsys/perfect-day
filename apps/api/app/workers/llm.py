@@ -16,6 +16,7 @@ import structlog
 
 from app.core.config import get_settings
 from app.core.redact import safe_error_text, scrubbing_on
+from app.services.ai_meter import AiMeter
 from app.services.llm_gateway import DRAFT_SECONDS, note_gateway_failure, provider_chain
 from app.services.private_links import strip_private_links
 from app.services.temperature import TemperatureUnit, enrichment_line, enrichment_source_text
@@ -523,6 +524,7 @@ _SUGGESTED_BODY_SOURCE = {"events": "llm", "polish": "llm_polished", "hybrid": "
 
 
 async def _gateway_draft(
+    meter: AiMeter,
     provider: LLMProvider,
     system_prompt: str,
     diary_context: str,
@@ -534,7 +536,7 @@ async def _gateway_draft(
     reason noted (a timeout skips the gateway for a while)."""
     try:
         async with asyncio.timeout(DRAFT_SECONDS):
-            result = await provider.generate(system_prompt, diary_context, entry_data)
+            result = await meter.generate(provider, system_prompt, diary_context, entry_data)
     except TimeoutError:
         await note_gateway_failure("timeout")
         return None
@@ -586,17 +588,24 @@ async def generate_draft_for_entry(
     from app.services.ai_drafts import release_ai_draft
 
     reservation_key = reservation_key or uuid.uuid4().hex
+    # Every provider call of this run and its cost (row 109), saved whatever happens.
+    meter = AiMeter("draft", None)
     try:
-        await _generate_draft(entry_id, trigger, reservation_key)
+        await _generate_draft(entry_id, trigger, reservation_key, meter)
     except Exception:
         # Something broke before the AI text was saved: give the draft back.
         async with db_session() as db:
             await release_ai_draft(db, reservation_key)
         raise
+    finally:
+        await meter.save(db_session)
 
 
 async def _generate_draft(
-    entry_id: uuid.UUID, trigger: Literal["regenerate", "background"], reservation_key: str
+    entry_id: uuid.UUID,
+    trigger: Literal["regenerate", "background"],
+    reservation_key: str,
+    meter: AiMeter,
 ) -> None:
     """Draft an entry's text with the LLM.
 
@@ -760,6 +769,7 @@ async def _generate_draft(
         body_seed=body if parents_writing else "", temperature_unit=temperature_unit,
     )
 
+    meter.diary_id, meter.mode = diary.id, mode
     prompt_text = diary_context + "\n\n" + entry_data
     prompt_hash = hashlib.sha256(prompt_text.encode()).hexdigest()
 
@@ -793,7 +803,7 @@ async def _generate_draft(
             # One attempt; any failure goes on to the next provider at once and leaves
             # no trace on the draft (row 28).
             got = await _gateway_draft(
-                provider, system_prompt, diary_context, entry_data, _check
+                meter, provider, system_prompt, diary_context, entry_data, _check
             )
             if got is None:
                 continue
@@ -807,8 +817,8 @@ async def _generate_draft(
 
         for attempt in range(MAX_ATTEMPTS):
             try:
-                result = await provider.generate(
-                    system_prompt, diary_context, entry_data + user_message_extra
+                result = await meter.generate(
+                    provider, system_prompt, diary_context, entry_data + user_message_extra
                 )
                 # Capture provider metadata before parsing so a parse failure
                 # still writes an accurate LLMGeneration row with the real model
@@ -1067,6 +1077,8 @@ async def _generate_draft(
                 error=gen_error,
             )
 
+        # What this run's calls cost, retries included (row 109); None if a price is unknown.
+        gen.cost_usd = meter.total_cost()
         db.add(gen)
         if gen.status != "success":
             # No AI text was saved: the draft is given back.
