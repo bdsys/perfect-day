@@ -111,7 +111,10 @@ test.describe("Photo library (/photos)", () => {
     await page.click("button[type=submit]");
     await page.waitForURL(/\/photos$/, { timeout: 10_000 });
     await expect(page.getByRole("heading", { name: /photo library/i })).toBeVisible();
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Upload photos" })).toBeVisible();
+    // The page's own error line, inside main. Next.js's route announcer is also an alert
+    // (it reads out "Photo library" after the navigation), so the whole page cannot be asked.
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
   });
 
   test("upload → thumbnail appears → lightbox → escape", async ({ page }) => {
