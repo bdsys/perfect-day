@@ -25,7 +25,7 @@ it('serves the party as a calendar file that is never cached or indexed', async 
   const res = await call('tok', { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' })
   expect(res.status).toBe(200)
   expect(res.headers.get('content-type')).toBe('text/calendar; charset=utf-8')
-  expect(res.headers.get('content-disposition')).toBe('attachment; filename="invitation.ics"')
+  expect(res.headers.get('content-disposition')).toBe('inline; filename="invitation.ics"')
   expect(res.headers.get('cache-control')).toBe('no-store')
   expect(res.headers.get('x-robots-tag')).toContain('noindex')
   const body = (await res.text()).replace(/\r\n /g, '')

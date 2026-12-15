@@ -36,7 +36,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
     status: 200,
     headers: {
       'Content-Type': 'text/calendar; charset=utf-8',
-      'Content-Disposition': 'attachment; filename="invitation.ics"',
+      // inline, not attachment: iPhone Safari offers a text/calendar response it is shown to Apple
+      // Calendar, where an attachment may only be saved to Files. Desktop browsers, which can't
+      // show it, download it either way. (Not yet checked on a phone: row 107's Verify.)
+      'Content-Disposition': 'inline; filename="invitation.ics"',
       ...PRIVATE_HEADERS,
     },
   })
