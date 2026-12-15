@@ -219,19 +219,21 @@ class TestYes:
         auth, diary_id = mine
         over = datetime.now(tz=UTC) - timedelta(hours=2)
 
-        async def event(title, **extra) -> uuid.UUID:
+        async def event(title, days_ago=0, **extra) -> uuid.UUID:
+            # Each on its own day: two of one title at one time are one happening (row 101).
+            start = over - timedelta(days=days_ago)
             made = await make_event(
                 db_session,
                 diary_id=diary_id,
-                payload={"summary": title, "start": {"dateTime": over.isoformat()}, "end": {}},
-                occurred_at=over,
-                ends_at=over,
+                payload={"summary": title, "start": {"dateTime": start.isoformat()}, "end": {}},
+                occurred_at=start,
+                ends_at=start,
                 **extra,
             )
             return made.id
 
         entry_id = await pick(client, db_session, auth, diary_id)
-        checked = await event("Soccer practice", rules_evaluated_at=over)
+        checked = await event("Soccer practice", days_ago=7, rules_evaluated_at=over)
         assert (await say_yes(client, auth, entry_id)).status_code == 201
         following = await event("soccer practice")
         away = await event("Soccer practice (away)")

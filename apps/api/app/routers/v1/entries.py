@@ -31,6 +31,7 @@ from app.services.flagged_words import still_present
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.read_only import ensure_diary_writable
 from app.services.tier import tier_limit_error
+from app.workers.twins import collapse as collapse_twins
 from app.workers.tz_utils import entry_dates_from_events
 
 router = APIRouter(tags=["entries"])
@@ -221,10 +222,13 @@ def _entry_out_from_orm(
     """
     from app.routers.v1.photos import _photo_out
 
-    events_out = sorted(
-        [_event_out_from_orm(e, exact_places=exact_places) for e in entry.events],
-        key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC),
-    )
+    # Each happening once (row 101): its copies in the calendar are one event here.
+    events_out = [
+        _event_out_from_orm(e, exact_places=exact_places)
+        for e in collapse_twins(
+            sorted(entry.events, key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC))
+        )
+    ]
     # Viewers get no capture rule and no AI details: an entry reads as the owner's own.
     rule_matches_out = [
         RuleMatchOut(
@@ -352,6 +356,22 @@ async def _get_entry_or_404(
         raise HTTPException(status_code=404, detail="not_found")
 
     return entry, diary, role
+
+
+async def lock_live_entry(db: AsyncSession, entry_id: uuid.UUID) -> None:
+    """Hold the entry until commit; 404 if it went to the trash since it was read.
+
+    The scan puts duplicate and cancelled drafts in the trash (workers/twins.py,
+    workers/event_changes.py). Without this a save that waited for that would succeed, and
+    what the parent wrote would be in the trash.
+    """
+    live = await db.execute(
+        select(Entry.id)
+        .where(Entry.id == entry_id, Entry.deleted_at.is_(None))
+        .with_for_update(key_share=True)
+    )
+    if live.scalar_one_or_none() is None:
+        raise HTTPException(status_code=404, detail="not_found")
 
 
 # Timeline order, newest first. `id` is the final tie-breaker so the order is
@@ -629,6 +649,7 @@ async def patch_entry(
 ) -> EntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
     await ensure_diary_writable(db, diary)
+    await lock_live_entry(db, entry_id)
 
     updates = body.model_dump(exclude_unset=True)
     location_set = "location" in updates
@@ -697,6 +718,7 @@ async def publish_entry(
 ) -> EntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
     await ensure_diary_writable(db, diary)
+    await lock_live_entry(db, entry_id)
     if entry.status == "published":
         return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
 

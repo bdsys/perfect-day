@@ -16,6 +16,7 @@ from sqlalchemy import and_, func, or_, select, update
 from app.models import AutoCreationRule, Diary, EntryRuleMatch, Event, User
 from app.services.tier import limits_for
 from app.workers.rules import NAME_RULE_DAYS, match_event
+from app.workers.twins import are_twins, collapse
 from app.workers.utils import db_session
 
 if TYPE_CHECKING:
@@ -36,7 +37,11 @@ async def _free_spots(db: AsyncSession, rule: AutoCreationRule, now: datetime) -
             .where(Diary.id == rule.diary_id)
         )
     ).scalar_one()
-    return max(0, limits_for(tier).name_rule_past_drafts - len(rule.past_picks or []))
+    picks = [uuid.UUID(pick) for pick in rule.past_picks or []]
+    # Copies chosen together used one spot (row 101). One no longer stored keeps its spot.
+    stored = list((await db.execute(select(Event).where(Event.id.in_(picks)))).scalars())
+    used = len(picks) - len(stored) + len(collapse(stored))
+    return max(0, limits_for(tier).name_rule_past_drafts - used)
 
 
 async def name_rule_waiting(diary_id: uuid.UUID) -> bool:
@@ -103,7 +108,7 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
         else:
             usable = and_(usable, Event.created_at > boundary)
         candidates = await db.execute(
-            select(Event.id, Event.payload)
+            select(Event)
             .where(
                 Event.diary_id == diary_id,
                 over >= now - timedelta(days=NAME_RULE_DAYS),
@@ -116,12 +121,28 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
                 Event.id,
             )
         )
+        rows = list(candidates.scalars())
+        # A happening counts once (row 101). A copy of one chosen now goes with it and takes no
+        # spot. A copy on no entry takes none either when its twin was chosen before, or is on
+        # an entry: it joins that one, or makes nothing when the entry is in the trash.
+        settled = [
+            *await _on_entries(db, diary_id, {e.occurred_at for e in rows}),
+            *(e for e in rows if str(e.id) in chosen),
+        ]
         picks: list[uuid.UUID] = []
-        for event_id, payload in candidates.all():
-            if len(picks) == free:
-                break
-            if str(event_id) not in chosen and match_event(rule.condition, payload or {}):
-                picks.append(event_id)
+        picked: list[Event] = []
+        counted = 0
+        for event in rows:
+            if str(event.id) in chosen or not match_event(rule.condition, event.payload or {}):
+                continue
+            if not any(are_twins(event, other) for other in picked):
+                if event.entry_id is None and any(are_twins(event, other) for other in settled):
+                    continue
+                if counted == free:
+                    continue  # a later copy of a chosen one still goes with it
+                counted += 1
+            picks.append(event.id)
+            picked.append(event)
 
         if first:
             if not picks and not synced:
@@ -135,6 +156,21 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
             .values(rules_evaluated_at=None)
             .execution_options(synchronize_session=False)
         )
+
+
+async def _on_entries(db: AsyncSession, diary_id: uuid.UUID, starts: set) -> list[Event]:
+    """Events of the diary starting at one of *starts* that are on an entry, trashed or not."""
+    starts.discard(None)
+    if not starts:
+        return []
+    result = await db.execute(
+        select(Event).where(
+            Event.diary_id == diary_id,
+            Event.occurred_at.in_(starts),
+            Event.entry_id.is_not(None),
+        )
+    )
+    return list(result.scalars())
 
 
 async def run_past_picks(diary_id: uuid.UUID) -> NameRuleRun:
