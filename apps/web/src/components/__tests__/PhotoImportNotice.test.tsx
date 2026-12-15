@@ -11,7 +11,7 @@ jest.mock('../../lib/api', () => {
   return {
     ...actual,
     api: {
-      photoImports: { listForEntry: jest.fn(), dismiss: jest.fn(), cancel: jest.fn(), create: jest.fn() },
+      photoImports: { listForEntry: jest.fn(), listForLibrary: jest.fn(), dismiss: jest.fn(), cancel: jest.fn(), create: jest.fn() },
       integrations: { getGoogleAuthUrl: jest.fn(), list: jest.fn() },
     },
   }
@@ -334,5 +334,25 @@ describe('row 61: behaviour kept through the React Compiler lint rules', () => {
     expect(listForEntry).toHaveBeenCalledTimes(calls + 1)
     await act(async () => { answer([imp({ id: 'i2', status: 'waiting' })]) })
     expect(screen.queryByText(CANT_CHECK)).not.toBeInTheDocument()
+  })
+
+  describe('on the Photos page, with no entry (row 110)', () => {
+    const listForLibrary = () => api.photoImports.listForLibrary as jest.Mock
+
+    it("shows the library's imports, never an entry's", async () => {
+      listForLibrary().mockResolvedValue([imp({ entry_id: null, added_count: 2 })])
+      render(<PhotoImportNotice onFinished={jest.fn()} onDismiss={jest.fn()} />)
+      expect(await screen.findByText('2 photos added from Google Photos')).toBeInTheDocument()
+      expect(listForEntry).not.toHaveBeenCalled()
+    })
+
+    it('Reconnect comes back to /photos', async () => {
+      listForLibrary().mockResolvedValue([imp({ entry_id: null, status: 'needs_reconnect' })])
+      authUrl.mockResolvedValue({ url: 'https://accounts.google.com/y' })
+      render(<PhotoImportNotice onFinished={jest.fn()} onDismiss={jest.fn()} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Reconnect Google Photos' }))
+      await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('https://accounts.google.com/y'))
+      expect(authUrl).toHaveBeenCalledWith('photos', '/photos')
+    })
   })
 })

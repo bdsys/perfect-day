@@ -129,9 +129,11 @@ The parent picks photos in Google's own picker; the worker copies them into the 
 |---|---|---|
 | POST | `/v1/entries/{id}/photo-imports` | Start a picker session at Google. Returns `{id, picker_uri, status}` (201). 409 `photos_not_connected`, 503 `google_unavailable` or `queue_unavailable`, 502 `google_error`. Up to 50 items per pick. |
 | GET | `/v1/entries/{id}/photo-imports` | The caller's own imports into the entry that they have not dismissed, newest first. |
-| GET | `/v1/photo-imports/{id}` | One import: `{id, entry_id, status, added_count, skipped_videos, failed_names}`. |
+| POST | `/v1/photo-imports` | Row 110: start a pick into the caller's library, onto no entry (the Photos page). Same reply and errors as an entry's; up to 50 photos; no plan limit (the library has none). |
+| GET | `/v1/photo-imports` | The caller's own library imports (no entry) that they have not dismissed, newest first. |
+| GET | `/v1/photo-imports/{id}` | One import: `{id, entry_id, status, added_count, skipped_videos, failed_names}`; `entry_id` is null for a library import. |
 | POST | `/v1/photo-imports/{id}/cancel` | Stop waiting for, or copying, a pick. Photos already added stay. A finished import is unchanged. |
-| POST | `/v1/photo-imports/{id}/dismiss` | Hide the import's outcome from the entry (204). |
+| POST | `/v1/photo-imports/{id}/dismiss` | Hide the import's outcome from the entry or the Photos page (204). |
 
 `status` is one of `waiting`, `copying`, `done`, `failed`, `cancelled`, `expired`, `needs_reconnect`. The Celery task `process_photo_import` polls Google, copies the picked photos in (videos are skipped and counted), attaches them to the entry and deletes the Google session.
 

@@ -6,7 +6,7 @@ export type GoogleStatusParams = {
   reason?: string | null
   expected?: string | null
   /** Which page is showing the message. */
-  page?: 'diaries' | 'entry' | 'profile'
+  page?: 'diaries' | 'entry' | 'photos' | 'profile'
 }
 
 /** The message for the `?google=...` result Google sends the browser back with. */
@@ -15,7 +15,7 @@ export function googleStatusMessage(p: GoogleStatusParams): GoogleStatus | null 
   if (!status) return null
   if (status === 'connected') {
     if (page === 'profile') return { text: 'Google connected.', isError: false }
-    return page === 'entry'
+    return page === 'entry' || page === 'photos'
       ? { text: 'Google Photos connected. You can add photos from Google Photos now.', isError: false }
       : { text: 'Google Calendar connected successfully.', isError: false }
   }

@@ -7,7 +7,11 @@ import { api, ApiError, type Photo } from '@/lib/api'
 jest.mock('@/components/AppHeader', () => ({ __esModule: true, default: () => null }))
 const mockReplace = jest.fn()
 let mockAuth: { user: { id: string } | null; loading: boolean } = { user: { id: 'u1' }, loading: false }
-jest.mock('next/navigation', () => ({ useRouter: () => ({ replace: mockReplace, push: jest.fn() }) }))
+let mockSearch = new URLSearchParams('')
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
+  useSearchParams: () => mockSearch,
+}))
 jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
 jest.mock('@/components/PhotoLightbox', () => ({ PhotoLightbox: () => null }))
 jest.mock('@/components/PhotoThumbnail', () => ({
@@ -17,7 +21,11 @@ jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
   return {
     ...actual,
-    api: { photos: { upload: jest.fn(), listForUser: jest.fn(), delete: jest.fn(), attachToEntry: jest.fn() } },
+    api: {
+      photos: { upload: jest.fn(), listForUser: jest.fn(), delete: jest.fn(), attachToEntry: jest.fn() },
+      integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
+      photoImports: { listForLibrary: jest.fn(), createForLibrary: jest.fn(), cancel: jest.fn(), dismiss: jest.fn() },
+    },
   }
 })
 
@@ -47,7 +55,12 @@ async function pick(files: File[]) {
 beforeEach(() => {
   jest.resetAllMocks()
   mockAuth = { user: { id: 'u1' }, loading: false }
+  mockSearch = new URLSearchParams('')
   listForUser.mockResolvedValue([])
+  ;(api.integrations.list as jest.Mock).mockResolvedValue([
+    { provider: 'google', scopes_granted: [], revoked: false, expires_at: null, google_email: null, google_name: null, photos: true },
+  ])
+  ;(api.photoImports.listForLibrary as jest.Mock).mockResolvedValue([])
 })
 
 describe('signed out (row 108)', () => {
@@ -168,4 +181,50 @@ it('a second pick while the first is uploading shares the same three slots', asy
   }
   await waitFor(() => expect(screen.getAllByText('Added')).toHaveLength(4))
   expect(maxPending).toBe(3)
+})
+
+describe('Google Photos (row 110)', () => {
+  it('"Add from Google Photos" sits right next to "Upload photos"', async () => {
+    await renderPage()
+    const google = await screen.findByRole('button', { name: 'Add from Google Photos' })
+    const upload = screen.getByRole('button', { name: 'Upload photos' })
+    // GooglePhotosPick keeps its own wrapper: that wrapper is the next thing after Upload photos.
+    expect(upload.nextElementSibling).toContainElement(google)
+  })
+
+  it('reloads the library when a Google Photos pick finishes', async () => {
+    const listForLibrary = api.photoImports.listForLibrary as jest.Mock
+    listForLibrary.mockResolvedValueOnce([
+      { id: 'i1', entry_id: null, status: 'copying', added_count: 0, skipped_videos: 0, failed_names: [] },
+    ])
+    listForLibrary.mockResolvedValue([
+      { id: 'i1', entry_id: null, status: 'done', added_count: 2, skipped_videos: 0, failed_names: [] },
+    ])
+    listForUser.mockResolvedValueOnce([]).mockResolvedValue([photo('g1'), photo('g2')])
+    jest.useFakeTimers()
+    try {
+      render(<UserPhotosPage />)
+      // First load (copying) commits; the next act lets the 3 s poll see it finish.
+      await act(async () => { await jest.advanceTimersByTimeAsync(100) })
+      await act(async () => { await jest.advanceTimersByTimeAsync(3500) })
+      expect(await screen.findByText('2 photos added from Google Photos')).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByTestId('thumb-g2')).toBeInTheDocument())
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})
+
+describe("coming back from Google's connect screen (row 110 review)", () => {
+  it('says which account to use after a wrong-account connect', async () => {
+    mockSearch = new URLSearchParams('google=wrong_account&expected=mum@example.com')
+    await renderPage()
+    expect(await screen.findByText('Use the Google account you connected for Calendar (mum@example.com).')).toBeInTheDocument()
+  })
+
+  it('says Google Photos is connected after a good connect', async () => {
+    mockSearch = new URLSearchParams('google=connected')
+    await renderPage()
+    expect(await screen.findByText('Google Photos connected. You can add photos from Google Photos now.')).toBeInTheDocument()
+  })
 })

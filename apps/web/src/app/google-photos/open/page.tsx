@@ -1,7 +1,8 @@
 'use client'
 
 /**
- * Opened in a new tab by "Search Google Photos for <date>" on an entry. It asks the API for a
+ * Opened in a new tab by "Search Google Photos for <date>" on an entry (`?entry=<id>`), or by
+ * "Add from Google Photos" on the Photos page (`?library=1`, row 110). It asks the API for a
  * Google Photos picker session and then replaces itself with Google's picker.
  *
  * Why a page of our own: iOS Chrome ignored the old way (open a blank tab inside the tap,
@@ -19,9 +20,9 @@ const SLOW_MS = 5_000
 const SLOW_TEXT = 'Google Photos is loading. This can take a minute or two. Please hang with us while we wait for Google...'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-function startError(e: unknown): string {
+function startError(e: unknown, library: boolean): string {
   if (e instanceof ApiError && e.status === 409) {
-    return "Google Photos isn't connected yet. Close this tab and use Connect Google Photos on the entry."
+    return `Google Photos isn't connected yet. Close this tab and use Connect Google Photos on the ${library ? 'Photos page' : 'entry'}.`
   }
   if (e instanceof ApiError && e.status === 503 && e.code === 'google_photos_not_enabled') {
     return "Google Photos isn't set up for this app yet. The app's owner needs to turn on the Photos Picker API in Google Cloud."
@@ -34,8 +35,10 @@ function startError(e: unknown): string {
 
 function OpenGooglePhotos() {
   const { user, loading } = useAuth()
-  const entryId = useSearchParams().get('entry') ?? ''
-  const validEntry = UUID.test(entryId)
+  const params = useSearchParams()
+  const entryId = params.get('entry') ?? ''
+  const library = !params.has('entry') && params.get('library') === '1'
+  const validEntry = UUID.test(entryId) || library
   const [error, setError] = useState<string | null>(null)
   const startedRef = useRef(false) // one session, even when React runs effects twice
   const [slow, setSlow] = useState(false)
@@ -50,11 +53,10 @@ function OpenGooglePhotos() {
   useEffect(() => {
     if (loading || !user || !validEntry || startedRef.current) return
     startedRef.current = true
-    api.photoImports
-      .create(entryId)
+    ;(library ? api.photoImports.createForLibrary() : api.photoImports.create(entryId))
       .then((imp) => replaceLocation(`${imp.picker_uri}/autoclose`))
-      .catch((e) => setError(startError(e)))
-  }, [loading, user, validEntry, entryId])
+      .catch((e) => setError(startError(e, library)))
+  }, [loading, user, validEntry, entryId, library])
 
   let message: string | null = error
   if (!validEntry) message = "This link doesn't say which entry to add photos to. Close this tab and try again."

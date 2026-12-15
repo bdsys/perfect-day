@@ -6,7 +6,8 @@ import { useResetOnBfcacheRestore } from "../lib/useResetOnBfcacheRestore";
 import { useLatest } from "../lib/useLatest";
 
 interface Props {
-  entryId: string;
+  /** The entry whose imports to show; none on the Photos page, which shows library imports (row 110). */
+  entryId?: string;
   /** Change this to reload the list (e.g. after an import finishes). */
   refreshKey?: number;
   onDismiss?: () => void;
@@ -82,7 +83,7 @@ export function PhotoImportNotice({ entryId, refreshKey = 0, onDismiss, onFinish
 
   const load = useCallback(async () => {
     try {
-      const list = await api.photoImports.listForEntry(entryId);
+      const list = entryId ? await api.photoImports.listForEntry(entryId) : await api.photoImports.listForLibrary();
       if (!aliveRef.current) return;
       failuresRef.current = 0;
       const now = new Set(list.filter(isInFlight).map((i) => i.id));
@@ -169,7 +170,7 @@ export function PhotoImportNotice({ entryId, refreshKey = 0, onDismiss, onFinish
     setReconnecting(true);
     setError(null);
     try {
-      const { url } = await api.integrations.getGoogleAuthUrl("photos", `/entries/${entryId}`);
+      const { url } = await api.integrations.getGoogleAuthUrl("photos", entryId ? `/entries/${entryId}` : "/photos");
       navigateTo(url);
     } catch {
       reconnectingRef.current = false;

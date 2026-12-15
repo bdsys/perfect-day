@@ -1,4 +1,5 @@
-"""Copy a parent's Google Photos picks into their library and onto an entry (item 14).
+"""Copy a parent's Google Photos picks into their library and onto an entry (item 14), or only
+into the library when picked on the Photos page (row 110).
 
 Runs inside the ``process_photo_import`` Celery task, so it finishes even when
 the parent's phone tab has closed. One run either polls the picker session
@@ -244,19 +245,20 @@ async def _copy(
     from app.services.photo_ingest import ingest_photo
     from app.workers.tasks import queue_location_refresh
 
-    entry_id = imp.entry_id
+    entry_id = imp.entry_id  # None: into the library only, onto no entry (row 110)
     user = await db.get(User, imp.user_id)
     if user is None:
         await _set_status(db, imp, "failed")
         await delete_session_quietly(db, imp)
         return None
-    try:
-        # The picker may have been open for a while: the parent must still edit the entry.
-        await _get_entry_or_404(entry_id, user, db, require_editor=True)
-    except HTTPException:
-        await _set_status(db, imp, "failed")
-        await delete_session_quietly(db, imp)
-        return None
+    if entry_id is not None:
+        try:
+            # The picker may have been open for a while: the parent must still edit the entry.
+            await _get_entry_or_404(entry_id, user, db, require_editor=True)
+        except HTTPException:
+            await _set_status(db, imp, "failed")
+            await delete_session_quietly(db, imp)
+            return None
 
     try:
         token = await access_token_for(db, imp.user_id)
@@ -274,9 +276,13 @@ async def _copy(
         return None
 
     # A pass copies every item; a re-delivered task starts the pass again, so
-    # per-pass counts restart. Items already attached are not counted twice.
+    # per-pass counts restart. Items already attached to an entry are not counted
+    # twice (_attach says so). A library import counts every pick in the pass, so
+    # its count restarts with the pass too (row 110 review).
     imp.skipped_videos = 0
     imp.failed_names = []
+    if entry_id is None:
+        imp.added_count = 0
     await db.commit()
 
     added_any = False
@@ -290,7 +296,7 @@ async def _copy(
                 await db.commit()
                 continue
             try:
-                if await _entry_is_full(db, entry_id):
+                if entry_id is not None and await _entry_is_full(db, entry_id):
                     # The plan's photo limit: download nothing more, end as done.
                     await _set_status(db, imp, "done")
                     break
@@ -307,6 +313,12 @@ async def _copy(
                         taken_at_fallback=item.create_time,
                     )
                     del data
+                if entry_id is None:
+                    # Into the library only. A pick already there counts too: it is in the
+                    # library, which is what was asked (and "none picked" would be wrong).
+                    imp.added_count += 1
+                    await db.commit()
+                    continue
                 # Rights can be taken away while the copy runs (a download takes up to a
                 # minute): check once per item, right before attaching. The photo just
                 # downloaded stays in the library; earlier photos stay attached.
@@ -339,7 +351,7 @@ async def _copy(
         # Google session is not needed any more.
         await delete_session_quietly(db, imp)
     finally:
-        if added_any:
+        if added_any and entry_id is not None:
             queue_location_refresh(entry_id)
     return None
 

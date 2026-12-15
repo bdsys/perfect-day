@@ -1,4 +1,4 @@
-"""Picking photos from Google Photos onto an entry (item 14).
+"""Picking photos from Google Photos onto an entry (item 14), or into the library only (row 110).
 
 Starting an import creates a Google Photos Picker session and queues the
 ``process_photo_import`` worker, which polls Google and copies the picks into
@@ -50,7 +50,7 @@ class PhotoImportCreated(BaseModel):
 
 class PhotoImportOut(BaseModel):
     id: uuid.UUID
-    entry_id: uuid.UUID
+    entry_id: uuid.UUID | None  # None: picked on the Photos page, into the library only
     status: str
     added_count: int
     skipped_videos: int
@@ -102,10 +102,10 @@ async def create_photo_import(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PhotoImportCreated:
     from app.routers.v1.entries import _get_entry_or_404
-    from app.workers.photo_imports import poll_countdown
-    from app.workers.tasks import process_photo_import
 
-    _, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)  # 403 for viewers
+    _, diary, _ = await _get_entry_or_404(
+        entry_id, user, db, require_editor=True
+    )  # 403 for viewers
     await ensure_diary_writable(db, diary)
     # The plan is the diary owner's, whoever imports. A full entry cannot start an import.
     # No row lock: it would be held across the calls to Google below.
@@ -113,13 +113,40 @@ async def create_photo_import(
     assert owner is not None
     await ensure_photo_room(db, entry_id, owner, lock=False)
     room = await photo_room(db, entry_id, owner, lock=False)
+    return await _start_import(
+        user, db, entry_id, MAX_PICK if room is None else min(MAX_PICK, room)
+    )
+
+
+@router.post(
+    "/photo-imports",
+    status_code=http_status.HTTP_201_CREATED,
+    response_model=PhotoImportCreated,
+)
+async def create_library_photo_import(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PhotoImportCreated:
+    """Pick from Google Photos into the caller's library, onto no entry (row 110).
+
+    The library has no limit (uploads on the Photos page count nothing), so neither does
+    this; the per-entry limit applies when a library photo is later added to an entry.
+    """
+    return await _start_import(user, db, None, MAX_PICK)
+
+
+async def _start_import(
+    user: User, db: AsyncSession, entry_id: uuid.UUID | None, max_items: int
+) -> PhotoImportCreated:
+    """Open a Google picker session for *user*, record the import and queue its worker."""
+    from app.workers.photo_imports import poll_countdown
+    from app.workers.tasks import process_photo_import
+
     token = await _picker_access_token(user, db)
 
     client = google_photos.GooglePhotosClient(token)
     try:
-        session = await client.create_session(
-            max_items=MAX_PICK if room is None else min(MAX_PICK, room)
-        )
+        session = await client.create_session(max_items=max_items)
     except GoogleAuthError:
         raise HTTPException(status_code=409, detail="photos_not_connected") from None
     except GoogleSetupError:
@@ -206,6 +233,26 @@ async def list_entry_photo_imports(
     return [_out(imp) for imp in rows]
 
 
+@router.get("/photo-imports", response_model=list[PhotoImportOut])
+async def list_library_photo_imports(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[PhotoImportOut]:
+    """The caller's own library imports (no entry) that they haven't dismissed, newest first."""
+    rows = (
+        await db.execute(
+            select(PhotoImport)
+            .where(
+                PhotoImport.entry_id.is_(None),
+                PhotoImport.user_id == user.id,
+                PhotoImport.dismissed_at.is_(None),
+            )
+            .order_by(PhotoImport.created_at.desc(), PhotoImport.id.desc())
+        )
+    ).scalars()
+    return [_out(imp) for imp in rows]
+
+
 @router.get("/photo-imports/{import_id}", response_model=PhotoImportOut)
 async def get_photo_import(
     import_id: uuid.UUID,
@@ -243,7 +290,7 @@ async def dismiss_photo_import(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    """Hide the import's outcome from the entry."""
+    """Hide the import's outcome from the entry or the Photos page."""
     imp = await _own_import(import_id, user, db)
     if imp.dismissed_at is None:
         imp.dismissed_at = datetime.now(tz=UTC)
