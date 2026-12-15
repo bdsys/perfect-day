@@ -337,6 +337,19 @@ Guests send photos from an invitation or an "Ask for photos" link. Same paths, n
 
 ---
 
+## robots.txt and sitemap.xml
+
+The web app serves `/robots.txt` and `/sitemap.xml` (`apps/web/src/app/robots.ts`, `sitemap.ts`; the page list is in `apps/web/src/lib/site.ts`). The zone has Cloudflare's managed robots.txt on (its "Content-Signal" block), and Cloudflare puts that block in front of the app's file. That is fine as long as the app's `Sitemap:` line still comes through. Check after a deploy:
+
+```bash
+curl -s https://perfectday.andrewlass.com/robots.txt | grep '^Sitemap:'
+# Expect: Sitemap: https://perfectday.andrewlass.com/sitemap.xml
+curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://perfectday.andrewlass.com/sitemap.xml
+# Expect: 200 application/xml
+```
+
+The sitemap lists only the pages anyone can open without signing in. Diary content is never in it, so publishing or removing an entry does not change it.
+
 ## Setup sequence summary (NUC)
 
 1. DNS: the three proxied A records in Section 1.
