@@ -149,10 +149,10 @@ INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_da
 - UNIQUE (`user_id`, `source`, `external_id`) WHERE external_id IS NOT NULL AND deleted_at IS NULL  *(`ux_photos_user_source_external_id`; per user, because two people may pick the same Google item)*
 
 ### `photo_imports`
-*(one Google Photos picker import into an entry; migrations 0013 and 0015)*
+*(one Google Photos picker import into an entry, or into the library only; migrations 0013, 0015 and 0036)*
 - `id` UUID PK
 - `user_id` UUID FK → users ON DELETE CASCADE
-- `entry_id` UUID FK → entries ON DELETE CASCADE
+- `entry_id` UUID NULL FK → entries ON DELETE CASCADE  *(NULL: picked on the Photos page, into the library only, row 110)*
 - `google_session_id` text NOT NULL  *(the Picker session at Google)*
 - `status` varchar(20) NOT NULL DEFAULT `waiting`  *(CHECK: `waiting | copying | done | failed | cancelled | expired | needs_reconnect`)*
 - `expires_at` timestamptz NULL  *(when the Google session ends)*
