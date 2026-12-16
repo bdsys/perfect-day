@@ -68,7 +68,7 @@ export const AI_SECTIONS: AiSection[] = [
     question: 'Who else gets anything?',
     answer: [
       'Not AI, but worth knowing:',
-      '- Open-Meteo, a weather service: to look up the day’s weather we send it the date and the entry’s place as map coordinates, which can come from where a photo was taken. When you search for a place, or an event names one, we send it that place’s name to find it on the map.',
+      '- Open-Meteo, a weather service: to look up the day’s weather we send it the date and the entry’s place as map coordinates, rounded to about 1 km, which can come from where a photo was taken. When you search for a place, or an event names one, we send it that place’s name to find it on the map.',
       '- Google: we read your calendar, and the photos you pick, from your Google account.',
       '- Cloudflare carries the site’s traffic (see below).',
       'Town names for photo places are looked up on our own computer, from a public list.',
