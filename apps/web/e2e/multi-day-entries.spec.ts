@@ -20,6 +20,8 @@ test.describe('Multi-day entry date range', () => {
     })
     const { access_token } = await loginRes.json()
     const auth = { Authorization: `Bearer ${access_token}` }
+    // An account left from a run before row 112 has no agreement yet: agree (kept if already).
+    await ctx.post(`${API}/v1/auth/ai-agreement`, { headers: auth })
 
     // Create diary — reuse existing one if tier limit is hit on re-runs.
     const diaryRes = await ctx.post(`${API}/v1/diaries`, {

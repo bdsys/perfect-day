@@ -8,6 +8,7 @@
  */
 
 import { test, expect, type Page } from '@playwright/test'
+import { AGREED_AT } from './agreed'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const ENTRY_ID = '00000000-0000-4000-8000-000000000014'
@@ -39,7 +40,7 @@ function entry(photoIds: string[]) {
 
 async function mockCommon(page: Page) {
   await page.route(`${API}/v1/auth/refresh`, (r) => r.fulfill(json({ access_token: 't' })))
-  await page.route(`${API}/v1/auth/me`, (r) => r.fulfill(json({ id: 'u', email: 'p@example.com', display_name: null })))
+  await page.route(`${API}/v1/auth/me`, (r) => r.fulfill(json({ ai_agreed_at: AGREED_AT, id: 'u', email: 'p@example.com', display_name: null })))
   await page.route(/\/v1\/photos(\/|\?|$)/, (r) =>
     r.request().url().includes('?near=') || r.request().url().endsWith('/v1/photos')
       ? r.fulfill(json([]))

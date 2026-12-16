@@ -12,6 +12,7 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
+import { AGREED_AT } from './agreed'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const REPO_ROOT = path.resolve(__dirname, '../../..')
@@ -82,7 +83,7 @@ async function openEntry(page: Page, entryId: string) {
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ id: 'test-user', email: shared.email, display_name: null }),
+      body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: 'test-user', email: shared.email, display_name: null }),
     }),
   )
   await page.goto(`/entries/${entryId}`)

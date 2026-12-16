@@ -9,6 +9,7 @@
  */
 
 import { test, expect } from '@playwright/test'
+import { AGREED_AT } from './agreed'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const ENTRY_ID = '00000000-0000-4000-8000-000000000024'
@@ -33,7 +34,7 @@ test('the page keeps waiting while the job sets the place, and shows the draft w
   await page.route(`${API}/v1/auth/me`, (route) =>
     route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ id: 'u', email: 'pick@example.com', display_name: null }),
+      body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: 'u', email: 'pick@example.com', display_name: null }),
     }),
   )
 

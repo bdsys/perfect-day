@@ -47,6 +47,8 @@ test.beforeAll(async () => {
   sharedState.token = access_token
 
   const headers = { Authorization: `Bearer ${access_token}` }
+  // An account left from a run before row 112 has no agreement yet: agree (kept if already).
+  await ctx.post(`${API}/v1/auth/ai-agreement`, { headers })
 
   // Reuse an existing diary or create one.
   const listRes = await ctx.get(`${API}/v1/diaries`, { headers })
