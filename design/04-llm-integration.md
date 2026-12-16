@@ -7,6 +7,9 @@ A Celery task `generate_entry_draft(entry_id)` runs **per Entry** (not per scan)
 ```
 Celery task: generate_entry_draft(entry_id)
     ├── Load Entry + attached Events + Photo metadata + Enrichments
+    ├── Skip (nothing sent, no draft spent) when the diary's owner is not
+    │     active or has not agreed to the AI (ai_agreed_at, row 112); an
+    │     entry skipped for the agreement is drafted once the owner agrees
     ├── Build prompt (system | diary context | per-entry data)
     ├── OPTIONAL, SWITCHED: ask the local LLM gateway first (see below);
     │     a usable, laptop-made answer skips straight to "Save"

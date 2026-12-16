@@ -443,6 +443,8 @@ The admin panel's Site card shows "Town list: N towns, loaded … ago". It turns
 
 ## B-Update — routine update
 
+**Rows 95 and 112 (the AI agreement, migration 0039):** after this deploy every existing account sees the agreement once at its next visit, and **drafting and rule suggestions for a diary wait until its owner agrees**. Scans still run and entries are still made, without text; the worker logs `generate_draft_skipped_no_ai_agreement` for each. When the owner agrees, those entries are drafted (up to 50, newest first, `app/services/ai_catch_up.py`; the API logs `ai_agreement_catch_up` with the count). The owner's monthly drafts still apply.
+
 **First update of a NUC deployed before 2026-11-16** (it still has the old scripts, which never deployed new code):
 
 ```bash

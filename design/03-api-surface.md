@@ -6,7 +6,8 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/v1/auth/register` | Email + password registration. Returns access + refresh tokens. |
+| POST | `/v1/auth/register` | Email + password registration. Requires `ai_agreement: true` (row 112; missing or anything else is 422) and records the agreement. Returns access + refresh tokens. |
+| POST | `/v1/auth/ai-agreement` | Record the caller's agreement to the AI (row 112): Google sign-ups and accounts from before row 112. Keeps the first time when called again. The first time, queues drafts for the owner's entries skipped meanwhile (draft, events, no text, no draft tried; up to 50, newest first). Also served to an account pending deletion. Returns the profile. |
 | POST | `/v1/auth/login` | Email + password login. |
 | POST | `/v1/auth/social/google` | Exchange Google ID token for app JWTs. Auto-creates user on first login. |
 | POST | `/v1/auth/social/facebook` | Same, for Facebook. |
@@ -16,7 +17,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | POST | `/v1/auth/refresh` | Rotate refresh token; return new access token. Reuse of a just-rotated token within a 30-second grace window is treated as a client retry (returns the same new token), not a theft signal. Reuse outside the window revokes the entire token family. Revocation rate is recorded for monitoring. |
 | POST | `/v1/auth/logout` | Revoke current refresh token. |
 | POST | `/v1/auth/logout-all` | Revoke all of the user's refresh tokens. |
-| GET | `/v1/auth/me` | Current user profile: `id`, `email`, `display_name`, `subscription_tier`, `is_admin`, `email_verified_at`, `temperature_unit` (`F`/`C`), `theme` (`system`/`light`/`dark`), `avatar` (`{kind: "photo"}`, `{kind: "icon", name}` or `{kind: "initial"}`) and `deletion_scheduled_for` (the deadline while the account is pending deletion, else null). Also served to an account pending deletion. |
+| GET | `/v1/auth/me` | Current user profile: `id`, `email`, `display_name`, `subscription_tier`, `is_admin`, `email_verified_at`, `temperature_unit` (`F`/`C`), `theme` (`system`/`light`/`dark`), `avatar` (`{kind: "photo"}`, `{kind: "icon", name}` or `{kind: "initial"}`) `deletion_scheduled_for` (the deadline while the account is pending deletion, else null) and `ai_agreed_at` (row 112; null until the account agrees). Also served to an account pending deletion. |
 | PATCH | `/v1/auth/me` | Save profile choices: `display_name` (1 to 100 characters after trimming, not null; the name a shared wish list shows), `temperature_unit` (`F`/`C`, not null), `theme` (`system`/`light`/`dark`, not null) and `avatar_icon` (a preset name; explicit `null` = use my initial, which also removes a photo). Unknown fields are refused. Returns the profile. |
 | PUT | `/v1/auth/me/avatar` | Set the profile photo; the body is the raw image bytes (same types and size cap as `POST /v1/photos`). Replaces any icon. 413 over the cap, 415 `unsupported_mime`. Returns the profile. |
 | GET | `/v1/auth/me/avatar` | The caller's own profile photo as `image/jpeg` (`Cache-Control: private, no-store`); 404 `not_found` without one. |
@@ -161,7 +162,7 @@ Every rule endpoint is owner-only (403 for anyone else, `design/code-review-2026
 | GET | `/v1/diaries/{id}/rules` | The diary's rules, oldest first. |
 | POST | `/v1/diaries/{id}/rules` | Create a rule. `{name, condition, options, enabled, source}`. `source` is `user` (the default) or `ai` (a suggestion the owner added); anything else is 422. Adding an `ai` rule with the same condition as one that is on (or off, if `enabled` is false) returns that rule. |
 | GET | `/v1/diaries/{id}/rules/suggestions` | `{ready}`: whether the diary has 3 published entries made from calendar events. Sends nothing to the AI. |
-| POST | `/v1/diaries/{id}/rules/suggestions` | Ask the AI for rules: `{suggestions: [{name, condition, matched_count, examples}]}`, at most 5, none saved. Can take 60 seconds. 409 `not_enough_entries`, 429 `suggestion_limit` (5 tries per owner per UTC day), 502 `suggestions_failed`. See [04-llm-integration.md](04-llm-integration.md) § Rule suggestions. |
+| POST | `/v1/diaries/{id}/rules/suggestions` | Ask the AI for rules: `{suggestions: [{name, condition, matched_count, examples}]}`, at most 5, none saved. Can take 60 seconds. 409 `not_enough_entries`, 409 `ai_agreement_required` (the owner has not agreed to the AI, row 112; nothing loaded or sent, no try used), 429 `suggestion_limit` (5 tries per owner per UTC day), 502 `suggestions_failed`. See [04-llm-integration.md](04-llm-integration.md) § Rule suggestions. |
 | GET | `/v1/rules/{id}` | One rule. |
 | PATCH | `/v1/rules/{id}` | Change `name`, `condition`, `options` or `enabled`. |
 | DELETE | `/v1/rules/{id}` | Delete the rule. |
