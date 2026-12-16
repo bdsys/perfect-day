@@ -139,6 +139,8 @@ async def compare_entries(
             owner = await db.get(User, diary.owner_user_id)
             if owner is None or deletion_state(owner) != "active":
                 continue  # as for real drafts: a deleted account's events go nowhere
+            if owner.ai_agreed_at is None:
+                continue  # row 112: nor do the events of an owner who has not agreed
             rows.append(await _one(entry, diary, owner, provider))
         await db.rollback()  # nothing here is ever written
     return rows

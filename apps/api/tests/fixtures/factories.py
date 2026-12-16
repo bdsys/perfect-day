@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ai_agreement import AI_TERMS_VERSION
 from app.core.security import hash_password
 from app.models import Diary, Entry, EntryPhoto, Event, Photo, ScanJob, User
 
@@ -17,12 +18,16 @@ async def make_user(
     password: str = "Password1!",  # noqa: S107
     display_name: str | None = None,
     subscription_tier: str = "free",
+    ai_agreed: bool = True,
 ) -> User:
     u = User(
         email=email or f"test-{uuid.uuid4().hex[:8]}@example.com",
         password_hash=hash_password(password),
         display_name=display_name,
         subscription_tier=subscription_tier,
+        # Row 112: test users have agreed to the AI unless a test says otherwise.
+        ai_agreed_at=datetime.now(UTC) if ai_agreed else None,
+        ai_agreement_version=AI_TERMS_VERSION if ai_agreed else None,
     )
     db.add(u)
     await db.commit()

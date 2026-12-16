@@ -313,6 +313,9 @@ async def suggest_rules(
     """Rules the AI suggests from events behind published entries. Owner only; saves nothing."""
     diary, _ = await _get_diary_or_404(diary_id, user, db, require_owner=True)
     await ensure_diary_writable(db, diary)
+    # Row 112: owner only, so the caller's agreement is the owner's.
+    if user.ai_agreed_at is None:
+        raise HTTPException(status_code=409, detail={"code": "ai_agreement_required"})
 
     now = datetime.now(tz=UTC)
     if await count_published(db, diary_id) < MIN_PUBLISHED:

@@ -1,0 +1,202 @@
+"""What the AI is sent, pinned (tracker rows 95 and 112).
+
+The public "What we do with AI" page and the sign-up agreement tell families exactly
+what reaches our AI partners. These tests fill every field a calendar event, a diary,
+an entry and the day's weather can carry with a marker, build the real prompts, and
+pin which markers come out. If one appears or disappears, the page and the agreement
+are no longer true: change them together with the lists below.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+from types import SimpleNamespace
+
+import pytest
+
+from app.services import rule_suggestions
+from app.workers.llm import build_prompt
+
+UPDATE_THE_PAGE = (
+    "What the AI is sent changed: update the /ai page (apps/web/src/lib/aiPage.ts), "
+    "the agreement text, and this list together."
+)
+
+# A Perfect Day private link inside an event's notes (an invitation's, row 107).
+PRIVATE_LINK = "https://perfectday.andrewlass.com/p/MARKERPRIVATELINK"
+
+EVENT_PAYLOAD = {
+    "id": "MARKEREVENTID",
+    "iCalUID": "MARKERICALUID",
+    "recurringEventId": "MARKERRECURRING",
+    "status": "confirmed",
+    "summary": "MARKERSUMMARY",
+    "location": "MARKERLOCATION",
+    "description": f"MARKERDESCRIPTION {PRIVATE_LINK}",
+    "start": {"dateTime": "2026-05-19T07:13:00+00:00", "timeZone": "MARKERTIMEZONE"},
+    "end": {"dateTime": "2026-05-19T08:29:00+00:00"},
+    "attendees": [
+        {"displayName": "MARKERATTENDEENAME", "email": "markerattendee@example.com"},
+        {"email": "markernameless@example.com"},
+    ],
+    "creator": {"email": "markercreator@example.com", "displayName": "MARKERCREATORNAME"},
+    "organizer": {"email": "markerorganizer@example.com", "displayName": "MARKERORGANIZERNAME"},
+    "htmlLink": "https://calendar.google.com/MARKERHTMLLINK",
+    "hangoutLink": "https://meet.google.com/MARKERHANGOUT",
+    "conferenceData": {"entryPoints": [{"uri": "https://zoom.us/MARKERCONFERENCE"}]},
+    "attachments": [{"fileUrl": "https://drive.google.com/MARKERATTACHMENT"}],
+}
+
+# The fields Open-Meteo's daily weather is stored with (app/workers/open_meteo.py).
+WEATHER_PAYLOAD = {
+    "date": "2026-05-19",
+    "temperature_max_c": 21.5,
+    "temperature_min_c": 11.0,
+    "precipitation_mm": 0.0,
+    "weathercode": 3,
+    "condition": "MARKERWEATHER",
+    "sunrise": "2026-05-19T05:01",
+    "sunset": "2026-05-19T20:47",
+}
+
+DIARY = SimpleNamespace(
+    name="MARKERDIARYNAME",
+    subject_name="MARKERCHILDNAME",
+    subject_relation="child",
+    voice_override=None,
+    tone_hint="MARKERTONE",
+    home_place_name="MARKERHOMEPLACE",
+    lat=47.123456,
+    lon=-122.654321,
+)
+ENTRY = SimpleNamespace(
+    entry_date=date(2026, 5, 19),
+    entry_end_date=None,
+    title="MARKERENTRYTITLE",
+    location_name="MARKERENTRYPLACE",
+)
+EVENT = SimpleNamespace(
+    payload=EVENT_PAYLOAD,
+    source="google_calendar",
+    occurred_at=datetime(2026, 5, 19, 7, 13, tzinfo=UTC),
+)
+WEATHER = SimpleNamespace(kind="weather", payload=WEATHER_PAYLOAD)
+PARENTS_TEXT = "MARKERPARENTSTEXT"
+
+# Every marker above, by what it is. The value is what the page calls it.
+MARKERS = {
+    "MARKERSUMMARY": "event title",
+    "MARKERLOCATION": "event place",
+    "MARKERDESCRIPTION": "event notes",
+    "07:13": "event time",
+    "MARKERATTENDEENAME": "names of the people on the event",
+    "MARKERCHILDNAME": "the diary's name for the child",
+    "child": "how the child is related to the diarist",
+    "MARKERTONE": "the diary's tone",
+    "MARKERWEATHER": "the day's weather",
+    "MARKERENTRYTITLE": "the entry's title",
+    "MARKERPARENTSTEXT": "the parent's own text",
+    # Never sent:
+    "markerattendee@example.com": "an attendee's email",
+    "markernameless@example.com": "an attendee's email",
+    "markercreator@example.com": "the creator's email",
+    "MARKERCREATORNAME": "the creator",
+    "markerorganizer@example.com": "the organizer's email",
+    "MARKERORGANIZERNAME": "the organizer",
+    "MARKEREVENTID": "the event's id",
+    "MARKERICALUID": "the event's id",
+    "MARKERRECURRING": "the event's id",
+    "MARKERTIMEZONE": "the calendar's time zone",
+    "MARKERHTMLLINK": "the link to the event in Google Calendar",
+    "MARKERHANGOUT": "the video call link",
+    "MARKERCONFERENCE": "the video call link",
+    "MARKERATTACHMENT": "the event's attachments",
+    "MARKERPRIVATELINK": "Perfect Day's own private links",
+    "MARKERDIARYNAME": "the diary's name",
+    "MARKERHOMEPLACE": "the diary's home place",
+    "47.123456": "the diary's home coordinates",
+    "MARKERENTRYPLACE": "the entry's place",
+}
+
+# What each mode sends. Pinned: change only together with the page.
+SENT_EVENTS = {
+    "MARKERSUMMARY",
+    "MARKERLOCATION",
+    "MARKERDESCRIPTION",
+    "07:13",
+    "MARKERATTENDEENAME",
+    "MARKERCHILDNAME",
+    "child",
+    "MARKERTONE",
+    "MARKERWEATHER",
+}
+SENT_HYBRID = SENT_EVENTS | {"MARKERENTRYTITLE", "MARKERPARENTSTEXT"}
+SENT_POLISH = {"MARKERCHILDNAME", "child", "MARKERTONE", "MARKERENTRYTITLE", "MARKERPARENTSTEXT"}
+
+
+def _found(text: str) -> set[str]:
+    return {marker for marker in MARKERS if marker in text}
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [("events", SENT_EVENTS), ("hybrid", SENT_HYBRID), ("polish", SENT_POLISH)],
+)
+def test_ai_input_is_pinned(mode: str, expected: set[str]) -> None:
+    context, entry_data = build_prompt(
+        DIARY, ENTRY, [EVENT], [WEATHER], mode=mode, body_seed=PARENTS_TEXT
+    )
+    found = _found(context + "\n" + entry_data)
+    assert found == expected, UPDATE_THE_PAGE
+
+
+def test_no_email_or_private_link_is_ever_sent() -> None:
+    for mode in ("events", "hybrid", "polish"):
+        context, entry_data = build_prompt(
+            DIARY, ENTRY, [EVENT], [WEATHER], mode=mode, body_seed=PARENTS_TEXT
+        )
+        text = context + "\n" + entry_data
+        assert "@" not in text, UPDATE_THE_PAGE
+        assert "perfectday.andrewlass.com" not in text, UPDATE_THE_PAGE
+
+
+class _Rows:
+    def __init__(self, payloads):
+        self._payloads = payloads
+
+    def scalars(self):
+        payloads = self._payloads
+
+        class _It:
+            def __aiter__(self):
+                return self._gen()
+
+            async def _gen(self):
+                for p in payloads:
+                    yield p
+
+        return _It()
+
+    async def close(self) -> None:
+        return None
+
+
+class _Db:
+    def __init__(self, payloads):
+        self._payloads = payloads
+
+    async def stream(self, _statement):
+        return _Rows(self._payloads)
+
+
+SENT_RULE_SUGGESTIONS = {"MARKERSUMMARY", "MARKERLOCATION"}
+
+
+async def test_rule_suggestion_input_is_pinned() -> None:
+    import uuid
+
+    sent = await rule_suggestions._sent(_Db([EVENT_PAYLOAD]), uuid.uuid4(), [])
+    system, heading, events = rule_suggestions.build_prompt(sent)
+    found = _found(heading + "\n" + events)
+    assert found == SENT_RULE_SUGGESTIONS, UPDATE_THE_PAGE
+    assert "@" not in events, UPDATE_THE_PAGE

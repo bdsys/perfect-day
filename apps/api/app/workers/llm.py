@@ -667,6 +667,10 @@ async def _generate_draft(
         if owner is None or deletion_state(owner) != "active":
             log.info("generate_draft_skipped_owner_not_active", entry_id=str(entry_id))
             return
+        # Row 112: nothing of a diary goes to the AI until its owner has agreed.
+        if owner.ai_agreed_at is None:
+            log.info("generate_draft_skipped_no_ai_agreement", entry_id=str(entry_id))
+            return
 
         if await is_diary_read_only(db, diary):
             log.info("diary_read_only_skip", diary_id=str(diary.id), where="draft")
