@@ -130,6 +130,7 @@ GitHub Actions secrets used by the workflows:
 | `SENTRY_AUTH_TOKEN` | `deploy.yml` | Sentry release + source map upload |
 | `E2E_GOOGLE_CLIENT_ID` | `e2e.yml` | Test Google Cloud project client ID |
 | `E2E_GOOGLE_CLIENT_SECRET` | `e2e.yml` | Test Google Cloud project client secret |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | `ci.yml` (Lint, Integration tests, Docker build), `e2e.yml`, `deploy.yml` | Andrew's Docker Hub username and a personal access token with **Repo Public Read-only** access, so image pulls are signed in. Added 2026-12-16 after Docker Hub refused GitHub's runners anonymously ("too many failed login attempts for username or IP address"). Set on both the **Actions** and the **Dependabot** secrets tabs: Dependabot PRs read only Dependabot secrets. Each job skips the login when the username is empty (forks), and pulls anonymously. When the token expires, make a new one (Docker: Account settings → Personal access tokens) and replace `DOCKERHUB_TOKEN` on both tabs. |
 | `E2E_GOOGLE_TEST_ACCOUNT_REFRESH_TOKEN` | `e2e.yml` | Pre-authorized refresh token for the test Google account |
 
 **Production application secrets** (Anthropic API key, `master_secret`, etc.) never enter GitHub Actions memory. They are decrypted from the sops YAML on the NUC host by the deploy step.

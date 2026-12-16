@@ -14,8 +14,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
 
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+
     steps:
       - uses: actions/checkout@v7
+
+      # Signed-in pulls: Docker Hub refused GitHub's runners anonymously on
+      # 2026-12-16 ("too many failed login attempts for username or IP address").
+      # Skipped when the secrets are missing (forks), so pulls fall back to anonymous.
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@v4
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       # ---- Set up API secrets (test values only) ----
       - name: Write test .env
