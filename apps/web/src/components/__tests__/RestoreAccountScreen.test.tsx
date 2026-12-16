@@ -29,6 +29,7 @@ const profile = (over: Record<string, unknown> = {}) => ({
   temperature_unit: "F",
   avatar: { kind: "initial" },
   deletion_scheduled_for: null,
+  ai_agreed_at: "2026-12-16T09:00:00Z", // row 112: has agreed, so the app shows
   ...over,
 });
 const pending = () => profile({ deletion_scheduled_for: "2026-11-24T17:04:00Z" });

@@ -1,5 +1,5 @@
 import React, { useLayoutEffect } from "react";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { AuthProvider, useAuth } from "../auth-context";
 import { getTheme, setTheme } from "../theme";
 import { api, refreshAccessToken, setPendingDeletionHandler } from "@/lib/api";
@@ -24,6 +24,16 @@ jest.mock("@/components/RestoreAccountScreen", () => ({
   },
 }));
 
+// Row 112: the one-time agreement screen, and the page the browser is on.
+jest.mock("@/components/AiAgreementScreen", () => ({
+  __esModule: true,
+  default: function MockAgreement() {
+    return <div data-testid="agreement-screen" />;
+  },
+}));
+let mockPathname: string | null = "/diaries";
+jest.mock("next/navigation", () => ({ usePathname: () => mockPathname }));
+
 const me = api.auth.me as jest.Mock;
 const avatar = api.auth.avatar as jest.Mock;
 const restoreAccount = api.auth.restoreAccount as jest.Mock;
@@ -38,6 +48,7 @@ const profile = (over: Record<string, unknown> = {}) => ({
   temperature_unit: "F",
   avatar: { kind: "initial" },
   deletion_scheduled_for: null,
+  ai_agreed_at: "2026-12-16T09:00:00Z",
   ...over,
 });
 
@@ -64,6 +75,7 @@ let n = 0;
 beforeEach(() => {
   jest.resetAllMocks();
   n = 0;
+  mockPathname = "/diaries";
   (refreshAccessToken as jest.Mock).mockResolvedValue(true);
   URL.createObjectURL = jest.fn(() => `blob:${++n}`);
   URL.revokeObjectURL = jest.fn();
@@ -287,5 +299,65 @@ describe("the account's light or dark choice", () => {
     me.mockResolvedValue(profile({ theme: "dark", deletion_scheduled_for: "2026-12-10T00:00:00Z" }));
     mount();
     await waitFor(() => expect(getTheme()).toBe("dark"));
+  });
+});
+
+describe("row 112: the AI agreement", () => {
+  const page = () => (
+    <AuthProvider footer={<footer data-testid="footer" />}>
+      <div data-testid="page" />
+    </AuthProvider>
+  );
+
+  it("an account that has not agreed sees the agreement, not the page", async () => {
+    me.mockResolvedValue(profile({ ai_agreed_at: null }));
+    render(page());
+    expect(await screen.findByTestId("agreement-screen")).toBeInTheDocument();
+    expect(screen.queryByTestId("page")).toBeNull();
+    expect(screen.getByTestId("footer")).toBeInTheDocument();
+  });
+
+  it.each(["/ai", "/", "/plans", "/login", "/register", "/p/abc", "/s/abc"])(
+    "%s opens without agreeing",
+    async (path) => {
+      mockPathname = path;
+      me.mockResolvedValue(profile({ ai_agreed_at: null }));
+      render(page());
+      await waitFor(() => expect(me).toHaveBeenCalled());
+      expect(await screen.findByTestId("page")).toBeInTheDocument();
+      expect(screen.queryByTestId("agreement-screen")).toBeNull();
+    },
+  );
+
+  it.each(["/aircraft", "/profile", "/contact", "/p", "/diaries/x"])("%s is covered", async (path) => {
+    mockPathname = path;
+    me.mockResolvedValue(profile({ ai_agreed_at: null }));
+    render(page());
+    expect(await screen.findByTestId("agreement-screen")).toBeInTheDocument();
+  });
+
+  it("an account that has agreed sees the page", async () => {
+    me.mockResolvedValue(profile());
+    render(page());
+    await waitFor(() => expect(me).toHaveBeenCalled());
+    expect(await screen.findByTestId("page")).toBeInTheDocument();
+    expect(screen.queryByTestId("agreement-screen")).toBeNull();
+  });
+
+  it("nobody signed in: the page as before", async () => {
+    (refreshAccessToken as jest.Mock).mockResolvedValue(false);
+    render(page());
+    expect(await screen.findByTestId("page")).toBeInTheDocument();
+    expect(screen.queryByTestId("agreement-screen")).toBeNull();
+  });
+
+  it("an account waiting to be deleted sees the restore screen first", async () => {
+    me.mockResolvedValue(
+      profile({ ai_agreed_at: null, deletion_scheduled_for: "2026-12-20T00:00:00Z" }),
+    );
+    render(page());
+    await waitFor(() => expect(ctx.pendingDeletion).toBe(true));
+    expect(screen.queryByTestId("agreement-screen")).toBeNull();
+    expect(screen.queryByTestId("page")).toBeNull();
   });
 });

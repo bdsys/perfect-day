@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
+import { AgreementText } from '@/components/AiText'
 import GoogleSignInButton from '@/components/GoogleSignInButton'
 import { authErrorMessage } from '@/lib/authErrors'
 import { safeNext } from '@/lib/nextPath'
@@ -25,6 +26,8 @@ function RegisterForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
+  // Row 112: the AI agreement, required to sign up with an email.
+  const [agreed, setAgreed] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -109,11 +112,22 @@ function RegisterForm() {
               minLength={8}
             />
           </div>
+          <label className="ai-agreement">
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+              required
+            />
+            <span>
+              <AgreementText newTab />
+            </span>
+          </label>
           {error && <p className="error-message">{error}</p>}
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={loading}
+            disabled={loading || !agreed}
             style={{ width: '100%', marginTop: '0.5rem', justifyContent: 'center' }}
           >
             {loading ? 'Creating account…' : 'Create account'}

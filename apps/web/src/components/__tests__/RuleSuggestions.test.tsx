@@ -123,6 +123,7 @@ describe('no suggestions', () => {
     ['no connection', new TypeError('Failed to fetch'), FAILED],
     ['too many requests of any kind', new ApiError(429, 'slow down'), FAILED],
     ["today's tries used", new ApiError(429, 'x', 'suggestion_limit'), "You've used today's 5 tries. Try again tomorrow."],
+    ['no agreement to the AI yet (row 112)', new ApiError(409, 'x', 'ai_agreement_required'), 'Agree to the AI first: reload the page.'],
     ['read-only by now', new ApiError(403, 'x', 'tier_limit', { source: 'diary_read_only' }), readOnlyBanner(null)],
   ])('%s', async (_, error, words) => {
     suggest.mockRejectedValue(error)

@@ -208,6 +208,8 @@ export interface UserProfile {
   theme: Theme
   avatar: AvatarChoice
   deletion_scheduled_for: string | null
+  // Row 112: when the account agreed to the AI; null until it has.
+  ai_agreed_at: string | null
 }
 
 export type Photo = {
@@ -808,7 +810,8 @@ export const api = {
     async register(email: string, password: string, displayName?: string): Promise<TokenPair> {
       return apiFetch('/v1/auth/register', {
         method: 'POST',
-        body: JSON.stringify({ email, password, display_name: displayName }),
+        // Row 112: the sign-up form can't be sent without its agreement box ticked.
+        body: JSON.stringify({ email, password, display_name: displayName, ai_agreement: true }),
       })
     },
     async login(email: string, password: string): Promise<TokenPair> {
@@ -865,6 +868,10 @@ export const api = {
     },
     async restoreAccount(): Promise<void> {
       return apiFetch('/v1/auth/account/restore', { method: 'POST' })
+    },
+    /** Row 112: record the account's agreement to the AI (kept from the first time). */
+    async agreeToAi(): Promise<UserProfile> {
+      return apiFetch('/v1/auth/ai-agreement', { method: 'POST' })
     },
     async myPlan(): Promise<MyPlan> {
       return apiFetch('/v1/auth/me/plan')
