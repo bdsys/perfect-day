@@ -60,6 +60,15 @@ _DAILY_VARS = (
 )
 
 
+def _coordinate(value: float) -> str:
+    """A coordinate to 2 decimals, about 1 km (tracker row 114).
+
+    The weather service needs the area, not the exact spot a photo was taken.
+    Adding 0.0 turns a rounded -0.0 into 0.0, so "-0.00" is never sent.
+    """
+    return f"{round(value, 2) + 0.0:.2f}"
+
+
 def _is_archive_date(target: date) -> bool:
     return target <= date.today() - timedelta(days=2)
 
@@ -77,8 +86,8 @@ async def fetch_daily(lat: float, lon: float, target: date) -> dict[str, Any] | 
         else settings.open_meteo_forecast_url
     )
     params = {
-        "latitude": f"{lat:.6f}",
-        "longitude": f"{lon:.6f}",
+        "latitude": _coordinate(lat),
+        "longitude": _coordinate(lon),
         "start_date": target.isoformat(),
         "end_date": target.isoformat(),
         "daily": _DAILY_VARS,
