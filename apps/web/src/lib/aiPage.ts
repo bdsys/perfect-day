@@ -1,0 +1,140 @@
+/**
+ * The public "What we do with AI" page (tracker row 95) and the agreement every account
+ * gives once (row 112). The page, its AI-reader copy (lib/agentMarkdown.ts) and the
+ * agreement all render from here.
+ *
+ * Every claim must stay true of the code. What the AI is sent is pinned by
+ * apps/api/tests/unit/test_ai_input_is_pinned.py: when that test fails, change this text
+ * with it. AI_TERMS_VERSION is also the page's "Last changed" date and must equal
+ * apps/api/app/core/ai_agreement.py (a test checks).
+ */
+
+export const AI_TERMS_VERSION = '2026-12-16'
+
+export const AI_PAGE_TITLE = 'What we do with AI'
+
+export const GITHUB_URL = 'https://github.com/bdsys/perfect-day'
+export const ANTHROPIC_DATA_URL =
+  'https://platform.claude.com/docs/en/manage-claude/api-and-data-retention'
+export const ANTHROPIC_RETENTION_URL =
+  'https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data'
+export const REPLY_EMAIL = 'pd@bdsys.net'
+
+/** The companies that receive families' data to run the AI. */
+export const AI_PARTNERS: { name: string; what: string; url: string }[] = [
+  {
+    name: "Anthropic's Claude",
+    what: 'writes the drafts and suggests the rules',
+    url: ANTHROPIC_DATA_URL,
+  },
+]
+
+/**
+ * One question and its answer. Each paragraph is plain text; `[label](url)` is a link,
+ * and a paragraph starting with "- " is a list item.
+ */
+export type AiSection = { question: string; answer: string[] }
+
+export const AI_SECTIONS: AiSection[] = [
+  {
+    question: 'What does the AI do?',
+    answer: [
+      'It writes draft diary entries from your calendar events and the day’s weather. When an entry already has your own writing, it offers a new version beside your words and never replaces them.',
+      'When you ask it to, it also suggests rules: which calendar events should become entries.',
+      'Every entry starts as a draft. Nothing is published until you publish it.',
+    ],
+  },
+  {
+    question: 'What is it sent, and what is it never sent?',
+    answer: [
+      'To write a draft, the AI is sent:',
+      '- each calendar event’s title, time, place and notes, and the names of the people on it;',
+      '- the day’s weather;',
+      '- your diary’s name for your child, how you are related, and the tone you chose;',
+      '- when the entry already has your own writing, that text and the entry’s title.',
+      'To suggest rules, it is sent the titles and places of events behind entries you published.',
+      'It is never sent your photos, where they were taken, anyone’s email address, even one typed into an event, or Perfect Day’s own private links (invitations and photo links). Nothing of a diary is sent until the diary’s owner has agreed.',
+    ],
+  },
+  {
+    question: 'Who are our AI partners?',
+    answer: [
+      `Today we use one: Anthropic’s Claude. No other company receives your diary’s data to run the AI.`,
+      `Anthropic says it does not use what we send to train its models without permission, and does not keep it by default for the models we use. Content its safety systems flag may be kept for up to 2 years. Read [Anthropic’s data use and retention](${ANTHROPIC_DATA_URL}) and [how long Anthropic keeps data](${ANTHROPIC_RETENTION_URL}).`,
+      'We also sometimes test an AI model that runs on our own computer: we send it the events of recently drafted entries, the same facts as above, to compare its drafts with Claude’s. That stays on our own machines, and nothing it writes is saved.',
+    ],
+  },
+  {
+    question: 'Who else gets anything?',
+    answer: [
+      'Not AI, but worth knowing:',
+      '- Open-Meteo, a weather service: to look up the day’s weather we send it the date and the entry’s place as map coordinates, which can come from where a photo was taken. When you search for a place, or an event names one, we send it that place’s name to find it on the map.',
+      '- Google: we read your calendar, and the photos you pick, from your Google account.',
+      '- Cloudflare carries the site’s traffic (see below).',
+      'Town names for photo places are looked up on our own computer, from a public list.',
+    ],
+  },
+  {
+    question: 'Does the AI make things up?',
+    answer: [
+      'It is told to use only the facts it is sent, and never to invent feelings, names or details.',
+      'A checker looks for names and places in a draft that aren’t in those facts, and shows "Verify before publishing" with the words to check. It can’t catch everything, so read each draft.',
+      'You read every draft before anyone else can.',
+    ],
+  },
+  {
+    question: 'What is encrypted?',
+    answer: [
+      '- Photos: the app encrypts each one with its own key before storing it.',
+      '- Your Google connection: encrypted before it is stored.',
+      '- Backups: encrypted every night.',
+      '- Connections between your device and Perfect Day are encrypted. Cloudflare carries that traffic and decrypts it on the way, as it does for every site it protects.',
+      'Entry text is stored in our database without extra encryption by the app.',
+    ],
+  },
+  {
+    question: 'Who can see a diary?',
+    answer: [
+      'Only you and the people you invite. Party guests see only the invitation you send them, and photos you send by link are seen by whoever has the link.',
+      'The people who run Perfect Day can read entry text, because it isn’t encrypted by the app. We look at it only to fix a problem.',
+    ],
+  },
+  {
+    question: 'Our promise: we tell you first',
+    answer: [
+      'We change partners and add features. Every change to what the AI is sent, or to who receives it, appears on this page before it takes effect, with the date below.',
+      'Anything new that sends your data to another company comes with a way to turn it off.',
+    ],
+  },
+  {
+    question: 'Where can I see what’s changing?',
+    answer: [
+      `Perfect Day is built in the open: every change is a pull request on [GitHub](${GITHUB_URL}).`,
+    ],
+  },
+  {
+    question: 'How do I reach you?',
+    answer: [
+      `Signed in, use [Contact the developers](/contact). We reply by email from ${REPLY_EMAIL}.`,
+    ],
+  },
+]
+
+/**
+ * The agreement: the sign-up checkbox's label and the one-time screen say the same.
+ * The words "What we do with AI" at the end are the link to /ai.
+ */
+export const AGREEMENT_TEXT =
+  'Perfect Day’s AI writes your draft entries and suggests rules. To do that, we send our AI partners your calendar events (titles, times, places, notes and the names of the people on them), the day’s weather, your diary’s name for your child, and any text you’ve written on an entry it drafts. We never send your photos, where they were taken, or anyone’s email address. We may change partners and add features, and we tell you first on What we do with AI.'
+
+export const AGREEMENT_LINK_TEXT = 'What we do with AI'
+
+/** "16 December 2026": the page's Last changed line. */
+export function formatTermsDate(version: string = AI_TERMS_VERSION): string {
+  const [y, m, d] = version.split('-').map(Number)
+  const month = new Date(Date.UTC(y, m - 1, d)).toLocaleString('en-GB', {
+    month: 'long',
+    timeZone: 'UTC',
+  })
+  return `${d} ${month} ${y}`
+}

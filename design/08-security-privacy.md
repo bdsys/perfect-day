@@ -6,6 +6,8 @@
 
 The AI that writes drafts and suggests rules is the product. Families agree to it once, with a required checkbox at sign-up that names what is sent and links to the page (tracker row 112).
 
+**Live since rows 95 and 112:** the page is `/ai`, rendered from `apps/web/src/lib/aiPage.ts`, which also holds the agreement text. Its "Last changed" date is `AI_TERMS_VERSION`, kept equal in `apps/api/app/core/ai_agreement.py` by a test. Accounts agree once (`users.ai_agreed_at`); Google sign-ups and accounts from before see a one-time screen. The server makes no AI call for a diary whose owner has not agreed: drafts, rule suggestions and the admin compare tool.
+
 Andrew, 2026-12-15, replacing an earlier "we ask first, for anything new" the same day: "So we can't get user's permission on every singel change or we'll never progress. I want to change the policy to us telling users first. Then we'll be sure to add in UI elements to give users a choice on whether or not their data is sent to third parties when it's needed." And on the sign-up checkbox: "make it a required agreement, AI is the product." The promise is the guiding light for every change ("so we are true to our users").
 
 How to apply it:
@@ -265,8 +267,10 @@ Signed-in families write to the developers from "Contact the developers" (`/cont
 
 ## What goes to the AI
 
+**Pinned:** `apps/api/tests/unit/test_ai_input_is_pinned.py` fills every field an event, a diary, an entry and the weather can carry with a marker and lists exactly which reach the AI, for each draft mode and for rule suggestions. If that list changes, the public page (`/ai`, `apps/web/src/lib/aiPage.ts`) and the agreement change with it, before the change ships (§ Our promise to families). Nothing is sent for a diary whose owner has not agreed (row 112).
+
 - **Drafts:** an entry's calendar events, its weather, and the text being polished ([04-llm-integration.md](04-llm-integration.md)).
-- **Never sent:** Perfect Day's own private links (`/p/`, `/s/` and `/invite/` on the web host) in an event's title, place or notes, removed before drafts, the fallback draft and rule suggestions (`app/services/private_links.py`, row 107, Andrew 2026-12-14). A guest's calendar entry for an invitation carries its link; without this, a guest who keeps a Perfect Day diary would send it to the AI, which could copy it into a draft their family sees. Other links stay.
+- **Never sent:** email addresses typed into an event's title, place or notes (row 112; `strip_for_ai`, drafts and rule suggestions; attendees' addresses were never sent). Perfect Day's own private links (`/p/`, `/s/` and `/invite/` on the web host) in an event's title, place or notes, removed before drafts, the fallback draft and rule suggestions (`app/services/private_links.py`, row 107, Andrew 2026-12-14). A guest's calendar entry for an invitation carries its link; without this, a guest who keeps a Perfect Day diary would send it to the AI, which could copy it into a draft their family sees. Other links stay.
 - **Rule suggestions:** only when the owner taps "Generate rules with AI", and the page says so first: titles and places of events behind published entries. Nothing else, and nothing that comes back is stored unless the owner adds it.
 - **Which AI (row 28, optional, switched):** Anthropic, then Google's Gemini when Anthropic fails. When the admin panel's gateway switch is on, the same text first goes to Andrew's own LiteLLM router on the same NUC and from there to a model on his laptop, over his private tailnet: no vendor sees it. Perfect Day accepts only replies made by a laptop model (it checks LiteLLM's model list every 10 minutes, forbids LiteLLM's own fallbacks on every request, and checks each reply's model id); a reply from any other model is thrown away and turns the switch off. LiteLLM's usage log there keeps routing and token counts, no prompt text. Ships off; [04-llm-integration.md](04-llm-integration.md) § Local AI gateway.
 

@@ -321,9 +321,12 @@ async def make_user(db_session):
         password: str = "Password1!",  # noqa: S107
         display_name: str | None = None,
         subscription_tier: str = "free",
+        ai_agreed: bool = True,
     ):
         import uuid as _uuid
+        from datetime import UTC, datetime
 
+        from app.core.ai_agreement import AI_TERMS_VERSION
         from app.core.security import hash_password
         from app.models import User
 
@@ -332,6 +335,9 @@ async def make_user(db_session):
             password_hash=hash_password(password),
             display_name=display_name,
             subscription_tier=subscription_tier,
+            # Row 112: test users have agreed to the AI unless a test says otherwise.
+            ai_agreed_at=datetime.now(UTC) if ai_agreed else None,
+            ai_agreement_version=AI_TERMS_VERSION if ai_agreed else None,
         )
         db_session.add(u)
         await db_session.commit()

@@ -7,6 +7,7 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
+import { AGREED_AT } from './agreed'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const REPO_ROOT = path.resolve(__dirname, '../../..')
@@ -29,7 +30,7 @@ const user = { email: '', token: '' }
 test.beforeAll(async () => {
   const ctx = await playwrightRequest.newContext()
   user.email = `e2e-airules-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`
-  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { email: user.email, password } })
+  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email: user.email, password } })
   if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
   user.token = ((await reg.json()) as { access_token: string }).access_token
   sql(`UPDATE users SET subscription_tier = 'family' WHERE email = '${user.email}'`)
@@ -69,7 +70,7 @@ async function signIn(page: Page) {
   await page.route(`${API}/v1/auth/me`, (route) =>
     route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ id: 'test-user', email: user.email, display_name: null }),
+      body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: 'test-user', email: user.email, display_name: null }),
     }),
   )
 }

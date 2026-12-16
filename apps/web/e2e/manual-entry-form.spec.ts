@@ -1,4 +1,5 @@
 import { test, expect, request as playwrightRequest } from '@playwright/test'
+import { AGREED_AT } from './agreed'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
@@ -21,7 +22,7 @@ test.beforeAll(async () => {
   const ctx = await playwrightRequest.newContext()
   const email = `e2e-manual-entry-${Date.now()}@example.com`
 
-  const regResp = await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  const regResp = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
   if (!regResp.ok()) throw new Error(`Register failed: ${regResp.status()} ${await regResp.text()}`)
   const { access_token: token } = await regResp.json() as { access_token: string }
 
@@ -54,7 +55,7 @@ async function goToDiary(page: import('@playwright/test').Page) {
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ id: 'test-user', email, display_name: null }),
+      body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: 'test-user', email, display_name: null }),
     }),
   )
 

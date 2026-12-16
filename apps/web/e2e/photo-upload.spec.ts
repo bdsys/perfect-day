@@ -32,7 +32,7 @@ test.beforeAll(async () => {
 
   // Register — 201 first run, 409 on re-runs, both fine
   await ctx.post(`${API}/v1/auth/register`, {
-    data: { email, password },
+    data: { ai_agreement: true, email, password },
   });
 
   // Login to get token
@@ -41,6 +41,10 @@ test.beforeAll(async () => {
   });
   const { access_token } = await loginRes.json();
   sharedState.token = access_token;
+  // An account left from a run before row 112 has no agreement yet: agree (kept if already).
+  await ctx.post(`${API}/v1/auth/ai-agreement`, {
+    headers: { Authorization: `Bearer ${access_token}` },
+  });
 
   // Plus lifts the free plan's one-photo-per-entry cap; these tests attach several.
   sql(`UPDATE users SET subscription_tier = 'plus' WHERE email = '${email}'`);

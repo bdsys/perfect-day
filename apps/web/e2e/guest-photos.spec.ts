@@ -53,7 +53,7 @@ interface GuestPhotoRow {
 async function setupOwner(label: string): Promise<{ ctx: Awaited<ReturnType<typeof playwrightRequest.newContext>>; owner: Owner }> {
   const email = `e2e-guest-photos-${label}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`
   const ctx = await playwrightRequest.newContext()
-  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { email, password, display_name: 'Andrew' } })
+  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password, display_name: 'Andrew' } })
   if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
   const headers = { Authorization: `Bearer ${((await reg.json()) as { access_token: string }).access_token}` }
   const diary = await ctx.post(`${API}/v1/diaries`, { headers, data: { name: 'Family Diary', timezone: 'UTC' } })

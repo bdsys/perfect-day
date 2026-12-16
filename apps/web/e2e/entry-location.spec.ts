@@ -11,6 +11,7 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
+import { AGREED_AT } from './agreed'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const REPO_ROOT = path.resolve(__dirname, '../../..')
@@ -28,7 +29,7 @@ const shared = { owner: {} as Who, viewer: {} as Who, diaryId: '' }
 async function register(prefix: string): Promise<Who> {
   const ctx = await playwrightRequest.newContext()
   const email = `e2e-${prefix}-${Date.now()}@example.com`
-  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
   if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
   const { access_token: token } = (await reg.json()) as { access_token: string }
   const me = await ctx.get(`${API}/v1/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
@@ -109,7 +110,7 @@ async function openAs(page: Page, who: Who, url: string) {
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ id: who.id, email: who.email, display_name: null }),
+      body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: who.id, email: who.email, display_name: null }),
     }),
   )
   await page.route(`${API}/v1/geocode?**`, (route) =>

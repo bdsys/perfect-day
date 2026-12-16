@@ -39,6 +39,8 @@ class UserProfile(BaseModel):
     avatar: AvatarPhoto | AvatarIcon | AvatarInitial
     # The exact moment the account is deleted, while it is pending deletion; else None.
     deletion_scheduled_for: datetime | None = None
+    # When the account agreed to the AI (row 112); None until it has.
+    ai_agreed_at: datetime | None = None
 
 
 def _avatar(user: User) -> AvatarPhoto | AvatarIcon | AvatarInitial:
@@ -63,4 +65,5 @@ def user_profile(user: User) -> UserProfile:
         theme=cast(Theme, user.theme),
         avatar=_avatar(user),
         deletion_scheduled_for=user.hard_delete_after if user.deleted_at is not None else None,
+        ai_agreed_at=user.ai_agreed_at,
     )

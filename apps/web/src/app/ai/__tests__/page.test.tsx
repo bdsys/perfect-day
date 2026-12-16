@@ -1,0 +1,100 @@
+import { render, screen } from '@testing-library/react'
+import AiPage from '../page'
+import { AI_SECTIONS, AI_TERMS_VERSION, formatTermsDate } from '@/lib/aiPage'
+
+jest.mock('@/components/AppHeader', () => ({
+  __esModule: true,
+  default: () => <header data-testid="app-header" />,
+}))
+
+describe('What we do with AI (row 95)', () => {
+  it('shows the title, every question and the Last changed date', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { level: 1, name: 'What we do with AI' })).toBeInTheDocument()
+    for (const s of AI_SECTIONS) {
+      expect(screen.getByRole('heading', { level: 2, name: s.question })).toBeInTheDocument()
+    }
+    expect(AI_TERMS_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(screen.getByText(`Last changed ${formatTermsDate()}`)).toBeInTheDocument()
+  })
+
+  it('links to Anthropic, the GitHub repo and Contact the developers', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('link', { name: 'Anthropic’s data use and retention' })).toHaveAttribute(
+      'href',
+      'https://platform.claude.com/docs/en/manage-claude/api-and-data-retention',
+    )
+    expect(screen.getByRole('link', { name: 'how long Anthropic keeps data' })).toHaveAttribute(
+      'href',
+      'https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data',
+    )
+    expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/bdsys/perfect-day',
+    )
+    expect(screen.getByRole('link', { name: 'Contact the developers' })).toHaveAttribute('href', '/contact')
+  })
+
+  it('outside links open safely in a new tab', () => {
+    render(<AiPage />)
+    const gh = screen.getByRole('link', { name: 'GitHub' })
+    expect(gh).toHaveAttribute('target', '_blank')
+    expect(gh).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('shows list items as a list, never the "- " marker', () => {
+    render(<AiPage />)
+    expect(screen.getByText(/each calendar event’s title, time, place and notes/).tagName).toBe('LI')
+    expect(screen.queryByText(/^- /)).not.toBeInTheDocument()
+  })
+
+  it('says photos are never sent', () => {
+    render(<AiPage />)
+    expect(screen.getByText(/It is never sent your photos/)).toBeInTheDocument()
+  })
+})
+
+describe('the page says what it can and cannot promise (review, 2026-12-16)', () => {
+  const text = () => document.body.textContent!.replace(/\s+/g, ' ')
+
+  it('the checker looks for names and places, and cannot catch everything', () => {
+    render(<AiPage />)
+    expect(text()).toContain('looks for names and places in a draft that aren’t in those facts')
+    expect(text()).toContain('It can’t catch everything, so read each draft.')
+    expect(text()).not.toContain('mentions something it can’t find')
+  })
+
+  it('the people who run Perfect Day can read entry text', () => {
+    render(<AiPage />)
+    expect(text()).toContain('The people who run Perfect Day can read entry text')
+  })
+
+  it('discloses the model tested on our own computer', () => {
+    render(<AiPage />)
+    expect(text()).toContain('an AI model that runs on our own computer')
+  })
+
+  it('says Cloudflare decrypts traffic on the way', () => {
+    render(<AiPage />)
+    expect(text()).toContain('Cloudflare carries that traffic and decrypts it on the way')
+  })
+
+  it('names the weather service and what it gets, photo locations included', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { name: 'Who else gets anything?' })).toBeInTheDocument()
+    expect(text()).toContain('Open-Meteo')
+    expect(text()).toContain('which can come from where a photo was taken')
+  })
+
+  it('says email addresses are never sent, even typed into an event', () => {
+    render(<AiPage />)
+    expect(text()).toContain('anyone’s email address, even one typed into an event')
+  })
+})
+
+describe('formatTermsDate', () => {
+  it('writes the day, month and year', () => {
+    expect(formatTermsDate('2026-12-16')).toBe('16 December 2026')
+    expect(formatTermsDate('2027-01-05')).toBe('5 January 2027')
+  })
+})

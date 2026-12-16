@@ -105,6 +105,9 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     avatar_icon: Mapped[str | None] = mapped_column(Text)
     avatar_s3_key: Mapped[str | None] = mapped_column(Text)
     avatar_dek_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Row 112: when the account agreed to the AI, and to which version of the terms.
+    ai_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ai_agreement_version: Mapped[str | None] = mapped_column(Text)
 
     # relationships
     social_identities: Mapped[list[SocialIdentity]] = relationship(

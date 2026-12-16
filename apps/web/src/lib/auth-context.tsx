@@ -1,6 +1,8 @@
 'use client'
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
+import AiAgreementScreen from '@/components/AiAgreementScreen'
 import RestoreAccountScreen from '@/components/RestoreAccountScreen'
 import { api, refreshAccessToken, setAccessToken, setPendingDeletionHandler, type UserProfile } from '@/lib/api'
 import { isTheme, setTheme } from '@/lib/theme'
@@ -32,6 +34,21 @@ const AuthContext = createContext<AuthState>({
   refreshUser: async () => {},
   restore: async () => {},
 })
+
+/**
+ * Row 112: pages a signed-in account may open before agreeing to the AI. The agreement
+ * links to /ai, and guest links (/p/, /s/) are for other people, never the account's own.
+ * /profile (Delete account) and /contact let someone who would rather not agree leave or
+ * ask first; neither sends anything to the AI.
+ */
+const OPEN_WITHOUT_AGREEMENT = ['/', '/ai', '/plans', '/login', '/register', '/profile', '/contact']
+const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/']
+
+function needsAgreement(pathname: string | null): boolean {
+  if (pathname === null) return true
+  if (OPEN_WITHOUT_AGREEMENT.includes(pathname)) return false
+  return !OPEN_PREFIXES_WITHOUT_AGREEMENT.some((p) => pathname.startsWith(p))
+}
 
 /**
  * `footer` is drawn after the page, and after the restore screen too, inside this provider
@@ -150,6 +167,10 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   }, [refreshUser])
 
   const pendingDeletion = signalled || !!user?.deletion_scheduled_for
+  const pathname = usePathname()
+  // Row 112: an account that has not agreed to the AI sees the agreement once, in place of
+  // any app page. An account waiting to be deleted sees the restore screen first.
+  const mustAgree = !!user && !user.ai_agreed_at && needsAgreement(pathname)
 
   return (
     <AuthContext.Provider
@@ -166,7 +187,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
         restore,
       }}
     >
-      {pendingDeletion ? <RestoreAccountScreen /> : children}
+      {pendingDeletion ? <RestoreAccountScreen /> : mustAgree ? <AiAgreementScreen /> : children}
       {footer}
     </AuthContext.Provider>
   )

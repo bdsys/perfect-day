@@ -18,7 +18,13 @@ test.describe('Phase 1 golden path', () => {
     // 409/422 on subsequent runs — both are acceptable here.
     const ctx = await playwrightRequest.newContext()
     await ctx.post(`${API}/v1/auth/register`, {
-      data: { email, password },
+      data: { ai_agreement: true, email, password },
+    })
+    // An account left from a run before row 112 has no agreement yet: agree (kept if already).
+    const login = await ctx.post(`${API}/v1/auth/login`, { data: { email, password } })
+    const { access_token } = (await login.json()) as { access_token: string }
+    await ctx.post(`${API}/v1/auth/ai-agreement`, {
+      headers: { Authorization: `Bearer ${access_token}` },
     })
     await ctx.dispose()
   })

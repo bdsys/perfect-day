@@ -33,6 +33,8 @@ users ──┬──< social_identities
 - `theme` varchar(6) NOT NULL DEFAULT `'system'`  *(`system | light | dark`, check `ck_users_theme`; migration 0028. The web app copies it into the browser, and it wins over the browser's own choice. Guests' choices are never sent here.)*
 - `deleted_at` timestamptz NULL
 - `hard_delete_after` timestamptz NULL  *(set on account deletion request; 7-day grace)*
+- `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`, never overwritten. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
+- `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed)*
 
 ### `social_identities`
 - `id` UUID PK

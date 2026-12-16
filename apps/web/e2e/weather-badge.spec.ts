@@ -37,7 +37,7 @@ test.beforeAll(async () => {
   const ctx = await playwrightRequest.newContext()
 
   // Register — 201 first run, 409 on re-runs, both acceptable.
-  await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
 
   // Login to obtain a token for subsequent API calls.
   const loginRes = await ctx.post(`${API}/v1/auth/login`, {
@@ -47,6 +47,8 @@ test.beforeAll(async () => {
   sharedState.token = access_token
 
   const headers = { Authorization: `Bearer ${access_token}` }
+  // An account left from a run before row 112 has no agreement yet: agree (kept if already).
+  await ctx.post(`${API}/v1/auth/ai-agreement`, { headers })
 
   // Reuse an existing diary or create one.
   const listRes = await ctx.get(`${API}/v1/diaries`, { headers })

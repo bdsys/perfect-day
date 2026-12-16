@@ -45,7 +45,9 @@ _FRESH_TOKEN = AsyncMock(return_value="tok")
 
 
 async def _register(client: AsyncClient, email: str) -> dict:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     assert r.status_code == 201, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
@@ -92,7 +94,8 @@ class TestRefreshTokenReuse:
         from app.core.security import hash_token
 
         r = await client.post(
-            "/v1/auth/register", json={"email": "reuse@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": "reuse@example.com", "password": "Password1!"},
         )
         stolen = r.cookies["refresh_token"]
 

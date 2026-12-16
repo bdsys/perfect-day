@@ -15,7 +15,8 @@ async def test_simultaneous_refreshes_leave_one_live_token(
     client: AsyncClient, db_session: AsyncSession
 ):
     r = await client.post(
-        "/v1/auth/register", json={"email": "race@example.com", "password": "Password1!"}
+        "/v1/auth/register",
+        json={"ai_agreement": True, "email": "race@example.com", "password": "Password1!"},
     )
     assert r.status_code == 201, r.text
     cookie = r.cookies["refresh_token"]

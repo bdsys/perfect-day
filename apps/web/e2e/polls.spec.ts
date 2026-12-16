@@ -26,7 +26,7 @@ test.describe('Invitation polls', () => {
 
     const ctx = await playwrightRequest.newContext()
     const reg = await ctx.post(`${API}/v1/auth/register`, {
-      data: { email: ownerEmail, password, display_name: 'Andrew' },
+      data: { ai_agreement: true, email: ownerEmail, password, display_name: 'Andrew' },
     })
     if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
     const headers = { Authorization: `Bearer ${((await reg.json()) as { access_token: string }).access_token}` }

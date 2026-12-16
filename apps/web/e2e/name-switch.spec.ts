@@ -1,6 +1,7 @@
 /** E2E: the switch for drafts from the calendar on the new diary page (row 80). Own user: it makes diaries. */
 
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
+import { AGREED_AT } from './agreed'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const LABEL = 'Start drafts from my calendar'
@@ -9,7 +10,7 @@ const user = { email: '', token: '' }
 test.beforeAll(async () => {
   const ctx = await playwrightRequest.newContext()
   user.email = `e2e-name-switch-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`
-  const r = await ctx.post(`${API}/v1/auth/register`, { data: { email: user.email, password: 'Password1!' } })
+  const r = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email: user.email, password: 'Password1!' } })
   if (!r.ok()) throw new Error(`Register failed: ${r.status()} ${await r.text()}`)
   user.token = ((await r.json()) as { access_token: string }).access_token
   await ctx.dispose()
@@ -22,7 +23,7 @@ async function signIn(page: Page) {
   await page.route(`${API}/v1/auth/me`, (route) =>
     route.fulfill({
       status: 200, contentType: 'application/json',
-      body: JSON.stringify({ id: 'test-user', email: user.email, display_name: null }),
+      body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: 'test-user', email: user.email, display_name: null }),
     }),
   )
 }

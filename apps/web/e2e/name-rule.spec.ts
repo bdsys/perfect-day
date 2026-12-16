@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
+import { AGREED_AT } from './agreed'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
@@ -34,7 +35,7 @@ let user: User
 test.beforeAll(async () => {
   const ctx = await playwrightRequest.newContext()
   const email = `e2e-name-rule-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`
-  const resp = await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  const resp = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
   if (!resp.ok()) throw new Error(`Register failed: ${resp.status()} ${await resp.text()}`)
   const { access_token: token } = await resp.json() as { access_token: string }
   setFamily(email)
@@ -79,7 +80,7 @@ async function mockAuth(page: Page) {
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ id: 'test-user', email: user.email, display_name: null }),
+      body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: 'test-user', email: user.email, display_name: null }),
     }),
   )
 }

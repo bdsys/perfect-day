@@ -38,7 +38,8 @@ async def test_login_refuses_admin_with_right_password(client: AsyncClient, db_s
 
 async def test_refresh_refuses_admin(client: AsyncClient, db_session):
     r = await client.post(
-        "/v1/auth/register", json={"email": "op2@example.com", "password": PASSWORD}
+        "/v1/auth/register",
+        json={"ai_agreement": True, "email": "op2@example.com", "password": PASSWORD},
     )
     token = r.cookies["refresh_token"]
     await _make_admin(db_session, "op2@example.com")
@@ -51,7 +52,8 @@ async def test_refresh_refuses_admin(client: AsyncClient, db_session):
 
 async def test_refresh_grace_path_refuses_admin(client: AsyncClient, db_session):
     r = await client.post(
-        "/v1/auth/register", json={"email": "op4@example.com", "password": PASSWORD}
+        "/v1/auth/register",
+        json={"ai_agreement": True, "email": "op4@example.com", "password": PASSWORD},
     )
     first = r.cookies["refresh_token"]
     client.cookies.clear()

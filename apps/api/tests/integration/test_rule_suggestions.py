@@ -467,6 +467,19 @@ class TestOwnerOnly:
         assert ai[0].calls == []
 
 
+async def test_rule_suggestions_need_the_agreement(client, db_session, ready, ai):
+    """Row 112: nothing is loaded or sent until the owner has agreed to the AI."""
+    await db_session.execute(
+        update(User).where(User.email == OWNER).values(ai_agreed_at=None, ai_agreement_version=None)
+    )
+    await db_session.commit()
+    r = await client.post(url(ready[1]), headers=ready[0])
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["code"] == "ai_agreement_required"
+    assert ai[0].calls == []
+    assert await tries(db_session) == 0
+
+
 async def test_read_only_diary(client, db_session, mine, ai):
     r = await client.post("/v1/diaries", json={"name": "B", "timezone": "UTC"}, headers=mine[0])
     second = uuid.UUID(r.json()["id"])

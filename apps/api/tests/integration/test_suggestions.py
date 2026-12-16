@@ -123,7 +123,9 @@ def _system_prompt(provider: MagicMock) -> str:
 
 
 async def _setup(client: AsyncClient, email: str) -> tuple[dict, dict]:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
     diary = (
         await client.post("/v1/diaries", json={"name": "Diary", "timezone": "UTC"}, headers=auth)
@@ -601,7 +603,8 @@ class TestViewers:
     async def test_a_viewer_can_neither_accept_nor_dismiss(self, client, db_session):
         auth, entry = await _entry_with_suggestion(client, db_session, "view-owner@example.com")
         r = await client.post(
-            "/v1/auth/register", json={"email": "viewer@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": "viewer@example.com", "password": "Password1!"},
         )
         viewer_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         viewer_id = (await client.get("/v1/auth/me", headers=viewer_auth)).json()["id"]
@@ -744,7 +747,8 @@ class TestPublishedEntries:
             published_at=datetime.now(UTC),
         )
         r = await client.post(
-            "/v1/auth/register", json={"email": "pubview@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": "pubview@example.com", "password": "Password1!"},
         )
         viewer_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         viewer_id = (await client.get("/v1/auth/me", headers=viewer_auth)).json()["id"]

@@ -14,7 +14,9 @@ PASSWORD = "Password1!"  # noqa: S105
 
 
 async def _register(client, email):
-    r = await client.post("/v1/auth/register", json={"email": email, "password": PASSWORD})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": PASSWORD}
+    )
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 

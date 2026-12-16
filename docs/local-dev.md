@@ -363,7 +363,7 @@ After setting the keys and restarting the API (`make api`):
 # Register and get a token
 TOKEN=$(curl -s -X POST http://localhost:8000/v1/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"email":"test@example.com","password":"Password1!"}' | jq -r .access_token)
+  -d '{"email":"test@example.com","password":"Password1!","ai_agreement":true}' | jq -r .access_token)
 
 # Get the Google authorize URL
 curl -s http://localhost:8000/v1/integrations/google/authorize?scopes=calendar \

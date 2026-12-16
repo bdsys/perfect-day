@@ -109,9 +109,16 @@ def _make_entry(
 
 
 def _active_owner(temperature_unit: str = "F"):
+    from datetime import UTC, datetime
+
     from app.models import User
 
-    return User(email="owner@example.com", temperature_unit=temperature_unit)
+    # Row 112: an owner who has agreed to the AI, so drafting goes ahead.
+    return User(
+        email="owner@example.com",
+        temperature_unit=temperature_unit,
+        ai_agreed_at=datetime(2026, 12, 16, tzinfo=UTC),
+    )
 
 
 def _db_context(entry: MagicMock, diary: MagicMock):

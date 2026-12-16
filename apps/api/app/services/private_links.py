@@ -59,3 +59,20 @@ def strip_private_links(text: str) -> str:
         return text
     # Collapse runs of spaces the removal left, without touching line breaks.
     return re.sub(r"[ \t]{2,}", " ", stripped).strip()
+
+
+# An email address typed into an event's text: a school's or a club's contact, say.
+# The page and the agreement say the AI is never sent anyone's email address (row 112).
+_EMAIL = re.compile(
+    r"(?:mailto:)?[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+)
+_EMPTY_BRACKETS = re.compile(r"\(\s*\)|\[\s*\]|<\s*>")
+
+
+def strip_for_ai(text: str) -> str:
+    """`text` as the AI may see it: no Perfect Day private link and no email address."""
+    text = strip_private_links(text)
+    if not text or "@" not in text:
+        return text
+    stripped = _EMPTY_BRACKETS.sub("", _EMAIL.sub("", text))
+    return re.sub(r"[ \t]{2,}", " ", stripped).strip()

@@ -50,7 +50,9 @@ def wire_worker_db(db_url):
 
 
 async def _setup(client, email):
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     token = r.json()["access_token"]
     auth = {"Authorization": f"Bearer {token}"}
     diary = (

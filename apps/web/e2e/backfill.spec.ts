@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { test, expect, type APIRequestContext, request as playwrightRequest } from '@playwright/test'
+import { AGREED_AT } from './agreed'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
@@ -34,7 +35,7 @@ test.beforeAll(async () => {
   const email = `e2e-backfill-${Date.now()}@example.com`
 
   const regResp = await ctx.post(`${API}/v1/auth/register`, {
-    data: { email, password },
+    data: { ai_agreement: true, email, password },
   })
   if (!regResp.ok()) throw new Error(`Register failed: ${regResp.status()} ${await regResp.text()}`)
   const { access_token: token } = await regResp.json() as { access_token: string }
@@ -73,7 +74,7 @@ async function loginAndNavigateToDiary(page: import('@playwright/test').Page) {
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ id: 'test-user', email, display_name: null }),
+      body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: 'test-user', email, display_name: null }),
     }),
   )
 

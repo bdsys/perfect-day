@@ -104,18 +104,18 @@ PASSWORD="Password1!"
 
 REGISTER=$(curl -sf -X POST "${BASE}/v1/auth/register" \
   -H "Content-Type: application/json" \
-  -d "{\"email\":\"${EMAIL}\",\"password\":\"${PASSWORD}\"}")
+  -d "{\"email\":\"${EMAIL}\",\"password\":\"${PASSWORD}\",\"ai_agreement\":true}")
 _check "POST /v1/auth/register" 201 \
   "$(_http -X POST "${BASE}/v1/auth/register" \
      -H "Content-Type: application/json" \
-     -d "{\"email\":\"smoke2+${TIMESTAMP}@example.com\",\"password\":\"${PASSWORD}\"}")"
+     -d "{\"email\":\"smoke2+${TIMESTAMP}@example.com\",\"password\":\"${PASSWORD}\",\"ai_agreement\":true}")"
 
 TOKEN=$(echo "${REGISTER}" | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
 
 _check "POST /v1/auth/login" 200 \
   "$(_http -X POST "${BASE}/v1/auth/login" \
      -H "Content-Type: application/json" \
-     -d "{\"email\":\"${EMAIL}\",\"password\":\"${PASSWORD}\"}")"
+     -d "{\"email\":\"${EMAIL}\",\"password\":\"${PASSWORD}\",\"ai_agreement\":true}")"
 
 _check "GET /v1/auth/me" 200 \
   "$(_http "${BASE}/v1/auth/me" -H "Authorization: Bearer ${TOKEN}")"

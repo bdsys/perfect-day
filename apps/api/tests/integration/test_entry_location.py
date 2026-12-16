@@ -295,7 +295,10 @@ class TestWeatherFollowsThePlace:
 
 class TestPhotoChangesQueueARefresh:
     async def _owner_entry_photo(self, client, db_session, email):
-        r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+        r = await client.post(
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": email, "password": "Password1!"},
+        )
         auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         diary = (
             await client.post("/v1/diaries", json={"name": "D", "timezone": "UTC"}, headers=auth)
@@ -376,7 +379,9 @@ PLACE_IN = {"name": "Mukilteo, Washington", "lat": 47.94454, "lon": -122.30458}
 
 
 async def _api_entry(client, email: str, *, timezone: str = "America/Los_Angeles"):
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
     diary = (
         await client.post("/v1/diaries", json={"name": "D", "timezone": timezone}, headers=auth)
@@ -448,7 +453,8 @@ class TestParentSetsThePlace:
         owner_auth, diary, entry = await _api_entry(client, "t4-owner@example.com")
         await client.post(f"/v1/entries/{entry['id']}/publish", headers=owner_auth)
         r = await client.post(
-            "/v1/auth/register", json={"email": "t4-viewer@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": "t4-viewer@example.com", "password": "Password1!"},
         )
         viewer_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         viewer = (
@@ -468,7 +474,8 @@ class TestParentSetsThePlace:
         await _patch(client, entry["id"], owner_auth, {"location": PLACE_IN})
         await client.post(f"/v1/entries/{entry['id']}/publish", headers=owner_auth)
         r = await client.post(
-            "/v1/auth/register", json={"email": "t4-see@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": "t4-see@example.com", "password": "Password1!"},
         )
         viewer_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         viewer = (
@@ -512,7 +519,11 @@ class TestCoordinatesStayWithTheOwner:
         await db_session.commit()
         r = await client.post(
             "/v1/auth/register",
-            json={"email": f"{prefix}-{role}@example.com", "password": "Password1!"},
+            json={
+                "ai_agreement": True,
+                "email": f"{prefix}-{role}@example.com",
+                "password": "Password1!",
+            },
         )
         other_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         other = (
@@ -690,7 +701,8 @@ class TestDiaryHomePlace:
     async def test_editor_cannot_set_home_place(self, client, db_session):
         _, diary, _ = await _api_entry(client, "t5-owner@example.com")
         r = await client.post(
-            "/v1/auth/register", json={"email": "t5-editor@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": "t5-editor@example.com", "password": "Password1!"},
         )
         editor_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         editor = (
@@ -756,7 +768,8 @@ class TestEntryOutSaysWhoCanEdit:
         owner_auth, diary, entry = await _api_entry(client, "t7-can@example.com")
         await client.post(f"/v1/entries/{entry['id']}/publish", headers=owner_auth)
         r = await client.post(
-            "/v1/auth/register", json={"email": "t7-cannot@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": "t7-cannot@example.com", "password": "Password1!"},
         )
         viewer_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         viewer = (
@@ -906,7 +919,8 @@ class TestMoreChangesQueueARefresh:
         self, client, db_session, sync_engine
     ):
         r = await client.post(
-            "/v1/auth/register", json={"email": "loc-new@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": "loc-new@example.com", "password": "Password1!"},
         )
         auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         diary = (

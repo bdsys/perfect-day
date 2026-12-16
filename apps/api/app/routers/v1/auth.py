@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
+import structlog
 from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Request, Response, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
@@ -10,6 +12,7 @@ from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ai_agreement import AI_TERMS_VERSION
 from app.core.auth import (
     account_unavailable,
     deletion_state,
@@ -35,11 +38,13 @@ from app.models import (
     SocialIdentity,
     User,
 )
+from app.services import ai_catch_up
 from app.services.google_revoke import revoke_and_forget_google
 from app.services.plan_view import MyPlanOut, my_plan_out
 from app.services.profile import UserProfile, user_profile
 from app.services.sharing import person_name
 
+log = structlog.get_logger()
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 REFRESH_COOKIE = "refresh_token"
@@ -56,6 +61,8 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
     display_name: str | None = None
+    # Row 112: email sign-up requires the agreement to the AI; anything but true is 422.
+    ai_agreement: Literal[True]
 
     @field_validator("password")
     @classmethod
@@ -142,6 +149,8 @@ async def register(
         email=body.email.lower(),
         password_hash=hash_password(body.password),
         display_name=body.display_name,
+        ai_agreed_at=datetime.now(tz=UTC),
+        ai_agreement_version=AI_TERMS_VERSION,
     )
     db.add(user)
     await db.flush()
@@ -414,6 +423,34 @@ async def logout_all(
 
 @router.get("/me", response_model=UserProfile)
 async def me(user: User = Depends(get_current_user_within_grace)) -> UserProfile:
+    return user_profile(user)
+
+
+@router.post("/ai-agreement", response_model=UserProfile)
+async def agree_to_ai(
+    user: User = Depends(get_current_user_within_grace),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> UserProfile:
+    """Record the account's agreement to the AI (row 112). Agreeing again keeps the
+    first time, so a double click or a second tab changes nothing. Uses the grace
+    dependency like /me, so an account pending deletion is never trapped behind it."""
+    result = await db.execute(
+        update(User)
+        .where(User.id == user.id, User.ai_agreed_at.is_(None))
+        .values(ai_agreed_at=datetime.now(tz=UTC), ai_agreement_version=AI_TERMS_VERSION)
+    )
+    first_time = getattr(result, "rowcount", 0) == 1
+    # Committed before any draft is queued: the worker must see the agreement.
+    await db.commit()
+    await db.refresh(user)
+    if first_time:
+        # Entries made while the owner had not agreed have no draft; draft them now.
+        # The agreement is saved whatever happens here.
+        try:
+            queued = await ai_catch_up.draft_skipped_entries(db, user.id)
+            log.info("ai_agreement_catch_up", user_id=str(user.id), queued=queued)
+        except Exception:
+            log.exception("ai_agreement_catch_up_failed", user_id=str(user.id))
     return user_profile(user)
 
 

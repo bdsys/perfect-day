@@ -31,7 +31,7 @@ test.describe('Invitations', () => {
     // Owner (with a display name), diary, viewer account.
     const ctx = await playwrightRequest.newContext()
     const reg = await ctx.post(`${API}/v1/auth/register`, {
-      data: { email: ownerEmail, password, display_name: 'Andrew' },
+      data: { ai_agreement: true, email: ownerEmail, password, display_name: 'Andrew' },
     })
     if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
     const headers = { Authorization: `Bearer ${((await reg.json()) as { access_token: string }).access_token}` }
@@ -46,7 +46,7 @@ test.describe('Invitations', () => {
     if (!inv.ok()) throw new Error(`Invite failed: ${inv.status()} ${await inv.text()}`)
     const { token: inviteToken } = (await inv.json()) as { token: string }
     const vreg = await ctx.post(`${API}/v1/auth/register`, {
-      data: { email: viewerEmail, password, display_name: viewerName },
+      data: { ai_agreement: true, email: viewerEmail, password, display_name: viewerName },
     })
     if (!vreg.ok()) throw new Error(`Viewer register failed: ${vreg.status()} ${await vreg.text()}`)
     const vheaders = { Authorization: `Bearer ${((await vreg.json()) as { access_token: string }).access_token}` }

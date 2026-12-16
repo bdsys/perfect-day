@@ -43,7 +43,10 @@ async def _register_and_watch(client: AsyncClient, email: str, commit) -> tuple[
         # raise_app_exceptions=False: see the status the client actually gets.
         transport = ASGITransport(app=_recording(app, order), raise_app_exceptions=False)
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
-            r = await ac.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+            r = await ac.post(
+                "/v1/auth/register",
+                json={"ai_agreement": True, "email": email, "password": "Password1!"},
+            )
     return r.status_code, order
 
 

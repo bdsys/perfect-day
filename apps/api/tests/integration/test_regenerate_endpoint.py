@@ -25,7 +25,9 @@ from app.workers.llm_providers import LLMPermanentError, LLMResult
 
 async def _setup(client: AsyncClient, email: str) -> tuple[str, dict, dict]:
     """Register a user, create a diary, return (token, auth_headers, diary_json)."""
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     token = r.json()["access_token"]
     auth = {"Authorization": f"Bearer {token}"}
     diary = (

@@ -15,7 +15,9 @@ def read_fixture(name: str) -> bytes:
 
 async def register_and_login(client, email: str) -> dict[str, str]:
     """Register a user, log in, and return the Authorization header."""
-    r = await client.post("/v1/auth/register", json={"email": email, "password": PASSWORD})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": PASSWORD}
+    )
     assert r.status_code == 201, r.text
     r = await client.post("/v1/auth/login", json={"email": email, "password": PASSWORD})
     assert r.status_code == 200, r.text

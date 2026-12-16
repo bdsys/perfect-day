@@ -54,6 +54,8 @@ export function RuleSuggestions({
       const code = e instanceof ApiError ? e.code : undefined
       if (code === 'not_enough_entries') setReady(false)
       else if (code === 'suggestion_limit') setError("You've used today's 5 tries. Try again tomorrow.")
+      // Row 112: the agreement screen normally comes first; this covers an older tab.
+      else if (code === 'ai_agreement_required') setError('Agree to the AI first: reload the page.')
       else setError(limitMessage(e) ?? "Couldn't get suggestions. Try again.")
     } finally {
       setAsking(false)

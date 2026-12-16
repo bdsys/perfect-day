@@ -11,6 +11,7 @@
  * without signing in. Signed-in pages and link-only pages (/p/, /s/, /invite/) get a fixed note
  * that holds nothing from the diary or the link; the proxy never calls the API for them.
  */
+import { AI_PAGE_TITLE, AI_SECTIONS, formatTermsDate } from '@/lib/aiPage'
 import { PLANS, PLAN_ROWS, PLANS_NOTE } from '@/lib/plans'
 
 export const MARKDOWN_TYPE = 'text/markdown; charset=utf-8'
@@ -110,6 +111,7 @@ the parent publishes it.
 - [Sign in](/login) with Google or with an email and password
 - [Create an account](/register)
 - [Plans](/plans)
+- [What we do with AI](/ai)
 `
 }
 
@@ -151,6 +153,16 @@ ${PLANS_NOTE}
 `
 }
 
+function aiPage(): string {
+  const sections = AI_SECTIONS.map((s) => `## ${s.question}\n\n${s.answer.join('\n\n').replace(/\n\n- /g, '\n- ')}`)
+  return `${frontmatter(`${AI_PAGE_TITLE} · Perfect Day`)}# ${AI_PAGE_TITLE}
+
+Last changed ${formatTermsDate()}
+
+${sections.join('\n\n')}
+`
+}
+
 function signedIn(title: string): string {
   return `${frontmatter(`${title} · Perfect Day`)}# ${title}
 
@@ -181,6 +193,7 @@ const ROUTES: Route[] = [
   { pattern: '/login', kind: 'public', title: 'Sign in', render: login },
   { pattern: '/register', kind: 'public', title: 'Create account', render: register },
   { pattern: '/plans', kind: 'public', title: 'Plans', render: plans },
+  { pattern: '/ai', kind: 'public', title: AI_PAGE_TITLE, render: aiPage },
 
   { pattern: '/p/:token', kind: 'private-link', title: 'Private link' },
   { pattern: '/s/:token', kind: 'private-link', title: 'Private link' },

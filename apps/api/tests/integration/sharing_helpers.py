@@ -9,7 +9,9 @@ PASSWORD = "Password1!"  # noqa: S105
 
 
 async def register(client, email: str) -> dict:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": PASSWORD})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": PASSWORD}
+    )
     assert r.status_code in (200, 201), r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
