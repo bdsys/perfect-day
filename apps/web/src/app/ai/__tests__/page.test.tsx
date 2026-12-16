@@ -79,6 +79,13 @@ describe('the page says what it can and cannot promise (review, 2026-12-16)', ()
     expect(text()).toContain('Cloudflare carries that traffic and decrypts it on the way')
   })
 
+  it('names the weather service and what it gets, photo locations included', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { name: 'Who else gets anything?' })).toBeInTheDocument()
+    expect(text()).toContain('Open-Meteo')
+    expect(text()).toContain('which can come from where a photo was taken')
+  })
+
   it('says email addresses are never sent, even typed into an event', () => {
     render(<AiPage />)
     expect(text()).toContain('anyone’s email address, even one typed into an event')
