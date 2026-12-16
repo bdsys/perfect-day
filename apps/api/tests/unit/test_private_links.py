@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services.private_links import strip_private_links
+from app.services.private_links import strip_for_ai, strip_private_links
 
 HOST = "https://perfectday.andrewlass.com"
 
@@ -70,3 +70,24 @@ def test_the_configured_web_host_is_matched_too(monkeypatch):
         strip_private_links("other http://localhost:3001/p/tok")
         == "other http://localhost:3001/p/tok"
     )
+
+
+# Row 112: email addresses typed into an event's text never go to the AI either.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Call bob@example.com about pickup", "Call about pickup"),
+        ("Questions: Jane.Doe+club@school.k12.wa.us.", "Questions: ."),
+        ("Coach (coach@club.org)", "Coach"),
+        ("mailto:office@school.org", ""),
+        ("Meet @ the park at 3", "Meet @ the park at 3"),
+        ("Twitter @swimclub", "Twitter @swimclub"),
+        ("No email here", "No email here"),
+    ],
+)
+def test_strip_for_ai_removes_email_addresses(text, expected):
+    assert strip_for_ai(text) == expected
+
+
+def test_strip_for_ai_also_removes_private_links():
+    assert strip_for_ai("RSVP https://perfectday.andrewlass.com/p/abc123 to a@b.co") == "RSVP to"

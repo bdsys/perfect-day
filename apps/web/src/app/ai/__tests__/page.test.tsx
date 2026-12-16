@@ -54,6 +54,37 @@ describe('What we do with AI (row 95)', () => {
   })
 })
 
+describe('the page says what it can and cannot promise (review, 2026-12-16)', () => {
+  const text = () => document.body.textContent!.replace(/\s+/g, ' ')
+
+  it('the checker looks for names and places, and cannot catch everything', () => {
+    render(<AiPage />)
+    expect(text()).toContain('looks for names and places in a draft that aren’t in those facts')
+    expect(text()).toContain('It can’t catch everything, so read each draft.')
+    expect(text()).not.toContain('mentions something it can’t find')
+  })
+
+  it('the people who run Perfect Day can read entry text', () => {
+    render(<AiPage />)
+    expect(text()).toContain('The people who run Perfect Day can read entry text')
+  })
+
+  it('discloses the model tested on our own computer', () => {
+    render(<AiPage />)
+    expect(text()).toContain('an AI model that runs on our own computer')
+  })
+
+  it('says Cloudflare decrypts traffic on the way', () => {
+    render(<AiPage />)
+    expect(text()).toContain('Cloudflare carries that traffic and decrypts it on the way')
+  })
+
+  it('says email addresses are never sent, even typed into an event', () => {
+    render(<AiPage />)
+    expect(text()).toContain('anyone’s email address, even one typed into an event')
+  })
+})
+
 describe('formatTermsDate', () => {
   it('writes the day, month and year', () => {
     expect(formatTermsDate('2026-12-16')).toBe('16 December 2026')

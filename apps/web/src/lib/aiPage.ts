@@ -53,7 +53,7 @@ export const AI_SECTIONS: AiSection[] = [
       '- your diary’s name for your child, how you are related, and the tone you chose;',
       '- when the entry already has your own writing, that text and the entry’s title.',
       'To suggest rules, it is sent the titles and places of events behind entries you published.',
-      'It is never sent your photos, where they were taken, anyone’s email address, or Perfect Day’s own private links (invitations and photo links). Nothing of a diary is sent until the diary’s owner has agreed.',
+      'It is never sent your photos, where they were taken, anyone’s email address, even one typed into an event, or Perfect Day’s own private links (invitations and photo links). Nothing of a diary is sent until the diary’s owner has agreed.',
     ],
   },
   {
@@ -61,13 +61,14 @@ export const AI_SECTIONS: AiSection[] = [
     answer: [
       `Today we use one: Anthropic’s Claude. No other company receives your diary’s data to run the AI.`,
       `Anthropic says it does not use what we send to train its models without permission, and does not keep it by default for the models we use. Content its safety systems flag may be kept for up to 2 years. Read [Anthropic’s data use and retention](${ANTHROPIC_DATA_URL}) and [how long Anthropic keeps data](${ANTHROPIC_RETENTION_URL}).`,
+      'We also sometimes test an AI model that runs on our own computer: we send it the events of recently drafted entries, the same facts as above, to compare its drafts with Claude’s. That stays on our own machines, and nothing it writes is saved.',
     ],
   },
   {
     question: 'Does the AI make things up?',
     answer: [
       'It is told to use only the facts it is sent, and never to invent feelings, names or details.',
-      'A checker compares every draft with those facts. A draft that mentions something it can’t find in them shows "Verify before publishing", with the words to check.',
+      'A checker looks for names and places in a draft that aren’t in those facts, and shows "Verify before publishing" with the words to check. It can’t catch everything, so read each draft.',
       'You read every draft before anyone else can.',
     ],
   },
@@ -77,7 +78,7 @@ export const AI_SECTIONS: AiSection[] = [
       '- Photos: the app encrypts each one with its own key before storing it.',
       '- Your Google connection: encrypted before it is stored.',
       '- Backups: encrypted every night.',
-      '- Connections to Perfect Day are encrypted. Cloudflare carries that traffic.',
+      '- Connections between your device and Perfect Day are encrypted. Cloudflare carries that traffic and decrypts it on the way, as it does for every site it protects.',
       'Entry text is stored in our database without extra encryption by the app.',
     ],
   },
@@ -85,6 +86,7 @@ export const AI_SECTIONS: AiSection[] = [
     question: 'Who can see a diary?',
     answer: [
       'Only you and the people you invite. Party guests see only the invitation you send them, and photos you send by link are seen by whoever has the link.',
+      'The people who run Perfect Day can read entry text, because it isn’t encrypted by the app. We look at it only to fix a problem.',
     ],
   },
   {

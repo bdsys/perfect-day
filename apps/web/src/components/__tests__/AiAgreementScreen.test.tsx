@@ -32,6 +32,12 @@ describe('AiAgreementScreen (row 112)', () => {
     expect(screen.getByRole('link', { name: 'What we do with AI' })).toHaveAttribute('href', '/ai')
   })
 
+  it('someone who would rather not agree can delete the account or ask first', () => {
+    render(<AiAgreementScreen />)
+    expect(screen.getByRole('link', { name: 'delete your account' })).toHaveAttribute('href', '/profile')
+    expect(screen.getByRole('link', { name: 'ask us a question' })).toHaveAttribute('href', '/contact')
+  })
+
   it('"I agree" stays off until the box is ticked', () => {
     render(<AiAgreementScreen />)
     expect(button()).toBeDisabled()

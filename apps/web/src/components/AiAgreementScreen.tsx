@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { AgreementText } from '@/components/AiText'
 import { api } from '@/lib/api'
@@ -48,6 +49,10 @@ export default function AiAgreementScreen() {
             <AgreementText />
           </span>
         </label>
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
+          Rather not? You can <Link href="/profile">delete your account</Link> or{' '}
+          <Link href="/contact">ask us a question</Link> first.
+        </p>
         {error && <p role="alert" className="error-message" style={{ marginBottom: '1rem' }}>{error}</p>}
         <div style={{ display: 'flex', gap: '0.75rem' }}>
           <button className="btn btn-primary" onClick={handleAgree} disabled={!agreed || busy}>

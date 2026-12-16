@@ -30,9 +30,10 @@ EVENT_PAYLOAD = {
     "iCalUID": "MARKERICALUID",
     "recurringEventId": "MARKERRECURRING",
     "status": "confirmed",
-    "summary": "MARKERSUMMARY",
-    "location": "MARKERLOCATION",
-    "description": f"MARKERDESCRIPTION {PRIVATE_LINK}",
+    # Email addresses typed into an event's text (a school's contact, say) are removed too.
+    "summary": "MARKERSUMMARY with markertitlemail@example.com",
+    "location": "MARKERLOCATION (markerplacemail@example.com)",
+    "description": f"MARKERDESCRIPTION {PRIVATE_LINK} Questions: Markernotes.Mail@School.org.",
     "start": {"dateTime": "2026-05-19T07:13:00+00:00", "timeZone": "MARKERTIMEZONE"},
     "end": {"dateTime": "2026-05-19T08:29:00+00:00"},
     "attendees": [
@@ -97,6 +98,9 @@ MARKERS = {
     "MARKERENTRYTITLE": "the entry's title",
     "MARKERPARENTSTEXT": "the parent's own text",
     # Never sent:
+    "markertitlemail@example.com": "an email in the event's title",
+    "markerplacemail@example.com": "an email in the event's place",
+    "Markernotes.Mail@School.org": "an email in the event's notes",
     "markerattendee@example.com": "an attendee's email",
     "markernameless@example.com": "an attendee's email",
     "markercreator@example.com": "the creator's email",

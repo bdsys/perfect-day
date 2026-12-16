@@ -22,7 +22,7 @@ from app.core.dependencies import get_redis
 from app.models import AutoCreationRule, Entry, Event
 from app.services.ai_meter import AiMeter
 from app.services.llm_gateway import RULES_SECONDS, note_gateway_failure, provider_chain
-from app.services.private_links import strip_private_links
+from app.services.private_links import strip_for_ai
 from app.workers.llm import _neutralize_delimiters, _parse_json_reply
 from app.workers.llm_providers import (
     AnthropicProvider,
@@ -143,7 +143,7 @@ async def _sent(db: AsyncSession, diary_id: uuid.UUID, conditions: list[dict]) -
         async for payload in rows.scalars():
             payload = payload or {}
             title, place = (
-                tidy(tidy(strip_private_links(str(payload.get(key) or "")))[:MAX_FIELD])
+                tidy(tidy(strip_for_ai(str(payload.get(key) or "")))[:MAX_FIELD])
                 for key in ("summary", "location")
             )
             pair = (title, place)

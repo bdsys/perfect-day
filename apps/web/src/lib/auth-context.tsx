@@ -38,8 +38,10 @@ const AuthContext = createContext<AuthState>({
 /**
  * Row 112: pages a signed-in account may open before agreeing to the AI. The agreement
  * links to /ai, and guest links (/p/, /s/) are for other people, never the account's own.
+ * /profile (Delete account) and /contact let someone who would rather not agree leave or
+ * ask first; neither sends anything to the AI.
  */
-const OPEN_WITHOUT_AGREEMENT = ['/', '/ai', '/plans', '/login', '/register']
+const OPEN_WITHOUT_AGREEMENT = ['/', '/ai', '/plans', '/login', '/register', '/profile', '/contact']
 const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/']
 
 function needsAgreement(pathname: string | null): boolean {
