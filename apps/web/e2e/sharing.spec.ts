@@ -72,6 +72,7 @@ test.describe('Diary sharing', () => {
     await mom.waitForURL(/\/register\?next=/)
     await mom.fill('#email', momEmail)
     await mom.fill('#password', password)
+    await mom.getByRole('checkbox').check() // the AI agreement, required (row 112)
     await mom.getByRole('button', { name: 'Create account' }).click()
     // Matches only because register honours next (URI-encoded /invite/<token>) and returns here.
     await mom.waitForURL(/\/invite\//, { timeout: 10_000 })

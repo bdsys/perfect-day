@@ -33,6 +33,7 @@ async function register(page: Page, email: string, next: string) {
   await page.goto(`/register?next=${encodeURIComponent(next)}`)
   await page.fill('#email', email)
   await page.fill('#password', password)
+  await page.getByRole('checkbox').check() // the AI agreement, required (row 112)
   await page.click('button[type=submit]')
 }
 
