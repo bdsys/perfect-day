@@ -97,7 +97,8 @@ async def test_manual_scan_is_marked_manual(client: AsyncClient, db_session: Asy
     from app.workers.tasks import _scan_diary
 
     r = await client.post(
-        "/v1/auth/register", json={"email": "manual-scan@example.com", "password": "Password1!"}
+        "/v1/auth/register",
+        json={"ai_agreement": True, "email": "manual-scan@example.com", "password": "Password1!"},
     )
     auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
     diary = (

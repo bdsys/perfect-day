@@ -6,7 +6,9 @@ from httpx import AsyncClient
 
 
 async def _setup(client: AsyncClient, email: str = "entry@example.com") -> tuple[str, dict]:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     token = r.json()["access_token"]
     auth = {"Authorization": f"Bearer {token}"}
     diary = (
@@ -212,7 +214,7 @@ class TestViewerAccessControl:
         # Viewer: register a second user
         viewer_r = await client.post(
             "/v1/auth/register",
-            json={"email": "viewer@example.com", "password": "Password1!"},
+            json={"ai_agreement": True, "email": "viewer@example.com", "password": "Password1!"},
         )
         viewer_token = viewer_r.json()["access_token"]
 
@@ -241,7 +243,9 @@ async def test_get_entry_exposes_enrichments(client, db_session):
     from app.models import Enrichment
 
     email = f"enrich-{_uuid.uuid4().hex[:8]}@example.com"
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     token = r.json()["access_token"]
     auth = {"Authorization": f"Bearer {token}"}
 

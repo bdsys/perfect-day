@@ -8,7 +8,7 @@ type Account = { email: string; token: string }
 async function register(tag: string): Promise<Account> {
   const ctx = await playwrightRequest.newContext()
   const email = `e2e-profile-${tag}-${Date.now()}@example.com`
-  const res = await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  const res = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
   if (!res.ok()) throw new Error(`Register failed: ${res.status()} ${await res.text()}`)
   const { access_token: token } = (await res.json()) as { access_token: string }
   await ctx.dispose()

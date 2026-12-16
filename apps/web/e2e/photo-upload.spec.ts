@@ -32,7 +32,7 @@ test.beforeAll(async () => {
 
   // Register — 201 first run, 409 on re-runs, both fine
   await ctx.post(`${API}/v1/auth/register`, {
-    data: { email, password },
+    data: { ai_agreement: true, email, password },
   });
 
   // Login to get token

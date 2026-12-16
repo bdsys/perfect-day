@@ -10,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 
 async def _register(client: AsyncClient, email: str) -> tuple[str, str]:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     data = r.json()
     return data["access_token"], r.cookies.get("refresh_token", "")
 

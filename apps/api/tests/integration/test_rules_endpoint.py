@@ -13,7 +13,9 @@ from tests.fixtures.factories import make_event
 
 
 async def _setup(client: AsyncClient, email: str):
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     token = r.json()["access_token"]
     auth = {"Authorization": f"Bearer {token}"}
     diary = (
@@ -435,7 +437,11 @@ class TestRuleIsolation:
         # User B tries to access it
         r_b = await client.post(
             "/v1/auth/register",
-            json={"email": "rules-idor-user-b@example.com", "password": "Password1!"},
+            json={
+                "ai_agreement": True,
+                "email": "rules-idor-user-b@example.com",
+                "password": "Password1!",
+            },
         )
         auth_b = {"Authorization": f"Bearer {r_b.json()['access_token']}"}
 

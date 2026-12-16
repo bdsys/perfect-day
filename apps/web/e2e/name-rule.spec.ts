@@ -34,7 +34,7 @@ let user: User
 test.beforeAll(async () => {
   const ctx = await playwrightRequest.newContext()
   const email = `e2e-name-rule-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`
-  const resp = await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  const resp = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
   if (!resp.ok()) throw new Error(`Register failed: ${resp.status()} ${await resp.text()}`)
   const { access_token: token } = await resp.json() as { access_token: string }
   setFamily(email)

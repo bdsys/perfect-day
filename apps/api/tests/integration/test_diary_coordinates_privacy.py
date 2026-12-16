@@ -15,7 +15,11 @@ from app.models import DiaryPermission, User
 async def test_co_parents_never_get_home_coordinates(client, db_session, role):
     r = await client.post(
         "/v1/auth/register",
-        json={"email": f"home-own-{role}@example.com", "password": "Password1!"},
+        json={
+            "ai_agreement": True,
+            "email": f"home-own-{role}@example.com",
+            "password": "Password1!",
+        },
     )
     owner_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
     diary = (
@@ -32,7 +36,8 @@ async def test_co_parents_never_get_home_coordinates(client, db_session, role):
     assert (patched.json()["lat"], patched.json()["lon"]) == (47.6, -122.3)
 
     r = await client.post(
-        "/v1/auth/register", json={"email": f"home-{role}@example.com", "password": "Password1!"}
+        "/v1/auth/register",
+        json={"ai_agreement": True, "email": f"home-{role}@example.com", "password": "Password1!"},
     )
     other_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
     other = (

@@ -15,7 +15,9 @@ from tests.fixtures.factories import make_event
 
 
 async def _setup(client: AsyncClient, email: str):
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     token = r.json()["access_token"]
     auth = {"Authorization": f"Bearer {token}"}
     diary = (
@@ -225,7 +227,11 @@ class TestCreateFromEvent:
         # Create a second real user + diary so the FK constraint is satisfied
         r2 = await client.post(
             "/v1/auth/register",
-            json={"email": "picker-other-owner@example.com", "password": "Password1!"},
+            json={
+                "ai_agreement": True,
+                "email": "picker-other-owner@example.com",
+                "password": "Password1!",
+            },
         )
         auth2 = {"Authorization": f"Bearer {r2.json()['access_token']}"}
         other_diary = (

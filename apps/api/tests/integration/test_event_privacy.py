@@ -24,7 +24,12 @@ DESCRIPTION = "Bring the coupon."
 async def _shared_entry_with_event(client, db_session, role: str, prefix: str):
     """An owner's published entry with one calendar event, shared with *role*."""
     r = await client.post(
-        "/v1/auth/register", json={"email": f"{prefix}-owner@example.com", "password": "Password1!"}
+        "/v1/auth/register",
+        json={
+            "ai_agreement": True,
+            "email": f"{prefix}-owner@example.com",
+            "password": "Password1!",
+        },
     )
     owner_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
     diary = (
@@ -65,7 +70,11 @@ async def _shared_entry_with_event(client, db_session, role: str, prefix: str):
 
     r = await client.post(
         "/v1/auth/register",
-        json={"email": f"{prefix}-{role}@example.com", "password": "Password1!"},
+        json={
+            "ai_agreement": True,
+            "email": f"{prefix}-{role}@example.com",
+            "password": "Password1!",
+        },
     )
     other_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
     other = (

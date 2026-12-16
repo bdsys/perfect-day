@@ -13,7 +13,9 @@ URL = "/v1/developer-messages"
 
 
 async def _signed_in(client, email: str) -> tuple[dict, str]:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     assert r.status_code in (200, 201), r.text
     me = await client.get(
         "/v1/auth/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"}

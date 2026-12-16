@@ -28,7 +28,7 @@ const shared = { owner: {} as Who, viewer: {} as Who, diaryId: '' }
 async function register(prefix: string): Promise<Who> {
   const ctx = await playwrightRequest.newContext()
   const email = `e2e-${prefix}-${Date.now()}@example.com`
-  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
   if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
   const { access_token: token } = (await reg.json()) as { access_token: string }
   const me = await ctx.get(`${API}/v1/auth/me`, { headers: { Authorization: `Bearer ${token}` } })

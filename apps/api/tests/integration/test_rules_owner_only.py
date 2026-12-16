@@ -21,7 +21,9 @@ CONDITION = {"op": "AND", "children": [{"field": "title", "op": "contains", "val
 
 
 async def _register(client, email: str) -> dict:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 

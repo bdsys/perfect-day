@@ -37,7 +37,7 @@ test.beforeAll(async () => {
   const ctx = await playwrightRequest.newContext()
 
   // Register — 201 first run, 409 on re-runs, both acceptable.
-  await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
 
   // Login to obtain a token for subsequent API calls.
   const loginRes = await ctx.post(`${API}/v1/auth/login`, {

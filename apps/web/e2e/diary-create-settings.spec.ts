@@ -10,7 +10,7 @@ async function registerUser(): Promise<{ email: string; token: string }> {
   const ctx = await playwrightRequest.newContext()
   const email = `e2e-diary-settings-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`
 
-  const regResp = await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  const regResp = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
   if (!regResp.ok()) throw new Error(`Register failed: ${regResp.status()} ${await regResp.text()}`)
   const { access_token: token } = await regResp.json() as { access_token: string }
 

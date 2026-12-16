@@ -12,7 +12,7 @@ test.describe('Restore tier-limit upgrade CTA', () => {
     //    client with its own cookie jar). Use the JWT token for all API calls so
     //    the session identity is unambiguous.
     const regResp = await request.post(`${API}/v1/auth/register`, {
-      data: { email, password },
+      data: { ai_agreement: true, email, password },
     })
     if (!regResp.ok()) throw new Error(`Register failed: ${regResp.status()} ${await regResp.text()}`)
     const { access_token: token } = await regResp.json() as { access_token: string }

@@ -40,7 +40,7 @@ test('send photos: one person gets them, signed in first', async ({ browser, pag
   // The owner, a diary, an entry and one photo on it (Free allows one per entry).
   const ownerEmail = unique('owner')
   const ctx = await playwrightRequest.newContext()
-  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { email: ownerEmail, password, display_name: 'Andrew' } })
+  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email: ownerEmail, password, display_name: 'Andrew' } })
   expect(reg.ok()).toBeTruthy()
   const headers = { Authorization: `Bearer ${((await reg.json()) as { access_token: string }).access_token}` }
   const diary = await ctx.post(`${API}/v1/diaries`, { headers, data: { name: 'Family Diary', timezone: 'UTC' } })

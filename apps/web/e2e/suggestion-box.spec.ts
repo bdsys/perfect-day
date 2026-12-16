@@ -26,7 +26,7 @@ const shared = { email: '', token: '', diaryId: '' }
 test.beforeAll(async () => {
   const ctx = await playwrightRequest.newContext()
   const email = `e2e-suggestion-${Date.now()}@example.com`
-  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
   if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
   const { access_token: token } = (await reg.json()) as { access_token: string }
   const diary = await ctx.post(`${API}/v1/diaries`, {

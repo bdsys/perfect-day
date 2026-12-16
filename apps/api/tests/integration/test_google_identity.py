@@ -24,7 +24,9 @@ def _make_id_token(email: str, name: str) -> str:
 
 
 async def _register(client: AsyncClient, email: str = "gcal@example.com") -> str:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     assert r.status_code == 201, r.text
     return r.json()["access_token"]
 

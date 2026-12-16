@@ -18,7 +18,7 @@ test.describe('Phase 1 golden path', () => {
     // 409/422 on subsequent runs — both are acceptable here.
     const ctx = await playwrightRequest.newContext()
     await ctx.post(`${API}/v1/auth/register`, {
-      data: { email, password },
+      data: { ai_agreement: true, email, password },
     })
     await ctx.dispose()
   })

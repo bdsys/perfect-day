@@ -16,7 +16,9 @@ from app.models import Event
 
 
 async def _register(client: AsyncClient, email: str) -> str:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     return r.json()["access_token"]
 
 

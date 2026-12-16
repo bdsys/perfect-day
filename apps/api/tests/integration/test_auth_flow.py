@@ -13,7 +13,9 @@ ACCOUNT_URL = "/v1/auth/account"
 
 
 async def _register(client: AsyncClient, email: str, password: str = "Password1!") -> dict:  # noqa: S107
-    r = await client.post(REG_URL, json={"email": email, "password": password})
+    r = await client.post(
+        REG_URL, json={"ai_agreement": True, "email": email, "password": password}
+    )
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -25,11 +27,16 @@ class TestRegister:
 
     async def test_duplicate_email_returns_409(self, client):
         await _register(client, "dup@example.com")
-        r = await client.post(REG_URL, json={"email": "dup@example.com", "password": "Password1!"})
+        r = await client.post(
+            REG_URL,
+            json={"ai_agreement": True, "email": "dup@example.com", "password": "Password1!"},
+        )
         assert r.status_code == 409
 
     async def test_short_password_rejected(self, client):
-        r = await client.post(REG_URL, json={"email": "short@example.com", "password": "ab"})
+        r = await client.post(
+            REG_URL, json={"ai_agreement": True, "email": "short@example.com", "password": "ab"}
+        )
         assert r.status_code == 422
 
 

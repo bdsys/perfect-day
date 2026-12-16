@@ -13,7 +13,7 @@ test.describe('Multi-day entry date range', () => {
     const ctx = await playwrightRequest.newContext()
 
     // Register or accept conflict (user may already exist from previous run).
-    await ctx.post(`${API}/v1/auth/register`, { data: { email, password } })
+    await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password } })
 
     const loginRes = await ctx.post(`${API}/v1/auth/login`, {
       data: { email, password },

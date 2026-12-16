@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Request, Response, status
 from google.auth.transport import requests as google_requests
@@ -10,6 +11,7 @@ from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ai_agreement import AI_TERMS_VERSION
 from app.core.auth import (
     account_unavailable,
     deletion_state,
@@ -56,6 +58,8 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
     display_name: str | None = None
+    # Row 112: email sign-up requires the agreement to the AI; anything but true is 422.
+    ai_agreement: Literal[True]
 
     @field_validator("password")
     @classmethod
@@ -142,6 +146,8 @@ async def register(
         email=body.email.lower(),
         password_hash=hash_password(body.password),
         display_name=body.display_name,
+        ai_agreed_at=datetime.now(tz=UTC),
+        ai_agreement_version=AI_TERMS_VERSION,
     )
     db.add(user)
     await db.flush()
@@ -414,6 +420,24 @@ async def logout_all(
 
 @router.get("/me", response_model=UserProfile)
 async def me(user: User = Depends(get_current_user_within_grace)) -> UserProfile:
+    return user_profile(user)
+
+
+@router.post("/ai-agreement", response_model=UserProfile)
+async def agree_to_ai(
+    user: User = Depends(get_current_user_within_grace),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> UserProfile:
+    """Record the account's agreement to the AI (row 112). Agreeing again keeps the
+    first time, so a double click or a second tab changes nothing. Uses the grace
+    dependency like /me, so an account pending deletion is never trapped behind it."""
+    await db.execute(
+        update(User)
+        .where(User.id == user.id, User.ai_agreed_at.is_(None))
+        .values(ai_agreed_at=datetime.now(tz=UTC), ai_agreement_version=AI_TERMS_VERSION)
+    )
+    await db.flush()
+    await db.refresh(user)
     return user_profile(user)
 
 

@@ -23,7 +23,7 @@ async def _setup(
 ) -> tuple[str, dict]:
     r = await client.post(
         "/v1/auth/register",
-        json={"email": email, "password": "Password1!"},
+        json={"ai_agreement": True, "email": email, "password": "Password1!"},
     )
     await _set_tier(db_session, email, tier)
     token = r.json()["access_token"]
@@ -124,7 +124,11 @@ class TestBackfillEndpoint:
         token, diary = await _setup(client, db_session)
         r2 = await client.post(
             "/v1/auth/register",
-            json={"email": "backfill-other@example.com", "password": "Password1!"},
+            json={
+                "ai_agreement": True,
+                "email": "backfill-other@example.com",
+                "password": "Password1!",
+            },
         )
         other_auth = {"Authorization": f"Bearer {r2.json()['access_token']}"}
         r = await client.post(
@@ -173,7 +177,11 @@ class TestBackfillGet:
         # Use a second user to avoid free-tier single-diary limit
         r_b = await client.post(
             "/v1/auth/register",
-            json={"email": "backfill-diaryb@example.com", "password": "Password1!"},
+            json={
+                "ai_agreement": True,
+                "email": "backfill-diaryb@example.com",
+                "password": "Password1!",
+            },
         )
         await _set_tier(db_session, "backfill-diaryb@example.com", "plus")
         token_b = r_b.json()["access_token"]
@@ -283,7 +291,7 @@ class TestBackfillDelete:
 
         r2 = await client.post(
             "/v1/auth/register",
-            json={"email": "stranger@example.com", "password": "Password1!"},
+            json={"ai_agreement": True, "email": "stranger@example.com", "password": "Password1!"},
         )
         other_auth = {"Authorization": f"Bearer {r2.json()['access_token']}"}
         r3 = await client.delete(

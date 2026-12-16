@@ -14,7 +14,7 @@ const LIGHT_BG = 'rgb(250, 250, 248)'
 async function register(tag: string): Promise<{ email: string; token: string }> {
   const ctx = await playwrightRequest.newContext()
   const email = `e2e-dark-${tag}-${Date.now()}@example.com`
-  const res = await ctx.post(`${API}/v1/auth/register`, { data: { email, password, display_name: 'Pat' } })
+  const res = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password, display_name: 'Pat' } })
   if (!res.ok()) throw new Error(`Register failed: ${res.status()} ${await res.text()}`)
   const { access_token: token } = (await res.json()) as { access_token: string }
   await ctx.dispose()

@@ -233,7 +233,10 @@ class TestRules:
 
 class TestPicker:
     async def _owner(self, client: AsyncClient, email: str) -> tuple[dict, Diary]:
-        r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+        r = await client.post(
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": email, "password": "Password1!"},
+        )
         auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         diary = (
             await client.post("/v1/diaries", json={"name": "D", "timezone": "UTC"}, headers=auth)
@@ -618,7 +621,10 @@ class TestSaveOnADraftBeingTrashed:
     @pytest.mark.parametrize("action", ["edit", "publish", "photo"])
     async def test_is_refused(self, client, db_session, action):
         email = f"twins-save-{action}@example.com"
-        r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+        r = await client.post(
+            "/v1/auth/register",
+            json={"ai_agreement": True, "email": email, "password": "Password1!"},
+        )
         auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         made = await client.post("/v1/diaries", json={"name": "D", "timezone": "UTC"}, headers=auth)
         diary = await db_session.get(Diary, uuid.UUID(made.json()["id"]))

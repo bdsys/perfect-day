@@ -150,7 +150,12 @@ class TestScanRunsShowTheirErrors:
         self, client: AsyncClient, db_session: AsyncSession
     ):
         r = await client.post(
-            "/v1/auth/register", json={"email": "runs-errors@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={
+                "ai_agreement": True,
+                "email": "runs-errors@example.com",
+                "password": "Password1!",
+            },
         )
         auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
         diary = (
@@ -198,7 +203,9 @@ def _id_token() -> str:
 
 
 async def _register(client: AsyncClient, email: str) -> dict:
-    r = await client.post("/v1/auth/register", json={"email": email, "password": "Password1!"})
+    r = await client.post(
+        "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": "Password1!"}
+    )
     assert r.status_code == 201, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

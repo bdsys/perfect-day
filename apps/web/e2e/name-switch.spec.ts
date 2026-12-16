@@ -9,7 +9,7 @@ const user = { email: '', token: '' }
 test.beforeAll(async () => {
   const ctx = await playwrightRequest.newContext()
   user.email = `e2e-name-switch-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`
-  const r = await ctx.post(`${API}/v1/auth/register`, { data: { email: user.email, password: 'Password1!' } })
+  const r = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email: user.email, password: 'Password1!' } })
   if (!r.ok()) throw new Error(`Register failed: ${r.status()} ${await r.text()}`)
   user.token = ((await r.json()) as { access_token: string }).access_token
   await ctx.dispose()

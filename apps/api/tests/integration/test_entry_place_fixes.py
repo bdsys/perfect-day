@@ -18,7 +18,12 @@ from tests.integration.test_entry_location import _api_entry, _attach_event, _pa
 class TestGeocodeTimeout:
     async def test_geocode_endpoint_uses_short_timeout(self, client: AsyncClient):
         r = await client.post(
-            "/v1/auth/register", json={"email": "geo-timeout@example.com", "password": "Password1!"}
+            "/v1/auth/register",
+            json={
+                "ai_agreement": True,
+                "email": "geo-timeout@example.com",
+                "password": "Password1!",
+            },
         )
         auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
 

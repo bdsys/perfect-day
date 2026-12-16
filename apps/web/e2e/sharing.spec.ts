@@ -21,7 +21,7 @@ test.describe('Diary sharing', () => {
     // Owner, diary, one published entry and one draft, all through the API.
     const ctx = await playwrightRequest.newContext()
     const reg = await ctx.post(`${API}/v1/auth/register`, {
-      data: { email: ownerEmail, password, display_name: 'Andrew' },
+      data: { ai_agreement: true, email: ownerEmail, password, display_name: 'Andrew' },
     })
     if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
     const { access_token: token } = (await reg.json()) as { access_token: string }
