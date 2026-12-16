@@ -84,6 +84,7 @@ describe('the page says what it can and cannot promise (review, 2026-12-16)', ()
     expect(screen.getByRole('heading', { name: 'Who else gets anything?' })).toBeInTheDocument()
     expect(text()).toContain('Open-Meteo')
     expect(text()).toContain('which can come from where a photo was taken')
+    expect(text()).toContain('map coordinates, rounded to about 1 km')
   })
 
   it('says email addresses are never sent, even typed into an event', () => {

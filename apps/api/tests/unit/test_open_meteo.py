@@ -109,3 +109,45 @@ def test_weathercode_labels_match_wmo_intensities():
     assert (labels[71], labels[73], labels[75]) == ("slight snow", "moderate snow", "heavy snow")
     for code in (56, 57, 66, 67, 77, 85, 86):
         assert code in labels
+
+
+def _ok_payload(day: str) -> dict:
+    return {
+        "daily": {
+            "time": [day],
+            "temperature_2m_max": [10.0],
+            "temperature_2m_min": [2.0],
+            "precipitation_sum": [0.0],
+            "weathercode": [0],
+            "sunrise": [f"{day}T07:30"],
+            "sunset": [f"{day}T16:30"],
+        }
+    }
+
+
+@pytest.mark.asyncio
+async def test_fetch_daily_sends_coordinates_rounded_to_about_1_km():
+    """Row 114: the weather service gets the place to 2 decimals (about 1 km),
+    never the exact spot a photo was taken."""
+    from datetime import timedelta
+
+    from app.workers.open_meteo import fetch_daily
+
+    for day in (date(2024, 1, 15), date.today() - timedelta(days=1)):
+        resp = httpx.Response(200, json=_ok_payload(day.isoformat()))
+        with patch("httpx.AsyncClient.get", AsyncMock(return_value=resp)) as g:
+            await fetch_daily(47.6062, -122.3321, day)
+        params = g.call_args.kwargs["params"]
+        assert params["latitude"] == "47.61"
+        assert params["longitude"] == "-122.33"
+
+
+@pytest.mark.asyncio
+async def test_fetch_daily_never_sends_negative_zero():
+    from app.workers.open_meteo import fetch_daily
+
+    resp = httpx.Response(200, json=_ok_payload("2024-01-15"))
+    with patch("httpx.AsyncClient.get", AsyncMock(return_value=resp)) as g:
+        await fetch_daily(-0.004, 0.004, date(2024, 1, 15))
+    params = g.call_args.kwargs["params"]
+    assert (params["latitude"], params["longitude"]) == ("0.00", "0.00")
