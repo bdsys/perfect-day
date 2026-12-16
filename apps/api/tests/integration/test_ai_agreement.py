@@ -8,7 +8,7 @@ time it was given.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
 from sqlalchemy import select, update
@@ -127,3 +127,68 @@ async def test_existing_accounts_start_unagreed(make_user):
     assert user.ai_agreement_version is None
     agreed = await make_user()
     assert agreed.ai_agreed_at is not None
+
+
+async def test_agreeing_drafts_the_entries_skipped_meanwhile(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """Entries made while the owner had not agreed got no draft (the worker skipped them).
+    Agreeing queues their drafts, once, and only theirs."""
+    from app.models import Entry, LLMGeneration
+    from tests.fixtures.factories import make_diary, make_entry, make_event
+    from tests.fixtures.factories import make_user as factory_user
+
+    owner = await factory_user(db_session, email="agree-catchup@example.com", ai_agreed=False)
+    diary = await make_diary(db_session, owner)
+
+    async def entry(**kw) -> Entry:
+        e = await make_entry(db_session, diary, title=None, body_markdown=None, **kw)
+        await make_event(db_session, entry=e, payload={"summary": "Swim"})
+        return e
+
+    skipped = await entry()
+    await entry(status="published")
+    with_text = await make_entry(db_session, diary, body_markdown="We swam.")
+    await make_event(db_session, entry=with_text, payload={"summary": "Swim"})
+    tried = await entry()
+    db_session.add(
+        LLMGeneration(entry_id=tried.id, model="m", prompt_hash="h", status="failed", mode="events")
+    )
+    gone = await entry()
+    gone.deleted_at = datetime.now(UTC)
+    await make_entry(db_session, diary, title=None, body_markdown=None)  # no events: manual
+    other = await factory_user(db_session, ai_agreed=False)
+    await entry_in(db_session, await make_diary(db_session, other))
+    await db_session.commit()
+
+    auth = await _login(client, owner.email)
+    with patch("app.workers.tasks.enqueue_entry_draft", new=AsyncMock()) as queued:
+        r = await client.post(AGREE, headers=auth)
+        assert r.status_code == 200, r.text
+        assert [c.args[0] for c in queued.await_args_list] == [skipped.id]
+
+        again = await client.post(AGREE, headers=auth)
+        assert again.status_code == 200
+        assert queued.await_count == 1
+
+
+async def entry_in(db: AsyncSession, diary) -> None:
+    from tests.fixtures.factories import make_entry, make_event
+
+    e = await make_entry(db, diary, title=None, body_markdown=None)
+    await make_event(db, entry=e, payload={"summary": "Swim"})
+
+
+async def test_a_failed_queue_still_records_the_agreement(
+    client: AsyncClient, db_session: AsyncSession, make_user
+):
+    user = await make_user(email="agree-queue-down@example.com", password=PASSWORD, ai_agreed=False)
+    auth = await _login(client, user.email)
+    with patch(
+        "app.services.ai_catch_up.skipped_draft_entries",
+        new=AsyncMock(side_effect=RuntimeError("down")),
+    ):
+        r = await client.post(AGREE, headers=auth)
+    assert r.status_code == 200, r.text
+    stored = await _user(db_session, user.email)
+    assert stored is not None and stored.ai_agreed_at is not None
