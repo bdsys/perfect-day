@@ -8,6 +8,7 @@ import {
   markdownHeaders,
   prefersMarkdown,
 } from '@/lib/agentMarkdown'
+import { AI_SECTIONS, formatTermsDate } from '@/lib/aiPage'
 import { PLAN_ROWS } from '@/lib/plans'
 
 describe('prefersMarkdown', () => {
@@ -84,6 +85,22 @@ describe('markdownFor', () => {
     expect(page.body).toContain('# Perfect Day')
     expect(page.body).toContain('](/login)')
     expect(page.body).not.toMatch(/<[a-z]/i) // no HTML
+  })
+
+  it('/ai is public and carries every question of the page (row 95)', () => {
+    const page = markdownFor('/ai')!
+    expect(page.kind).toBe('public')
+    expect(page.body).toMatch(/^---\ntitle: "What we do with AI · Perfect Day"\n/)
+    expect(page.body).toContain('# What we do with AI')
+    for (const s of AI_SECTIONS) expect(page.body).toContain(`## ${s.question}`)
+    expect(page.body).toContain(`Last changed ${formatTermsDate()}`)
+    expect(page.body).toContain('](https://github.com/bdsys/perfect-day)')
+    expect(page.body).toContain('](/contact)')
+    expect(page.body).not.toMatch(/<[a-z]/i) // no HTML
+  })
+
+  it('home links to What we do with AI', () => {
+    expect(markdownFor('/')!.body).toContain('[What we do with AI](/ai)')
   })
 
   it('says what the AI is sent, and that photos are not (build_prompt, workers/llm.py)', () => {

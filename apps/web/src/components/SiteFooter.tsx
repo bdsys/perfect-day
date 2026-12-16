@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { ContactLink } from './ContactLink'
 import { DeployedVersion } from './DeployedVersion'
 
@@ -7,6 +8,7 @@ import { DeployedVersion } from './DeployedVersion'
  * The root layout puts it on /p/{token} and /s/{token} too, whose URL is the secret, so
  * the link never sends a referrer (next.config.js also sets no-referrer on those pages).
  * Row 99: the deployed version under it. Row 111: "Contact the developers" for signed-in people.
+ * Row 95: "What we do with AI" for everyone: the page is public.
  */
 export function SiteFooter() {
   return (
@@ -19,6 +21,9 @@ export function SiteFooter() {
       >
         Made in Everett, Washington by curious and rambunctious people
       </a>
+      <p className="site-footer-ai">
+        <Link href="/ai">What we do with AI</Link>
+      </p>
       <ContactLink />
       <DeployedVersion />
     </footer>

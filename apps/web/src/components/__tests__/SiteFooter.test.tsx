@@ -19,10 +19,16 @@ it('says where it was made and links to andrewlass.com', () => {
 // never tell andrewlass.com which page it was clicked on.
 it('the link sends no referrer and opens in a new tab safely', () => {
   render(<SiteFooter />)
-  const link = screen.getByRole('link')
+  const link = screen.getByRole('link', { name: /Made in Everett/ })
   expect(link).toHaveAttribute('rel', 'noopener noreferrer')
   expect(link).toHaveAttribute('target', '_blank')
   expect(link).toHaveAttribute('referrerpolicy', 'no-referrer')
+})
+
+// Row 95: the AI page is public, so its link is there signed in or not.
+it('links to What we do with AI for everyone', () => {
+  render(<SiteFooter />)
+  expect(screen.getByRole('link', { name: 'What we do with AI' })).toHaveAttribute('href', '/ai')
 })
 
 it('is a footer landmark', () => {
@@ -57,6 +63,6 @@ describe('row 99: the deployed version', () => {
     render(<SiteFooter />)
     await new Promise((r) => setTimeout(r, 0))
     expect(screen.queryByText(/^Version /)).toBeNull()
-    expect(screen.getByRole('link')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Made in Everett/ })).toBeInTheDocument()
   })
 })

@@ -803,6 +803,22 @@ input:focus {
 
 /* Row 111: signed-in people's contact link, under the footer link. */
 .site-footer-contact { margin: 0.25rem 0 0; }
+.site-footer-ai { margin: 0.25rem 0 0; }
+
+/* Rows 95 and 112: the "What we do with AI" page and the agreement box. */
+.ai-page section { margin-top: 1.5rem; }
+.ai-page h2 { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.5rem; }
+.ai-page p, .ai-page li { line-height: 1.55; margin-bottom: 0.5rem; }
+.ai-page ul { padding-left: 1.25rem; margin-bottom: 0.5rem; }
+.ai-agreement {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  margin: 0.75rem 0 1rem;
+}
+.ai-agreement input { margin-top: 0.2rem; flex-shrink: 0; width: auto; }
 
 /* Row 99: the deployed version, under the footer link. */
 .site-footer-version {

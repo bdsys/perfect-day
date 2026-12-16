@@ -19,4 +19,5 @@ export const PUBLIC_PAGES: { path: string; priority: number }[] = [
   { path: '/login', priority: 0.8 },
   { path: '/register', priority: 0.8 },
   { path: '/plans', priority: 0.6 },
+  { path: '/ai', priority: 0.7 },
 ]
