@@ -138,6 +138,16 @@ INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_da
 *(one row, `id = 1`: the loaded town list and the last failed refresh; the admin Site card's "Town list" line)*
 - `source_date` date, `loaded_at` timestamptz, `row_count` int, `last_error` text, `last_error_at` timestamptz
 
+### `developer_messages`
+*(row 111: a family's message to the developers, read in the admin Mailbox and answered by email from pd@bdsys.net, outside Perfect Day; never sent to the AI, never shown to users, never logged)*
+- `id` UUID PK
+- `user_id` UUID FK → users ON DELETE CASCADE  *(goes with the account)*
+- `callback_email` text NOT NULL  *(prefilled from the account, editable; used only to reply)*
+- `body` text NOT NULL  *(1–5,000 characters after trimming)*
+- `created_at` timestamptz NOT NULL default now()
+- `done_at` timestamptz NULL  *(set by "Done" in the Mailbox; kept, never deleted by the admin)*
+- Indexes: `(done_at, created_at)`, `(user_id, created_at)` *(the 3-a-day count)*
+
 ### `photos`
 *(per-user library — read authorization rules are defined in [03-api-surface.md](03-api-surface.md) § Photo authorization)*
 - `id` UUID PK

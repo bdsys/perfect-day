@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Mailbox{% endblock %}
+{% macro sender(m) %}{{ m.user.email }}{% if m.user.deleted_at %} <span class="muted">(account being deleted)</span>{% endif %}{% endmacro %}
+{% block content %}
+<h1>Mailbox</h1>
+<p class="muted">Messages from families. Reply by email from pd@bdsys.net to the callback address; Perfect Day sends nothing.</p>
+<h2>Open</h2>
+{% if not open %}<p>No open messages.</p>{% endif %}
+{% for m in open %}
+<section class="card">
+  <p><a href="/users">{{ sender(m) }}</a> <span class="muted">· {{ m.created_at.strftime("%Y-%m-%d %H:%M UTC") }}</span></p>
+  <p class="message-body">{{ m.body }}</p>
+  <p>Reply to: <a href="{{ mailto(m.callback_email) }}">{{ m.callback_email }}</a></p>
+  <form method="post" action="/mailbox/{{ m.id }}/done">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Done</button>
+  </form>
+</section>
+{% endfor %}
+<h2>Done</h2>
+{% if not done %}<p>None yet.</p>{% endif %}
+{% for m in done %}
+<section class="card">
+  <p>{{ sender(m) }} <span class="muted">· sent {{ m.created_at.strftime("%Y-%m-%d %H:%M UTC") }} · done {{ m.done_at.strftime("%Y-%m-%d %H:%M UTC") }}</span></p>
+  <p class="message-body">{{ m.body }}</p>
+  <p>Reply to: <a href="{{ mailto(m.callback_email) }}">{{ m.callback_email }}</a></p>
+</section>
+{% endfor %}
+{% endblock %}

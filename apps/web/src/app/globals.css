@@ -801,6 +801,9 @@ input:focus {
   text-decoration: underline;
 }
 
+/* Row 111: signed-in people's contact link, under the footer link. */
+.site-footer-contact { margin: 0.25rem 0 0; }
+
 /* Row 99: the deployed version, under the footer link. */
 .site-footer-version {
   margin: 0.25rem 0 0;

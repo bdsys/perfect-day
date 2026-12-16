@@ -2,6 +2,7 @@
 {% block title %}Home{% endblock %}
 {% block content %}
 <h1>Is everything all right?</h1>
+{% if new_messages %}<p><a href="/mailbox">{{ new_messages }} new message{{ "s" if new_messages != 1 }}</a></p>{% endif %}
 {% for card in cards %}
 <section class="card">
   <h2>{{ card.title }}</h2>

@@ -366,6 +366,11 @@ export default function ProfilePage() {
           {googleError && <p className="error-message" role="alert">{googleError}</p>}
         </section>
 
+        <section className="card profile-section" aria-labelledby="contact-h">
+          <h2 id="contact-h">Questions or ideas?</h2>
+          <Link href="/contact">Contact the developers</Link>
+        </section>
+
         <section className="card profile-section" aria-labelledby="sessions-h">
           <h2 id="sessions-h">Sessions</h2>
           <button type="button" className="btn btn-secondary" disabled={busy === 'sessions'} onClick={logOutEverywhere}>

@@ -1614,3 +1614,30 @@ class PlaceListStatus(Base):
     row_count: Mapped[int | None] = mapped_column(Integer)
     last_error: Mapped[str | None] = mapped_column(Text)
     last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DeveloperMessage(Base):
+    """A family's message to the developers, read in the admin Mailbox (row 111).
+
+    Never sent to the AI, never shown to any user, never logged (only its id and length).
+    Andrew replies by email from pd@bdsys.net to `callback_email`, outside Perfect Day.
+    """
+
+    __tablename__ = "developer_messages"
+    __table_args__ = (
+        Index("ix_developer_messages_done_created", "done_at", "created_at"),
+        Index("ix_developer_messages_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    callback_email: Mapped[str] = mapped_column(Text, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship()

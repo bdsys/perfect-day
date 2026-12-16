@@ -210,7 +210,7 @@ def truncate_tables(sync_engine, run_migrations):
                 "backfill_runs, diary_calendar_filters, notification_preferences, "
                 "notifications, auto_creation_rules, entry_rule_matches, rule_series_claims, "
                 "photos, diary_photos, entry_photos, enrichments, magic_link_tokens, "
-                "social_identities, admin_status, places, place_list_status "
+                "social_identities, admin_status, places, place_list_status, developer_messages "
                 "RESTART IDENTITY CASCADE"
             )
         )
