@@ -22,7 +22,7 @@ const dismiss = api.photoImports.dismiss as jest.Mock
 const authUrl = api.integrations.getGoogleAuthUrl as jest.Mock
 
 function imp(over: Partial<PhotoImport> = {}): PhotoImport {
-  return { id: 'i1', entry_id: 'e1', status: 'done', added_count: 0, skipped_videos: 0, failed_names: [], ...over }
+  return { id: 'i1', entry_id: 'e1', status: 'done', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [], ...over }
 }
 
 afterEach(() => {
@@ -43,6 +43,28 @@ describe('PhotoImportNotice', () => {
     listForEntry.mockResolvedValue([imp({ added_count: 1, skipped_videos: 1 })])
     render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
     expect(await screen.findByText('1 photo added from Google Photos · 1 video skipped')).toBeInTheDocument()
+  })
+
+  // Row 113: a pick of photos already on the entry is not "none picked".
+  it('says the picked photos were already on the entry', async () => {
+    listForEntry.mockResolvedValue([imp({ already_there: 2 })])
+    render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
+    expect(await screen.findByText('2 photos were already on this entry')).toBeInTheDocument()
+    expect(screen.queryByText(/No photos were picked/)).not.toBeInTheDocument()
+  })
+
+  it('counts new and already-there photos together, singular', async () => {
+    listForEntry.mockResolvedValue([imp({ added_count: 1, already_there: 1 })])
+    render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
+    expect(
+      await screen.findByText('1 photo added from Google Photos · 1 photo was already on this entry'),
+    ).toBeInTheDocument()
+  })
+
+  it('still says no photos were picked when nothing was chosen', async () => {
+    listForEntry.mockResolvedValue([imp()])
+    render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
+    expect(await screen.findByText('No photos were picked in Google Photos.')).toBeInTheDocument()
   })
 
   it('needs_reconnect offers reconnect', async () => {

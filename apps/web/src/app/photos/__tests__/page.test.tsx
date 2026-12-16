@@ -195,10 +195,10 @@ describe('Google Photos (row 110)', () => {
   it('reloads the library when a Google Photos pick finishes', async () => {
     const listForLibrary = api.photoImports.listForLibrary as jest.Mock
     listForLibrary.mockResolvedValueOnce([
-      { id: 'i1', entry_id: null, status: 'copying', added_count: 0, skipped_videos: 0, failed_names: [] },
+      { id: 'i1', entry_id: null, status: 'copying', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [] },
     ])
     listForLibrary.mockResolvedValue([
-      { id: 'i1', entry_id: null, status: 'done', added_count: 2, skipped_videos: 0, failed_names: [] },
+      { id: 'i1', entry_id: null, status: 'done', added_count: 2, already_there: 0, skipped_videos: 0, failed_names: [] },
     ])
     listForUser.mockResolvedValueOnce([]).mockResolvedValue([photo('g1'), photo('g2')])
     jest.useFakeTimers()
