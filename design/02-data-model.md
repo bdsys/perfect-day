@@ -356,6 +356,14 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 
 ---
 
+## Log rules (row 117)
+
+`log_rules` (migration 0041), admin only: `id`, `action` (`quiet` = don't count, `drop` =
+don't keep), `contains` (3–200 characters, matched case-insensitively as plain text),
+`service` and `severities` (empty = any), `note`, `created_at`, `created_by` (users, SET
+NULL). Seeded with the starting rules. What each action does:
+`app/services/log_rules.py`.
+
 ## The logs database (row 115)
 
 Not part of the app's schema and not managed by Alembic: `perfectday_logs`, on the same

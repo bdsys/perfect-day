@@ -217,6 +217,7 @@ The admin panel's Logs page and its Needs attention box read a logs database on 
 - **Not in the journal.** App lines go from Docker straight to Fluent Bit; they are never written to the NUC's journal, which keeps months and which the `adm` group reads without sudo. `docker logs` still works from Docker's local cache (root only, 3 × 10 MB per container, deleted with the container).
 - **Not in the backups.** The nightly backup dumps the app's database only (`$POSTGRES_DB`), not `perfectday_logs`.
 - **Dev and CI** collect nothing: the production-only `docker-compose.nuc.yml` is never loaded there.
+- **Log rules (row 117).** On the admin panel's Log rules page Andrew chooses lines not to count or not to keep. A "Don't keep" rule is written to a file Fluent Bit rereads every minute, and matching lines are dropped before they are stored; lines already stored are deleted within 15 minutes. The starting rules drop the kernel's firewall lines (they hold home network devices' addresses and hardware ids, about 4,300 a day) and two other programs' AppArmor denials, so fewer lines are kept than before. "Don't count" rules keep the line but leave it out of the home page's error count. A rule's text is in the app's database (`log_rules`, admin only); the audit log records each change without it.
 
 ## Containers and the host (built 2026-12-05 and 06)
 
