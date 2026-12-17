@@ -23,7 +23,11 @@ HERE="$(dirname "$(readlink -f "$0")")"
 source "${HERE}/lib/backup.sh"
 
 PROJECT="perfect-day-drill"
-compose_p() { (cd "${PD_DEPLOY_DIR}" && docker compose -p "${PROJECT}" "$@"); }
+# Row 119: docker-compose.yml alone (-f overrides COMPOSE_FILE). COMPOSE_FILE in app.env
+# also loads docker-compose.nuc.yml, whose fluentd logging sent the drill's output (the
+# whole photo bucket, through photos export) to Fluent Bit and filled Docker's buffer.
+# Here the drill's containers keep Docker's local logs, removed with them.
+compose_p() { (cd "${PD_DEPLOY_DIR}" && docker compose -f docker-compose.yml -p "${PROJECT}" "$@"); }
 RUN_API=(run --rm --no-deps -T -v "${PD_DEPLOY_DIR}/scripts:/scripts:ro" -e PYTHONPATH=/app api)
 
 DATE="${1:-}"

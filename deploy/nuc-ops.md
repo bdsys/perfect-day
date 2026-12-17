@@ -337,7 +337,10 @@ sudo /opt/perfect-day/scripts/nuc/drill.sh 2026-11-18
 
 It must end with `DRILL PASSED`. It always removes the `perfect-day-drill` containers
 and volumes. It starts postgres and Garage, and nights from before the move to Garage
-(2026-11-18) restore unchanged: a restore keeps the live storage address.
+(2026-11-18) restore unchanged: a restore keeps the live storage address. The drill loads `docker-compose.yml` alone, so its
+containers keep their output in Docker's local logs, removed with them, and none of it
+goes to Fluent Bit (row 119: before, the photo export filled Docker's log buffer and the
+admin home showed a false "errors" alarm for an hour).
 
 **Restore production from a night** (replaces the live database and photos). It first checks the whole night decrypts with the key, then asks you to type the date and keeps a safety dump. If a later step fails it starts the app again and prints the exact commands to load the safety dump back:
 
