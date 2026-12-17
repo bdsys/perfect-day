@@ -14,6 +14,10 @@
   // Upper bounds of age-0 .. age-4, in minutes; older is age-5 (logs.py AGE_STEPS).
   var AGE_STEPS = [5, 30, 120, 360, 1440];
   var ADD_RULE_CHARS = 80;
+  // Ask again for the last 5 minutes: a line can be stored after newer ones (a traceback
+  // waits a second to be joined; Fluent Bit replays its buffer after an outage). Rows
+  // already shown are skipped by their key.
+  var OVERLAP_MS = 5 * 60000;
 
   var live, rows, panel, body, pauseButton, status;
   var paused = false;
@@ -21,9 +25,24 @@
   var current = null; // the record shown in the panel
   var tab = "pretty";
 
-  function newestTime() {
+  function askFrom() {
     var first = rows && rows.querySelector("tr[data-time]");
-    return first ? first.getAttribute("data-time") : live.getAttribute("data-now");
+    var newest = first ? first.getAttribute("data-time") : live.getAttribute("data-now");
+    var t = Date.parse(newest);
+    return isNaN(t) ? newest : new Date(t - OVERLAP_MS).toISOString();
+  }
+
+  // Puts a row where its time belongs (newest first).
+  function place(tr) {
+    var t = Date.parse(tr.getAttribute("data-time"));
+    var existing = rows.querySelectorAll("tr[data-time]");
+    for (var i = 0; i < existing.length; i++) {
+      if (Date.parse(existing[i].getAttribute("data-time")) < t) {
+        rows.insertBefore(tr, existing[i]);
+        return;
+      }
+    }
+    rows.appendChild(tr);
   }
 
   function ageClass(time, now) {
@@ -56,11 +75,10 @@
     for (var j = 0; j < incoming.length; j++) {
       if (!have[incoming[j].getAttribute("data-key")]) fresh.push(incoming[j]);
     }
-    // Newest first: insert in reverse above the current top.
-    for (var k = fresh.length - 1; k >= 0; k--) {
+    for (var k = 0; k < fresh.length; k++) {
       var tr = fresh[k];
       tr.classList.add("is-new");
-      rows.insertBefore(tr, rows.firstChild);
+      place(tr);
       setTimeout(
         (function (row) {
           return function () {
@@ -93,7 +111,7 @@
       "/logs/rows?" +
       live.getAttribute("data-query") +
       "&after=" +
-      encodeURIComponent(newestTime());
+      encodeURIComponent(askFrom());
     return window
       .fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" } })
       .then(function (r) {
@@ -180,12 +198,32 @@
     }
   }
 
+  // The part of a line worth matching: its first line, without the timestamp most lines
+  // start with (Docker's logfmt, Postgres, Celery), which would match that line only.
+  function ruleText(message) {
+    var s = String(message || "").split(/\r?\n/)[0];
+    // Colour codes are part of the stored text, so a rule can't span them: take the
+    // longest stretch between them (Garage: ": request failed").
+    if (/\u001b\[/.test(s)) {
+      return s.split(/\u001b\[[0-9;]*m/).reduce(function (best, part) {
+        var t = part.trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(t)) return best; // the timestamp
+        return t.length > best.length ? t : best;
+      }, "");
+    }
+    var logfmt = s.match(/(?:^|\s)msg="((?:[^"\\]|\\.)*)"/);
+    if (/^time="/.test(s) && logfmt) return logfmt[1];
+    s = s
+      .replace(/^\[\d{4}-\d{2}-\d{2}[^\]]*\]\s*/, "")
+      .replace(/^\d{4}-\d{2}-\d{2}[T ][\d:.,]+(?:Z|[+-]\d{2}:?\d{2})?(?: UTC)?\s*/, "")
+      .replace(/^\[\d+\]\s*/, "");
+    // The first line, spaces kept as they are: the rule must match the stored text.
+    return s.split(/\r?\n/)[0].trim();
+  }
+
   function addRuleHref(record) {
     var data = record.data || {};
-    var start = String(data.message || "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, ADD_RULE_CHARS);
+    var start = ruleText(data.message).slice(0, ADD_RULE_CHARS);
     return (
       "/log-rules/new?service=" +
       encodeURIComponent(data.service || "") +
@@ -205,8 +243,43 @@
     tr.classList.add("is-selected");
     document.getElementById("log-add-rule").setAttribute("href", addRuleHref(current));
     tab = "pretty";
+    copyStatus("");
     panel.hidden = false;
     render();
+  }
+
+  function copyStatus(text) {
+    var node = document.getElementById("log-copy-status");
+    if (node) node.textContent = text;
+  }
+
+  // The clipboard API needs https; the panel is plain http on the home network. There,
+  // select the raw record and try the old copy command, or ask for Ctrl+C.
+  function copy() {
+    if (!current) return;
+    var textToCopy = JSON.stringify(current, null, 2);
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(textToCopy).then(
+        function () { copyStatus("Copied."); },
+        function () { copyStatus("Couldn't copy."); },
+      );
+      return;
+    }
+    tab = "raw";
+    render();
+    var pre = body.querySelector("pre");
+    var range = document.createRange();
+    range.selectNodeContents(pre);
+    var selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    var copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (e) {
+      copied = false;
+    }
+    copyStatus(copied ? "Copied." : "Selected: press Ctrl+C (⌘C on a Mac) to copy.");
   }
 
   function close() {
@@ -252,11 +325,7 @@
         }
       });
       document.getElementById("log-close").addEventListener("click", close);
-      document.getElementById("log-copy").addEventListener("click", function () {
-        if (current && navigator.clipboard) {
-          navigator.clipboard.writeText(JSON.stringify(current, null, 2));
-        }
-      });
+      document.getElementById("log-copy").addEventListener("click", copy);
       document.addEventListener("keydown", function (event) {
         if (event.key === "Escape" && !panel.hidden) close();
       });

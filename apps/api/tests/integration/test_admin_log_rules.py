@@ -84,6 +84,7 @@ async def test_the_list_shows_each_rule_with_its_matches(admin_client, sync_engi
     with Session(sync_engine) as db:
         db.add(LogRule(action="drop", contains="[UFW ", service="nuc:kernel", note="firewall"))
         db.add(LogRule(action="quiet", contains="closed fifo", note="docker"))
+        db.add(LogRule(action="drop", contains="profile=", service="nuc:kernel", note="apparmor"))
         db.commit()
     add_line(logs_url, NOW - timedelta(hours=1), "nuc:kernel", "info", "[UFW BLOCK] a")
     add_line(logs_url, NOW - timedelta(hours=2), "nuc:kernel", "info", "[UFW BLOCK] b")
@@ -91,7 +92,11 @@ async def test_the_list_shows_each_rule_with_its_matches(admin_client, sync_engi
     html = (await admin_client.get("/log-rules")).text
     assert "Don&#39;t keep" in html and "Don&#39;t count" in html
     assert "[UFW " in html and "firewall" in html and "closed fifo" in html
-    assert re.search(r"\[UFW .*?<td[^>]*>2</td>", html, re.S), "24 h count of 2"
+    assert re.search(r"\[UFW .*?2 still stored, being deleted", html, re.S), (
+        "drop rule: stored leftovers"
+    )
+    assert re.search(r"closed fifo.*?<td[^>]*>0</td>", html, re.S), "quiet rule: its 24 h count"
+    assert re.search(r"profile=.*?Dropped before storing", html, re.S), "a drop rule with none left"
     assert csrf
 
 

@@ -96,5 +96,40 @@ def test_delete_dropped_task_uses_the_drop_rules(logs_url, db_url_sync, sync_eng
              "error unmounting container x")  # fmt: skip
     monkeypatch.setattr(get_settings(), "logs_prune_database_url", logs_url)
     monkeypatch.setattr(get_settings(), "database_url_sync", db_url_sync)
-    assert task.delete_dropped() == 1  # the docker line is a quiet rule: kept
+    assert task.delete_dropped(all_time=True) == 1  # the docker line is a quiet rule: kept
     assert _matched(logs_url, [Rule("drop", " ")]) == ["error unmounting container x"]
+
+
+def test_the_regular_run_looks_back_one_hour_and_a_save_looks_at_all(
+    logs_url, db_url_sync, sync_engine, monkeypatch
+):
+    """Fluent Bit drops matching lines before they are stored, so the 15-minute run only
+    needs the last hour (the time index; no scan of 90 days). Saving a rule deletes the
+    older ones once."""
+    from app.core.config import get_settings
+    from app.workers import log_rules as task
+
+    with Session(sync_engine) as db:
+        db.add(LogRule(action="drop", contains="[UFW ", service="nuc:kernel"))
+        db.commit()
+    now = datetime.now(UTC)
+    add_line(logs_url, now - timedelta(days=3), "nuc:kernel", "info", "[UFW BLOCK] old")
+    add_line(logs_url, now - timedelta(minutes=10), "nuc:kernel", "info", "[UFW BLOCK] new")
+    monkeypatch.setattr(get_settings(), "logs_prune_database_url", logs_url)
+    monkeypatch.setattr(get_settings(), "database_url_sync", db_url_sync)
+    assert task.delete_dropped() == 1
+    assert _matched(logs_url, [Rule("drop", " ")]) == ["[UFW BLOCK] old"]
+    assert task.delete_dropped(all_time=True) == 1
+    assert _matched(logs_url, [Rule("drop", " ")]) == []
+
+
+def test_saving_a_drop_rule_queues_the_all_time_run(monkeypatch):
+    from app.admin import log_rules_page
+    from app.workers.celery_app import celery_app
+
+    sent = []
+    monkeypatch.setattr(celery_app, "send_task", lambda name, **kw: sent.append((name, kw)))
+    log_rules_page.queue_delete_dropped()
+    assert sent == [
+        ("app.workers.log_rules.delete_dropped", {"kwargs": {"all_time": True}, "retry": False})
+    ]

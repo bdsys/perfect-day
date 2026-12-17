@@ -61,12 +61,14 @@ def sync_rules_file(db: Session) -> None:
 
 
 def queue_delete_dropped() -> None:
-    """Ask the worker to delete stored lines the drop rules match. Best effort: beat runs
-    the same job every 15 minutes."""
+    """Ask the worker to delete stored lines the drop rules match, over all the kept days.
+    Best effort: beat's 15-minute run covers the last hour."""
     try:
         from app.workers.celery_app import celery_app
 
-        celery_app.send_task("app.workers.log_rules.delete_dropped", retry=False)
+        celery_app.send_task(
+            "app.workers.log_rules.delete_dropped", kwargs={"all_time": True}, retry=False
+        )
     except Exception:
         log.warning("delete_dropped_not_queued")
 

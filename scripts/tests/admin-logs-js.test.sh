@@ -28,7 +28,7 @@ const T1 = "2026-12-17T10:00:00.123456+00:00", T2 = "2026-12-17T10:00:05+00:00";
 const page = (live) => `<!doctype html><body>
 <div id="log-live" data-live="${live}" data-query="severity=error&amp;since=24h" data-now="${T1}" hidden><button id="log-pause">Pause</button><span id="log-live-status"></span></div>
 <table class="log-lines"><tbody id="log-rows">${row("k1", T1, "error", "first")}</tbody></table>
-<aside id="log-panel" hidden><div class="log-panel-bar"><button data-tab="pretty" aria-pressed="true">Pretty</button><button data-tab="raw" aria-pressed="false">Raw</button><button id="log-copy">Copy</button><a id="log-add-rule" href="/log-rules/new">Add</a><button id="log-close">Close</button></div><div id="log-panel-body"></div></aside>
+<aside id="log-panel" hidden><div class="log-panel-bar"><button data-tab="pretty" aria-pressed="true">Pretty</button><button data-tab="raw" aria-pressed="false">Raw</button><button id="log-copy">Copy</button><span id="log-copy-status"></span><a id="log-add-rule" href="/log-rules/new">Add</a><button id="log-close">Close</button></div><div id="log-panel-body"></div></aside>
 </body>`;
 
 function load(live, fetchImpl) {
@@ -47,11 +47,20 @@ function load(live, fetchImpl) {
   const w = load("1", async (url) => { asked = url; return { ok: true, status: 200, text: async () => row("k1", T1, "error", "first") + row("k2", T2, "critical", "second") }; });
   ok(!w.document.getElementById("log-live").hidden, "the live bar shows when the page refreshes");
   await w.pdLogs.tick();
-  ok(asked && asked.startsWith("/logs/rows?severity=error&since=24h&after=") && asked.includes(encodeURIComponent(T1)), "asks for rows after the newest shown, with the filters (" + asked + ")");
+  const overlap = new Date(Date.parse(T1) - 5 * 60000).toISOString();
+  ok(asked && asked.startsWith("/logs/rows?severity=error&since=24h&after=") && asked.includes(encodeURIComponent(overlap)), "asks for rows from 5 minutes before the newest shown, with the filters (" + asked + ")");
   const keys = [...w.document.querySelectorAll("#log-rows tr")].map((r) => r.dataset.key);
   ok(JSON.stringify(keys) === '["k2","k1"]', "adds only the new row, on top (" + keys + ")");
   ok(w.document.querySelector('tr[data-key="k2"]').classList.contains("is-new"), "a new row is flashed");
   ok(!w.document.querySelector('tr[data-key="k1"]').classList.contains("is-new"), "an old row is not");
+
+  // A line stored late (older than the top row) still appears, in time order.
+  const T0 = "2026-12-17T09:59:58+00:00";
+  const late = load("1", async () => ({ ok: true, status: 200, text: async () => row("k2", T2, "critical", "second") + row("k0", T0, "error", "late traceback") }));
+  await late.pdLogs.tick();
+  const order = [...late.document.querySelectorAll("#log-rows tr")].map((r) => r.dataset.key);
+  ok(JSON.stringify(order) === '["k2","k1","k0"]', "a late line is added in time order (" + order + ")");
+  ok(late.document.querySelector('tr[data-key="k0"]').classList.contains("is-new"), "and flashed");
 
   // Pause stops the refresh.
   let calls = 0;
@@ -92,6 +101,12 @@ function load(live, fetchImpl) {
   ok(raw && JSON.parse(raw.textContent).tag === "perfect-day/api", "the raw view is the whole record as JSON");
   const add = s.document.getElementById("log-add-rule").getAttribute("href");
   ok(add.startsWith("/log-rules/new?service=api&contains=") && decodeURIComponent(add.split("contains=")[1]).length <= 80, "Add rule links with the service and the line's start (" + add + ")");
+  delete s.navigator.clipboard;
+  s.document.execCommand = () => false;
+  s.document.getElementById("log-copy").click();
+  const sel = s.getSelection().toString();
+  ok(sel.includes("perfect-day/api"), "without a clipboard (plain http) Copy selects the raw record");
+  ok(/Ctrl\+C|⌘C/.test(s.document.getElementById("log-copy-status").textContent), "and says to press Ctrl+C (" + s.document.getElementById("log-copy-status").textContent + ")");
   s.document.getElementById("log-close").click();
   ok(panel.hidden, "Close hides the panel");
 
@@ -101,6 +116,26 @@ function load(live, fetchImpl) {
   j.document.querySelector('tr[data-key="k4"] .row-open').click();
   const dts = [...j.document.querySelectorAll("#log-panel dt")].map((d) => d.textContent);
   ok(dts.includes("event") && dts.includes("diary"), "a JSON message's fields are listed (" + dts + ")");
+
+  // Add rule leaves out the timestamp at the start of a line.
+  const prefill = async (msg) => {
+    const x = load("1", async () => ({ ok: true, status: 200, text: async () => row("kp", T2, "error", msg) }));
+    await x.pdLogs.tick();
+    x.document.querySelector('tr[data-key="kp"] .row-open').click();
+    return decodeURIComponent(x.document.getElementById("log-add-rule").getAttribute("href").split("contains=")[1]);
+  };
+  const cases = [
+    ['time="2026-12-17T00:53:51Z" level=error msg="error unmounting container abc"', "error unmounting container abc"],
+    ["2026-12-17 00:13:53.001 UTC [27] ERROR:  duplicate key value", "ERROR:  duplicate key value"],
+    ["[2026-12-16 22:28:28,898: ERROR/MainProcess] consumer: Cannot connect", "consumer: Cannot connect"],
+    ["\u001b[2m2026-12-17T00:19:26.714164Z\u001b[0m \u001b[31mERROR\u001b[0m \u001b[2mgarage_api\u001b[0m: request failed", ": request failed"],
+    ["[UFW BLOCK] IN=eno1 SRC=192.168.1.5", "[UFW BLOCK] IN=eno1 SRC=192.168.1.5"],
+    ["Traceback (most recent call last):\n  File \"x\", line 1", "Traceback (most recent call last):"],
+  ];
+  for (const [msg, want] of cases) {
+    const got = await prefill(msg);
+    ok(got === want, "Add rule pre-fills " + JSON.stringify(want) + " (got " + JSON.stringify(got) + ")");
+  }
 
   if (fails) { console.log("admin-logs-js: " + fails + " failed"); process.exit(1); }
   console.log("admin-logs-js: all passed");

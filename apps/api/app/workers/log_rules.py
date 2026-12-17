@@ -1,14 +1,17 @@
 """Delete stored log lines that a "Don't keep" log rule matches (tracker row 117).
 
 Fluent Bit stops storing such lines once it rereads the rules file (within a minute);
-this removes the ones already stored. The admin panel queues it when a drop rule is
-saved, and beat runs it every 15 minutes in case that was missed. Connects as
-pd_log_pruner (LOGS_PRUNE_DATABASE_URL, NUC only), in batches, like the nightly prune.
+this removes the ones already stored. The admin panel queues it over all the kept days
+when a drop rule is saved; beat runs it every 15 minutes over the last hour only (lines
+stored before the collector reread its file, or if the save's run was missed), which
+the time index keeps cheap. Connects as pd_log_pruner (LOGS_PRUNE_DATABASE_URL, NUC
+only), in batches, like the nightly prune.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import create_engine, select, text
@@ -20,12 +23,20 @@ from app.workers.celery_app import celery_app
 
 log = structlog.get_logger()
 
+REGULAR_WINDOW = timedelta(hours=1)
 
-def delete_matching(url: str, rules: Sequence[Rule], batch: int = 5000) -> int:
-    """Delete lines any of `rules` matches; returns how many."""
+
+def delete_matching(
+    url: str, rules: Sequence[Rule], batch: int = 5000, since: datetime | None = None
+) -> int:
+    """Delete lines any of `rules` matches (at or after `since`, if given); returns how
+    many."""
     if not rules:
         return 0
     cond, params = match_sql(rules)
+    if since is not None:
+        cond = f"time >= :since AND {cond}"
+        params["since"] = since.astimezone(UTC).replace(tzinfo=None)
     # Only match_sql's fixed clauses are joined; every value is a bound parameter.
     sql = text(
         "DELETE FROM log_lines WHERE ctid IN "  # noqa: S608
@@ -57,11 +68,12 @@ def drop_rules() -> list[Rule]:
 
 
 @celery_app.task(name="app.workers.log_rules.delete_dropped")
-def delete_dropped() -> int:
+def delete_dropped(all_time: bool = False) -> int:
     url = get_settings().logs_prune_database_url
     if not url:
         log.info("delete_dropped_skipped", reason="no logs database")
         return 0
-    deleted = delete_matching(url, drop_rules())
-    log.info("delete_dropped", deleted=deleted)
+    since = None if all_time else datetime.now(UTC) - REGULAR_WINDOW
+    deleted = delete_matching(url, drop_rules(), since=since)
+    log.info("delete_dropped", deleted=deleted, all_time=all_time)
     return deleted
