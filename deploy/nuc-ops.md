@@ -558,6 +558,11 @@ answer (row 86 is HTTPS and outside access). Caddy's `:8081` listener passes the
 connection's own address to the `admin` service, which accepts only
 `ADMIN_ALLOWED_NETWORKS` and always refuses the FortiGate's address.
 
+**Light or dark (row 118):** the System / Light / Dark buttons in the header save your
+account's appearance setting, the same one as the main site's Profile → Appearance, so
+changing it on either site changes both (on the other's next page load). "System"
+follows the phone or computer.
+
 **Make the admin account (once):**
 ```bash
 cd /opt/perfect-day
