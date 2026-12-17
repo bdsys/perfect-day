@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -259,3 +260,34 @@ async def test_huge_image_in_a_small_file_is_415(client: AsyncClient) -> None:
     r = await client.put(AVATAR, content=buf.getvalue(), headers={**h, "Content-Type": "image/png"})
     assert r.status_code == 415
     assert (await client.get(ME, headers=h)).json()["avatar"] != {"kind": "photo"}
+
+
+# --- Row 94: is a kept picture's file gone? -----------------------------------------
+
+
+async def test_avatar_object_gone_true_for_missing_key(client: AsyncClient) -> None:
+    from app.services.avatar import avatar_object_gone
+
+    assert avatar_object_gone(f"{uuid.uuid4()}/avatar/never.jpg") is True
+
+
+async def test_avatar_object_gone_false_for_stored_key(client: AsyncClient) -> None:
+    from app.services.avatar import avatar_object_gone, make_avatar_jpeg, store_avatar
+
+    key, _ = store_avatar(uuid.uuid4(), make_avatar_jpeg(jpeg_with_exif()))
+    assert avatar_object_gone(key) is False
+
+
+def test_avatar_object_gone_raises_on_other_errors(monkeypatch) -> None:
+    from botocore.exceptions import ClientError
+
+    import app.core.dependencies as deps
+    from app.services.avatar import avatar_object_gone
+
+    class Down:
+        def head_object(self, **kw):
+            raise ClientError({"Error": {"Code": "503", "Message": "Slow Down"}}, "HeadObject")
+
+    monkeypatch.setattr(deps, "get_s3", lambda: Down())
+    with pytest.raises(ClientError):
+        avatar_object_gone("x/avatar/y.jpg")
