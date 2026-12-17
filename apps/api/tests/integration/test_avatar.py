@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -12,7 +13,7 @@ from PIL import Image
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import User
+from app.models import User, UserAvatar
 from tests.integration.photo_helpers import (
     gps_heic_bytes,
     gps_of,
@@ -26,6 +27,17 @@ AVATAR = "/v1/auth/me/avatar"
 
 async def _put(client: AsyncClient, headers: dict[str, str], body: bytes):
     return await client.put(AVATAR, content=body, headers={**headers, "Content-Type": "image/jpeg"})
+
+
+async def _kept(db_session: AsyncSession, user_id: str) -> list[tuple[str, object]]:
+    """(s3_key, missing_since) of every kept-picture row, oldest first."""
+    db_session.expire_all()
+    rows = await db_session.execute(
+        select(UserAvatar.s3_key, UserAvatar.missing_since)
+        .where(UserAvatar.user_id == user_id)
+        .order_by(UserAvatar.created_at)
+    )
+    return [(k, m) for k, m in rows.all()]
 
 
 async def _row(db_session: AsyncSession, user_id: str) -> User:
@@ -136,7 +148,7 @@ async def test_oversize_upload_is_413(client: AsyncClient, monkeypatch) -> None:
     assert r.json()["error"]["message"] == "size_exceeds_limit"
 
 
-async def test_replace_deletes_previous_object(
+async def test_replace_keeps_previous_picture(
     client: AsyncClient, db_session: AsyncSession, s3_client, photos_bucket
 ) -> None:
     h = await register_and_login(client, "avatar-replace@example.com")
@@ -147,60 +159,44 @@ async def test_replace_deletes_previous_object(
     assert (await _put(client, h, jpeg_with_exif())).status_code == 200
     second = (await _row(db_session, user_id)).avatar_s3_key
     assert second != first
-    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == {second}
+    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == {first, second}
+    assert {k for k, _ in await _kept(db_session, user_id)} == {first, second}
 
 
-async def test_choosing_icon_deletes_photo_object(
+async def test_choosing_icon_keeps_pictures(
     client: AsyncClient, db_session: AsyncSession, s3_client, photos_bucket
 ) -> None:
     h = await register_and_login(client, "avatar-icon@example.com")
     user_id = (await client.get(ME, headers=h)).json()["id"]
     assert (await _put(client, h, jpeg_with_exif())).status_code == 200
+    key = (await _row(db_session, user_id)).avatar_s3_key
 
     r = await client.patch(ME, json={"avatar_icon": "cat"}, headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["avatar"] == {"kind": "icon", "name": "cat"}
-    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == set()
+    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == {key}
+    assert [k for k, _ in await _kept(db_session, user_id)] == [key]
     row = await _row(db_session, user_id)
     assert row.avatar_s3_key is None and row.avatar_dek_ciphertext is None
     assert (await client.get(AVATAR, headers=h)).status_code == 404
 
 
-async def test_delete_avatar(
+async def test_use_initial_keeps_pictures(
     client: AsyncClient, db_session: AsyncSession, s3_client, photos_bucket
 ) -> None:
     h = await register_and_login(client, "avatar-del@example.com")
     user_id = (await client.get(ME, headers=h)).json()["id"]
     assert (await _put(client, h, jpeg_with_exif())).status_code == 200
+    key = (await _row(db_session, user_id)).avatar_s3_key
 
     r = await client.delete(AVATAR, headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["avatar"] == {"kind": "initial"}
-    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == set()
+    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == {key}
+    assert [k for k, _ in await _kept(db_session, user_id)] == [key]
     row = await _row(db_session, user_id)
     assert row.avatar_s3_key is None and row.avatar_dek_ciphertext is None
     assert (await client.get(AVATAR, headers=h)).status_code == 404
-
-
-async def test_old_object_delete_failure_still_saves(
-    client: AsyncClient, db_session: AsyncSession, monkeypatch
-) -> None:
-    import app.services.avatar as avatar_service
-
-    h = await register_and_login(client, "avatar-delfail@example.com")
-    user_id = (await client.get(ME, headers=h)).json()["id"]
-    assert (await _put(client, h, jpeg_with_exif())).status_code == 200
-    first = (await _row(db_session, user_id)).avatar_s3_key
-
-    def boom(key: str) -> None:
-        raise RuntimeError("storage down")
-
-    monkeypatch.setattr(avatar_service, "delete_object", boom)
-    r = await _put(client, h, jpeg_with_exif())
-    assert r.status_code == 200, r.text
-    second = (await _row(db_session, user_id)).avatar_s3_key
-    assert second is not None and second != first
-    assert (await client.get(AVATAR, headers=h)).status_code == 200
 
 
 async def test_avatar_is_owner_only(client: AsyncClient) -> None:
@@ -291,3 +287,296 @@ def test_avatar_object_gone_raises_on_other_errors(monkeypatch) -> None:
     monkeypatch.setattr(deps, "get_s3", lambda: Down())
     with pytest.raises(ClientError):
         avatar_object_gone("x/avatar/y.jpg")
+
+
+# --- Row 94: kept pictures --------------------------------------------------------
+
+AVATARS = "/v1/auth/me/avatars"
+
+
+async def _two(client: AsyncClient, db_session: AsyncSession, email: str):
+    """A user with pictures A (older) then B (in use). Returns (headers, user_id, A, B),
+    A and B each (row id, s3_key)."""
+    h = await register_and_login(client, email)
+    user_id = (await client.get(ME, headers=h)).json()["id"]
+    assert (await _put(client, h, jpeg_with_exif())).status_code == 200
+    assert (await _put(client, h, jpeg_with_exif())).status_code == 200
+    listed = (await client.get(AVATARS, headers=h)).json()
+    db_session.expire_all()
+    rows = {
+        str(i): k
+        for i, k in (
+            await db_session.execute(
+                select(UserAvatar.id, UserAvatar.s3_key).where(UserAvatar.user_id == user_id)
+            )
+        ).all()
+    }
+    b, a = listed[0]["id"], listed[1]["id"]
+    return h, user_id, (a, rows[a]), (b, rows[b])
+
+
+async def _set_missing(db_session: AsyncSession, row_id: str, days_ago: float) -> None:
+    await db_session.execute(
+        update(UserAvatar)
+        .where(UserAvatar.id == row_id)
+        .values(missing_since=datetime.now(UTC) - timedelta(days=days_ago))
+    )
+    await db_session.commit()
+
+
+async def test_list_newest_first_with_in_use(client: AsyncClient, db_session) -> None:
+    h, _, (a, _ka), (b, _kb) = await _two(client, db_session, "kept-list@example.com")
+    r = await client.get(AVATARS, headers=h)
+    assert r.status_code == 200
+    body = r.json()
+    assert [x["id"] for x in body] == [b, a]
+    assert [x["in_use"] for x in body] == [True, False]
+    assert set(body[0]) == {"id", "created_at", "in_use"}
+    assert "avatar/" not in r.text
+
+
+async def test_use_switches_without_upload(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h, user_id, (a, ka), _ = await _two(client, db_session, "kept-use@example.com")
+    before = _keys(s3_client, photos_bucket, f"{user_id}/avatar/")
+    r = await client.put(f"{AVATARS}/{a}/use", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["avatar"]["kind"] == "photo"
+    assert (await _row(db_session, user_id)).avatar_s3_key == ka
+    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == before
+    assert (await client.put(f"{AVATARS}/{a}/use", headers=h)).status_code == 200
+    assert (await _row(db_session, user_id)).avatar_s3_key == ka
+    listed = (await client.get(AVATARS, headers=h)).json()
+    assert [x["in_use"] for x in listed if x["id"] == a] == [True]
+
+
+async def test_use_from_icon_clears_icon(client: AsyncClient, db_session) -> None:
+    h, user_id, (a, ka), _ = await _two(client, db_session, "kept-use-icon@example.com")
+    assert (await client.patch(ME, json={"avatar_icon": "cat"}, headers=h)).status_code == 200
+    r = await client.put(f"{AVATARS}/{a}/use", headers=h)
+    assert r.status_code == 200
+    row = await _row(db_session, user_id)
+    assert row.avatar_icon is None and row.avatar_s3_key == ka
+
+
+async def test_kept_image_is_jpeg_owner_only(client: AsyncClient, db_session) -> None:
+    h, _, (a, _ka), _ = await _two(client, db_session, "kept-img@example.com")
+    r = await client.get(f"{AVATARS}/{a}", headers=h)
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/jpeg"
+    assert r.headers["cache-control"] == "private, no-store"
+    assert r.content[:2] == b"\xff\xd8"
+    other = await register_and_login(client, "kept-img-other@example.com")
+    assert (await client.get(f"{AVATARS}/{a}", headers=other)).status_code == 404
+    assert (await client.put(f"{AVATARS}/{a}/use", headers=other)).status_code == 404
+    assert (await client.delete(f"{AVATARS}/{a}", headers=other)).status_code == 404
+    assert (await client.get(f"{AVATARS}/{uuid.uuid4()}", headers=h)).status_code == 404
+    assert (await client.get(AVATARS)).status_code == 401
+
+
+async def test_sixth_upload_is_409_and_stores_nothing(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h = await register_and_login(client, "kept-limit@example.com")
+    user_id = (await client.get(ME, headers=h)).json()["id"]
+    for _ in range(5):
+        assert (await _put(client, h, jpeg_with_exif())).status_code == 200
+    before = _keys(s3_client, photos_bucket, f"{user_id}/avatar/")
+    r = await _put(client, h, jpeg_with_exif())
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == {"code": "avatar_limit", "details": {"limit": 5}}
+    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == before
+    assert len(await _kept(db_session, user_id)) == 5
+
+
+async def test_two_uploads_at_four_one_wins(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h = await register_and_login(client, "kept-race@example.com")
+    user_id = (await client.get(ME, headers=h)).json()["id"]
+    for _ in range(4):
+        assert (await _put(client, h, jpeg_with_exif())).status_code == 200
+    r1, r2 = await asyncio.gather(
+        _put(client, h, jpeg_with_exif()), _put(client, h, jpeg_with_exif())
+    )
+    assert sorted([r1.status_code, r2.status_code]) == [200, 409]
+    kept = await _kept(db_session, user_id)
+    assert len(kept) == 5
+    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == {k for k, _ in kept}
+
+
+async def test_hidden_rows_do_not_count_toward_limit(client: AsyncClient, db_session) -> None:
+    h = await register_and_login(client, "kept-hidden-limit@example.com")
+    for _ in range(5):
+        assert (await _put(client, h, jpeg_with_exif())).status_code == 200
+    oldest = (await client.get(AVATARS, headers=h)).json()[-1]["id"]
+    await _set_missing(db_session, oldest, 1)
+    assert (await _put(client, h, jpeg_with_exif())).status_code == 200
+
+
+async def test_delete_removes_object_then_row(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h, user_id, (a, _ka), (_b, kb) = await _two(client, db_session, "kept-del@example.com")
+    r = await client.delete(f"{AVATARS}/{a}", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["avatar"]["kind"] == "photo"
+    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == {kb}
+    assert [k for k, _ in await _kept(db_session, user_id)] == [kb]
+    assert (await _row(db_session, user_id)).avatar_s3_key == kb
+
+
+async def test_delete_in_use_goes_to_initial(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h, user_id, (_a, ka), (b, _kb) = await _two(client, db_session, "kept-del-use@example.com")
+    r = await client.delete(f"{AVATARS}/{b}", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["avatar"] == {"kind": "initial"}
+    row = await _row(db_session, user_id)
+    assert row.avatar_s3_key is None and row.avatar_dek_ciphertext is None
+    assert _keys(s3_client, photos_bucket, f"{user_id}/avatar/") == {ka}
+
+
+async def test_delete_storage_refusing_is_503_and_keeps_row(
+    client: AsyncClient, db_session, monkeypatch
+) -> None:
+    import app.routers.v1.profile as profile_router
+
+    h, user_id, (a, ka), (_b, kb) = await _two(client, db_session, "kept-del-503@example.com")
+
+    def boom(key: str) -> None:
+        raise RuntimeError("storage down")
+
+    monkeypatch.setattr(profile_router, "delete_object", boom)
+    r = await client.delete(f"{AVATARS}/{a}", headers=h)
+    assert r.status_code == 503
+    assert {k for k, _ in await _kept(db_session, user_id)} == {ka, kb}
+    assert (await _row(db_session, user_id)).avatar_s3_key == kb
+
+
+async def test_list_hides_row_whose_object_is_gone(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h, user_id, (_a, ka), (b, _kb) = await _two(client, db_session, "kept-gone@example.com")
+    s3_client.delete_object(Bucket=photos_bucket, Key=ka)
+    listed = (await client.get(AVATARS, headers=h)).json()
+    assert [x["id"] for x in listed] == [b]
+    assert dict(await _kept(db_session, user_id))[ka] is not None
+
+
+async def test_hidden_row_comes_back_when_object_returns(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h, user_id, (a, ka), _ = await _two(client, db_session, "kept-back@example.com")
+    body = s3_client.get_object(Bucket=photos_bucket, Key=ka)["Body"].read()
+    s3_client.delete_object(Bucket=photos_bucket, Key=ka)
+    assert a not in [x["id"] for x in (await client.get(AVATARS, headers=h)).json()]
+    s3_client.put_object(Bucket=photos_bucket, Key=ka, Body=body)
+    assert a in [x["id"] for x in (await client.get(AVATARS, headers=h)).json()]
+    assert dict(await _kept(db_session, user_id))[ka] is None
+
+
+async def test_row_missing_seven_days_is_forgotten(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h, user_id, (a, ka), _ = await _two(client, db_session, "kept-forget@example.com")
+    s3_client.delete_object(Bucket=photos_bucket, Key=ka)
+    await _set_missing(db_session, a, 6)
+    await client.get(AVATARS, headers=h)
+    assert ka in dict(await _kept(db_session, user_id))
+    await _set_missing(db_session, a, 8)
+    await client.get(AVATARS, headers=h)
+    assert ka not in dict(await _kept(db_session, user_id))
+
+
+async def test_whole_store_empty_loses_nothing_for_a_week(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h, user_id, (_a, ka), (_b, kb) = await _two(client, db_session, "kept-empty@example.com")
+    for k in (ka, kb):
+        s3_client.delete_object(Bucket=photos_bucket, Key=k)
+    assert (await client.get(AVATARS, headers=h)).json() == []
+    assert {k for k, _ in await _kept(db_session, user_id)} == {ka, kb}
+    assert (await _row(db_session, user_id)).avatar_s3_key == kb
+    assert (await client.get(AVATAR, headers=h)).status_code == 404
+    assert (await client.get(ME, headers=h)).json()["avatar"]["kind"] == "photo"
+
+
+async def test_gone_in_use_picture_hidden_then_forgotten(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h, user_id, _, (b, kb) = await _two(client, db_session, "kept-gone-use@example.com")
+    s3_client.delete_object(Bucket=photos_bucket, Key=kb)
+    assert b not in [x["id"] for x in (await client.get(AVATARS, headers=h)).json()]
+    assert (await client.get(AVATAR, headers=h)).status_code == 404
+    assert (await _row(db_session, user_id)).avatar_s3_key == kb
+    await _set_missing(db_session, b, 8)
+    await client.get(AVATARS, headers=h)
+    assert kb not in dict(await _kept(db_session, user_id))
+    assert (await client.get(ME, headers=h)).json()["avatar"] == {"kind": "initial"}
+
+
+async def test_gone_in_use_picture_on_get_avatar_marks_hidden(
+    client: AsyncClient, db_session, s3_client, photos_bucket
+) -> None:
+    h, user_id, _, (_b, kb) = await _two(client, db_session, "kept-gone-get@example.com")
+    s3_client.delete_object(Bucket=photos_bucket, Key=kb)
+    assert (await client.get(AVATAR, headers=h)).status_code == 404
+    assert dict(await _kept(db_session, user_id))[kb] is not None
+
+
+async def test_list_storage_down_is_503_and_removes_nothing(
+    client: AsyncClient, db_session, monkeypatch
+) -> None:
+    from botocore.exceptions import EndpointConnectionError
+
+    import app.routers.v1.profile as profile_router
+
+    h, user_id, (_a, ka), (_b, kb) = await _two(client, db_session, "kept-down@example.com")
+
+    def down(key: str) -> bool:
+        raise EndpointConnectionError(endpoint_url="http://store")
+
+    monkeypatch.setattr(profile_router, "avatar_object_gone", down)
+    assert (await client.get(AVATARS, headers=h)).status_code == 503
+    assert await _kept(db_session, user_id) == [(ka, None), (kb, None)]
+
+
+async def test_rollback_pointer_without_row_gets_a_row(client: AsyncClient, db_session) -> None:
+    from app.services.avatar import make_avatar_jpeg, store_avatar
+
+    h = await register_and_login(client, "kept-rollback@example.com")
+    user_id = (await client.get(ME, headers=h)).json()["id"]
+    for _ in range(5):
+        assert (await _put(client, h, jpeg_with_exif())).status_code == 200
+    key, wrapped = store_avatar(uuid.UUID(user_id), make_avatar_jpeg(jpeg_with_exif()))
+    await db_session.execute(
+        update(User)
+        .where(User.id == user_id)
+        .values(avatar_s3_key=key, avatar_dek_ciphertext=wrapped, avatar_icon=None)
+    )
+    await db_session.commit()
+    listed = (await client.get(AVATARS, headers=h)).json()
+    assert len(listed) == 6
+    assert listed[0]["in_use"] is True
+    assert key in dict(await _kept(db_session, user_id))
+
+
+async def test_icon_after_rollback_keeps_that_picture(client: AsyncClient, db_session) -> None:
+    """A picture set by the release before row 94 has no row yet: choosing an icon (or the
+    initial) must not leave it behind with nothing pointing at it."""
+    from app.services.avatar import make_avatar_jpeg, store_avatar
+
+    h = await register_and_login(client, "kept-rollback-icon@example.com")
+    user_id = (await client.get(ME, headers=h)).json()["id"]
+    key, wrapped = store_avatar(uuid.UUID(user_id), make_avatar_jpeg(jpeg_with_exif()))
+    await db_session.execute(
+        update(User)
+        .where(User.id == user_id)
+        .values(avatar_s3_key=key, avatar_dek_ciphertext=wrapped)
+    )
+    await db_session.commit()
+    assert (await client.patch(ME, json={"avatar_icon": "cat"}, headers=h)).status_code == 200
+    assert key in dict(await _kept(db_session, user_id))
