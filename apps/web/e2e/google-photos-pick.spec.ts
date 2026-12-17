@@ -83,7 +83,7 @@ test('pick, wait, see the notice and photos, dismiss, and it stays gone after re
     return r.fulfill(json(
       started && !dismissed
         ? [{ id: IMPORT_ID, entry_id: ENTRY_ID, status,
-             added_count: pickDone ? 2 : 0, skipped_videos: pickDone ? 1 : 0, failed_names: [] }]
+             added_count: pickDone ? 2 : 0, already_there: 0, skipped_videos: pickDone ? 1 : 0, failed_names: [] }]
         : [],
     ))
   })

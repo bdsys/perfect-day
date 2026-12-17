@@ -149,6 +149,7 @@ async def _set_status(
             import_id=str(imp.id),
             status=status,
             added=imp.added_count,
+            already_there=imp.already_there,
             skipped_videos=imp.skipped_videos,
             failed=len(imp.failed_names or []),
         )
@@ -279,6 +280,14 @@ async def _copy(
     # per-pass counts restart. Items already attached to an entry are not counted
     # twice (_attach says so). A library import counts every pick in the pass, so
     # its count restarts with the pass too (row 110 review).
+    #
+    # Row 113: picks already on the entry are counted apart. A re-delivered pass finds
+    # this import's own earlier links on the entry too, so already_there is never counted
+    # directly: it is the picks found on the entry in this pass (new links and existing
+    # ones) less everything this import attached (added_count, kept across passes). That
+    # can undercount on a pass that stops early, never overcount.
+    imp.already_there = 0
+    on_entry = 0
     imp.skipped_videos = 0
     imp.failed_names = []
     if entry_id is None:
@@ -296,11 +305,22 @@ async def _copy(
                 await db.commit()
                 continue
             try:
+                photo = await _library_photo(db, imp.user_id, item.id)
+                if (
+                    entry_id is not None
+                    and photo is not None
+                    and await _on_entry(db, entry_id, photo.id)
+                ):
+                    # Already there (row 113): nothing to add, so the plan's limit has
+                    # nothing to say about it either; count it before the full check.
+                    on_entry += 1
+                    imp.already_there = max(0, on_entry - imp.added_count)
+                    await db.commit()
+                    continue
                 if entry_id is not None and await _entry_is_full(db, entry_id):
                     # The plan's photo limit: download nothing more, end as done.
                     await _set_status(db, imp, "done")
                     break
-                photo = await _library_photo(db, imp.user_id, item.id)
                 if photo is None:
                     token = await access_token_for(db, imp.user_id)
                     data = await google_photos.GooglePhotosClient(token).download(item)
@@ -333,6 +353,8 @@ async def _copy(
                 if await _attach(db, entry_id, photo.id):
                     imp.added_count += 1
                     added_any = True
+                on_entry += 1
+                imp.already_there = max(0, on_entry - imp.added_count)
                 await db.commit()
             except GoogleAuthError:
                 raise
@@ -425,6 +447,17 @@ async def _library_photo(db: AsyncSession, user_id: uuid.UUID, item_id: str) -> 
             )
         )
     ).scalar_one_or_none()
+
+
+async def _on_entry(db: AsyncSession, entry_id: uuid.UUID, photo_id: uuid.UUID) -> bool:
+    """True when the photo is already linked to the entry."""
+    return (
+        await db.execute(
+            select(EntryPhoto.photo_id).where(
+                EntryPhoto.entry_id == entry_id, EntryPhoto.photo_id == photo_id
+            )
+        )
+    ).first() is not None
 
 
 async def _attach(db: AsyncSession, entry_id: uuid.UUID, photo_id: uuid.UUID) -> bool:

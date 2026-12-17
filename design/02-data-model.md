@@ -180,6 +180,7 @@ INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_da
 - `status` varchar(20) NOT NULL DEFAULT `waiting`  *(CHECK: `waiting | copying | done | failed | cancelled | expired | needs_reconnect`)*
 - `expires_at` timestamptz NULL  *(when the Google session ends)*
 - `added_count` int NOT NULL DEFAULT 0
+- `already_there` int NOT NULL DEFAULT 0  *(row 113, migration 0040: picks already on the entry; picks found on the entry in the copy pass less `added_count`, so a re-delivered pass never counts the import's own links; 0 for a library import)*
 - `skipped_videos` int NOT NULL DEFAULT 0
 - `failed_names` jsonb NOT NULL DEFAULT `[]`  *(file names that could not be copied)*
 - `dismissed_at` timestamptz NULL  *(the parent hid the outcome)*

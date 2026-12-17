@@ -1062,6 +1062,10 @@ class PhotoImport(TimestampMixin, Base):
     )
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     added_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # Row 113: picks already on the entry (entry imports only; 0 for the library).
+    already_there: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     skipped_videos: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )

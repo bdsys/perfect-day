@@ -53,6 +53,7 @@ class PhotoImportOut(BaseModel):
     entry_id: uuid.UUID | None  # None: picked on the Photos page, into the library only
     status: str
     added_count: int
+    already_there: int  # row 113: picks that were already on the entry
     skipped_videos: int
     failed_names: list[str]
 
@@ -63,6 +64,7 @@ def _out(imp: PhotoImport) -> PhotoImportOut:
         entry_id=imp.entry_id,
         status=imp.status,
         added_count=imp.added_count,
+        already_there=imp.already_there,
         skipped_videos=imp.skipped_videos,
         failed_names=list(imp.failed_names or []),
     )
