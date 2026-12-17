@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type PhotoImport } from "../lib/api";
 import { navigateTo } from "../lib/navigate";
+import { PHOTO_LIMIT_NOTE } from "../lib/plan";
 import { useResetOnBfcacheRestore } from "../lib/useResetOnBfcacheRestore";
 import { useLatest } from "../lib/useLatest";
 
@@ -34,6 +35,11 @@ export function importMessage(imp: PhotoImport): string | null {
       // Row 113: picks already on the entry are not "none picked".
       if (imp.already_there > 0) {
         parts.push(`${plural(imp.already_there, "photo was", "photos were")} already on this entry`);
+      }
+      // Row 116: picks the plan's photo limit left out are not "none picked" either.
+      if (imp.over_limit > 0) {
+        const n = parts.length === 0 ? plural(imp.over_limit, "photo", "photos") : String(imp.over_limit);
+        parts.push(`${n} not added (${PHOTO_LIMIT_NOTE.replace(/\.$/, "")})`);
       }
       if (imp.skipped_videos > 0) parts.push(`${plural(imp.skipped_videos, "video", "videos")} skipped`);
       if (imp.failed_names.length > 0) {
