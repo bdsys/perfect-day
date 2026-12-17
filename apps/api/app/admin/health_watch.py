@@ -215,6 +215,18 @@ def _probe() -> list[Card]:
         return build_cards(db, sessions.get_redis_sync(), get_admin_settings(), datetime.now(UTC))
 
 
+def rewrite_rules_file() -> None:
+    """Row 117: rewrite the collector's log rules file from the database, so a lost or
+    stale file heals within a minute."""
+    from sqlalchemy.orm import Session
+
+    from app.admin.db import get_sync_engine
+    from app.admin.log_rules_page import sync_rules_file
+
+    with Session(get_sync_engine()) as db:
+        sync_rules_file(db)
+
+
 def run_forever(stop: threading.Event) -> None:
     """The 60-second loop. Never dies: a failed round is logged and the next one runs."""
     from app.admin import sessions
@@ -225,4 +237,8 @@ def run_forever(stop: threading.Event) -> None:
             watch_once(sessions.get_redis_sync(), token, _probe, datetime.now(UTC))
         except Exception:
             log.exception("admin_health_watch_failed")
+        try:
+            rewrite_rules_file()
+        except Exception:
+            log.exception("log_rules_file_rewrite_failed")
         stop.wait(INTERVAL_SECONDS)

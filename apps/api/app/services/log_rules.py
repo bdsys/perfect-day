@@ -15,8 +15,11 @@ no tab or new line (the file is tab-separated, one rule a line).
 
 from __future__ import annotations
 
+import os
+import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 ACTIONS = {"quiet": "Don't count", "drop": "Don't keep"}
@@ -76,6 +79,21 @@ def rules_tsv(rules: Iterable[Rule]) -> str:
         if r.action == "drop":
             out.append(f"{r.service}\t{','.join(r.severities)}\t{r.contains.lower()}\n")
     return "".join(out)
+
+
+def write_rules_file(path: str | Path, rules: Iterable[Rule]) -> None:
+    """Write the collector's file atomically (a temporary file renamed over it), so
+    Fluent Bit never reads half a file. Readable by the logs container (0644)."""
+    target = Path(path)
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".rules-", suffix=".tsv")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(rules_tsv(rules))
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, target)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def _like(text: str) -> str:
