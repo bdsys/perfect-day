@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Logs{% endblock %}
+{% block content %}
+<h1>Logs</h1>
+<p class="muted">Lines from the app's services and the NUC, newest first. Times are UTC. Shown by default: critical and error from the last 24 hours. Lines are kept for the days set by <code>LOG_RETENTION_DAYS</code> (deploy/nuc-ops.md § B-Logs).</p>
+
+<form method="get" action="/logs" class="log-filter">
+  <fieldset><legend>Severity</legend>
+    {% for s in severities %}
+    <label><input type="checkbox" name="severity" value="{{ s }}"{% if s in f.severities %} checked{% endif %}> {{ s }}</label>
+    {% endfor %}
+  </fieldset>
+  <label>Service
+    <select name="service">
+      <option value="">any</option>
+      {% for s in services %}<option value="{{ s }}"{% if s in f.services %} selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>From the last
+    <select name="since">
+      {% for p in periods %}<option value="{{ p }}"{% if p == f.period %} selected{% endif %}>{{ p }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Show</button>
+</form>
+
+{% if not collected %}
+<p class="muted">Logs aren't collected here. On the NUC they are (LOGS_DATABASE_URL).</p>
+{% elif unreadable %}
+<p class="problem">Can't read the logs right now: the logs database didn't answer. The rest of the panel still works.</p>
+{% elif not lines %}
+<p class="muted">No lines match.{% if f.before %} <a href="{{ newest }}">Back to the newest</a>{% endif %}</p>
+{% else %}
+{% if f.before %}<p><a href="{{ newest }}">Back to the newest</a></p>{% endif %}
+<table class="log-lines">
+  <tr><th>Time (UTC)</th><th>Service</th><th>Severity</th><th>Line</th></tr>
+  {% for l in lines %}
+  <tr class="sev-{{ l.severity }}">
+    <td class="nowrap">{{ l.time.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+    <td>{{ l.service }}</td>
+    <td><span class="state {% if l.severity in ('critical', 'error') %}problem{% elif l.severity == 'warning' %}warning{% else %}muted{% endif %}">{{ l.severity }}</span></td>
+    <td class="log-message">{{ l.message[:message_shown] }}{% if l.message|length > message_shown %} <span class="muted">(… {{ l.message|length - message_shown }} more characters)</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% if older %}<p><a href="{{ older }}">Older</a></p>{% endif %}
+{% endif %}
+{% endblock %}

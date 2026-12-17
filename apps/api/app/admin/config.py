@@ -29,6 +29,9 @@ class AdminSettings(BaseSettings):
     garage_admin_token: str = ""
     admin_api_url: str = "http://api:8000"
     admin_web_url: str = "http://web:3000"
+    # The logs database, read only (pd_log_reader; tracker row 115). Set on the NUC by
+    # docker-compose.nuc.yml; empty elsewhere: "Logs aren't collected here".
+    logs_database_url: str = ""
 
 
 @lru_cache

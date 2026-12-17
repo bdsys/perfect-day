@@ -21,7 +21,9 @@ def logs_url(db_url_sync):
     url = db_url_sync.rsplit("/", 1)[0] + "/logs_prune_test"
     engine = create_engine(url)
     with engine.begin() as c:
-        c.execute(text("CREATE TABLE log_lines (tag TEXT, time TIMESTAMP WITHOUT TIME ZONE, data JSONB)"))
+        c.execute(
+            text("CREATE TABLE log_lines (tag TEXT, time TIMESTAMP WITHOUT TIME ZONE, data JSONB)")
+        )
     engine.dispose()
     yield url
     with admin.connect() as c:
