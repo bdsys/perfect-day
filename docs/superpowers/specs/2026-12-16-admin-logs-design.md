@@ -109,6 +109,12 @@ containers --(Docker journald driver)--> journald --(Fluent Bit, systemd input)-
 - `make test-all`, the dev-stack check (the dev stack must start unchanged with `json-file`), CI.
 - **On the NUC after deploy:** our containers' driver is journald (`docker inspect`); a line written by `docker exec perfect-day-api-1 python -c "import logging; logging.getLogger().error('row 115 check')"` shows on `/logs` within a minute as `api`/`error`; a stopped worker shows in Needs attention with its time; Fluent Bit's memory from `docker stats`; no other container's lines in `perfectday_logs`; the backup's dump still holds only the app's database.
 
+## Calls made while checking this design (Claude, 2026-12-16)
+
+- **The first deploy restarts the database, cache and photo store once.** A container's log driver only changes when the container is recreated. A normal deploy recreates only the app's containers; this one also recreates postgres, redis and garage, a few seconds of downtime, with the usual database dump first. Leaving them on `json-file` would keep the database's own errors off the Logs page, and their logs unbounded.
+- **No backfill.** Fluent Bit's first start reads from the end of the journal (`read_from_tail`), so 7 months of journal aren't imported and then pruned; its cursor file continues from there after every restart. The Logs page starts empty on day one. The builder checks how `read_from_tail` and `db` interact.
+- **One prober.** If the admin app runs more than one process, only one runs the 60-second loop (a Redis lock), so "since" times aren't written twice.
+
 ## Left to the builder
 
 - How production scripts include the production-only compose override.
