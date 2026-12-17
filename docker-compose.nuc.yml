@@ -1,0 +1,84 @@
+# Production only (the NUC): every one of our containers sends its log lines to Fluent
+# Bit, which files them in the logs database (tracker row 115; design
+# docs/superpowers/specs/2026-12-16-admin-logs-design.md). Dev and CI never load this
+# file and keep Docker's own log files.
+#
+# The NUC scripts load it through COMPOSE_FILE in app.env (the deploy dir's .env), set by
+# compose_files_follow_checkout (scripts/nuc/lib/compose-files.sh), so every
+# `docker compose` call there, and the boot service, uses both files.
+#
+# A container's log driver changes only when the container is recreated; 40-update.sh
+# recreates postgres, redis and garage once, the first time.
+
+x-fluentd: &fluentd
+  driver: fluentd
+  options:
+    # Fluent Bit's forward input, published on loopback only (the Docker daemon
+    # connects from the host).
+    fluentd-address: "127.0.0.1:24224"
+    # Start and keep running while Fluent Bit is down: Docker holds up to this many
+    # lines per container in memory and retries; past that, new lines are dropped.
+    fluentd-async: "true"
+    fluentd-buffer-limit: "10000"
+    tag: "perfect-day/{{.Name}}"
+    # `docker logs` keeps working from Docker's local cache (dual logging): root-only,
+    # deleted with the container.
+    cache-max-size: "10m"
+    cache-max-file: "3"
+
+services:
+  api:
+    logging: *fluentd
+  worker:
+    logging: *fluentd
+    environment:
+      # The nightly prune (app/workers/log_retention.py): select and delete only.
+      LOGS_PRUNE_DATABASE_URL: postgresql://pd_log_pruner:${LOGS_PRUNER_PASSWORD:?LOGS_PRUNER_PASSWORD missing from app.env; run 40-update.sh}@postgres:5432/perfectday_logs
+  beat:
+    logging: *fluentd
+  web:
+    logging: *fluentd
+  admin:
+    logging: *fluentd
+    environment:
+      # The Logs page and the home page's error count: read only.
+      LOGS_DATABASE_URL: postgresql://pd_log_reader:${LOGS_READER_PASSWORD:?LOGS_READER_PASSWORD missing from app.env; run 40-update.sh}@postgres:5432/perfectday_logs
+  edge:
+    logging: *fluentd
+  postgres:
+    logging: *fluentd
+  redis:
+    logging: *fluentd
+  garage:
+    logging: *fluentd
+  cloudflare-ddns:
+    logging: *fluentd
+
+  logs:
+    image: cr.fluentbit.io/fluent/fluent-bit:5.2.2@sha256:eea52a2acac36efb36a1c19b14adce3b739ac2fe75aaa1a2cb6947a314db4caa
+    profiles:
+      - nuc
+    restart: unless-stopped
+    command: ["/fluent-bit/bin/fluent-bit", "-c", "/fluent-bit/etc/fluent-bit.yaml"]
+    # Only the writer's password: never the whole app.env.
+    environment:
+      LOGS_WRITER_PASSWORD: ${LOGS_WRITER_PASSWORD:?LOGS_WRITER_PASSWORD missing from app.env; run 40-update.sh}
+    ports:
+      - "127.0.0.1:24224:24224"
+    volumes:
+      - ./deploy/fluent-bit/fluent-bit.yaml:/fluent-bit/etc/fluent-bit.yaml:ro
+      - ./deploy/fluent-bit/perfect-day.lua:/fluent-bit/etc/perfect-day.lua:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      # Its journal cursor and the buffer for when the logs database is down.
+      - logs_state:/fluent-bit/state
+    mem_limit: 128m
+    # Fluent Bit can't send its own lines to itself.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  logs_state:

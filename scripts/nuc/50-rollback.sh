@@ -24,6 +24,9 @@ source "$(dirname "$(readlink -f "$0")")/lib/backup.sh"
 source "$(dirname "$(readlink -f "$0")")/lib/readyz.sh"
 # shellcheck source=lib/keep-logs.sh
 source "$(dirname "$(readlink -f "$0")")/lib/keep-logs.sh"
+# Row 115: COMPOSE_FILE follows the checkout (compose_files_follow_checkout).
+# shellcheck source=lib/compose-files.sh
+source "$(dirname "$(readlink -f "$0")")/lib/compose-files.sh"
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: This script must be run as root (use sudo)." >&2
@@ -87,6 +90,9 @@ keep_container_logs rollback || true
 
 echo '[1/4] Checking out the previous commit (Caddyfile and app.env are kept)...'
 git checkout -q "${PREV_SHA}"
+# Row 115: a release from before the logs collector has no docker-compose.nuc.yml, and
+# compose refuses to run while COMPOSE_FILE names a missing file.
+compose_files_follow_checkout /etc/perfect-day/app.env
 
 echo '[2/4] Restoring the previous images...'
 for svc in ${APP_SERVICES}; do

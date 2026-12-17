@@ -356,6 +356,22 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 
 ---
 
+## The logs database (row 115)
+
+Not part of the app's schema and not managed by Alembic: `perfectday_logs`, on the same
+PostgreSQL server, created and kept in step by `deploy/logs/setup.sql` on every deploy.
+One table, in the layout Fluent Bit's `pgsql` output writes:
+
+| Column | Type | |
+|---|---|---|
+| `tag` | text | `perfect-day/<container>` or `journal` |
+| `time` | timestamp (no zone, UTC) | when the line was written |
+| `data` | jsonb | `service`, `severity` (critical, error, warning, info, debug), `message`, and `stream` for container lines |
+
+Indexes on `time`, and on `(data->>'severity', time)` and `(data->>'service', time)`.
+Rows older than `LOG_RETENTION_DAYS` are deleted nightly. Not backed up. Accounts and
+privacy: `design/08-security-privacy.md` § Collected logs.
+
 ## Behavior decisions locked
 
 - **Sharing visibility:** Owner sees raw `events` + drafts + published. Editors see drafts + published. Viewers see published entries + their attached photos only. Enforced at API layer.

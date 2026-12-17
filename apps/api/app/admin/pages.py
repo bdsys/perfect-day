@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.admin import audit, sessions, status_store
+from app.admin import audit, health_watch, sessions, status_store
 from app.admin.config import get_admin_settings
 from app.admin.db import get_sync_session
 from app.admin.guards import Admin, check_csrf, page, redirect, require_admin
+from app.admin.logs import error_count, logs_engine, newest_line_time
 from app.admin.mailbox import open_message_count
 from app.admin.sources import build_cards
 from app.core.config import get_settings
@@ -29,8 +31,32 @@ def home(
 ) -> Response:
     now = datetime.now(UTC)
     cards = build_cards(db, sessions.get_redis_sync(), get_admin_settings(), now)
-    ctx = {"cards": cards, "audit": audit.recent(db), "new_messages": _new_messages(db)}
+    ctx = {
+        "cards": cards,
+        "attention": _attention(cards, now),
+        "audit": audit.recent(db),
+        "new_messages": _new_messages(db),
+    }
     return page(request, "home.html", ctx, admin)
+
+
+def _attention(cards: list, now: datetime) -> list[tuple[health_watch.Attention, str]]:
+    """Row 115: the Needs attention box, each item with its "since" text."""
+    engine = logs_engine()
+    errors: int | None = None
+    newest = None
+    if engine is not None:
+        try:
+            errors = error_count(engine, timedelta(hours=1), now)
+            newest = newest_line_time(engine)
+        except SQLAlchemyError:
+            log.warning("admin_logs_unreadable")
+            errors = None
+    since = health_watch.read_since(sessions.get_redis_sync())
+    items = health_watch.attention(
+        cards, since, errors, newest, now, logs_collected=engine is not None
+    )
+    return [(a, health_watch.since_text(a.since, now) if a.since else "") for a in items]
 
 
 def _new_messages(db: Session) -> int:

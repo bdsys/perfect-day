@@ -1,0 +1,49 @@
+# Fluent Bit for Perfect Day's logs (tracker row 115; design
+# docs/superpowers/specs/2026-12-16-admin-logs-design.md). Production only: the `logs`
+# service in docker-compose.nuc.yml mounts this file and perfect-day.lua.
+#
+# In:  our containers, through Docker's fluentd log driver (forward, port 24224, which
+#      compose publishes on 127.0.0.1 only), and the NUC's journal (systemd input),
+#      read from its end the first time and from the saved cursor after that.
+# Out: PostgreSQL `perfectday_logs`.`log_lines`, as pd_log_writer. The Lua filter keeps
+#      only Perfect Day's lines and sets service and severity.
+service:
+  flush: 1
+  log_level: info
+  # Lines wait on disk while the logs database is down (not in memory only).
+  storage.path: /fluent-bit/state/buffer
+  storage.sync: normal
+  storage.backlog.mem_limit: 16M
+
+pipeline:
+  inputs:
+    - name: forward
+      listen: 0.0.0.0
+      port: 24224
+      storage.type: filesystem
+    - name: systemd
+      tag: journal
+      path: /var/log/journal
+      db: /fluent-bit/state/journal.db
+      read_from_tail: on
+      storage.type: filesystem
+
+  filters:
+    - name: lua
+      match: '*'
+      script: /fluent-bit/etc/perfect-day.lua
+      call: pd_filter
+
+  outputs:
+    - name: pgsql
+      match: '*'
+      host: postgres
+      port: 5432
+      user: pd_log_writer
+      password: ${LOGS_WRITER_PASSWORD}
+      database: perfectday_logs
+      table: log_lines
+      # The time column has no time zone: the connection's zone decides it.
+      connection_options: -c timezone=UTC
+      retry_limit: no_limits
+      storage.total_limit_size: 512M

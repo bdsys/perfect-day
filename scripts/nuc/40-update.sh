@@ -41,6 +41,11 @@ source "$(dirname "$(readlink -f "$0")")/lib/status.sh"
 # Copies the app containers' logs before they are replaced (row 74).
 # shellcheck source=lib/keep-logs.sh
 source "$(dirname "$(readlink -f "$0")")/lib/keep-logs.sh"
+# The logs collector (row 115): the production compose override and the logs database.
+# shellcheck source=lib/compose-files.sh
+source "$(dirname "$(readlink -f "$0")")/lib/compose-files.sh"
+# shellcheck source=lib/logs-db.sh
+source "$(dirname "$(readlink -f "$0")")/lib/logs-db.sh"
 if ! deploy_lock_take; then
     echo "ERROR: a backup has held the lock for 30 minutes; not deploying." >&2
     exit 1
@@ -123,6 +128,16 @@ if [ -f "${ENV_FILE}" ]; then
     # Row 89: how many days the offline town list is kept before the worker downloads it
     # again (0 = never). Change it with envfile.py set, then restart; deploy/nuc-ops.md.
     python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" PLACE_LIST_MAX_AGE_DAYS 30
+    # Row 115: the logs database's three accounts (Fluent Bit writes, the admin panel
+    # reads, the worker's nightly prune deletes), and how many days lines are kept.
+    # Change the days with envfile.py set, then restart the worker; deploy/nuc-ops.md.
+    for key in LOGS_WRITER_PASSWORD LOGS_READER_PASSWORD LOGS_PRUNER_PASSWORD; do
+        python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" "${key}" hex32
+    done
+    python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" LOG_RETENTION_DAYS 90
+    # From here on, every compose call (and the boot service) loads the production
+    # override, docker-compose.nuc.yml: our containers log to Fluent Bit.
+    compose_files_follow_checkout "${ENV_FILE}"
     if LAN_SUBNET="$(pd_lan_subnet)" && [ -n "${LAN_SUBNET}" ]; then
         python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" ADMIN_ALLOWED_NETWORKS "${LAN_SUBNET}"
     else
@@ -180,13 +195,40 @@ export BUILD_SHA="${NEW_SHA}"
 export BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # shellcheck disable=SC2086
 docker compose --profile nuc build ${APP_SERVICES}
-docker compose --profile nuc pull edge garage
+# Fluent Bit (row 115) too: before anything stops, so an unreachable registry fails here.
+docker compose --profile nuc pull edge garage logs
 
 echo '[5/8] Running migrations...'
 # The old containers' logs go with them; keep a copy first (row 74, never fails).
 keep_container_logs deploy || true
+# Row 115: the logs database. Created the first time; its accounts and grants are set
+# again on every deploy. Postgres is running (infra stays up).
+pd_logs_db_setup
+echo '  Logs database ready'
 # The worker and beat would otherwise run old code against a half-changed schema.
 docker compose --profile nuc stop worker beat
+# A container's log driver changes only when it is recreated. The app's containers are
+# recreated below; the first deploy with the logs collector also recreates the
+# database, the cache and the photo store, once: a few seconds without them. Their
+# data stays in their volumes.
+if [ "$(docker inspect -f '{{.HostConfig.LogConfig.Type}}' perfect-day-postgres-1 2>/dev/null || true)" != fluentd ]; then
+    echo '  First deploy with the logs collector: restarting the database, cache and photo store once'
+    if ! docker compose --profile nuc up -d --no-deps --force-recreate --wait --wait-timeout 120 postgres redis garage; then
+        echo "ERROR: the database, cache or photo store did not come back healthy." >&2
+        echo '  Check: docker compose --profile nuc ps; docker compose --profile nuc logs --tail=50 postgres' >&2
+        exit 1
+    fi
+fi
+# Fluent Bit: compose recreates it when its compose settings change; a changed config
+# file (mounted, compose can't see it) needs --force-recreate, as Garage below.
+LOGS_ARGS=()
+if [ -n "${DEPLOYED_SHA}" ] && ! git diff --quiet "${DEPLOYED_SHA}" "${NEW_SHA}" -- deploy/fluent-bit 2>/dev/null; then
+    LOGS_ARGS=(--force-recreate)
+fi
+# Containers log asynchronously: a collector that won't start must not fail a deploy
+# with the worker stopped. Needs attention shows "No new log lines" instead.
+docker compose --profile nuc up -d --no-deps "${LOGS_ARGS[@]}" logs ||
+    echo "  WARNING: the logs collector did not start; check: docker compose --profile nuc logs --tail=50 logs" >&2
 if ! docker compose --profile nuc run --rm api alembic upgrade head; then
     echo "ERROR: migrations failed. Each migration runs in one transaction, so the" >&2
     echo "  database is unchanged, but :latest now holds the new images, which a reboot" >&2

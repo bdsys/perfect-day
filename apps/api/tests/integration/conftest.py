@@ -419,6 +419,7 @@ async def admin_client(
         "ADMIN_API_URL": "http://127.0.0.1:9",
         "ADMIN_WEB_URL": "http://127.0.0.1:9",
         "ORIGIN_CERT_NOT_AFTER": "2027-11-16",
+        "ADMIN_HEALTH_WATCH": "false",
     }
     with patch.dict(os.environ, env_overrides):
         from app.admin import db as admin_db

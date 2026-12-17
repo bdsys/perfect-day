@@ -151,6 +151,11 @@ POSTGRES_PASSWORD=$(keep_or_generate POSTGRES_PASSWORD hex32)
 S3_SECRET_KEY=$(keep_or_generate S3_SECRET_KEY hex24)
 # Garage's internal (node-to-node) secret; one node, but Garage requires it.
 GARAGE_RPC_SECRET=$(keep_or_generate GARAGE_RPC_SECRET hex32)
+# The logs database's accounts (row 115): Fluent Bit writes, the admin panel reads,
+# the worker's nightly prune deletes.
+LOGS_WRITER_PASSWORD=$(keep_or_generate LOGS_WRITER_PASSWORD hex32)
+LOGS_READER_PASSWORD=$(keep_or_generate LOGS_READER_PASSWORD hex32)
+LOGS_PRUNER_PASSWORD=$(keep_or_generate LOGS_PRUNER_PASSWORD hex32)
 
 # The photo store's address. Kept as it is (an install may point somewhere else on
 # purpose); a new install gets Garage.
@@ -198,6 +203,14 @@ S3_SECRET_KEY=${S3_SECRET_KEY}
 S3_BUCKET_PHOTOS=photos
 S3_REGION=us-east-1
 GARAGE_RPC_SECRET=${GARAGE_RPC_SECRET}
+
+# Logs (row 115): the production compose override sends our containers' lines to
+# Fluent Bit, which files them in the logs database. Lines are kept this many days.
+COMPOSE_FILE=docker-compose.yml:docker-compose.nuc.yml
+LOGS_WRITER_PASSWORD=${LOGS_WRITER_PASSWORD}
+LOGS_READER_PASSWORD=${LOGS_READER_PASSWORD}
+LOGS_PRUNER_PASSWORD=${LOGS_PRUNER_PASSWORD}
+LOG_RETENTION_DAYS=90
 
 # JWT / crypto
 SECRET_KEY=${SECRET_KEY}
