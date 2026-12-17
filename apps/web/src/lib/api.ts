@@ -442,6 +442,8 @@ export interface PhotoImport {
   entry_id: string | null
   status: PhotoImportStatus
   added_count: number
+  /** Picks that were already on the entry (row 113); 0 for a library import. */
+  already_there: number
   skipped_videos: number
   failed_names: string[]
 }

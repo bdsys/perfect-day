@@ -31,6 +31,10 @@ export function importMessage(imp: PhotoImport): string | null {
     case "done": {
       const parts: string[] = [];
       if (imp.added_count > 0) parts.push(`${plural(imp.added_count, "photo", "photos")} added from Google Photos`);
+      // Row 113: picks already on the entry are not "none picked".
+      if (imp.already_there > 0) {
+        parts.push(`${plural(imp.already_there, "photo was", "photos were")} already on this entry`);
+      }
       if (imp.skipped_videos > 0) parts.push(`${plural(imp.skipped_videos, "video", "videos")} skipped`);
       if (imp.failed_names.length > 0) {
         const n = imp.failed_names.length;

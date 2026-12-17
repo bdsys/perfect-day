@@ -495,6 +495,7 @@ async def test_finished_pick_copies_attaches_and_counts(client, db_session):
         "entry_id": entry["id"],
         "status": "done",
         "added_count": 2,
+        "already_there": 0,
         "skipped_videos": 1,
         "failed_names": [],
     }
@@ -752,6 +753,7 @@ async def test_dismissed_import_not_listed(client, db_session):
         "entry_id",
         "status",
         "added_count",
+        "already_there",
         "skipped_videos",
         "failed_names",
     }
@@ -1192,3 +1194,87 @@ async def test_library_import_redelivered_copy_does_not_count_twice(client, db_s
     assert row.status == "done"
     assert row.added_count == 2
     assert sorted(fake.downloads) == ["g-item-1", "g-item-2"]  # nothing downloaded twice
+
+
+# ---------------------------------------------------------------------------
+# Row 113: picks already on the entry are counted apart, not "none picked"
+# ---------------------------------------------------------------------------
+
+
+async def _redeliver(db_session, import_id: str) -> None:
+    """Celery acks late: a worker restarted mid-copy runs the whole copy pass again."""
+    await db_session.execute(
+        update(PhotoImport).where(PhotoImport.id == uuid.UUID(import_id)).values(status="copying")
+    )
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_pick_of_photos_already_on_the_entry_counts_them(client, db_session):
+    auth, entry = await _owner_with_entry(client, db_session, "pi-already")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif())])
+    first = await _start(client, auth, entry["id"], fake)
+    await _run_worker(first["id"], fake)
+
+    again = await _start(client, auth, entry["id"], fake)
+    await _run_worker(again["id"], fake)
+
+    row = await _import_row(db_session, again["id"])
+    assert (row.status, row.added_count, row.already_there) == ("done", 0, 2)
+    r = await client.get(f"/v1/photo-imports/{again['id']}", headers=auth)
+    assert r.json()["already_there"] == 2
+    assert len(await _entry_photos(db_session, entry["id"])) == 2
+
+
+@pytest.mark.asyncio
+async def test_mixed_pick_counts_new_and_already_there(client, db_session):
+    auth, entry = await _owner_with_entry(client, db_session, "pi-mixed")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg"))])
+    first = await _start(client, auth, entry["id"], fake)
+    await _run_worker(first["id"], fake)
+
+    fake2 = FakeGoogle(
+        [_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif()), _video(3)]
+    )
+    again = await _start(client, auth, entry["id"], fake2)
+    await _run_worker(again["id"], fake2)
+
+    row = await _import_row(db_session, again["id"])
+    assert (row.added_count, row.already_there, row.skipped_videos) == (1, 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_redelivered_entry_copy_does_not_call_its_own_photos_already_there(
+    client, db_session
+):
+    auth, entry = await _owner_with_entry(client, db_session, "pi-redeliver-entry")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg"))])
+    first = await _start(client, auth, entry["id"], fake)
+    await _run_worker(first["id"], fake)
+
+    fake2 = FakeGoogle([_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif())])
+    again = await _start(client, auth, entry["id"], fake2)
+    await _run_worker(again["id"], fake2)
+    await _redeliver(db_session, again["id"])
+    await _run_worker(again["id"], fake2)
+
+    row = await _import_row(db_session, again["id"])
+    assert (row.status, row.added_count, row.already_there) == ("done", 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_full_entry_still_counts_a_pick_already_on_it(client, db_session):
+    # Free plan: one photo per entry. A full entry refuses a new pick (403), so this
+    # happens with two picks of the same photo started before either copies (two tabs):
+    # the first fills the entry, the second finds its photo already there.
+    auth, entry = await _owner_with_entry(client, db_session, "pi-full-already", tier="free")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg"))])
+    first = await _start(client, auth, entry["id"], fake)
+    again = await _start(client, auth, entry["id"], fake)
+    await _run_worker(first["id"], fake)
+    assert (await _import_row(db_session, first["id"])).added_count == 1
+
+    await _run_worker(again["id"], fake)
+
+    row = await _import_row(db_session, again["id"])
+    assert (row.status, row.added_count, row.already_there) == ("done", 0, 1)
