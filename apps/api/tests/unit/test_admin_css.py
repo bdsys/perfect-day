@@ -69,3 +69,13 @@ def test_color_scheme_follows() -> None:
 def test_dark_blocks_are_identical() -> None:
     norm = lambda b: sorted(line.strip() for line in b.strip().splitlines() if line.strip())  # noqa: E731
     assert norm(_block(DARK)) == norm(_block(MEDIA_SELECTOR, _block(MEDIA)))
+
+
+def test_theme_switch_rule_beats_form_inline() -> None:
+    """The switch is <form class="inline theme-switch">: `form.inline` (0,1,1) would win
+    over a bare `.theme-switch` (0,1,0) and the buttons would touch (row 118 review)."""
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    rule = re.search(r"([^{}]*\btheme-switch\b[^{}]*)\{([^}]*gap[^}]*)\}", css)
+    assert rule, "no theme-switch rule with a gap"
+    selector = rule.group(1).strip()
+    assert selector.startswith("form.") or ".inline.theme-switch" in selector, selector
