@@ -18,6 +18,9 @@ export function getAccessToken(): string | null {
   return _accessToken
 }
 
+/** A profile picture you uploaded and keep (row 94). */
+export type KeptAvatar = { id: string; created_at: string; in_use: boolean }
+
 export class ApiError extends Error {
   status: number
   code?: string
@@ -857,6 +860,19 @@ export const api = {
     },
     async deleteAvatar(): Promise<UserProfile> {
       return apiFetch('/v1/auth/me/avatar', { method: 'DELETE' })
+    },
+    /** Row 94: the pictures you uploaded and keep (up to 5), newest first. */
+    async keptAvatars(): Promise<KeptAvatar[]> {
+      return apiFetch('/v1/auth/me/avatars')
+    },
+    async keptAvatar(id: string): Promise<Blob> {
+      return apiFetchBlob(`/v1/auth/me/avatars/${encodeURIComponent(id)}`)
+    },
+    async useKeptAvatar(id: string): Promise<UserProfile> {
+      return apiFetch(`/v1/auth/me/avatars/${encodeURIComponent(id)}/use`, { method: 'PUT' })
+    },
+    async deleteKeptAvatar(id: string): Promise<UserProfile> {
+      return apiFetch(`/v1/auth/me/avatars/${encodeURIComponent(id)}`, { method: 'DELETE' })
     },
     async logoutAll(): Promise<void> {
       return apiFetch('/v1/auth/logout-all', { method: 'POST' })

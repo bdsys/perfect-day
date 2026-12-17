@@ -13,6 +13,10 @@ jest.mock('@/lib/api', () => {
         updateProfile: jest.fn(),
         uploadAvatar: jest.fn(),
         deleteAvatar: jest.fn(),
+        keptAvatars: jest.fn(),
+        keptAvatar: jest.fn(),
+        useKeptAvatar: jest.fn(),
+        deleteKeptAvatar: jest.fn(),
         logoutAll: jest.fn(),
         logout: jest.fn(),
         deleteAccount: jest.fn(),
@@ -52,6 +56,13 @@ beforeEach(() => {
   a.auth.myPlan.mockResolvedValue({ plan_name: 'Plus' })
   a.auth.updateProfile.mockResolvedValue({})
   a.auth.uploadAvatar.mockResolvedValue({})
+  a.auth.keptAvatars.mockResolvedValue([])
+  a.auth.keptAvatar.mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }))
+  a.auth.useKeptAvatar.mockResolvedValue({})
+  a.auth.deleteKeptAvatar.mockResolvedValue({})
+  let blobN = 0
+  jest.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${++blobN}`)
+  URL.revokeObjectURL = jest.fn()
   a.auth.logoutAll.mockResolvedValue(undefined)
   a.auth.deleteAccount.mockResolvedValue({ deletion_scheduled_for: '2026-11-24T17:04:00Z', handovers: {} })
   a.integrations.list.mockResolvedValue([])
@@ -142,6 +153,101 @@ describe('ProfilePage', () => {
       target: { files: [new File(['x'], 'me.png', { type: 'image/png' })] },
     })
     expect(await screen.findByText(message)).toBeInTheDocument()
+  })
+
+  describe('kept pictures (row 94)', () => {
+    const KEPT = [
+      { id: 'k2', created_at: '2026-12-17T10:00:00Z', in_use: true },
+      { id: 'k1', created_at: '2026-12-16T10:00:00Z', in_use: false },
+    ]
+
+    it('shows kept pictures, the one in use pressed', async () => {
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      await renderPage()
+      const uses = await screen.findAllByRole('button', { name: 'Use this picture' })
+      expect(uses).toHaveLength(2)
+      expect(uses[0]).toHaveAttribute('aria-pressed', 'true')
+      expect(uses[1]).toHaveAttribute('aria-pressed', 'false')
+      expect(a.auth.keptAvatar).toHaveBeenCalledWith('k1')
+      expect(a.auth.keptAvatar).toHaveBeenCalledWith('k2')
+    })
+
+    it('tap a kept picture uses it', async () => {
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      await renderPage()
+      const uses = await screen.findAllByRole('button', { name: 'Use this picture' })
+      fireEvent.click(uses[1])
+      await waitFor(() => expect(a.auth.useKeptAvatar).toHaveBeenCalledWith('k1'))
+      await waitFor(() => expect(mockRefreshUser).toHaveBeenCalled())
+    })
+
+    it('✕ asks, then deletes, and the list reloads', async () => {
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true)
+      await renderPage()
+      const dels = await screen.findAllByRole('button', { name: 'Delete this picture' })
+      const loadsBefore = a.auth.keptAvatars.mock.calls.length
+      fireEvent.click(dels[1])
+      expect(confirmSpy).toHaveBeenCalledWith("Delete this picture? It can't be brought back.")
+      await waitFor(() => expect(a.auth.deleteKeptAvatar).toHaveBeenCalledWith('k1'))
+      await waitFor(() => expect(a.auth.keptAvatars.mock.calls.length).toBeGreaterThan(loadsBefore))
+      await waitFor(() => expect(mockRefreshUser).toHaveBeenCalled())
+      confirmSpy.mockRestore()
+    })
+
+    it('✕ cancelled deletes nothing', async () => {
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+      await renderPage()
+      const dels = await screen.findAllByRole('button', { name: 'Delete this picture' })
+      fireEvent.click(dels[0])
+      expect(a.auth.deleteKeptAvatar).not.toHaveBeenCalled()
+      confirmSpy.mockRestore()
+    })
+
+    it('a failed delete says so', async () => {
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      a.auth.deleteKeptAvatar.mockRejectedValue(new ApiError(503, 'storage_unavailable'))
+      const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true)
+      await renderPage()
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Delete this picture' }))[1])
+      expect(await screen.findByText("Couldn't delete that picture. Try again.")).toBeInTheDocument()
+      confirmSpy.mockRestore()
+    })
+
+    it('sixth upload explains the limit', async () => {
+      a.auth.uploadAvatar.mockRejectedValue(new ApiError(409, 'x', 'avatar_limit'))
+      await renderPage()
+      fireEvent.change(screen.getByLabelText('Upload a photo'), {
+        target: { files: [new File(['x'], 'me.png', { type: 'image/png' })] },
+      })
+      expect(await screen.findByText('You have 5 pictures. Delete one to upload another.')).toBeInTheDocument()
+    })
+
+    it('a thumbnail that is gone reloads the list once', async () => {
+      a.auth.keptAvatars.mockResolvedValueOnce(KEPT).mockResolvedValue([KEPT[0]])
+      a.auth.keptAvatar.mockImplementation((id: string) =>
+        id === 'k1' ? Promise.reject(new ApiError(404, 'not_found')) : Promise.resolve(new Blob(['x'])),
+      )
+      await renderPage()
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Use this picture' })).toHaveLength(1))
+      expect(a.auth.keptAvatars).toHaveBeenCalledTimes(2)
+    })
+
+    it('no row when nothing is kept', async () => {
+      await renderPage()
+      await waitFor(() => expect(a.auth.keptAvatars).toHaveBeenCalled())
+      expect(screen.queryByRole('button', { name: 'Use this picture' })).toBeNull()
+    })
+
+    it('uploading reloads the list', async () => {
+      await renderPage()
+      await waitFor(() => expect(a.auth.keptAvatars).toHaveBeenCalledTimes(1))
+      fireEvent.change(screen.getByLabelText('Upload a photo'), {
+        target: { files: [new File(['x'], 'me.png', { type: 'image/png' })] },
+      })
+      await waitFor(() => expect(a.auth.keptAvatars).toHaveBeenCalledTimes(2))
+    })
   })
 
   it('delete needs the word DELETE', async () => {

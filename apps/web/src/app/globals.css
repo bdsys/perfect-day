@@ -778,6 +778,19 @@ input:focus {
 .icon-choice[aria-pressed='true'] { border-color: var(--accent); }
 .icon-choice:focus-within, .icon-choice:focus-visible, .upload-label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .icon-choice:disabled { opacity: 0.6; cursor: default; }
+/* Row 94: kept profile pictures, each with a ✕ to delete it for good. */
+.kept-pictures { margin-top: 1rem; }
+.kept-pictures-title { font-size: 0.95rem; margin: 0 0 0.5rem; color: var(--text-muted); font-weight: 600; }
+.kept-list { display: flex; flex-wrap: wrap; gap: 0.75rem; list-style: none; margin: 0; padding: 0; }
+.kept-item { position: relative; }
+.kept-delete {
+  position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.75rem;
+  line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.kept-delete:hover { border-color: var(--danger); color: var(--danger); }
+.kept-delete:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kept-delete:disabled { opacity: 0.6; cursor: default; }
 .profile-helper { font-size: 0.875rem; color: var(--text-muted); margin-top: 0.5rem; }
 .guest-theme { padding-top: 1rem; padding-bottom: 2rem; font-size: 0.875rem; color: var(--text-muted); }
 .guest-theme h2 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.35rem; }
