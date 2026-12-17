@@ -28,6 +28,16 @@ setup() { # setup <rsync shim body>
     STATUS="${WORK}/log/status/drill-status.json"
 }
 
+# Row 119: the drill's containers keep their output in Docker's local logs. Every
+# compose call names docker-compose.yml alone; COMPOSE_FILE in app.env would otherwise
+# add docker-compose.nuc.yml, whose fluentd logging sent the drill's photo export to
+# Fluent Bit and filled Docker's buffer.
+check_local_logs() {
+    check "every compose call names docker-compose.yml alone" \
+        bash -c '! grep "^docker compose" "$1" | grep -qv -- "^docker compose -f docker-compose.yml -p perfect-day-drill "' _ "${CALLS}/docker"
+    check "never the NUC override" bash -c '! grep -q "docker-compose.nuc.yml" "$1"' _ "${CALLS}/docker"
+}
+
 echo "the NAS fetch fails"
 setup 'exit 10'
 RC=0; bash "${DRILL}" 2026-12-01 >/dev/null 2>&1 || RC=$?
@@ -38,6 +48,7 @@ check "says why" bash -c 'jq -r ".reasons[0]" "$1" | grep -q "could not fetch 20
 check "finished_at is a UTC time" bash -c 'jq -r .finished_at "$1" | grep -qE "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"' _ "${STATUS}"
 check "mode 0600" test "$(stat -c %a "${STATUS}")" = 600
 check "the throwaway project was still removed" grep -q "perfect-day-drill down -v" "${CALLS}/docker"
+check_local_logs
 
 echo "no nights on the NAS"
 setup 'exit 0'
@@ -52,6 +63,7 @@ check "exits non-zero" test "${RC}" -ne 0
 check "status failed" test "$(jq -r .result "${STATUS}")" = failed
 check "reason: stopped before finishing" test "$(jq -c .reasons "${STATUS}")" = '["stopped before finishing"]'
 check "the throwaway project was still removed" grep -q "perfect-day-drill down -v" "${CALLS}/docker"
+check_local_logs
 
 echo ""
 if [ "${FAILS}" -eq 0 ]; then echo "drill-status: all passed"; else echo "drill-status: ${FAILS} failed"; exit 1; fi

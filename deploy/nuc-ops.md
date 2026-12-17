@@ -339,6 +339,13 @@ It must end with `DRILL PASSED`. It always removes the `perfect-day-drill` conta
 and volumes. It starts postgres and Garage, and nights from before the move to Garage
 (2026-11-18) restore unchanged: a restore keeps the live storage address.
 
+The drill (`drill.sh`, and `restore.sh --into`) loads `docker-compose.yml` alone, and so
+does the nightly backup's photo export (`pd_compose_local_logs`): those containers keep
+their output in Docker's local logs, removed with them, and none of it goes to Fluent
+Bit. Before row 119 (2026-12-17) the photo stream filled Docker's log buffer: about 6,000
+"Buffer full" errors from docker.service each time, and a false "errors in the last
+hour" on the admin home page after every backup and drill.
+
 **Restore production from a night** (replaces the live database and photos). It first checks the whole night decrypts with the key, then asks you to type the date and keeps a safety dump. If a later step fails it starts the app again and prints the exact commands to load the safety dump back:
 
 ```bash
