@@ -208,3 +208,111 @@ async def test_cli_photos_missing_exits_1_and_never_prints_full_keys(
     assert bad.output.splitlines()[0] == "missing=1"
     assert photos[0].display_s3_key not in bad.output
     assert str(user.id) not in bad.output
+
+
+# --- Row 94: kept pictures ----------------------------------------------------------
+
+
+async def _kept_pictures(db: AsyncSession, user, n: int, in_use: int | None = 0):
+    """*n* kept pictures for *user*; the one at index *in_use* is also the pointer."""
+    from app.models import UserAvatar
+
+    rows = []
+    for _ in range(n):
+        key, wrapped = store_avatar(user.id, b"avatar jpeg")
+        row = UserAvatar(user_id=user.id, s3_key=key, dek_ciphertext=wrapped)
+        db.add(row)
+        rows.append(row)
+    if in_use is not None:
+        user.avatar_s3_key = rows[in_use].s3_key
+        user.avatar_dek_ciphertext = rows[in_use].dek_ciphertext
+    await db.commit()
+    return rows
+
+
+async def test_verify_decrypts_every_kept_picture(client, db_session, sync_engine) -> None:
+    user = await make_user(db_session)
+    await _kept_pictures(db_session, user, 2)
+
+    with Session(sync_engine) as db:
+        report = verify_photo_sample(db)
+
+    assert report.checked == 2  # the one in use is not counted twice
+    assert report.failures == []
+
+
+async def test_verify_names_a_kept_picture_whose_file_is_gone(
+    client, db_session, sync_engine, s3_client
+) -> None:
+    user = await make_user(db_session)
+    rows = await _kept_pictures(db_session, user, 2)
+    s3_client.delete_object(Bucket="photos-test", Key=rows[1].s3_key)
+
+    with Session(sync_engine) as db:
+        report = verify_photo_sample(db)
+
+    assert report.checked == 2
+    assert len(report.failures) == 1
+    assert str(rows[1].id) in report.failures[0]
+
+
+async def test_referenced_keys_include_kept_pictures(client, db_session, sync_engine) -> None:
+    user = await make_user(db_session)
+    rows = await _kept_pictures(db_session, user, 2, in_use=None)
+
+    with Session(sync_engine) as db:
+        keys = referenced_keys(db)
+
+    assert {r.s3_key for r in rows} <= keys
+
+
+async def test_has_rows_counts_kept_pictures_only(client, db_session, sync_engine) -> None:
+    from app.services.backup_verify import has_photo_or_avatar_rows
+
+    user = await make_user(db_session)
+    await _kept_pictures(db_session, user, 1, in_use=None)
+
+    with Session(sync_engine) as db:
+        assert has_photo_or_avatar_rows(db) is True
+
+
+async def test_cli_avatars_missing_lists_and_exits_1(client, db_session, manage, s3_client) -> None:
+    user = await make_user(db_session)
+    rows = await _kept_pictures(db_session, user, 2)
+    runner = CliRunner()
+    good = runner.invoke(manage.cli, ["avatars", "missing"])
+    assert good.exit_code == 0, good.output
+    assert good.output.splitlines()[0] == "missing=0"
+
+    s3_client.delete_object(Bucket="photos-test", Key=rows[1].s3_key)
+    bad = runner.invoke(manage.cli, ["avatars", "missing"])
+    assert bad.exit_code == 1, bad.output
+    assert bad.output.splitlines()[0] == "missing=1"
+    assert str(rows[1].id) in bad.output
+    assert str(user.id) not in bad.output  # keys and user ids are never printed
+    assert rows[1].s3_key not in bad.output
+
+
+async def test_cli_avatars_missing_forget_removes_only_gone_rows(
+    client, db_session, manage, s3_client, sync_engine
+) -> None:
+    from sqlalchemy import select
+
+    from app.models import User, UserAvatar
+
+    user = await make_user(db_session)
+    rows = await _kept_pictures(db_session, user, 2, in_use=1)
+    gone, kept = rows[1], rows[0]
+    s3_client.delete_object(Bucket="photos-test", Key=gone.s3_key)
+
+    out = CliRunner().invoke(manage.cli, ["avatars", "missing", "--forget"])
+    assert out.exit_code == 0, out.output
+    assert "forgot=1" in out.output
+
+    with Session(sync_engine) as db:
+        left = db.execute(select(UserAvatar.id).where(UserAvatar.user_id == user.id)).scalars()
+        assert set(left) == {kept.id}
+        u = db.get(User, user.id)
+        assert u.avatar_s3_key is None and u.avatar_dek_ciphertext is None
+    again = CliRunner().invoke(manage.cli, ["avatars", "missing"])
+    assert again.exit_code == 0

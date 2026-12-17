@@ -20,7 +20,7 @@ from sqlalchemy import delete, exists, func, select
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
-from app.models import Diary, Entry, EntryPhoto, OAuthToken, Photo, ScanJob, User
+from app.models import Diary, Entry, EntryPhoto, OAuthToken, Photo, ScanJob, User, UserAvatar
 
 
 class AdminOpsError(Exception):
@@ -241,10 +241,10 @@ def hard_delete_entry(db: Session, entry: Entry) -> None:
 def purge_smoke(db: Session) -> tuple[int, list[uuid.UUID]]:
     """Removes every smoke-test account. Commits.
 
-    An account with no photo, avatar or Google token is deleted directly (the database
-    cascades), which keeps the deploy's unattended purge fast. Any other is marked due
-    and its id returned: the caller runs the app's full hard delete for it, so stored
-    photos and Google access never outlive the row.
+    An account with no photo, avatar (in use or kept, row 94) or Google token is deleted
+    directly (the database cascades), which keeps the deploy's unattended purge fast. Any
+    other is marked due and its id returned: the caller runs the app's full hard delete
+    for it, so stored photos and Google access never outlive the row.
     """
     from datetime import UTC
 
@@ -255,14 +255,15 @@ def purge_smoke(db: Session) -> tuple[int, list[uuid.UUID]]:
             User.avatar_s3_key,
             exists().where(Photo.user_id == User.id).label("has_photo"),
             exists().where(OAuthToken.user_id == User.id).label("has_token"),
+            exists().where(UserAvatar.user_id == User.id).label("has_kept"),
         ).where(User.email.like("smoke%@example.com"), User.is_admin.is_(False))
     ).all()
     plain: list[uuid.UUID] = []
     full: list[uuid.UUID] = []
-    for uid, email, avatar, has_photo, has_token in rows:
+    for uid, email, avatar, has_photo, has_token, has_kept in rows:
         if not SMOKE_EMAIL.fullmatch(email):
             continue
-        (full if (avatar or has_photo or has_token) else plain).append(uid)
+        (full if (avatar or has_photo or has_token or has_kept) else plain).append(uid)
     if plain:
         db.execute(delete(User).where(User.id.in_(plain)))
     now = datetime.now(UTC)
