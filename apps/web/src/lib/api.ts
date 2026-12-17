@@ -446,6 +446,8 @@ export interface PhotoImport {
   already_there: number
   skipped_videos: number
   failed_names: string[]
+  /** Picks the plan's photo limit left out (row 116); 0 for a library import. */
+  over_limit: number
 }
 
 export interface EventItem {

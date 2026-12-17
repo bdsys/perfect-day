@@ -22,7 +22,7 @@ const dismiss = api.photoImports.dismiss as jest.Mock
 const authUrl = api.integrations.getGoogleAuthUrl as jest.Mock
 
 function imp(over: Partial<PhotoImport> = {}): PhotoImport {
-  return { id: 'i1', entry_id: 'e1', status: 'done', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [], ...over }
+  return { id: 'i1', entry_id: 'e1', status: 'done', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [], over_limit: 0, ...over }
 }
 
 afterEach(() => {
@@ -58,6 +58,32 @@ describe('PhotoImportNotice', () => {
     render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
     expect(
       await screen.findByText('1 photo added from Google Photos · 1 photo was already on this entry'),
+    ).toBeInTheDocument()
+  })
+
+  // Row 116: picks the plan's photo limit left out are counted, not "none picked".
+  it('says how many the plan limit left out', async () => {
+    listForEntry.mockResolvedValue([imp({ added_count: 1, over_limit: 2 })])
+    render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
+    expect(
+      await screen.findByText('1 photo added from Google Photos · 2 not added (Free plan: 1 photo per entry)'),
+    ).toBeInTheDocument()
+  })
+
+  it('a full entry is not "none picked"', async () => {
+    listForEntry.mockResolvedValue([imp({ over_limit: 1 })])
+    render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
+    expect(await screen.findByText('1 photo not added (Free plan: 1 photo per entry)')).toBeInTheDocument()
+    expect(screen.queryByText(/No photos were picked/)).not.toBeInTheDocument()
+  })
+
+  it('orders already-there, not added, then videos', async () => {
+    listForEntry.mockResolvedValue([imp({ already_there: 1, over_limit: 1, skipped_videos: 1 })])
+    render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
+    expect(
+      await screen.findByText(
+        '1 photo was already on this entry · 1 not added (Free plan: 1 photo per entry) · 1 video skipped',
+      ),
     ).toBeInTheDocument()
   })
 

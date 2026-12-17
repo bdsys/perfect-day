@@ -1069,6 +1069,8 @@ class PhotoImport(TimestampMixin, Base):
     skipped_videos: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    # Row 116: picks the plan's photo limit left out (entry imports only).
+    over_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     failed_names: Mapped[list] = mapped_column(
         JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
     )

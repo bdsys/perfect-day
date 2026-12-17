@@ -151,6 +151,7 @@ async def _set_status(
             added=imp.added_count,
             already_there=imp.already_there,
             skipped_videos=imp.skipped_videos,
+            over_limit=imp.over_limit,
             failed=len(imp.failed_names or []),
         )
     return changed
@@ -286,15 +287,21 @@ async def _copy(
     # directly: it is the picks found on the entry in this pass (new links and existing
     # ones) less everything this import attached (added_count, kept across passes). That
     # can undercount on a pass that stops early, never overcount.
+    #
+    # Row 116: once the plan's photo limit fills the entry, the rest of the pick is
+    # still sorted (videos, already there, or over_limit) but nothing more is
+    # downloaded, so the notice can say how many the limit left out.
     imp.already_there = 0
     on_entry = 0
     imp.skipped_videos = 0
+    imp.over_limit = 0
     imp.failed_names = []
     if entry_id is None:
         imp.added_count = 0
     await db.commit()
 
     added_any = False
+    full = False  # row 116: the plan's photo limit has filled the entry
     try:
         for item in items:
             await db.refresh(imp, ["status"])
@@ -317,10 +324,12 @@ async def _copy(
                     imp.already_there = max(0, on_entry - imp.added_count)
                     await db.commit()
                     continue
-                if entry_id is not None and await _entry_is_full(db, entry_id):
-                    # The plan's photo limit: download nothing more, end as done.
-                    await _set_status(db, imp, "done")
-                    break
+                if full or (entry_id is not None and await _entry_is_full(db, entry_id)):
+                    # The plan's photo limit: download nothing more, count the rest.
+                    full = True
+                    imp.over_limit += 1
+                    await db.commit()
+                    continue
                 if photo is None:
                     token = await access_token_for(db, imp.user_id)
                     data = await google_photos.GooglePhotosClient(token).download(item)
@@ -348,8 +357,11 @@ async def _copy(
                 # Locks the entry row until the commit below, so a concurrent attach
                 # cannot take the last place between this check and the link.
                 if await _entry_is_full(db, entry_id, lock=True):
-                    await _set_status(db, imp, "done")
-                    break
+                    # Filled while this photo downloaded: it stays in the library only.
+                    full = True
+                    imp.over_limit += 1
+                    await db.commit()  # also releases the entry row's lock
+                    continue
                 if await _attach(db, entry_id, photo.id):
                     imp.added_count += 1
                     added_any = True

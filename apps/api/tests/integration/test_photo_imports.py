@@ -498,6 +498,7 @@ async def test_finished_pick_copies_attaches_and_counts(client, db_session):
         "already_there": 0,
         "skipped_videos": 1,
         "failed_names": [],
+        "over_limit": 0,
     }
 
 
@@ -756,6 +757,7 @@ async def test_dismissed_import_not_listed(client, db_session):
         "already_there",
         "skipped_videos",
         "failed_names",
+        "over_limit",
     }
 
 
@@ -1128,6 +1130,7 @@ async def test_library_import_copies_into_library_only(client, db_session):
     assert row.status == "done"
     assert row.added_count == 3
     assert row.skipped_videos == 1
+    assert row.over_limit == 0  # row 116: the limit is per entry, never the library
     assert row.failed_names == []
     photos = await _user_photos(db_session, "pi-lib-copy@example.com")
     assert sorted(p.external_id for p in photos) == ["g-item-1", "g-item-3", "g-item-4"]
