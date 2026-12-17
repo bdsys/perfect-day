@@ -27,6 +27,7 @@ def create_celery() -> Celery:
             "app.workers.guest_photos",
             "app.workers.shared_photos",
             "app.workers.place_list",
+            "app.workers.log_retention",
         ],
     )
 
@@ -89,6 +90,12 @@ def create_celery() -> Celery:
             "refresh-place-list": {
                 "task": "app.workers.place_list.refresh_place_list",
                 "schedule": timedelta(hours=1),
+            },
+            # Row 115: delete log lines older than LOG_RETENTION_DAYS (NUC only).
+            "prune-logs": {
+                "task": "app.workers.log_retention.prune_logs",
+                # A clock time, not an interval: frequent deploys restart beat.
+                "schedule": crontab(minute=30, hour=4),
             },
             "sweep-orphaned-photos": {
                 "task": "app.workers.beat_tasks.sweep_orphaned_photos",

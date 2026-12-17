@@ -86,6 +86,12 @@ class Settings(BaseSettings):
     place_list_dir: str = "/app/data/geonames"  # the copy shipped in the image
     place_list_url: str = "https://download.geonames.org/export/dump/"
 
+    # Logs (row 115): whole days of log lines kept in the logs database; below 1 is
+    # refused and 90 kept. The prune's connection (pd_log_pruner) is set on the NUC
+    # only, by docker-compose.nuc.yml; empty here, so dev and CI prune nothing.
+    log_retention_days: int = 90
+    logs_prune_database_url: str = ""
+
     @field_validator("master_secret", "oauth_token_secret")
     @classmethod
     def validate_hex_32(cls, v: str) -> str:
