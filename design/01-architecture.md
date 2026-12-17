@@ -64,7 +64,7 @@
  │ Logs (NUC only; rows 115, 117)                                       │
  │ every container above ──fluentd log driver──► Fluent Bit             │
  │ NUC journal (kernel, our units) ────────────► Fluent Bit             │
- │ Fluent Bit ──► PostgreSQL `perfectday_logs` ◄── admin panel Logs page │
+ │ Fluent Bit ──► PostgreSQL `perfectday_logs` ◄── admin panel (Logs)   │
  │ The whole path: § Logs path below.                                   │
  └──────────────────────────────────────────────────────────────────────┘
 ```
@@ -126,7 +126,7 @@ Every line our containers print, and the NUC's own lines that are ours, go to **
  │ Our containers: api worker beat web     │   │ NUC journal (systemd)         │
  │ admin edge postgres redis garage        │   │ kernel, Perfect Day's units,  │
  │ cloudflare-ddns                         │   │ docker/containerd warnings+   │
- └──────────────────┬──────────────────────┘   └───────────────┬───────────────┘
+ └──────────────────┬──────────────────────┘   └────────────────┬──────────────┘
                     │ Docker's fluentd log driver               │ systemd input
                     │ 127.0.0.1:24224, async,                   │ (cursor kept)
                     │ ≤10,000 lines held per container          │
