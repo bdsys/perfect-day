@@ -7,7 +7,7 @@ All planning deliverables for the PoC. These are authoritative — use them as t
 | File | Topic |
 |---|---|
 | [00-vision.md](00-vision.md) | The core goal, in Andrew's words: weigh every decision against it |
-| [01-architecture.md](01-architecture.md) | Component diagram, service topology, flow notes |
+| [01-architecture.md](01-architecture.md) | Component diagram, service topology, logs path (Fluent Bit), flow notes |
 | [02-data-model.md](02-data-model.md) | Full Postgres schema (all tables + corrections from later deliverables) |
 | [03-api-surface.md](03-api-surface.md) | All FastAPI endpoints, cross-cutting concerns, breadcrumb stubs |
 | [04-llm-integration.md](04-llm-integration.md) | Prompt structure, voice derivation, anti-hallucination, failure handling |
@@ -26,7 +26,7 @@ All planning deliverables for the PoC. These are authoritative — use them as t
 | [time-and-tz.md](time-and-tz.md) | Authoritative timezone rules, DST handling, worker date conventions |
 | [secrets.md](secrets.md) | Secret inventory, storage backends, rotation procedures, compromise response |
 | [dns-and-email.md](dns-and-email.md) | DNS topology, SPF/DKIM/DMARC setup, SendGrid sender identity |
-| [observability.md](observability.md) | Logs/metrics/alerts stack (Sentry + Grafana Cloud + Better Stack) |
+| [observability.md](observability.md) | Logs (built: Fluent Bit and the logs database on the NUC) and the planned errors/metrics/alerts stack (Sentry + Grafana Cloud + Better Stack) |
 | [testing.md](testing.md) | Test pyramid, mocking policy, fixtures, coverage targets, CI integration |
 | [ci-cd.md](ci-cd.md) | GitHub Actions pipelines, image registry, NUC deploy procedure |
 
