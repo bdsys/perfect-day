@@ -55,6 +55,13 @@ local function from_priority(p)
   return "info"
 end
 
+local RANK = { debug = 0, info = 1, warning = 2, error = 3, critical = 4 }
+
+local function worse(a, b)
+  if RANK[b] > RANK[a] then return b end
+  return a
+end
+
 local REDIS = { ["#"] = "warning", ["*"] = "info", ["-"] = "info", ["."] = "debug" }
 
 local function json_level(s)
@@ -84,6 +91,9 @@ local function container_severity(msg)
   if rd ~= nil then return REDIS[rd] end
   local gl = string.match(s, "^%d%d%d%d%-%d%d%-%d%dT[%d:%.]+Z%s+(%u+)%s")
   if gl ~= nil then return word(gl) or "info" end
+  -- logfmt, as dockerd and containerd write: time="..." level=warning msg="..."
+  local lf = string.match(s, "^time=\"[^\"]*\" level=(%a+)")
+  if lf ~= nil then return word(lf) or "info" end
   local uv = string.match(s, "^(%u+):%s")
   if uv ~= nil and word(uv) ~= nil then return word(uv) end
   if string.find(s, "^Traceback %(most recent call last%)") then return "error" end
@@ -109,6 +119,11 @@ function pd_filter(tag, timestamp, record)
     }
   end
 
+  -- journald stores most lines at PRIORITY 6 whatever they say: dockerd writes
+  -- level=warning in the text, our scripts write "ERROR: ..." to stderr. The worse of
+  -- the two counts.
+  local msg = strip_newline(record["MESSAGE"])
+  local sev = worse(from_priority(record["PRIORITY"]), container_severity(msg))
   local unit = record["_SYSTEMD_UNIT"]
   local named = record["UNIT"] -- systemd's own lines about a unit
   local service
@@ -119,8 +134,7 @@ function pd_filter(tag, timestamp, record)
   elseif named ~= nil and OUR_UNITS[named] then
     service = "nuc:" .. named
   elseif unit ~= nil and ENGINE_UNITS[unit] then
-    local sev = from_priority(record["PRIORITY"])
-    if sev ~= "critical" and sev ~= "error" and sev ~= "warning" then
+    if RANK[sev] < RANK["warning"] then
       return -1, timestamp, record
     end
     service = "nuc:" .. unit
@@ -129,7 +143,7 @@ function pd_filter(tag, timestamp, record)
   end
   return 2, timestamp, {
     service = service,
-    severity = from_priority(record["PRIORITY"]),
-    message = strip_newline(record["MESSAGE"]),
+    severity = sev,
+    message = msg,
   }
 end

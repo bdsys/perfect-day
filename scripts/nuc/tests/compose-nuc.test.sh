@@ -72,6 +72,20 @@ check "40-update switches postgres, redis and garage once" grep -q "LogConfig.Ty
 check "50-rollback follows the checkout" grep -q '^[^#]*compose_files_follow_checkout' "${ROOT}/scripts/nuc/50-rollback.sh"
 check "20-deploy sets up the logs database" grep -q '^[^#]*pd_logs_db_setup' "${ROOT}/scripts/nuc/20-deploy.sh"
 
+# 50-rollback.sh must load the helper it calls (review, Critical 1): source the same
+# libraries it sources, in a clean shell, and look for the function.
+R="${ROOT}/scripts/nuc/50-rollback.sh"
+libs="$(grep -oE '^source "\$\(dirname "\$\(readlink -f "\$0"\)"\)/lib/[a-z-]+\.sh"' "${R}" | grep -oE 'lib/[a-z-]+\.sh' || true)"
+check "50-rollback loads the compose-files helper" bash -c "
+    set -euo pipefail; cd '${ROOT}/scripts/nuc'
+    for l in ${libs//$'\n'/ }; do source \"\$l\"; done
+    declare -F compose_files_follow_checkout >/dev/null"
+# 40-update.sh: Fluent Bit's image is pulled with the others, before anything stops
+# (review, Important 2), and a collector that won't start warns instead of failing the
+# deploy with the worker stopped.
+check "40-update pulls the logs image before anything stops" grep -qE '^[^#]*pull edge garage logs' "${U}"
+check "40-update doesn't fail the deploy on the logs service" grep -qE '^[^#]*up -d --no-deps "\$\{LOGS_ARGS\[@\]\}" logs \|\|' "${U}"
+
 # compose_files_follow_checkout <env file>: on when the checkout has the override, off when not.
 # shellcheck source=../lib/compose-files.sh
 source "${ROOT}/scripts/nuc/lib/compose-files.sh"

@@ -95,9 +95,9 @@ def record(r: Any, items: dict[str, tuple[State, str]], now: datetime) -> dict[s
     return since
 
 
-def read_since(r: Any) -> dict[str, datetime]:
-    """When each item's current state began. Empty if Redis can't be read: the page
-    still shows what is wrong, without times."""
+def read_since(r: Any) -> dict[str, tuple[str, datetime]]:
+    """Each item's recorded state and when it began. Empty if Redis can't be read: the
+    page still shows what is wrong, without times."""
     try:
         stored = _decode(_read_hash(r))
     except Exception:
@@ -106,7 +106,7 @@ def read_since(r: Any) -> dict[str, datetime]:
     out = {}
     for key, value in stored.items():
         try:
-            out[key] = datetime.fromisoformat(value["since"])
+            out[key] = (str(value["state"]), datetime.fromisoformat(value["since"]))
         except (KeyError, ValueError, TypeError):
             continue
     return out
@@ -114,7 +114,7 @@ def read_since(r: Any) -> dict[str, datetime]:
 
 def attention(
     cards: list[Card],
-    since: dict[str, datetime],
+    since: dict[str, tuple[str, datetime]],
     errors_last_hour: int | None,
     newest_log: datetime | None,
     now: datetime,
@@ -124,6 +124,15 @@ def attention(
     """Everything red or amber, worst first; an empty list means all good."""
     out: list[Attention] = []
     items = items_from_cards(cards)
+
+    def began(key: str) -> datetime | None:
+        # Only when the watcher saw the same state the page sees now; otherwise the
+        # time belongs to the previous state (up to 60 s, or longer if the watcher
+        # stalls) and would mislead.
+        stored = since.get(key)
+        if stored is None or key not in items or stored[0] != items[key][0]:
+            return None
+        return stored[1]
     for card in cards:
         if card.state == "ok":
             continue
@@ -133,11 +142,11 @@ def attention(
         ]
         if card.title == "Site":
             for k in services_down:
-                out.append(Attention(f"Site: {items[k][1]}", since.get(k), state="problem"))
+                out.append(Attention(f"Site: {items[k][1]}", began(k), state="problem"))
             if services_down and not card.note:
                 continue
         reason = card.note or f"needs a look ({card.state})"
-        out.append(Attention(f"{card.title}: {reason}", since.get(key), state=card.state))
+        out.append(Attention(f"{card.title}: {reason}", began(key), state=card.state))
 
     if logs_collected:
         if errors_last_hour is None:

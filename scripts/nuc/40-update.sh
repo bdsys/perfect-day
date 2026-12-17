@@ -195,7 +195,8 @@ export BUILD_SHA="${NEW_SHA}"
 export BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # shellcheck disable=SC2086
 docker compose --profile nuc build ${APP_SERVICES}
-docker compose --profile nuc pull edge garage
+# Fluent Bit (row 115) too: before anything stops, so an unreachable registry fails here.
+docker compose --profile nuc pull edge garage logs
 
 echo '[5/8] Running migrations...'
 # The old containers' logs go with them; keep a copy first (row 74, never fails).
@@ -224,7 +225,10 @@ LOGS_ARGS=()
 if [ -n "${DEPLOYED_SHA}" ] && ! git diff --quiet "${DEPLOYED_SHA}" "${NEW_SHA}" -- deploy/fluent-bit 2>/dev/null; then
     LOGS_ARGS=(--force-recreate)
 fi
-docker compose --profile nuc up -d --no-deps "${LOGS_ARGS[@]}" logs
+# Containers log asynchronously: a collector that won't start must not fail a deploy
+# with the worker stopped. Needs attention shows "No new log lines" instead.
+docker compose --profile nuc up -d --no-deps "${LOGS_ARGS[@]}" logs ||
+    echo "  WARNING: the logs collector did not start; check: docker compose --profile nuc logs --tail=50 logs" >&2
 if ! docker compose --profile nuc run --rm api alembic upgrade head; then
     echo "ERROR: migrations failed. Each migration runs in one transaction, so the" >&2
     echo "  database is unchanged, but :latest now holds the new images, which a reboot" >&2

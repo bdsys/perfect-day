@@ -142,3 +142,14 @@ async def test_nav_links_to_logs(admin_client, sync_engine):
     await admin_sign_in(admin_client)
     r = await admin_client.get("/")
     assert 'href="/logs"' in r.text
+
+
+async def test_a_long_line_keeps_its_end(admin_client, sync_engine, logs_url):
+    """A traceback in one JSON line ends with the actual error: folded, never cut."""
+    long = "Traceback " + "x" * 5000 + " ValueError: THE-REAL-ERROR <b>"
+    add_line(logs_url, NOW - timedelta(minutes=1), "api", "error", long)
+    make_admin(sync_engine)
+    await admin_sign_in(admin_client)
+    html = await _page(admin_client)
+    assert "ValueError: THE-REAL-ERROR &lt;b&gt;" in html
+    assert "<details" in html

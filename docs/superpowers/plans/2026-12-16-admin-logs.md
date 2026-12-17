@@ -120,4 +120,4 @@
 
 - [ ] Before deploy: `pg_dump` to `/var/backups/perfect-day/` (`sudo sh -c 'umask 077; …'`).
 - [ ] `sudo ./scripts/nuc/40-update.sh`; it reports recreating postgres, redis and garage.
-- [ ] Verify (spec § Verification): drivers via `docker inspect`; `journalctl CONTAINER_NAME=perfect-day-api-1 --since -10min` empty; a test error line shows on `/logs` as `api`/`error` within a minute; Needs attention lists a stopped worker with its time (stop it for a minute with `docker compose stop worker`, then start it); `docker stats` for `logs`; no unlisted unit in `perfectday_logs`; tonight's backup still dumps only the app database.
+- [ ] Verify (spec § Verification): drivers via `docker inspect`; `journalctl CONTAINER_NAME=perfect-day-api-1 --since -10min` empty; a test error line written to `/proc/1/fd/1` in the API container shows on `/logs` as `api`/`error` within a minute; Needs attention lists a stopped worker with its time (stop it for a minute with `docker compose stop worker`, then start it); `docker stats` for `logs`; no unlisted unit in `perfectday_logs`; tonight's backup still dumps only the app database.

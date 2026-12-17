@@ -36,7 +36,11 @@ next_error|{"container_name":"/perfect-day-web-1","source":"stderr","log":" ⨯ 
 unknown_stderr|{"container_name":"/perfect-day-web-1","source":"stderr","log":"something odd happened"}|web|info
 kernel_err|{"_TRANSPORT":"kernel","PRIORITY":"3","MESSAGE":"EXT4-fs error (device dm-0)"}|nuc:kernel|error
 docker_warn|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"docker.service","PRIORITY":"4","MESSAGE":"failed to restart container"}|nuc:docker.service|warning
-docker_info|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"docker.service","PRIORITY":"6","MESSAGE":"ignoring event"}|drop|drop
+docker_info|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"docker.service","PRIORITY":"6","MESSAGE":"time=\"2026-12-17T00:53:51Z\" level=info msg=\"ignoring event\""}|drop|drop
+docker_text_warning|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"docker.service","PRIORITY":"6","MESSAGE":"time=\"2026-12-17T00:53:51Z\" level=warning msg=\"sandbox not found\""}|nuc:docker.service|warning
+docker_text_error|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"docker.service","PRIORITY":"6","MESSAGE":"time=\"2026-12-17T00:53:51Z\" level=error msg=\"error unmounting container\""}|nuc:docker.service|error
+containerd_text_warning|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"containerd.service","PRIORITY":"6","MESSAGE":"time=\"2026-12-17T00:53:51Z\" level=warning msg=\"cleanup warnings\""}|nuc:containerd.service|warning
+backup_stderr_error|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"perfect-day-backup.service","PRIORITY":"6","MESSAGE":"ERROR: the NAS did not answer"}|nuc:perfect-day-backup.service|error
 backup_unit|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"perfect-day-backup.service","PRIORITY":"6","MESSAGE":"backup done"}|nuc:perfect-day-backup.service|info
 backup_failed_by_systemd|{"_TRANSPORT":"journal","_SYSTEMD_UNIT":"init.scope","UNIT":"perfect-day-backup.service","PRIORITY":"4","MESSAGE":"perfect-day-backup.service: Failed with result 'exit-code'."}|nuc:perfect-day-backup.service|warning
 other_unit|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"tailscaled.service","PRIORITY":"3","MESSAGE":"tailscale secret stuff"}|drop|drop

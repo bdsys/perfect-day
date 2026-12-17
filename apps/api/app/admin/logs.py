@@ -46,7 +46,7 @@ PERIODS: dict[str, timedelta | None] = {
 }
 DEFAULT_PERIOD = "24h"
 PAGE_SIZE = 100
-MESSAGE_SHOWN = 4000  # characters of one line shown; the rest is cut with a note
+MESSAGE_SHOWN = 500  # characters shown folded; the whole line opens on click
 _SERVICE_RE = re.compile(r"^[a-z0-9][a-z0-9:._-]{0,63}$")
 
 

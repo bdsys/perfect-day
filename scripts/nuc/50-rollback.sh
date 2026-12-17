@@ -24,6 +24,9 @@ source "$(dirname "$(readlink -f "$0")")/lib/backup.sh"
 source "$(dirname "$(readlink -f "$0")")/lib/readyz.sh"
 # shellcheck source=lib/keep-logs.sh
 source "$(dirname "$(readlink -f "$0")")/lib/keep-logs.sh"
+# Row 115: COMPOSE_FILE follows the checkout (compose_files_follow_checkout).
+# shellcheck source=lib/compose-files.sh
+source "$(dirname "$(readlink -f "$0")")/lib/compose-files.sh"
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: This script must be run as root (use sudo)." >&2

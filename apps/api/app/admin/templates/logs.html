@@ -39,7 +39,7 @@
     <td class="nowrap">{{ l.time.strftime("%Y-%m-%d %H:%M:%S") }}</td>
     <td>{{ l.service }}</td>
     <td><span class="state {% if l.severity in ('critical', 'error') %}problem{% elif l.severity == 'warning' %}warning{% else %}muted{% endif %}">{{ l.severity }}</span></td>
-    <td class="log-message">{{ l.message[:message_shown] }}{% if l.message|length > message_shown %} <span class="muted">(… {{ l.message|length - message_shown }} more characters)</span>{% endif %}</td>
+    <td class="log-message">{% if l.message|length > message_shown %}<details><summary>{{ l.message[:message_shown] }} <span class="muted">(… {{ l.message|length - message_shown }} more characters: show the whole line)</span></summary>{{ l.message }}</details>{% else %}{{ l.message }}{% endif %}</td>
   </tr>
   {% endfor %}
 </table>

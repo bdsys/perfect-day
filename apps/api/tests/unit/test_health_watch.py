@@ -52,11 +52,11 @@ def test_a_state_change_sets_since_and_the_same_state_keeps_it():
     assert same["site:worker"] == NOW - timedelta(hours=1)
     down = record(r, {"site:worker": ("problem", "Worker down")}, NOW - timedelta(minutes=3))
     assert down["site:worker"] == NOW - timedelta(minutes=3)
-    assert read_since(r)["site:worker"] == NOW - timedelta(minutes=3)
+    assert read_since(r)["site:worker"] == ("problem", NOW - timedelta(minutes=3))
 
 
 def test_worker_down_shows_with_its_since():
-    since = {"site:worker": NOW - timedelta(minutes=3)}
+    since = {"site:worker": ("problem", NOW - timedelta(minutes=3))}
     out = attention([_site(worker="down")], since, errors_last_hour=0,
                     newest_log=NOW - timedelta(minutes=1), now=NOW)  # fmt: skip
     assert [(a.text, a.since) for a in out] == [("Site: Worker down", NOW - timedelta(minutes=3))]
@@ -99,3 +99,11 @@ def test_logs_not_collected_add_nothing():
 
 def test_all_ok_is_an_empty_list():
     assert attention([_ok("Backups"), _site()], {}, 0, NOW, NOW) == []
+
+
+def test_a_stored_time_for_another_state_is_not_shown():
+    """The watcher last saw the worker up, 6 days ago; the page now finds it down. "Down
+    since 6 days ago" would be wrong: show no time until the watcher records the change."""
+    since = {"site:worker": ("ok", NOW - timedelta(days=6))}
+    out = attention([_site(worker="down")], since, 0, NOW, NOW)
+    assert [(a.text, a.since) for a in out] == [("Site: Worker down", None)]
