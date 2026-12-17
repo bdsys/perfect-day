@@ -6,7 +6,9 @@
 #      compose publishes on 127.0.0.1 only), and the NUC's journal (systemd input),
 #      read from its end the first time and from the saved cursor after that.
 # Out: PostgreSQL `perfectday_logs`.`log_lines`, as pd_log_writer. The Lua filter keeps
-#      only Perfect Day's lines and sets service and severity.
+#      only Perfect Day's lines, sets service and severity, and drops lines a "Don't
+#      keep" log rule matches (row 117). Before it, a Python traceback from a container
+#      is joined into one entry (row 117, pd_python below).
 service:
   flush: 1
   log_level: info
@@ -14,6 +16,33 @@ service:
   storage.path: /fluent-bit/state/buffer
   storage.sync: normal
   storage.backlog.mem_limit: 16M
+
+# A Python traceback, which Docker sends one line at a time, as one entry (row 117):
+# "Traceback (most recent call last):", its indented frames, the exception line
+# ("KeyError: 'x'", "httpx.ConnectTimeout"), and chained tracebacks ("During handling of
+# the above exception ..." / "The above exception was the direct cause ..."). Any other
+# line ends the entry; so does a 1-second pause. Tested by
+# scripts/nuc/tests/fluent-bit-multiline.test.sh.
+multiline_parsers:
+  - name: pd_python
+    type: regex
+    flush_timeout: 1000
+    rules:
+      - state: start_state
+        regex: '/^Traceback \(most recent call last\):/'
+        next_state: frames
+      - state: frames
+        regex: '/^\s/'
+        next_state: frames
+      - state: frames
+        regex: '/^[A-Za-z_][\w.]*(:.*)?$/'
+        next_state: after_exception
+      - state: after_exception
+        regex: '/^(\s*|During handling of the above exception.*|The above exception was the direct cause.*)$/'
+        next_state: after_exception
+      - state: after_exception
+        regex: '/^Traceback \(most recent call last\):/'
+        next_state: frames
 
 pipeline:
   inputs:
@@ -29,6 +58,14 @@ pipeline:
       storage.type: filesystem
 
   filters:
+    # Containers only (the journal's lines are whole already).
+    - name: multiline
+      match: 'perfect-day/*'
+      multiline.key_content: log
+      multiline.parser: pd_python
+      buffer: on
+      flush_ms: 1000
+      emitter_storage.type: filesystem
     - name: lua
       match: '*'
       script: /fluent-bit/etc/perfect-day.lua

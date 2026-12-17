@@ -43,6 +43,10 @@ services:
     environment:
       # The Logs page and the home page's error count: read only.
       LOGS_DATABASE_URL: postgresql://pd_log_reader:${LOGS_READER_PASSWORD:?LOGS_READER_PASSWORD missing from app.env; run 40-update.sh}@postgres:5432/perfectday_logs
+      # Row 117: the "Don't keep" log rules, written here for Fluent Bit to read.
+      LOG_RULES_FILE: /var/lib/perfect-day/log-rules/rules.tsv
+    volumes:
+      - log_rules:/var/lib/perfect-day/log-rules
   edge:
     logging: *fluentd
   postgres:
@@ -72,6 +76,8 @@ services:
       - /etc/machine-id:/etc/machine-id:ro
       # Its journal cursor and the buffer for when the logs database is down.
       - logs_state:/fluent-bit/state
+      # The "Don't keep" log rules the admin panel writes (row 117).
+      - log_rules:/fluent-bit/rules:ro
     mem_limit: 128m
     # Fluent Bit can't send its own lines to itself.
     logging:
@@ -82,3 +88,4 @@ services:
 
 volumes:
   logs_state:
+  log_rules:
