@@ -122,11 +122,11 @@ def avatar_object_gone(s3_key: str) -> bool:
     """
     from botocore.exceptions import ClientError
 
-    from app.core.dependencies import get_s3
+    from app.core.dependencies import get_s3_quick
     from app.services.photos import _bucket
 
     try:
-        get_s3().head_object(Bucket=_bucket(), Key=s3_key)
+        get_s3_quick().head_object(Bucket=_bucket(), Key=s3_key)
     except ClientError as e:
         if e.response.get("Error", {}).get("Code") in _GONE_CODES:
             return True

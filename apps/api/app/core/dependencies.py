@@ -11,6 +11,7 @@ from app.core.config import get_settings
 # client. In production a single loop lives for the process lifetime, so this is a singleton.
 _redis_clients: dict[int, aioredis.Redis] = {}
 _s3_client = None
+_s3_quick_client = None
 
 
 def get_redis() -> aioredis.Redis:
@@ -28,6 +29,25 @@ async def close_redis_for_current_loop() -> None:
     client = _redis_clients.pop(id(loop), None)
     if client is not None:
         await client.aclose()
+
+
+def get_s3_quick():
+    """A client for quick existence checks (row 94): short timeouts, no retries, so a
+    hung store answers 503 in seconds instead of holding a request for minutes."""
+    global _s3_quick_client
+    if _s3_quick_client is None:
+        from botocore.config import Config
+
+        settings = get_settings()
+        _s3_quick_client = boto3.client(
+            "s3",
+            endpoint_url=settings.s3_endpoint_url,
+            aws_access_key_id=settings.s3_access_key,
+            aws_secret_access_key=settings.s3_secret_key,
+            region_name=settings.s3_region,
+            config=Config(connect_timeout=2, read_timeout=5, retries={"total_max_attempts": 1}),
+        )
+    return _s3_quick_client
 
 
 def get_s3():

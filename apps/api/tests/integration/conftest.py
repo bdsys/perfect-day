@@ -280,6 +280,7 @@ async def client(
         import app.core.dependencies as deps_module
 
         deps_module._s3_client = None
+        deps_module._s3_quick_client = None
 
         import app.middleware.rate_limit as _rl
 
@@ -435,6 +436,7 @@ async def admin_client(
         import app.core.dependencies as deps_module
 
         deps_module._s3_client = None
+        deps_module._s3_quick_client = None
 
         from app.admin.main import create_admin_app
 

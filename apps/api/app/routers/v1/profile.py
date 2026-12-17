@@ -82,8 +82,13 @@ class ProfilePatch(BaseModel):
 
 async def _lock(db: AsyncSession, user: User) -> None:
     """Re-read the user row and lock it until commit, so two avatar changes at once
-    (two tabs, a double tap) are applied one after the other."""
-    await db.refresh(user, with_for_update=True)
+    (two tabs, a double tap) are applied one after the other.
+
+    FOR NO KEY UPDATE: rows that point at the user (a refresh token being saved) are not
+    blocked. Never hold it across a storage call (row 94 review): a hung store would
+    hold the person's account for minutes.
+    """
+    await db.refresh(user, with_for_update={"key_share": True})
 
 
 _GONE_CODES = ("NoSuchKey", "404", "NotFound")
@@ -151,18 +156,32 @@ async def _mark_gone(db: AsyncSession, user: User, row: UserAvatar, now: datetim
 
 
 async def _reconcile(db: AsyncSession, user: User) -> None:
-    """Under the lock: add the rollback row, then look at each row's file. Only "no
-    such object" hides a row; any other storage failure changes nothing (503)."""
+    """Add the rollback row, look at each row's file with no lock held, then apply what
+    was found under the lock (only to rows whose file is still the one looked at).
+
+    Only "no such object" hides a row; any other storage failure changes nothing (503).
+    Ends holding the lock, for the caller to commit.
+    """
+    await _lock(db, user)
     await _ensure_pointer_row(db, user)
+    looked = [(r.id, r.s3_key) for r in await _rows(db, user)]
+    await db.commit()  # release the lock before talking to storage
+
     loop = asyncio.get_running_loop()
+    found: dict[uuid.UUID, tuple[str, bool]] = {}
+    for row_id, key in looked:
+        try:
+            found[row_id] = (key, await loop.run_in_executor(None, avatar_object_gone, key))
+        except _STORAGE_ERRORS:
+            raise _storage_unavailable() from None
+
+    await _lock(db, user)
     now = datetime.now(UTC)
     for row in await _rows(db, user):
-        try:
-            gone = await loop.run_in_executor(None, avatar_object_gone, row.s3_key)
-        except _STORAGE_ERRORS:
-            await db.rollback()
-            raise _storage_unavailable() from None
-        if gone:
+        seen = found.get(row.id)
+        if seen is None or seen[0] != row.s3_key:
+            continue
+        if seen[1]:
             await _mark_gone(db, user, row, now)
         elif row.missing_since is not None:
             row.missing_since = None
@@ -324,7 +343,6 @@ async def list_avatars(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[KeptAvatarOut]:
     """The owner's kept pictures, newest first. No storage keys in the answer."""
-    await _lock(db, user)
     await _reconcile(db, user)
     rows = [r for r in await _rows(db, user) if r.missing_since is None]
     in_use = user.avatar_s3_key
@@ -356,9 +374,10 @@ async def use_avatar(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserProfile:
-    """Use a kept picture again, with no upload."""
+    """Use a kept picture again, with no upload and no storage call: a picture whose file
+    is gone is found when the list or the picture is next read."""
     await _lock(db, user)
-    await _reconcile(db, user)
+    await _ensure_pointer_row(db, user)
     row = await _own_row(db, user, avatar_id)
     if row.missing_since is not None:
         await db.commit()
@@ -380,12 +399,14 @@ async def delete_kept_avatar(
     failure (503) leaves both and the person can try again; nothing is left behind."""
     await _lock(db, user)
     await _ensure_pointer_row(db, user)
-    row = await _own_row(db, user, avatar_id)
+    key = (await _own_row(db, user, avatar_id)).s3_key
+    await db.commit()  # release the lock before talking to storage
     try:
-        await asyncio.get_running_loop().run_in_executor(None, delete_object, row.s3_key)
+        await asyncio.get_running_loop().run_in_executor(None, delete_object, key)
     except Exception:  # noqa: BLE001 - any storage failure: keep the row, ask to retry
-        await db.rollback()
         raise _storage_unavailable() from None
+    await _lock(db, user)
+    row = await _own_row(db, user, avatar_id)  # 404 if a second ✕ got there first
     if user.avatar_s3_key == row.s3_key:
         user.avatar_s3_key = None
         user.avatar_dek_ciphertext = None

@@ -284,7 +284,7 @@ def test_avatar_object_gone_raises_on_other_errors(monkeypatch) -> None:
         def head_object(self, **kw):
             raise ClientError({"Error": {"Code": "503", "Message": "Slow Down"}}, "HeadObject")
 
-    monkeypatch.setattr(deps, "get_s3", lambda: Down())
+    monkeypatch.setattr(deps, "get_s3_quick", lambda: Down())
     with pytest.raises(ClientError):
         avatar_object_gone("x/avatar/y.jpg")
 
@@ -580,3 +580,83 @@ async def test_icon_after_rollback_keeps_that_picture(client: AsyncClient, db_se
     await db_session.commit()
     assert (await client.patch(ME, json={"avatar_icon": "cat"}, headers=h)).status_code == 200
     assert key in dict(await _kept(db_session, user_id))
+
+
+# --- Row 94 review: storage calls never hold the account lock -----------------------
+
+
+def _account_lock_free(sync_engine, user_id: str) -> bool:
+    """True if another connection can lock the user row right now (no one holds it)."""
+    from sqlalchemy import text
+    from sqlalchemy.exc import OperationalError
+
+    with sync_engine.connect() as conn:
+        try:
+            conn.execute(
+                text("SELECT 1 FROM users WHERE id = :id FOR UPDATE NOWAIT"), {"id": user_id}
+            )
+            return True
+        except OperationalError:
+            return False
+        finally:
+            conn.rollback()
+
+
+async def test_list_checks_files_without_holding_the_account_lock(
+    client: AsyncClient, db_session, sync_engine, monkeypatch
+) -> None:
+    import app.routers.v1.profile as profile_router
+
+    h, user_id, _, _ = await _two(client, db_session, "kept-nolock-list@example.com")
+    seen: list[bool] = []
+
+    def probe(key: str) -> bool:
+        seen.append(_account_lock_free(sync_engine, user_id))
+        return False
+
+    monkeypatch.setattr(profile_router, "avatar_object_gone", probe)
+    assert (await client.get(AVATARS, headers=h)).status_code == 200
+    assert seen == [True, True]
+
+
+async def test_delete_removes_file_without_holding_the_account_lock(
+    client: AsyncClient, db_session, sync_engine, monkeypatch
+) -> None:
+    import app.routers.v1.profile as profile_router
+
+    h, user_id, (a, ka), _ = await _two(client, db_session, "kept-nolock-del@example.com")
+    seen: list[bool] = []
+    real = profile_router.delete_object
+
+    def probe(key: str) -> None:
+        seen.append(_account_lock_free(sync_engine, user_id))
+        real(key)
+
+    monkeypatch.setattr(profile_router, "delete_object", probe)
+    assert (await client.delete(f"{AVATARS}/{a}", headers=h)).status_code == 200
+    assert seen == [True]
+    assert ka not in dict(await _kept(db_session, user_id))
+
+
+async def test_use_needs_no_storage(client: AsyncClient, db_session, monkeypatch) -> None:
+    from botocore.exceptions import EndpointConnectionError
+
+    import app.routers.v1.profile as profile_router
+
+    h, user_id, (a, ka), _ = await _two(client, db_session, "kept-use-nostore@example.com")
+
+    def down(key: str) -> bool:
+        raise EndpointConnectionError(endpoint_url="http://store")
+
+    monkeypatch.setattr(profile_router, "avatar_object_gone", down)
+    assert (await client.put(f"{AVATARS}/{a}/use", headers=h)).status_code == 200
+    assert (await _row(db_session, user_id)).avatar_s3_key == ka
+
+
+def test_file_checks_use_short_timeouts() -> None:
+    from app.core.dependencies import get_s3_quick
+
+    cfg = get_s3_quick().meta.config
+    assert cfg.connect_timeout <= 2
+    assert cfg.read_timeout <= 5
+    assert cfg.retries["total_max_attempts"] == 1
