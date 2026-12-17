@@ -206,6 +206,18 @@ A deploy or rollback replaces the app containers, and their Docker logs went wit
 - **Not in the backups.** The nightly backup takes the database, the photos and `/etc/perfect-day/`, not `/var/log/perfect-day/`.
 - **Not covered.** A container replaced another way (a hand-run `docker compose up`) loses its log as before; a reboot keeps them. Postgres, Redis and Garage are not replaced by a deploy unless their settings change, and are not copied.
 
+## Collected logs (tracker row 115, built 2026-12-17)
+
+The admin panel's Logs page and its Needs attention box read a logs database on the NUC. Design: `docs/superpowers/specs/2026-12-16-admin-logs-design.md`.
+
+- **What is collected.** Every line our containers print (api, worker, beat, web, admin, edge, postgres, redis, garage, cloudflare-ddns), sent by Docker's `fluentd` log driver to Fluent Bit (`logs` service, `deploy/fluent-bit/`), and the NUC's own lines that are ours: the kernel, Perfect Day's systemd units, and Docker's and containerd's warnings and worse. Everything else on the shared NUC is dropped by the filter (`perfect-day.lua`) before it is stored. The lines are the ones described in § Kept container logs: request lines with visitors' IP addresses, ids in the API's structured logs; tokens are redacted before they reach any log (§ Tokens in logs).
+- **Where.** The `perfectday_logs` database on the NUC's PostgreSQL, apart from the app's database. Nothing leaves the NUC: Fluent Bit is the only writer and the admin panel the only reader. It does not touch the promise to families: no family data goes to anyone new.
+- **Who can read them.** Three database accounts, one job each: `pd_log_writer` inserts (Fluent Bit), `pd_log_reader` selects (the admin panel, home network only, admins only), `pd_log_pruner` selects and deletes (the worker's nightly prune). Their passwords are in `app.env`; the `logs` container gets only the writer's. The app's own database account is the server's superuser (as before), so it could read them too.
+- **How long.** `LOG_RETENTION_DAYS` in `app.env`, 90 by default (Andrew, 2026-12-16); whole days; a value below 1 is refused and 90 kept. The worker deletes older lines every night at 04:30 UTC. About 2–3 GB at 90 days.
+- **Not in the journal.** App lines go from Docker straight to Fluent Bit; they are never written to the NUC's journal, which keeps months and which the `adm` group reads without sudo. `docker logs` still works from Docker's local cache (root only, 3 × 10 MB per container, deleted with the container).
+- **Not in the backups.** The nightly backup dumps the app's database only (`$POSTGRES_DB`), not `perfectday_logs`.
+- **Dev and CI** collect nothing: the production-only `docker-compose.nuc.yml` is never loaded there.
+
 ## Containers and the host (built 2026-12-05 and 06)
 
 - **The app runs unprivileged.** The API image ends with `USER app` (uid/gid 10001), so the API,

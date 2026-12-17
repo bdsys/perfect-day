@@ -22,6 +22,8 @@ If any free tier is exhausted, the first fallback is a Hetzner CX11 VPS (~€4/m
 
 ## Logging
 
+**Where logs live today (row 115, 2026-12-17):** on the NUC, in the `perfectday_logs` database, filed by Fluent Bit and read on the admin panel's Logs page (`/logs`), kept `LOG_RETENTION_DAYS` (90). Logs are not shipped to Grafana Cloud Loki; the Loki plan below is dropped for logs, because the NUC keeps families' request lines at home (`design/08-security-privacy.md` § Collected logs). Fluent Bit can also send to another store later, if Perfect Day outgrows the NUC.
+
 ### Format
 
 All services (FastAPI, Celery worker, Celery beat) emit **structured JSON to stdout**. Docker captures stdout; Promtail (or Vector) tails container logs and ships to Grafana Cloud Loki.

@@ -604,6 +604,52 @@ and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` 
 **Deploys** check the panel after the smoke test (`/login` on the NUC's address must answer
 200). A rollback past this release leaves the newer `admin` container running.
 
+## B-Logs — collected logs (row 115)
+
+Our containers' lines and the NUC's own (kernel, Perfect Day's units, Docker's warnings)
+go to Fluent Bit, the `logs` service, which files them in the `perfectday_logs`
+database. Read them on the admin panel's **Logs** page; problems show in **Needs
+attention** at the top of the home page. Privacy: `design/08-security-privacy.md` §
+Collected logs.
+
+**How the NUC loads it:** `COMPOSE_FILE=docker-compose.yml:docker-compose.nuc.yml` in
+`app.env`, set by `40-update.sh` (and removed by `50-rollback.sh` when it goes back to a
+release without the file). Every `docker compose` command in `/opt/perfect-day`, the
+boot service's included, uses both files.
+
+**Change how long lines are kept** (whole days, default 90):
+
+```bash
+cd /opt/perfect-day
+sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env LOG_RETENTION_DAYS 120
+sudo docker compose --profile nuc up -d --no-deps worker beat
+```
+
+The worker prunes at 04:30 UTC. A value below 1 is refused (90 kept; the worker logs
+`log_retention_days_refused`).
+
+**Check it:**
+
+```bash
+docker inspect -f '{{.HostConfig.LogConfig.Type}}' perfect-day-api-1   # fluentd
+docker compose --profile nuc logs --tail=20 logs                       # Fluent Bit itself
+docker stats --no-stream perfect-day-logs-1
+sudo docker compose --profile nuc exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d perfectday_logs -c "SELECT data->>'"'"'service'"'"', count(*), max(time) FROM log_lines GROUP BY 1 ORDER BY 3 DESC"'
+```
+
+**Restart Fluent Bit:** `sudo docker compose --profile nuc up -d --no-deps --force-recreate logs`.
+While it is down, Docker holds up to 10,000 lines per container in memory and sends them
+when it is back; past that, lines are dropped. Lines wait on disk while the logs
+database is down. "No new log lines for N min" in Needs attention means nothing has
+arrived for 15 minutes.
+
+**The first deploy with it** (2026-12-17) recreated postgres, redis and garage once, so
+their logs go to Fluent Bit too: a few seconds without the database, cache and photo
+store; their data stays in their volumes. Later deploys don't.
+
+**Not backed up:** the nightly dump takes the app's database only.
+
 ## B-LocalAI — the local AI gateway (row 28)
 
 Perfect Day can write drafts with a model on Andrew's laptop before it asks Claude. The laptop's models sit behind LiteLLM, which runs on this NUC in Andrew's other project (`llm-hub`, from `local-llm-project`). It ships **off**: with the switch off, or the gateway not set up, drafts go to Claude, then Gemini, exactly as before.
