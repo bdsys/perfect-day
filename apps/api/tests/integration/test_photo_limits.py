@@ -364,6 +364,8 @@ async def test_cancel_while_sorting_the_rest_stays_cancelled(client, db_session)
 
     row = await _import_row(db_session, imp["id"])
     assert row.status == "cancelled"
+    # Items 2 and 3 were counted; the loop saw the cancel before item 4.
+    assert row.over_limit == 2
     assert fake.downloads == ["g-item-1"]
 
 

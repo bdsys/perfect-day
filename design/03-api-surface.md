@@ -133,7 +133,7 @@ The parent picks photos in Google's own picker; the worker copies them into the 
 | GET | `/v1/entries/{id}/photo-imports` | The caller's own imports into the entry that they have not dismissed, newest first. |
 | POST | `/v1/photo-imports` | Row 110: start a pick into the caller's library, onto no entry (the Photos page). Same reply and errors as an entry's; up to 50 photos; no plan limit (the library has none). |
 | GET | `/v1/photo-imports` | The caller's own library imports (no entry) that they have not dismissed, newest first. |
-| GET | `/v1/photo-imports/{id}` | One import: `{id, entry_id, status, added_count, already_there, skipped_videos, failed_names}`; `entry_id` is null for a library import; `already_there` counts picks that were already on the entry (row 113). |
+| GET | `/v1/photo-imports/{id}` | One import: `{id, entry_id, status, added_count, already_there, skipped_videos, failed_names, over_limit}`; `entry_id` is null for a library import; `already_there` counts picks that were already on the entry (row 113); `over_limit` counts picks the plan's photo limit left out (row 116). |
 | POST | `/v1/photo-imports/{id}/cancel` | Stop waiting for, or copying, a pick. Photos already added stay. A finished import is unchanged. |
 | POST | `/v1/photo-imports/{id}/dismiss` | Hide the import's outcome from the entry or the Photos page (204). |
 
