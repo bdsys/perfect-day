@@ -57,6 +57,7 @@ New table `user_avatars` (migration after row 116's 0042, so 0043 unless numberi
 | `s3_key` | text NOT NULL UNIQUE | `{user_id}/avatar/{hex}.jpg`, as today |
 | `dek_ciphertext` | bytea NOT NULL | the picture's own data key, wrapped for the user, as today |
 | `created_at` | timestamptz NOT NULL default now() | order of the row on screen (newest first) |
+| `missing_since` | timestamptz NULL | set when storage says the file is gone; hidden while set; deleted after 7 days |
 
 Index on `(user_id, created_at)`.
 
@@ -124,22 +125,37 @@ Andrew's rules: nothing is deleted without being asked, and no phantom pictures)
 1. `GET /me/avatars` (and the use/delete endpoints) first add a row for
    `users.avatar_s3_key` if it has none. Nothing is enforced: a 6th from a rollback is
    allowed, and the limit applies to the next upload.
-2. **A kept picture whose stored file is gone is removed** (Andrew, 2026-12-17: "If the
-   stored file can't be found we should just remove it. Why would we keep a phantom
-   around?"). Only when storage answers that the object doesn't exist (`NoSuchKey` or
-   404 from the store): then the row goes, and if it was the picture in use the profile
-   goes back to the initial (pointer columns cleared in the same transaction, so step 1
-   can't put it back). Any other storage error (store unreachable, timeout, 5xx, access
-   denied) keeps the row and answers 503: a store briefly out of reach must not wipe the
-   list while the files are still there. Checked when the list is read
-   (`GET /me/avatars` checks each row's object with a `HEAD`, at most 5) and when one
-   image or the picture in use (`GET /me/avatar`) is fetched.
+2. **A kept picture whose stored file is gone is hidden at once and forgotten after 7
+   days** (Andrew, 2026-12-17: "If the stored file can't be found we should just remove
+   it. Why would we keep a phantom around?"; guard added the same day after a side review:
+   a store that is reachable but empty or half filled, partway through a storage move or a
+   restore that brought the database back before the photos, answers "no such object" for
+   every picture, and removing on the first look would lose them all for good).
+   - Only when storage answers that the object doesn't exist (`NoSuchKey`, `404`,
+     `NotFound`): the row gets `missing_since = now()` (if not already set) and drops out
+     of the list and the limit count. The person never sees a phantom.
+   - If a later look finds the object again, `missing_since` is cleared and the picture is
+     back.
+   - A row missing for **7 days** (`AVATAR_MISSING_FORGET = timedelta(days=7)`) is deleted
+     on the next look; if it was in use, the pointer columns are cleared in the same
+     transaction and the profile shows the initial.
+   - While the picture in use is missing, `GET /me/avatar` answers 404 and the header shows
+     the initial; the pointer stays until the row is forgotten, so it comes back with the
+     file.
+   - Any other storage error (unreachable, timeout, 5xx, access denied) changes nothing and
+     answers 503.
+   - Looks happen when the list is read (`GET /me/avatars`, a `HEAD` per row, at most 5 plus
+     hidden ones) and when one image or the picture in use is fetched.
+   - Hidden rows don't count toward the limit, so after a long outage someone may briefly
+     have more than 5; the limit applies to the next upload, as after a rollback.
 3. **Operators:** until the owner next opens their profile, `manage.py photos verify`
    (the drill) and `manage.py photos missing` (the storage-move check) fail on such a
    row, each naming it as `avatar <user_id> <row id>`. `manage.py avatars missing` lists
    kept pictures whose object is gone; `--forget` removes them by the same rule as step 2
-   (only on "no such object"). `deploy/nuc-ops.md` § B7 and § B-Storage say when to run
-   it. Never run on its own: during a storage move a whole store can look empty.
+   (only on "no such object", whatever `missing_since` says). `deploy/nuc-ops.md` § B7
+   and § B-Storage say when to run it. Never during a storage move or a restore: a whole
+   store can look empty. **When moving storage or restoring, bring the photos back before
+   the app goes live** (runbook line), so the 7-day clock never starts.
 
 Rollbacks are rare, and this needs an upload or picture change during one.
 
@@ -198,9 +214,10 @@ Your icon
 - Migration: an existing picture becomes a kept picture in use; downgrade drops the
   table.
 - Rollback repair: a `users.avatar_s3_key` with no row gets one on `GET /me/avatars`.
-- A row whose object is gone ("no such object") is removed when the list or its image
-  is read; if it was in use, the profile shows the initial. With the store unreachable,
-  the rows stay and the endpoint answers 503.
+- A row whose object is gone ("no such object") is hidden when the list or its image is
+  read, comes back if the object does, and is deleted after 7 days missing (clearing the
+  pointer if in use). With the store unreachable, nothing changes and the endpoint
+  answers 503.
 - ✕ with storage refusing: 503, the row and the object both stay.
 
 ## Left to the builder

@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - `AVATAR_KEEP_LIMIT = 5` (`apps/api/app/services/avatar.py`). A 6th upload: **409** `{"detail": {"code": "avatar_limit", "details": {"limit": 5}}}`, nothing stored.
-- Never delete a picture automatically, except a row whose object storage answers **does not exist** (`NoSuchKey`, `404`, `NotFound`). Any other storage error keeps the row and answers **503**.
+- A row whose object storage answers **does not exist** (`NoSuchKey`, `404`, `NotFound`) is **hidden** (`missing_since = now()`), comes back if the object is found again, and is **deleted after 7 days missing** (`AVATAR_MISSING_FORGET = timedelta(days=7)`). Any other storage error changes nothing and answers **503**. Hidden rows are not listed and not counted toward the limit.
 - ✕ deletes the object **first**, then the row. Storage refusing → 503, row kept.
 - Owner only: another person's row id answers **404**. Responses never carry object keys.
 - Images: `Cache-Control: private, no-store`, `image/jpeg`, as `GET /me/avatar` today.
@@ -44,8 +44,8 @@
 
 **Interfaces:**
 - Produces:
-  - `UserAvatar(id: uuid, user_id: uuid, s3_key: str, dek_ciphertext: bytes, created_at: datetime)`, `__tablename__ = "user_avatars"`;
-  - `AVATAR_KEEP_LIMIT: int = 5`;
+  - `UserAvatar(id: uuid, user_id: uuid, s3_key: str, dek_ciphertext: bytes, created_at: datetime, missing_since: datetime | None)`, `__tablename__ = "user_avatars"`;
+  - `AVATAR_KEEP_LIMIT: int = 5`; `AVATAR_MISSING_FORGET = timedelta(days=7)`;
   - `avatar_object_gone(s3_key: str) -> bool`: True only when storage says the object doesn't exist. It raises `botocore.exceptions.ClientError` / `EndpointConnectionError` for anything else.
 
 - [ ] **Step 1: Failing tests**
@@ -59,7 +59,7 @@
 - [ ] **Step 2: Run, see them fail.** `cd apps/api && .venv/bin/pytest tests/integration/test_migration_0043.py tests/integration/test_avatar.py -q -k "0043 or object_gone"`. Expected: no revision 0043, and an import error for `avatar_object_gone`.
 - [ ] **Step 3: Implement.**
   - **Migration:**
-    - Table columns as in the spec: `id` uuid PK with `gen_random_uuid()` default; `user_id` FK `users.id` ON DELETE CASCADE; `s3_key` text unique; `dek_ciphertext` bytea; `created_at` timestamptz default now(). Index `ix_user_avatars_user_created` on `(user_id, created_at)`.
+    - Table columns as in the spec: `id` uuid PK with `gen_random_uuid()` default; `user_id` FK `users.id` ON DELETE CASCADE; `s3_key` text unique; `dek_ciphertext` bytea; `created_at` timestamptz default now(); `missing_since` timestamptz null. Index `ix_user_avatars_user_created` on `(user_id, created_at)`.
     - Copy rows with `INSERT … SELECT id, avatar_s3_key, avatar_dek_ciphertext, now() FROM users WHERE avatar_s3_key IS NOT NULL AND avatar_dek_ciphertext IS NOT NULL`.
     - The docstring says a downgrade can't reach storage, so the objects of kept pictures not in use stay until hard delete scrubs `{user_id}/`.
   - **Model:** matching the table, with a `User.kept_avatars` relationship only if Task 2 needs it (it doesn't: query by `user_id`).
@@ -91,22 +91,26 @@
   - `test_list_newest_first_with_in_use`: upload A, B → `[B in_use, A]`, and no `s3_key` in the JSON.
   - `test_use_switches_without_upload`: `PUT …/{A}/use` → profile `photo`; `users.avatar_s3_key == A`; the object count is unchanged. Using A again → 200, no change.
   - `test_kept_image_is_jpeg_owner_only`: the owner gets 200 `image/jpeg` with `private, no-store`; another user gets 404 for the same id; a random uuid gets 404.
+  - `test_hidden_rows_do_not_count_toward_limit`: 5 kept, hide one → a new upload → 200.
   - `test_sixth_upload_is_409_and_stores_nothing`: insert 5 rows (via the API), then a 6th → 409 `avatar_limit`, `limit == 5`, and the object count is unchanged.
   - `test_two_uploads_at_four_one_wins`: 4 kept, `asyncio.gather` two uploads → status codes `{200, 409}`, 5 rows.
   - `test_delete_removes_object_then_row`: ✕ on A (not in use) → the A object is gone, the A row is gone, and B is still in use.
   - `test_delete_in_use_goes_to_initial`: ✕ on B (in use) → profile `initial`; pointer columns null.
   - `test_delete_storage_refusing_is_503_and_keeps_row`: monkeypatch `avatar_service.delete_object` to raise `RuntimeError` → 503; the row and the pointer are unchanged.
-  - `test_list_removes_row_whose_object_is_gone`: delete A's object straight from the bucket, then `GET /me/avatars` → only B.
-  - `test_gone_in_use_picture_goes_to_initial`: delete B's object (in use) from the bucket, then `GET /me/avatars` → the profile (`GET /me`) is `initial`, and the list doesn't contain B.
-  - `test_gone_in_use_picture_on_get_avatar`: delete B's object (in use) from the bucket, then `GET /me/avatar` → 404, then `GET /me` → `initial`, and B's row is gone.
+  - `test_list_hides_row_whose_object_is_gone`: delete A's object straight from the bucket, then `GET /me/avatars` → only B; A's row still exists with `missing_since` set.
+  - `test_hidden_row_comes_back_when_object_returns`: hide A as above, put the same ciphertext back under A's key → `GET /me/avatars` lists A again, `missing_since` null.
+  - `test_row_missing_seven_days_is_forgotten`: hide A, set `missing_since` to now − 8 days → `GET /me/avatars` deletes A's row. At now − 6 days it stays hidden.
+  - `test_whole_store_empty_loses_nothing_for_a_week`: delete every object of the user from the bucket → list is empty, every row still exists, the pointer is unchanged; `GET /me/avatar` → 404.
+  - `test_gone_in_use_picture_hidden_then_forgotten`: delete B's object (in use) → list lacks B, `GET /me/avatar` 404, pointer unchanged; set `missing_since` to now − 8 days → `GET /me/avatars` deletes B's row and `GET /me` is `initial`.
+  - `test_gone_in_use_picture_on_get_avatar_marks_hidden`: delete B's object (in use), `GET /me/avatar` → 404 and B's row has `missing_since` set.
   - `test_list_storage_down_is_503_and_removes_nothing`: monkeypatch `avatar_object_gone` to raise `EndpointConnectionError(endpoint_url="x")` → 503; rows unchanged.
   - `test_rollback_pointer_without_row_gets_a_row`: with 5 kept, set `users.avatar_s3_key`/`dek` directly to a freshly `store_avatar`ed key → `GET /me/avatars` lists 6, the new one in use.
 - [ ] **Step 2: Run, see them fail.** `.venv/bin/pytest tests/integration/test_avatar.py -q`. Expected: the new endpoints 404/405, and the deletion assertions inverted.
 - [ ] **Step 3: Implement** in `profile.py`:
-  - `async def _reconcile(db, user) -> None` (after `_lock`): adds a row for a pointer with none, then for each row checks `avatar_object_gone` (in the executor). It deletes gone rows and clears the pointer when the in-use one is gone. Storage errors propagate, and the routes map them to `HTTPException(503, "storage_unavailable")`.
+  - `async def _reconcile(db, user) -> None` (after `_lock`): adds a row for a pointer with none, then for each row checks `avatar_object_gone` (in the executor): gone → set `missing_since` if null, and if it is older than `AVATAR_MISSING_FORGET` delete the row (clearing the pointer if in use); found → clear `missing_since`. Lists and counts use only rows with `missing_since IS NULL`. Storage errors propagate, and the routes map them to `HTTPException(503, "storage_unavailable")`.
   - The list, use and delete routes call `_lock` then `_reconcile` first.
-  - `GET /me/avatars/{id}`: load the row by `id` **and** `user_id`. On `NoSuchKey`, delete the row (clearing the pointer if it was in use), commit, then 404.
-  - `GET /me/avatar`: on `NoSuchKey`, apply the same clean-up to the in-use row, then 404.
+  - `GET /me/avatars/{id}`: load the row by `id` **and** `user_id`. On `NoSuchKey`, mark the row as for the list (set `missing_since`, or forget if past 7 days), commit, then 404.
+  - `GET /me/avatar`: on `NoSuchKey`, apply the same marking to the in-use row, then 404.
   - Upload: storing happens outside the lock (it is slow). So: count once before storing (a fast 409, nothing stored), store, then take the lock and count again. If the limit was reached meanwhile, delete the new object and answer 409.
   - ✕: under the lock, `delete_object` (missing counts as deleted; any exception → 503, nothing changed), then delete the row, clear the pointer if in use, commit.
   - `PATCH /me` icon and `DELETE /me/avatar`: stop setting `old_key` (no object deletion). Keep `_commit_then_delete` only where something is still deleted, or remove it if unused.
@@ -135,7 +139,7 @@
   - `test_hard_delete_photos.py`: `test_hard_delete_removes_every_kept_picture`: two kept → no objects under `{user_id}/avatar/`, and no `user_avatars` rows.
   - `test_manage_cli.py`:
     - `test_avatars_missing_lists_and_exits_1` (one row's object removed from the bucket → prints `missing=1` and `avatar <user_id> <row_id>`, exit 1);
-    - `test_avatars_missing_forget_removes_only_gone_rows` (exit 0 after; the other row stays; the pointer cleared if it was in use).
+    - `test_avatars_missing_forget_removes_only_gone_rows` (exit 0 after; the other row stays; the pointer cleared if it was in use; `missing_since` ignored: the operator has looked).
 - [ ] **Step 2: Run, see them fail.** `.venv/bin/pytest tests/integration/test_backup_verify.py tests/integration/test_admin_ops.py tests/integration/test_hard_delete_photos.py tests/integration/test_manage_cli.py -q -k "kept or avatars_missing"`.
 - [ ] **Step 3: Implement.**
   - `verify_photo_sample` iterates `user_avatars` (joined to not-deleted users), not `users.avatar_s3_key`. Failures are named `avatar <user_id> <row_id>: <reason>`.
@@ -143,7 +147,7 @@
   - `has_photo_or_avatar_rows` checks `user_avatars`.
   - `purge_smoke` adds `exists().where(UserAvatar.user_id == User.id)` to the full-delete test.
   - The `avatars missing` command group follows `photos missing`'s style: never print whole keys.
-  - Runbook: say to run `avatars missing` when a drill or storage move fails on `avatar …`, and **never** during a storage move.
+  - Runbook: say to run `avatars missing` when a drill or storage move fails on `avatar …`, **never** during a storage move or restore, and that a storage move or restore must bring the photos back **before** the app goes live (§ B-Storage, § B7).
 - [ ] **Step 4: Run again: pass.**
 - [ ] **Step 5: Commit** `feat(avatars): backups, drill, smoke purge and avatars missing count kept pictures (row 94)`.
 
