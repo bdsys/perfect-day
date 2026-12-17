@@ -85,4 +85,10 @@ def page(
     if admin is not None:
         ctx["csrf"] = admin.session.csrf
         ctx["admin_email"] = admin.user.email
+        # Row 118: the account's appearance setting, shared with the main site. Read on
+        # every page, so a change on either site shows on the next load.
+        ctx["theme"] = admin.user.theme
+        ctx["theme_attr"] = admin.user.theme if admin.user.theme in ("light", "dark") else None
+        query = request.url.query
+        ctx["theme_next"] = request.url.path + (f"?{query}" if query else "")
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)

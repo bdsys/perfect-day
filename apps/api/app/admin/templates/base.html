@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{% if theme_attr %} data-theme="{{ theme_attr }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,6 +11,11 @@
     <strong>Perfect Day admin</strong>
     {% if signed_in %}
     <nav><a href="/">Home</a><a href="/users">Users</a><a href="/ai-costs">AI costs</a><a href="/mailbox">Mailbox</a><a href="/logs">Logs</a></nav>
+    <form class="inline theme-switch" method="post" action="/theme" aria-label="Appearance">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="next" value="{{ theme_next }}">
+      {% for value, label in [("system", "System"), ("light", "Light"), ("dark", "Dark")] %}<button type="submit" name="theme" value="{{ value }}" aria-pressed="{{ 'true' if theme == value else 'false' }}">{{ label }}</button>{% endfor %}
+    </form>
     <form class="inline" method="post" action="/logout">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <button type="submit">Sign out</button>

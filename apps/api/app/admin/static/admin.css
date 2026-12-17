@@ -146,3 +146,7 @@ input, select, button { font: inherit; padding: .3rem .5rem; }
 .log-fields dt { font-weight: bold; }
 .log-fields dd { margin: 0; font-family: ui-monospace, monospace; font-size: .85rem; white-space: pre-wrap; word-break: break-word; }
 .log-rules code { white-space: pre-wrap; word-break: break-word; }
+
+/* Row 118: the appearance switch in the header (System / Light / Dark). */
+.theme-switch { display: inline-flex; gap: .25rem; }
+.theme-switch [aria-pressed="true"] { font-weight: bold; text-decoration: underline; }
