@@ -32,6 +32,9 @@ class AdminSettings(BaseSettings):
     # The logs database, read only (pd_log_reader; tracker row 115). Set on the NUC by
     # docker-compose.nuc.yml; empty elsewhere: "Logs aren't collected here".
     logs_database_url: str = ""
+    # Row 117: where the "Don't keep" log rules are written for Fluent Bit (a volume
+    # shared with the logs service on the NUC). Empty elsewhere: nothing is written.
+    log_rules_file: str = ""
     # The 60-second loop behind Needs attention's "since" times (row 115). Tests turn
     # it off.
     admin_health_watch: bool = True

@@ -1648,3 +1648,32 @@ class DeveloperMessage(Base):
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship()
+
+
+class LogRule(Base):
+    """A log line Andrew chose not to count (`quiet`) or not to keep (`drop`), row 117.
+
+    Matching and the two actions: app/services/log_rules.py. Admin only.
+    """
+
+    __tablename__ = "log_rules"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    contains: Mapped[str] = mapped_column(Text, nullable=False)
+    service: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    severities: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default="{}")
+    note: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (CheckConstraint("action IN ('quiet', 'drop')", name="ck_log_rules_action"),)
+
+    def as_rule(self):  # noqa: ANN201 - avoids importing services into models
+        from app.services.log_rules import Rule
+
+        return Rule(self.action, self.contains, self.service, tuple(self.severities))

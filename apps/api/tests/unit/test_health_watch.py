@@ -3,8 +3,9 @@ errors in the last hour, a silent log collector, and "All good"."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
+from app.admin import cards
 from app.admin.cards import Card
 from app.admin.health_watch import attention, items_from_cards, read_since, record
 
@@ -25,23 +26,28 @@ class _Hashes:
         return len(mapping)
 
 
-def _site(worker: str = "up", note: str | None = None, state: str = "ok") -> Card:
-    lines = [("Deployed", "abc1234, 2 h ago (ok)"), ("API", "up"), ("Web", "up"),
-             ("Worker", worker), ("Beat", "up")]  # fmt: skip
-    if worker == "down":
-        state = "problem"
-    return Card("Site", state, NOW, lines, note)  # type: ignore[arg-type]
+DEPLOY = {"commit": "abc1234def", "finished_at": (NOW - timedelta(hours=2)).isoformat(),
+          "result": "ok"}  # fmt: skip
+CERT = date(2027, 11, 16)
+WORKER_DOWN = "Site: Worker is down. Check: docker compose --profile nuc ps worker."
+
+
+def _site(worker: str = "up") -> Card:
+    probes = {"api": True, "web": True, "worker": worker == "up", "beat": True}
+    return cards.site_card(DEPLOY, probes, CERT, NOW)
 
 
 def _ok(title: str) -> Card:
     return Card(title, "ok", NOW, [])
 
 
-def test_items_name_each_card_and_each_site_service():
-    items = items_from_cards([_ok("Backups"), _site(worker="down")])
-    assert items["backups"] == ("ok", "")
-    assert items["site:worker"] == ("problem", "Worker down")
-    assert items["site:api"] == ("ok", "")
+def test_items_name_each_finding():
+    """Row 117: one item per reason, so each has its own "since"."""
+    backups = cards.backups_card(None, None, None, NOW)
+    items = items_from_cards([backups, _site(worker="down")])
+    assert items["backups:unreadable"] == ("problem", "Can't read backup-status.json.")
+    assert items["site:worker"][0] == "problem"
+    assert "site:api" not in items
 
 
 def test_a_state_change_sets_since_and_the_same_state_keeps_it():
@@ -55,22 +61,45 @@ def test_a_state_change_sets_since_and_the_same_state_keeps_it():
     assert read_since(r)["site:worker"] == ("problem", NOW - timedelta(minutes=3))
 
 
+def test_an_item_that_goes_away_is_recorded_ok():
+    """A finding that clears is gone from the items; its stored state must become ok, or
+    the next time it fires it would inherit the old "since"."""
+    r = _Hashes()
+    record(r, {"site:worker": ("problem", "x")}, NOW - timedelta(days=2))
+    record(r, {}, NOW - timedelta(days=1))
+    assert read_since(r)["site:worker"] == ("ok", NOW - timedelta(days=1))
+    again = record(r, {"site:worker": ("problem", "x")}, NOW - timedelta(minutes=2))
+    assert again["site:worker"] == NOW - timedelta(minutes=2)
+
+
 def test_worker_down_shows_with_its_since():
     since = {"site:worker": ("problem", NOW - timedelta(minutes=3))}
     out = attention([_site(worker="down")], since, errors_last_hour=0,
                     newest_log=NOW - timedelta(minutes=1), now=NOW)  # fmt: skip
-    assert [(a.text, a.since) for a in out] == [("Site: Worker down", NOW - timedelta(minutes=3))]
+    assert [(a.text, a.since) for a in out] == [(WORKER_DOWN, NOW - timedelta(minutes=3))]
 
 
-def test_a_card_problem_with_a_note_is_listed():
+def test_each_finding_is_its_own_item_saying_what_to_do():
+    card = cards.backups_card(None, None, None, NOW)
+    out = attention([card], {}, errors_last_hour=0, newest_log=NOW, now=NOW)
+    assert [a.text for a in out] == ["Backups: Can't read backup-status.json."]
+
+
+def test_no_drill_says_what_to_do_not_needs_a_look():
+    status = {"result": "ok", "last_attempt": NOW.isoformat(), "last_nas_success": NOW.isoformat()}
+    offsite = {"date": NOW.date().isoformat()}
+    card = cards.backups_card(status, None, offsite, NOW)
+    out = attention([card], {}, 0, NOW, NOW)
+    assert [a.text for a in out] == [
+        "Backups: No restore drill has ever been run. Run one: deploy/nuc-ops.md § B7."
+    ]
+
+
+def test_a_card_without_findings_still_shows_its_note():
+    """Fallback only: every card rule gives a finding."""
     card = Card("Storage", "problem", NOW, [], note="Can't read Garage's admin API.")
     out = attention([card], {}, errors_last_hour=0, newest_log=NOW, now=NOW)
     assert [a.text for a in out] == ["Storage: Can't read Garage's admin API."]
-
-
-def test_a_warning_card_without_a_note_is_listed():
-    out = attention([Card("Backups", "warning", NOW, [])], {}, 0, NOW, NOW)
-    assert [a.text for a in out] == ["Backups: needs a look (warning)"]
 
 
 def test_errors_in_the_last_hour_link_to_the_logs():
@@ -106,4 +135,4 @@ def test_a_stored_time_for_another_state_is_not_shown():
     since 6 days ago" would be wrong: show no time until the watcher records the change."""
     since = {"site:worker": ("ok", NOW - timedelta(days=6))}
     out = attention([_site(worker="down")], since, 0, NOW, NOW)
-    assert [(a.text, a.since) for a in out] == [("Site: Worker down", None)]
+    assert [(a.text, a.since) for a in out] == [(WORKER_DOWN, None)]

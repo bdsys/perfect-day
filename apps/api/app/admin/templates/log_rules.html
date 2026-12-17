@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Log rules{% endblock %}
+{% block content %}
+<h1>Log rules</h1>
+<p class="muted">Lines you chose not to count or not to keep. A rule matches a line whose text contains its match (case ignored), from its service and severities when those are set.</p>
+<ul class="muted">
+  <li><strong>Don't count</strong>: the line is kept and shown on the Logs page, tagged "known", but left out of the home page's error count.</li>
+  <li><strong>Don't keep</strong>: the collector drops the line before it is stored (within a minute of saving), and the lines already stored are deleted. So these rules show no lines: that's them working.</li>
+</ul>
+<p><a href="/log-rules/new">Add a rule</a> · <a href="/logs">Back to the logs</a></p>
+{% if rows %}
+<table class="log-rules">
+  <tr><th>Action</th><th>Service</th><th>Severities</th><th>Match</th><th>Why</th><th>Lines, last 24 h</th><th></th></tr>
+  {% for r, count in rows %}
+  <tr>
+    <td>{{ actions[r.action] }}</td>
+    <td>{{ r.service or "any" }}</td>
+    <td>{{ r.severities|join(", ") or "any" }}</td>
+    <td><code>{{ r.contains }}</code></td>
+    <td>{{ r.note }}</td>
+    <td>{% if count is none %}<span class="muted">?</span>{% elif r.action == "drop" %}{% if count %}{{ count }} still stored, being deleted{% else %}<span class="muted">Dropped before storing</span>{% endif %}{% else %}{{ count }}{% endif %}</td>
+    <td class="nowrap"><a href="/log-rules/{{ r.id }}/edit">Edit</a>
+      <form class="inline" method="post" action="/log-rules/{{ r.id }}/delete">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit">Delete</button>
+      </form></td>
+  </tr>
+  {% endfor %}
+</table>
+{% if not collected %}<p class="muted">Logs aren't collected here, so the counts are unknown.</p>{% endif %}
+{% else %}
+<p class="muted">No rules yet.</p>
+{% endif %}
+{% endblock %}

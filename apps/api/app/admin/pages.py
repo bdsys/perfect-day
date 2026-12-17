@@ -14,7 +14,7 @@ from app.admin import audit, health_watch, sessions, status_store
 from app.admin.config import get_admin_settings
 from app.admin.db import get_sync_session
 from app.admin.guards import Admin, check_csrf, page, redirect, require_admin
-from app.admin.logs import error_count, logs_engine, newest_line_time
+from app.admin.logs import error_count, logs_engine, newest_line_time, quiet_rules
 from app.admin.mailbox import open_message_count
 from app.admin.sources import build_cards
 from app.core.config import get_settings
@@ -33,21 +33,22 @@ def home(
     cards = build_cards(db, sessions.get_redis_sync(), get_admin_settings(), now)
     ctx = {
         "cards": cards,
-        "attention": _attention(cards, now),
+        "attention": _attention(cards, now, db),
         "audit": audit.recent(db),
         "new_messages": _new_messages(db),
     }
     return page(request, "home.html", ctx, admin)
 
 
-def _attention(cards: list, now: datetime) -> list[tuple[health_watch.Attention, str]]:
-    """Row 115: the Needs attention box, each item with its "since" text."""
+def _attention(cards: list, now: datetime, db: Session) -> list[tuple[health_watch.Attention, str]]:
+    """Row 115: the Needs attention box, each item with its "since" text. Row 117: the
+    error count leaves out lines a "Don't count" rule matches."""
     engine = logs_engine()
     errors: int | None = None
     newest = None
     if engine is not None:
         try:
-            errors = error_count(engine, timedelta(hours=1), now)
+            errors = error_count(engine, timedelta(hours=1), now, quiet=quiet_rules(db))
             newest = newest_line_time(engine)
         except SQLAlchemyError:
             log.warning("admin_logs_unreadable")

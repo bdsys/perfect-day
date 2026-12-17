@@ -7,7 +7,64 @@
 -- read from the line itself. Everything else is dropped before it is stored: the NUC
 -- is shared, and other services' logs must never reach our database.
 --
+-- Then it drops the lines Andrew chose not to keep (row 117): the admin panel's Log rules
+-- page writes them to RULES_PATH, one rule a line, "service<TAB>severities<TAB>text"
+-- (empty service or severities = any; text already lowered). The file is reread at most
+-- every RULES_EVERY seconds; a missing or unreadable file drops nothing by rules, and a
+-- line that isn't three fields, or text under 3 characters, is ignored.
+--
 -- Tested by scripts/nuc/tests/fluent-bit-filter.test.sh.
+
+local RULES_PATH = os.getenv("PD_LOG_RULES") or "/fluent-bit/rules/rules.tsv"
+local RULES_EVERY = tonumber(os.getenv("PD_LOG_RULES_EVERY") or "") or 60
+local rules = {}
+local rules_read_at = nil
+
+local function load_rules()
+  local f = io.open(RULES_PATH, "r")
+  if f == nil then return {} end
+  local out = {}
+  for line in f:lines() do
+    line = string.gsub(line, "\r$", "")
+    if string.sub(line, 1, 1) ~= "#" then
+      local svc, sevs, text = string.match(line, "^([^\t]*)\t([^\t]*)\t(.*)$")
+      if text ~= nil and #text >= 3 then
+        local set = nil
+        if sevs ~= "" then
+          set = {}
+          for s in string.gmatch(sevs, "[^,]+") do set[s] = true end
+        end
+        out[#out + 1] = { service = svc, severities = set, text = text }
+      end
+    end
+  end
+  f:close()
+  return out
+end
+
+local function current_rules()
+  local now = os.time()
+  if rules_read_at == nil or now - rules_read_at >= RULES_EVERY then
+    local ok, loaded = pcall(load_rules)
+    rules = ok and loaded or {}
+    rules_read_at = now
+  end
+  return rules
+end
+
+local function dropped_by_rule(service, severity, msg)
+  local list = current_rules()
+  if #list == 0 then return false end
+  local lower = string.lower(msg)
+  for _, r in ipairs(list) do
+    if (r.service == "" or r.service == service)
+        and (r.severities == nil or r.severities[severity])
+        and string.find(lower, r.text, 1, true) then
+      return true
+    end
+  end
+  return false
+end
 
 -- Our compose services: container names are /perfect-day-<service>-<n>.
 local SERVICES = {
@@ -111,9 +168,11 @@ function pd_filter(tag, timestamp, record)
     local svc = string.match(cname, "^/?perfect%-day%-(.-)%-%d+$")
     if svc == nil or not SERVICES[svc] then return -1, timestamp, record end
     local msg = strip_newline(record["log"])
+    local sev = container_severity(msg)
+    if dropped_by_rule(svc, sev, msg) then return -1, timestamp, record end
     return 2, timestamp, {
       service = svc,
-      severity = container_severity(msg),
+      severity = sev,
       message = msg,
       stream = record["source"],
     }
@@ -141,6 +200,7 @@ function pd_filter(tag, timestamp, record)
   else
     return -1, timestamp, record
   end
+  if dropped_by_rule(service, sev, msg) then return -1, timestamp, record end
   return 2, timestamp, {
     service = service,
     severity = sev,

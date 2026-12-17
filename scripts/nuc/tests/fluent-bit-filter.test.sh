@@ -45,7 +45,19 @@ backup_unit|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"perfect-day-backup.service",
 backup_failed_by_systemd|{"_TRANSPORT":"journal","_SYSTEMD_UNIT":"init.scope","UNIT":"perfect-day-backup.service","PRIORITY":"4","MESSAGE":"perfect-day-backup.service: Failed with result 'exit-code'."}|nuc:perfect-day-backup.service|warning
 other_unit|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"tailscaled.service","PRIORITY":"3","MESSAGE":"tailscale secret stuff"}|drop|drop
 other_container|{"container_name":"/someone-else-1","source":"stdout","log":"{\"level\": \"error\"}"}|drop|drop
+rule_ufw_dropped|{"_TRANSPORT":"kernel","PRIORITY":"4","MESSAGE":"[UFW BLOCK] IN=eno1 SRC=192.168.1.5"}|drop|drop
+rule_matches_service_and_severity|{"container_name":"/perfect-day-api-1","source":"stderr","log":"INFO:     Drop-Me please"}|drop|drop
+rule_other_service_kept|{"container_name":"/perfect-day-worker-1","source":"stderr","log":"drop-me in the worker"}|worker|info
+rule_other_severity_kept|{"container_name":"/perfect-day-api-1","source":"stdout","log":"{\"event\": \"drop-me\", \"level\": \"error\"}"}|api|error
+rule_too_short_ignored|{"container_name":"/perfect-day-web-1","source":"stdout","log":"x marks the spot"}|web|info
+rule_percent_literal|{"container_name":"/perfect-day-web-1","source":"stdout","log":"at 100%.done now"}|drop|drop
+rule_percent_not_a_pattern|{"container_name":"/perfect-day-web-1","source":"stdout","log":"at 100x done now"}|web|info
 CASES
+
+# The rules file the admin panel writes (row 117): service, severities, text (lowered).
+# A line without two tabs, and text under 3 characters, are ignored.
+mkdir -p "${WORK}/rules"
+printf '# Perfect Day log rules: service, severities, text (row 117)\nnuc:kernel\t\t[ufw \napi\tinfo\tdrop-me\n\t\t100%%.done\ngarbage line without tabs\n\t\tx\n' > "${WORK}/rules/rules.tsv"
 
 [ -f "${ROOT}/deploy/fluent-bit/perfect-day.lua" ] || { echo "fluent-bit-filter: deploy/fluent-bit/perfect-day.lua missing"; exit 1; }
 
@@ -84,6 +96,7 @@ NAME="fb-filter-test-$$"
 timeout 60 docker run --rm --name "${NAME}" \
     -v "${ROOT}/deploy/fluent-bit/perfect-day.lua:/fb/perfect-day.lua:ro" \
     -v "${WORK}/test.yaml:/fb/test.yaml:ro" \
+    -v "${WORK}/rules:/fluent-bit/rules:ro" \
     "${IMAGE}" -c /fb/test.yaml > "${WORK}/out" 2>&1 &
 pid=$!
 sleep 8
@@ -108,6 +121,44 @@ if [ "${fails}" -gt 0 ]; then
     echo "fluent-bit-filter: ${fails} failed"; sed -n 1,20p "${WORK}/out"; exit 1
 fi
 echo "fluent-bit-filter: all passed"
+
+# One dummy record through the filter, with the rules folder given as $2 ("" = none);
+# extra docker run arguments after it. Prints Fluent Bit's stdout.
+run_one() {
+    local record="$1" rules="$2"; shift 2
+    local yaml="${WORK}/one.yaml" name="fb-filter-one-$$-${RANDOM}"
+    printf 'service:\n  flush: 1\n  log_level: warn\npipeline:\n  inputs:\n    - name: dummy\n      tag: one\n      samples: 0\n      rate: 2\n      dummy: %s\n  filters:\n    - name: lua\n      match: "*"\n      script: /fb/perfect-day.lua\n      call: pd_filter\n  outputs:\n    - name: stdout\n      match: "*"\n' \
+        "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "${record}")" > "${yaml}"
+    local mounts=(-v "${ROOT}/deploy/fluent-bit/perfect-day.lua:/fb/perfect-day.lua:ro" -v "${yaml}:/fb/one.yaml:ro")
+    [ -n "${rules}" ] && mounts+=(-v "${rules}:/fluent-bit/rules")
+    docker run -d --name "${name}" "${mounts[@]}" "$@" "${IMAGE}" -c /fb/one.yaml >/dev/null
+    echo "${name}"
+}
+UFW='{"_TRANSPORT":"kernel","PRIORITY":"4","MESSAGE":"[UFW BLOCK] IN=eno1"}'
+
+# No rules file: nothing is dropped by rules.
+name="$(run_one "${UFW}" "")"
+sleep 4; out="$(docker logs "${name}" 2>&1)"; docker rm -f "${name}" >/dev/null
+if grep -qF '"service"=>"nuc:kernel"' <<<"${out}"; then echo "  ok   no rules file drops nothing"; else echo "  FAIL no rules file: kernel line missing"; echo "${out}" | tail -5; exit 1; fi
+
+# A rule added while running takes effect at the next reread (every PD_LOG_RULES_EVERY s).
+mkdir -p "${WORK}/live"; chmod 777 "${WORK}/live"
+printf '# Perfect Day log rules\n' > "${WORK}/live/rules.tsv"
+name="$(run_one "${UFW}" "${WORK}/live" -e PD_LOG_RULES_EVERY=1)"
+sleep 4
+before="$(docker logs "${name}" 2>&1 | grep -c 'nuc:kernel' || true)"
+printf '# Perfect Day log rules\nnuc:kernel\t\t[ufw \n' > "${WORK}/live/rules.tsv.tmp"
+mv "${WORK}/live/rules.tsv.tmp" "${WORK}/live/rules.tsv"
+sleep 4
+settled="$(docker logs "${name}" 2>&1 | grep -c 'nuc:kernel' || true)"
+sleep 4
+after="$(docker logs "${name}" 2>&1 | grep -c 'nuc:kernel' || true)"
+docker rm -f "${name}" >/dev/null
+if [ "${before}" -gt 0 ] && [ "${after}" -eq "${settled}" ]; then
+    echo "  ok   a rule added later drops lines after the reread (${before} kept before, none after)"
+else
+    echo "  FAIL live reread: before=${before} settled=${settled} after=${after}"; exit 1
+fi
 
 # The production config itself must load (syntax, plugin names, options).
 if docker run --rm -e LOGS_WRITER_PASSWORD=x \

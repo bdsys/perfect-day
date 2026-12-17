@@ -1,6 +1,11 @@
 """The admin panel's Logs page (tracker row 115): lines Fluent Bit filed in the logs
 database, newest first, problems only by default.
 
+Row 117: the page refreshes itself (static/logs.js asks /logs/rows for lines newer than
+the newest shown), colours rows by severity, fading with age, tags lines a "Don't
+count" log rule matches as known, and carries each line's whole record for the side
+panel.
+
 Read through LOGS_DATABASE_URL as pd_log_reader, which can only select from
 `log_lines`; set on the NUC only (docker-compose.nuc.yml). Times are stored without a
 zone and are UTC, like the rest of the panel. Filters live in the address, so a view
@@ -9,6 +14,7 @@ can be bookmarked or shared with yourself.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -18,24 +24,27 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, select, text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.admin.config import get_admin_settings
+from app.admin.db import get_sync_session
 from app.admin.guards import Admin, page, require_admin
+from app.services.log_rules import SERVICES, SEVERITIES, Rule, match_sql
 
 router = APIRouter()
 
-SEVERITIES = ("critical", "error", "warning", "info", "debug")
 DEFAULT_SEVERITIES = ("critical", "error")
-# What the filter offers: our compose services and the NUC's own sources, as the
-# Fluent Bit filter names them (deploy/fluent-bit/perfect-day.lua).
-SERVICES = (
-    "api", "worker", "beat", "web", "admin", "edge", "postgres", "redis", "garage",
-    "cloudflare-ddns", "nuc:kernel", "nuc:docker.service", "nuc:containerd.service",
-    "nuc:perfect-day.service", "nuc:perfect-day-backup.service",
-    "nuc:perfect-day-llm-gateway-attach.service", "nuc:perfect-day-watchdog-module.service",
-)  # fmt: skip
+# Row 117: a row's colour is full strength for its first 5 minutes and faint by 24 h.
+AGE_STEPS = (
+    timedelta(minutes=5),
+    timedelta(minutes=30),
+    timedelta(hours=2),
+    timedelta(hours=6),
+    timedelta(hours=24),
+)
+LIVE_LIMIT = 200  # most rows one refresh adds
 PERIODS: dict[str, timedelta | None] = {
     "1h": timedelta(hours=1),
     "24h": timedelta(hours=24),
@@ -57,6 +66,7 @@ class LogFilter:
     since: timedelta | None
     before: datetime | None
     period: str = DEFAULT_PERIOD
+    hide_known: bool = False
 
     @classmethod
     def from_query(cls, params: Any) -> LogFilter:
@@ -79,6 +89,7 @@ class LogFilter:
             since=PERIODS[period],
             before=before,
             period=period,
+            hide_known=params.get("hide_known") == "1",
         )
 
     def query(self, **extra: str) -> str:
@@ -86,6 +97,8 @@ class LogFilter:
         pairs: list[tuple[str, str]] = [("severity", s) for s in self.severities]
         pairs += [("service", s) for s in self.services]
         pairs.append(("since", self.period))
+        if self.hide_known:
+            pairs.append(("hide_known", "1"))
         pairs += list(extra.items())
         return urlencode(pairs)
 
@@ -105,6 +118,40 @@ class LogLine:
     service: str
     severity: str
     message: str
+    tag: str = ""
+    data: dict[str, Any] | None = None
+    known: bool = False
+
+    @property
+    def key(self) -> str:
+        """Names the line on the page, so a refresh never adds it twice."""
+        digest = hashlib.sha1(self.message.encode(), usedforsecurity=False).hexdigest()[:12]
+        return f"{self.time.isoformat()}|{self.service}|{digest}"
+
+    def record(self) -> dict[str, Any]:
+        """The whole stored row, for the side panel's raw view."""
+        return {"tag": self.tag, "time": self.time.isoformat(), "data": self.data or {}}
+
+
+def age_class(t: datetime, now: datetime) -> str:
+    """age-0 (under 5 minutes) to age-5 (a day or more)."""
+    age = now - t
+    for i, step in enumerate(AGE_STEPS):
+        if age < step:
+            return f"age-{i}"
+    return f"age-{len(AGE_STEPS)}"
+
+
+def quiet_rules(db: Session) -> list[Rule]:
+    """The "Don't count" rules; none if the database can't be read."""
+    from app.models import LogRule
+
+    try:
+        rows = db.scalars(select(LogRule).where(LogRule.action == "quiet")).all()
+    except SQLAlchemyError:
+        db.rollback()
+        return []
+    return [r.as_rule() for r in rows]
 
 
 _engines: dict[str, Engine] = {}
@@ -142,12 +189,25 @@ def _naive(t: datetime) -> datetime:
 
 
 def query_lines(
-    engine: Engine, f: LogFilter, limit: int = PAGE_SIZE, now: datetime | None = None
+    engine: Engine,
+    f: LogFilter,
+    limit: int = PAGE_SIZE,
+    now: datetime | None = None,
+    *,
+    quiet: Sequence[Rule] = (),
+    after: datetime | None = None,
 ) -> list[LogLine]:
-    """Newest first. `limit` lines at most."""
+    """Newest first. `limit` lines at most. `after`: only lines at or after that time
+    (the page drops the ones it already shows)."""
     now = now or datetime.now(UTC)
+    known, kparams = match_sql(quiet, prefix="q")
     where = ["data->>'severity' = ANY(:sev)"]
-    params: dict[str, Any] = {"sev": list(f.severities), "limit": limit}
+    params: dict[str, Any] = {"sev": list(f.severities), "limit": limit, **kparams}
+    if f.hide_known:
+        where.append(f"NOT {known}")
+    if after is not None:
+        where.append("time >= :since_shown")
+        params["since_shown"] = _naive(after)
     if f.services:
         where.append("data->>'service' = ANY(:svc)")
         params["svc"] = list(f.services)
@@ -159,28 +219,43 @@ def query_lines(
         params["before"] = _naive(f.before)
     # Only the fixed clauses above are joined; every value is a bound parameter.
     sql = text(
-        "SELECT time, data->>'service', data->>'severity', data->>'message' "  # noqa: S608
+        f"SELECT time, tag, data, {known} AS known "  # noqa: S608
         f"FROM log_lines WHERE {' AND '.join(where)} ORDER BY time DESC LIMIT :limit"
     )
     with engine.connect() as conn:
         rows = conn.execute(sql, params).all()
-    return [
-        LogLine(time=_utc(t), service=svc or "?", severity=sev or "info", message=msg or "")
-        for t, svc, sev, msg in rows
-    ]
+    out = []
+    for t, tag, data, is_known in rows:
+        d = data if isinstance(data, dict) else {}
+        out.append(
+            LogLine(
+                time=_utc(t),
+                service=str(d.get("service") or "?"),
+                severity=str(d.get("severity") or "info"),
+                message=str(d.get("message") or ""),
+                tag=tag or "",
+                data=d,
+                known=bool(is_known),
+            )
+        )
+    return out
 
 
-def error_count(engine: Engine, since: timedelta, now: datetime | None = None) -> int:
-    """Critical and error lines in the last `since`."""
+def error_count(
+    engine: Engine, since: timedelta, now: datetime | None = None, *, quiet: Sequence[Rule] = ()
+) -> int:
+    """Critical and error lines in the last `since`, without those a "Don't count" rule
+    matches (row 117)."""
     now = now or datetime.now(UTC)
+    known, params = match_sql(quiet, prefix="q")
     with engine.connect() as conn:
         return int(
             conn.execute(
                 text(
-                    "SELECT count(*) FROM log_lines WHERE time >= :after "
-                    "AND data->>'severity' IN ('critical', 'error')"
+                    "SELECT count(*) FROM log_lines WHERE time >= :after "  # noqa: S608
+                    f"AND data->>'severity' IN ('critical', 'error') AND NOT {known}"
                 ),
-                {"after": _naive(now - since)},
+                {**params, "after": _naive(now - since)},
             ).scalar_one()
         )
 
@@ -191,15 +266,47 @@ def newest_line_time(engine: Engine) -> datetime | None:
     return _utc(t) if t is not None else None
 
 
+def _rows_ctx(lines: list[LogLine], now: datetime) -> dict[str, Any]:
+    return {"lines": lines, "now": now, "age_class": age_class, "message_shown": MESSAGE_SHOWN}
+
+
+@router.get("/logs/rows")
+def logs_rows(
+    request: Request,
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_sync_session, scope="function"),
+) -> Response:
+    """Row 117: the rows at or after `after`, for the page's refresh. Same filters."""
+    f = LogFilter.from_query(request.query_params)
+    try:
+        after = datetime.fromisoformat(request.query_params.get("after", ""))
+    except ValueError:
+        return Response(status_code=400)
+    if after.tzinfo is None:
+        after = after.replace(tzinfo=UTC)
+    engine = logs_engine()
+    if engine is None:
+        return Response(status_code=204)
+    try:
+        lines = query_lines(engine, f, limit=LIVE_LIMIT, quiet=quiet_rules(db), after=after)
+    except SQLAlchemyError:
+        return Response(status_code=503)
+    return page(request, "log_rows.html", _rows_ctx(lines, datetime.now(UTC)), admin)
+
+
 @router.get("/logs")
-def logs_page(request: Request, admin: Admin = Depends(require_admin)) -> Response:
+def logs_page(
+    request: Request,
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_sync_session, scope="function"),
+) -> Response:
     f = LogFilter.from_query(request.query_params)
     engine = logs_engine()
     lines: list[LogLine] = []
     unreadable = False
     if engine is not None:
         try:
-            lines = query_lines(engine, f, limit=PAGE_SIZE + 1)
+            lines = query_lines(engine, f, limit=PAGE_SIZE + 1, quiet=quiet_rules(db))
         except SQLAlchemyError:
             unreadable = True
     older = None
@@ -213,13 +320,13 @@ def logs_page(request: Request, admin: Admin = Depends(require_admin)) -> Respon
             "f": f,
             "collected": engine is not None,
             "unreadable": unreadable,
-            "lines": lines,
             "older": older,
             "newest": "/logs?" + f.query() if f.before else None,
             "severities": SEVERITIES,
             "services": SERVICES,
             "periods": list(PERIODS),
-            "message_shown": MESSAGE_SHOWN,
+            **_rows_ctx(lines, datetime.now(UTC)),
+            "live": f.before is None,
         },
         admin,
     )

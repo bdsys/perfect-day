@@ -109,7 +109,7 @@ test-fast:
 test:
 	cd $(API_DIR) && $(CURDIR)/$(PYTEST) tests/unit tests/integration -q
 
-# Shell tests for the NUC scripts (no Docker, no root). Part of test-all and CI's Lint job.
+# Shell tests for the NUC scripts (no root; the Fluent Bit ones run Docker). Part of test-all and CI's Lint job.
 test-scripts:
 	@set -e; for t in scripts/nuc/tests/*.test.sh scripts/tests/*.test.sh; do \
 	  [ -e "$$t" ] || continue; echo "== $$t"; bash "$$t"; done

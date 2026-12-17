@@ -4,12 +4,17 @@ that still loads when the logs can't be read."""
 
 from __future__ import annotations
 
+import html as html_lib
+import json
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from tests.integration.admin_helpers import admin_sign_in, make_admin
 from tests.integration.logs_helpers import add_line, create_logs_db, drop_logs_db
+
+admin_client_signed = admin_sign_in
 
 NOW = datetime.now(UTC)
 DB = "logs_page_test"
@@ -102,7 +107,7 @@ async def test_older_link_pages_by_time(admin_client, sync_engine, logs_url):
 
     m = re.search(r'href="(/logs\?[^"]*before=[^"]+)"', html)
     assert m, "no Older link"
-    html2 = await _page(admin_client, m.group(1).replace("&amp;", "&")[len("/logs"):])
+    html2 = await _page(admin_client, m.group(1).replace("&amp;", "&")[len("/logs") :])
     assert "line 100." in html2 and "line 104." in html2 and "line 099." not in html2
 
 
@@ -153,3 +158,140 @@ async def test_a_long_line_keeps_its_end(admin_client, sync_engine, logs_url):
     html = await _page(admin_client)
     assert "ValueError: THE-REAL-ERROR &lt;b&gt;" in html
     assert "<details" in html
+
+
+# Row 117: live refresh, colours by age, known lines, the side panel's record ---------
+
+
+def _quiet(sync_engine, contains: str, service: str = "") -> None:
+    from sqlalchemy.orm import Session
+
+    from app.models import LogRule
+
+    with Session(sync_engine) as db:
+        db.add(LogRule(action="quiet", contains=contains, service=service))
+        db.commit()
+
+
+async def test_rows_after_returns_only_newer_lines(admin_client, sync_engine, logs_url):
+    add_line(logs_url, NOW - timedelta(minutes=10), "api", "error", "old error")
+    add_line(logs_url, NOW - timedelta(minutes=2), "api", "error", "new error")
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    after = (NOW - timedelta(minutes=10)).isoformat()
+    r = await admin_client.get("/logs/rows", params={"after": after})
+    assert r.status_code == 200
+    assert "new error" in r.text
+    assert "old error" in r.text, "same-time lines come back; the page skips ones it has"
+    r = await admin_client.get(
+        "/logs/rows", params={"after": (NOW - timedelta(minutes=5)).isoformat()}
+    )
+    assert "new error" in r.text and "old error" not in r.text
+    assert "<html" not in r.text, "rows only, not a whole page"
+
+
+async def test_rows_after_keeps_the_filters(admin_client, sync_engine, logs_url):
+    add_line(logs_url, NOW - timedelta(minutes=2), "api", "info", "routine")
+    add_line(logs_url, NOW - timedelta(minutes=1), "worker", "error", "worker error")
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    after = (NOW - timedelta(minutes=5)).isoformat()
+    r = await admin_client.get("/logs/rows", params={"after": after, "service": "api"})
+    assert r.status_code == 200
+    assert "worker error" not in r.text and "routine" not in r.text
+
+
+async def test_rows_carry_severity_age_key_and_record(admin_client, sync_engine, logs_url):
+    now = datetime.now(UTC)  # not the module's NOW: a full run takes an hour, and age matters
+    add_line(
+        logs_url,
+        now - timedelta(minutes=1),
+        "api",
+        "critical",
+        "fresh </td><script>alert(1)</script>",
+    )
+    add_line(logs_url, now - timedelta(hours=10), "api", "error", "older 'quoted' error")
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    html = await _page(admin_client)
+    assert re.search(r'<tr class="sev-critical age-0[^"]*"', html)
+    assert re.search(r'<tr class="sev-error age-4[^"]*"', html)
+    assert 'data-key="' in html and 'data-time="' in html
+    assert "<script>alert(1)" not in html
+    m = re.search(r"data-record='([^']*)'", html)
+    assert m, "the whole record rides on the row for the side panel"
+    record = json.loads(html_lib.unescape(m.group(1)))
+    assert record["data"]["service"] == "api" and record["tag"] == "perfect-day/api"
+    assert '<script src="/static/logs.js"' in html
+    assert "<script>" not in html.replace("<script>alert", ""), "no inline script (CSP)"
+
+
+async def test_the_page_says_whether_it_refreshes(admin_client, sync_engine, logs_url):
+    add_line(logs_url, NOW - timedelta(minutes=1), "api", "error", "x")
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    assert 'data-live="1"' in await _page(admin_client)
+    older = await _page(admin_client, "?before=" + NOW.isoformat().replace("+", "%2B"))
+    assert 'data-live="0"' in older
+
+
+async def test_quiet_lines_are_tagged_known_and_can_be_hidden(admin_client, sync_engine, logs_url):
+    add_line(
+        logs_url,
+        NOW - timedelta(minutes=2),
+        "nuc:docker.service",
+        "error",
+        "error unmounting container abc",
+    )
+    add_line(logs_url, NOW - timedelta(minutes=1), "api", "error", "a real error")
+    _quiet(sync_engine, "unmounting container", "nuc:docker.service")
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    html = await _page(admin_client)
+    assert "error unmounting container abc" in html and "a real error" in html
+    rows = re.findall(r"<tr [^>]*>.*?</tr>", html, re.S)
+    docker = [r for r in rows if "nuc:docker.service" in r]
+    real = [r for r in rows if "a real error" in r]
+    assert len(docker) == 1 and "is-known" in docker[0] and 'class="known"' in docker[0]
+    assert len(real) == 1 and "is-known" not in real[0]
+    hidden = await _page(admin_client, "?hide_known=1")
+    assert "error unmounting container abc" not in hidden and "a real error" in hidden
+    assert 'name="hide_known" value="1" checked' in hidden
+
+
+async def test_the_error_count_leaves_known_lines_out(admin_client, sync_engine, logs_url):
+    from app.admin.logs import error_count, logs_engine
+    from app.services.log_rules import Rule
+
+    add_line(
+        logs_url,
+        NOW - timedelta(minutes=2),
+        "nuc:docker.service",
+        "error",
+        "error unmounting container abc",
+    )
+    add_line(logs_url, NOW - timedelta(minutes=1), "api", "error", "a real error")
+    quiet = [Rule("quiet", "unmounting container", "nuc:docker.service")]
+    assert error_count(logs_engine(), timedelta(hours=1), NOW) == 2
+    assert error_count(logs_engine(), timedelta(hours=1), NOW, quiet=quiet) == 1
+
+
+async def test_home_page_count_uses_the_quiet_rules(admin_client, sync_engine, logs_url):
+    add_line(
+        logs_url,
+        NOW - timedelta(minutes=2),
+        "nuc:docker.service",
+        "error",
+        "error unmounting container abc",
+    )
+    _quiet(sync_engine, "unmounting container", "nuc:docker.service")
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    home = (await admin_client.get("/")).text
+    assert "in the last hour" not in home
+
+
+async def test_the_page_links_to_the_rules(admin_client, sync_engine, logs_url):
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    assert 'href="/log-rules"' in await _page(admin_client)

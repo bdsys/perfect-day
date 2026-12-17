@@ -32,7 +32,6 @@ LOCK_KEY = "admin:health_watch:lock"
 LOCK_SECONDS = 90
 INTERVAL_SECONDS = 60
 LOG_SILENT = timedelta(minutes=15)  # beat's heartbeat logs every 5 minutes
-SITE_SERVICES = ("API", "Web", "Worker", "Beat")
 
 
 @dataclass(frozen=True)
@@ -48,18 +47,16 @@ def _key(title: str) -> str:
 
 
 def items_from_cards(cards: list[Card]) -> dict[str, tuple[State, str]]:
-    """One item per card, and for Site one per service ("site:worker"). Value: state and a
-    short reason ("" when ok)."""
+    """One item per finding (row 117), keyed "<card>:<code>" ("site:worker",
+    "backups:drill-never"), so each reason has its own "since". A card that is not ok but
+    has no finding (none should) is one item under its own key. Value: state and text."""
     items: dict[str, tuple[State, str]] = {}
     for card in cards:
-        items[_key(card.title)] = (card.state, card.note or "")
-        if card.title == "Site":
-            for label, value in card.lines:
-                if label in SITE_SERVICES:
-                    down = value != "up"
-                    items[f"site:{label.lower()}"] = (
-                        ("problem", f"{label} down") if down else ("ok", "")
-                    )
+        key = _key(card.title)
+        for f in card.findings:
+            items[f"{key}:{f.code}"] = (f.state, f.text)
+        if card.state != "ok" and not card.findings:
+            items[key] = (card.state, card.note or "")
     return items
 
 
@@ -83,7 +80,13 @@ def record(r: Any, items: dict[str, tuple[State, str]], now: datetime) -> dict[s
     old = _decode(_read_hash(r))
     since: dict[str, datetime] = {}
     mapping: dict[str, str] = {}
-    for key, (state, _reason) in items.items():
+    # An item stored as not ok that is no longer listed has cleared: record it ok, so the
+    # next time it fires it starts a new "since".
+    current: dict[str, State] = {k: v[0] for k, v in items.items()}
+    for key, stored in old.items():
+        if key not in current and stored.get("state") != "ok":
+            current[key] = "ok"
+    for key, state in current.items():
         prev = old.get(key)
         if prev and prev.get("state") == state and prev.get("since"):
             since[key] = datetime.fromisoformat(prev["since"])
@@ -133,20 +136,17 @@ def attention(
         if stored is None or key not in items or stored[0] != items[key][0]:
             return None
         return stored[1]
+
     for card in cards:
         if card.state == "ok":
             continue
         key = _key(card.title)
-        services_down = [
-            k for k, (state, _) in items.items() if k.startswith("site:") and state != "ok"
-        ]
-        if card.title == "Site":
-            for k in services_down:
-                out.append(Attention(f"Site: {items[k][1]}", began(k), state="problem"))
-            if services_down and not card.note:
-                continue
-        reason = card.note or f"needs a look ({card.state})"
-        out.append(Attention(f"{card.title}: {reason}", began(key), state=card.state))
+        for f in card.findings:
+            k = f"{key}:{f.code}"
+            out.append(Attention(f"{card.title}: {f.text}", began(k), state=f.state))
+        if not card.findings:
+            reason = card.note or f"needs a look ({card.state})"
+            out.append(Attention(f"{card.title}: {reason}", began(key), state=card.state))
 
     if logs_collected:
         if errors_last_hour is None:
@@ -215,6 +215,18 @@ def _probe() -> list[Card]:
         return build_cards(db, sessions.get_redis_sync(), get_admin_settings(), datetime.now(UTC))
 
 
+def rewrite_rules_file() -> None:
+    """Row 117: rewrite the collector's log rules file from the database, so a lost or
+    stale file heals within a minute."""
+    from sqlalchemy.orm import Session
+
+    from app.admin.db import get_sync_engine
+    from app.admin.log_rules_page import sync_rules_file
+
+    with Session(get_sync_engine()) as db:
+        sync_rules_file(db)
+
+
 def run_forever(stop: threading.Event) -> None:
     """The 60-second loop. Never dies: a failed round is logged and the next one runs."""
     from app.admin import sessions
@@ -225,4 +237,8 @@ def run_forever(stop: threading.Event) -> None:
             watch_once(sessions.get_redis_sync(), token, _probe, datetime.now(UTC))
         except Exception:
             log.exception("admin_health_watch_failed")
+        try:
+            rewrite_rules_file()
+        except Exception:
+            log.exception("log_rules_file_rewrite_failed")
         stop.wait(INTERVAL_SECONDS)

@@ -650,6 +650,23 @@ store; their data stays in their volumes. Later deploys don't.
 
 **Not backed up:** the nightly dump takes the app's database only.
 
+**Log rules (row 117).** The Logs page links to **Log rules**: lines not to count
+(kept, tagged "known", left out of Needs attention's error count) or not to keep
+(dropped by Fluent Bit). Add one from any line with the side panel's **Add rule from this
+line**; the form shows what it matches in the last 24 h before you save it. The admin
+panel writes the "Don't keep" rules to `rules.tsv` in the `log_rules` volume (mounted
+read-only into `logs`) on every change and every minute; Fluent Bit rereads it every
+minute. The worker deletes lines already stored that match within 15 minutes. If a rule
+hides too much, delete it on the page: new lines are kept again within a minute (the
+dropped ones are gone). Check the file the collector sees:
+
+```bash
+docker compose --profile nuc exec -T admin cat /var/lib/perfect-day/log-rules/rules.tsv
+```
+
+**Tracebacks** from a container arrive as one entry (Fluent Bit's `pd_python` rule in
+`deploy/fluent-bit/fluent-bit.yaml`), ending with the exception.
+
 ## B-LocalAI — the local AI gateway (row 28)
 
 Perfect Day can write drafts with a model on Andrew's laptop before it asks Claude. The laptop's models sit behind LiteLLM, which runs on this NUC in Andrew's other project (`llm-hub`, from `local-llm-project`). It ships **off**: with the switch off, or the gateway not set up, drafts go to Claude, then Gemini, exactly as before.

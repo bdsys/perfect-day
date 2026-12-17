@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{% if rule_id %}Edit log rule{% else %}New log rule{% endif %}{% endblock %}
+{% block content %}
+<h1>{% if rule_id %}Edit log rule{% else %}New log rule{% endif %}</h1>
+{% for e in errors %}<p class="error" role="alert">{{ e }}</p>{% endfor %}
+<form method="post" action="/log-rules/preview" class="log-rule-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="rule_id" value="{{ rule_id }}">
+  <fieldset><legend>Action</legend>
+    {% for value, label in actions.items() %}
+    <label><input type="radio" name="action" value="{{ value }}"{% if value == action %} checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+  </fieldset>
+  <label>Match (text the line contains, case ignored, 3 to 200 characters)
+    <input type="text" name="contains" value="{{ contains }}" maxlength="200" required></label>
+  <label>Service
+    <select name="service">
+      <option value="">any</option>
+      {% for s in services %}<option value="{{ s }}"{% if s == service %} selected{% endif %}>{{ s }}</option>{% endfor %}
+    </select>
+  </label>
+  <fieldset><legend>Severities (none ticked = any)</legend>
+    {% for s in severities %}
+    <label><input type="checkbox" name="severity" value="{{ s }}"{% if s in chosen %} checked{% endif %}> {{ s }}</label>
+    {% endfor %}
+  </fieldset>
+  <label>Why (optional) <input type="text" name="note" value="{{ note }}" maxlength="300"></label>
+  <button type="submit">Preview</button>
+</form>
+
+{% if preview %}
+<section class="card">
+  <h2>What it matches</h2>
+  {% if preview.count is none %}
+  <p class="muted">The logs can't be read here, so the matches are unknown.</p>
+  {% else %}
+  <p>{{ preview.count }} line{{ "s" if preview.count != 1 }} in the last 24 h.{% if preview.count %} The newest:{% endif %}</p>
+  {% if preview.lines %}
+  <table class="log-lines">
+    <tr><th>Time (UTC)</th><th>Service</th><th>Severity</th><th>Line</th></tr>
+    {% for l in preview.lines %}
+    <tr><td class="nowrap">{{ l.time.strftime("%Y-%m-%d %H:%M:%S") }}</td><td>{{ l.service }}</td><td>{{ l.severity }}</td><td class="log-message">{{ l.message[:500] }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% endif %}
+  <form method="post" action="/log-rules/save">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="previewed" value="1">
+    <input type="hidden" name="rule_id" value="{{ rule_id }}">
+    <input type="hidden" name="action" value="{{ action }}">
+    <input type="hidden" name="contains" value="{{ contains }}">
+    <input type="hidden" name="service" value="{{ service }}">
+    {% for s in chosen %}<input type="hidden" name="severity" value="{{ s }}">{% endfor %}
+    <input type="hidden" name="note" value="{{ note }}">
+    <button type="submit">Save {{ actions[action] }} rule</button>
+  </form>
+</section>
+{% endif %}
+<p><a href="/log-rules">Back to the rules</a></p>
+{% endblock %}

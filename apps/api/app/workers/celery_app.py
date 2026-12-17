@@ -28,6 +28,7 @@ def create_celery() -> Celery:
             "app.workers.shared_photos",
             "app.workers.place_list",
             "app.workers.log_retention",
+            "app.workers.log_rules",
         ],
     )
 
@@ -96,6 +97,11 @@ def create_celery() -> Celery:
                 "task": "app.workers.log_retention.prune_logs",
                 # A clock time, not an interval: frequent deploys restart beat.
                 "schedule": crontab(minute=30, hour=4),
+            },
+            # Row 117: delete stored lines a "Don't keep" log rule matches (NUC only).
+            "delete-dropped-log-lines": {
+                "task": "app.workers.log_rules.delete_dropped",
+                "schedule": 900,  # every 15 minutes
             },
             "sweep-orphaned-photos": {
                 "task": "app.workers.beat_tasks.sweep_orphaned_photos",

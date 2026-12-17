@@ -51,6 +51,9 @@ check "logs gets the writer password and nothing else" test "$(q '.services.logs
 check "logs has no env_file" test "$(q '.services.logs.env_file // [] | length')" = 0
 check "admin reads logs as pd_log_reader" test "$(q '.services.admin.environment.LOGS_DATABASE_URL')" = "postgresql://pd_log_reader:r@postgres:5432/perfectday_logs"
 check "worker prunes as pd_log_pruner" test "$(q '.services.worker.environment.LOGS_PRUNE_DATABASE_URL')" = "postgresql://pd_log_pruner:p@postgres:5432/perfectday_logs"
+check "admin writes the log rules file" test "$(q '.services.admin.environment.LOG_RULES_FILE')" = /var/lib/perfect-day/log-rules/rules.tsv
+check "admin mounts the rules folder read-write" test "$(q '[.services.admin.volumes[] | select(.source=="log_rules" and .target=="/var/lib/perfect-day/log-rules" and (.read_only // false)==false)] | length')" = 1
+check "logs reads the rules folder read-only" test "$(q '[.services.logs.volumes[] | select(.source=="log_rules" and .target=="/fluent-bit/rules" and .read_only==true)] | length')" = 1
 check "the override changes nothing else in the app" test "$(q '.services.api.command | join(" ")')" = "uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
 check "dev has no fluentd" test "$(jq '[.services[] | select(.logging.driver=="fluentd")] | length' "${WORK}/dev.json")" = 0
