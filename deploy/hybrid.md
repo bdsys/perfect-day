@@ -48,6 +48,8 @@ This document describes the hybrid deployment target: a Hetzner CX21 cloud VPS a
         │   master_secret via sops+YubiKey    │  │ photo chunks  │
         │   DEK-unwrap RPC (mTLS over WG)    │  │ (AES-256-GCM) │
         │   pg_dump|age daily backup → B2    │  └───────────────┘
+        │   Fluent Bit → perfectday_logs      │
+        │   (logs stay on the NUC, row 115)   │
         └─────────────────────────────────────┘
 ```
 

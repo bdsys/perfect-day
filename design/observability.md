@@ -7,14 +7,16 @@ Budget constraint: free-tier or < $5/mo. Mix of self-hosted and cloud OK.
 | Concern | Tool | Tier | Cost |
 |---|---|---|---|
 | Errors / exceptions | Sentry | Free | $0 — **verify quota at provisioning** (historically ~5k errors/mo) |
-| Logs | Grafana Cloud Loki | Free | $0 — **verify quota at provisioning** (historically 50 GB/mo, 14-day retention) |
+| Logs | **Fluent Bit → `perfectday_logs` on the NUC (built, row 115)** | Self-hosted | $0 — read on the admin panel's Logs page; see [01-architecture.md](01-architecture.md) § Logs path |
 | Metrics | Grafana Cloud Prometheus | Free | $0 — **verify quota at provisioning** (historically 10k active series) |
 | Dashboards / alerts | Grafana Cloud | Free | $0 — bundled with Loki+Prom |
 | Uptime / synthetic monitoring | Better Stack | Free | $0 — **verify quota at provisioning** (historically 10 monitors) |
 | Tracing | Deferred | — | $0 — add Grafana Tempo (also free tier) post-launch if needed |
-| Push notification receipts | Expo | Bundled | $0 — polled by Celery; receipts logged to Loki |
+| Push notification receipts | Expo | Bundled | $0 — polled by Celery; receipts logged (to `perfectday_logs`) |
 
 **Total expected cost: $0/mo.**
+
+**What is built (checked 2026-12-17):** logs only (the Logs row). The other rows are the plan: there is no Sentry or Prometheus code in `apps/api` yet. The admin panel's home page (row 62) and its Needs attention box (row 115) stand in for dashboards and alerts for now.
 
 If any free tier is exhausted, the first fallback is a Hetzner CX11 VPS (~€4/mo) running self-hosted Loki + Prometheus + Grafana. All tooling is drop-in replaceable — the app emits structured JSON to stdout regardless of which Loki endpoint receives it.
 
@@ -26,7 +28,7 @@ If any free tier is exhausted, the first fallback is a Hetzner CX11 VPS (~€4/m
 
 ### Format
 
-All services (FastAPI, Celery worker, Celery beat) emit **structured JSON to stdout**. Docker captures stdout; Promtail (or Vector) tails container logs and ships to Grafana Cloud Loki.
+All services (FastAPI, Celery worker, Celery beat) emit **structured JSON to stdout**. On the NUC, Docker's fluentd log driver sends every container's output to Fluent Bit, which files it in `perfectday_logs` (row 115). The path, with diagrams: [01-architecture.md](01-architecture.md) § Logs path. In dev and CI, Docker keeps its own log files.
 
 ```json
 {
