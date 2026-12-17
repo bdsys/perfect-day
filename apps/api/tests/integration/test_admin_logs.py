@@ -202,14 +202,15 @@ async def test_rows_after_keeps_the_filters(admin_client, sync_engine, logs_url)
 
 
 async def test_rows_carry_severity_age_key_and_record(admin_client, sync_engine, logs_url):
+    now = datetime.now(UTC)  # not the module's NOW: a full run takes an hour, and age matters
     add_line(
         logs_url,
-        NOW - timedelta(minutes=1),
+        now - timedelta(minutes=1),
         "api",
         "critical",
         "fresh </td><script>alert(1)</script>",
     )
-    add_line(logs_url, NOW - timedelta(hours=10), "api", "error", "older 'quoted' error")
+    add_line(logs_url, now - timedelta(hours=10), "api", "error", "older 'quoted' error")
     make_admin(sync_engine)
     await admin_client_signed(admin_client)
     html = await _page(admin_client)
