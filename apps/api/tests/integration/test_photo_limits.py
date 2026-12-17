@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.models import DiaryPermission, EntryPhoto, Photo, User
+from app.models import DiaryPermission, EntryPhoto, Photo, PhotoImport, User
 from app.services.photo_limits import ensure_photo_room
 from tests.integration.photo_helpers import jpeg_with_exif, register_and_login, upload_photo
 from tests.integration.test_photo_imports import (
@@ -23,9 +23,11 @@ from tests.integration.test_photo_imports import (
     _google,
     _import_row,
     _photo,
+    _redeliver,
     _run_worker,
     _start,
     _user,
+    _video,
 )
 
 
@@ -198,10 +200,171 @@ async def test_import_worker_stops_at_room(client, db_session):
 
     row = await _import_row(db_session, imp["id"])
     assert row.status == "done"
-    assert row.added_count == 1
+    assert (row.added_count, row.over_limit) == (1, 1)
     assert fake.downloads == ["g-item-1"]
     assert fake.deleted == ["sess-1"]
     assert len(await _entry_photos(db_session, entry["id"])) == 1
+
+
+# ---------------------------------------------------------------------------
+# Row 116: picks the plan's photo limit left out are counted, not "none picked"
+# ---------------------------------------------------------------------------
+
+
+async def _free_pick(client, db_session, prefix: str, picks) -> tuple[dict, dict, dict, FakeGoogle]:
+    """A Free owner, an empty entry and a Google Photos pick started on it (not run)."""
+    auth, entry = await _setup(client, prefix)
+    await _connect_photos(db_session, f"{prefix}@example.com")
+    fake = FakeGoogle(picks)
+    imp = await _start(client, auth, entry["id"], fake)
+    return auth, entry, imp, fake
+
+
+@pytest.mark.asyncio
+async def test_full_entry_pick_counts_over_limit_and_downloads_nothing(client, db_session):
+    from tests.integration.photo_helpers import read_fixture
+
+    # The pick started while the entry had room; a photo uploaded meanwhile filled it.
+    auth, entry, imp, fake = await _free_pick(
+        client, db_session, "pl-116-full", [_photo(1, read_fixture("sample.jpg"))]
+    )
+    assert (
+        await _attach(client, auth, entry["id"], await _new_photo(client, auth))
+    ).status_code == 201
+
+    await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert (row.status, row.added_count, row.already_there, row.over_limit) == ("done", 0, 0, 1)
+    assert fake.downloads == []
+    r = await client.get(f"/v1/photo-imports/{imp['id']}", headers=auth)
+    assert r.json()["over_limit"] == 1
+
+
+@pytest.mark.asyncio
+async def test_part_way_pick_sorts_the_rest_without_download(client, db_session):
+    from tests.integration.photo_helpers import read_fixture
+
+    # The fake picker ignores the cap, like a pick that started with more room.
+    _, entry, imp, fake = await _free_pick(
+        client,
+        db_session,
+        "pl-116-partway",
+        [
+            _photo(1, read_fixture("sample.jpg")),
+            _photo(2, jpeg_with_exif() + b"two"),
+            _video(3),
+            _photo(4, jpeg_with_exif() + b"four"),
+        ],
+    )
+
+    await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert row.status == "done"
+    assert (row.added_count, row.over_limit, row.skipped_videos) == (1, 2, 1)
+    assert fake.downloads == ["g-item-1"]
+    assert len(await _entry_photos(db_session, entry["id"])) == 1
+
+
+@pytest.mark.asyncio
+async def test_full_entry_counts_already_there_and_over_limit_apart(client, db_session):
+    from tests.integration.photo_helpers import read_fixture
+
+    # Two picks started before either copies (two tabs): the first fills the entry.
+    auth, entry = await _setup(client, "pl-116-apart")
+    await _connect_photos(db_session, "pl-116-apart@example.com")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif() + b"two")])
+    only_one = FakeGoogle([_photo(1, read_fixture("sample.jpg"))])
+    first = await _start(client, auth, entry["id"], only_one)
+    again = await _start(client, auth, entry["id"], fake)
+    await _run_worker(first["id"], only_one)
+
+    await _run_worker(again["id"], fake)
+
+    row = await _import_row(db_session, again["id"])
+    assert (row.status, row.added_count, row.already_there, row.over_limit) == ("done", 0, 1, 1)
+    assert fake.downloads == []
+
+
+@pytest.mark.asyncio
+async def test_entry_filled_during_download_counts_that_photo(client, db_session):
+    from tests.integration.photo_helpers import read_fixture
+
+    _, entry, imp, fake = await _free_pick(
+        client,
+        db_session,
+        "pl-116-during",
+        [_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif() + b"two")],
+    )
+
+    async def full_once_locked(db, entry_id, *, lock=False):
+        # The unlocked check before download sees room; the locked one after it doesn't.
+        return lock
+
+    with patch("app.workers.photo_imports._entry_is_full", side_effect=full_once_locked):
+        await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert (row.status, row.added_count, row.over_limit) == ("done", 0, 2)
+    assert fake.downloads == ["g-item-1"]  # downloaded, then refused; photo 2 never fetched
+    assert len(await _entry_photos(db_session, entry["id"])) == 0
+
+
+@pytest.mark.asyncio
+async def test_redelivered_full_pass_does_not_double_count(client, db_session):
+    from tests.integration.photo_helpers import read_fixture
+
+    _, entry, imp, fake = await _free_pick(
+        client,
+        db_session,
+        "pl-116-redeliver",
+        [_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif() + b"two")],
+    )
+    await _run_worker(imp["id"], fake)
+    await _redeliver(db_session, imp["id"])
+
+    await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert (row.status, row.added_count, row.already_there, row.over_limit) == ("done", 1, 0, 1)
+    assert fake.downloads == ["g-item-1"]
+
+
+@pytest.mark.asyncio
+async def test_cancel_while_sorting_the_rest_stays_cancelled(client, db_session):
+    from app.workers import photo_imports as worker
+    from tests.integration.photo_helpers import read_fixture
+
+    _, entry, imp, fake = await _free_pick(
+        client,
+        db_session,
+        "pl-116-cancel",
+        [
+            _photo(1, read_fixture("sample.jpg")),
+            _photo(2, jpeg_with_exif() + b"two"),
+            _photo(3, jpeg_with_exif() + b"three"),
+            _photo(4, jpeg_with_exif() + b"four"),
+        ],
+    )
+    real = worker._library_photo
+
+    async def cancel_on_third(db, user_id, item_id):
+        if item_id == "g-item-3":  # the entry is full by now: the parent cancels
+            await db_session.execute(
+                update(PhotoImport)
+                .where(PhotoImport.id == uuid.UUID(imp["id"]))
+                .values(status="cancelled")
+            )
+            await db_session.commit()
+        return await real(db, user_id, item_id)
+
+    with patch("app.workers.photo_imports._library_photo", side_effect=cancel_on_third):
+        await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert row.status == "cancelled"
+    assert fake.downloads == ["g-item-1"]
 
 
 @pytest.mark.asyncio

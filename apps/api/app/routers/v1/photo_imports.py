@@ -56,6 +56,7 @@ class PhotoImportOut(BaseModel):
     already_there: int  # row 113: picks that were already on the entry
     skipped_videos: int
     failed_names: list[str]
+    over_limit: int  # row 116: picks the plan's photo limit left out
 
 
 def _out(imp: PhotoImport) -> PhotoImportOut:
@@ -67,6 +68,7 @@ def _out(imp: PhotoImport) -> PhotoImportOut:
         already_there=imp.already_there,
         skipped_videos=imp.skipped_videos,
         failed_names=list(imp.failed_names or []),
+        over_limit=imp.over_limit,
     )
 
 

@@ -58,12 +58,13 @@ class TestPhotoImportsSchema:
                 text(
                     "INSERT INTO photo_imports (id, user_id, entry_id, google_session_id)"
                     " VALUES (gen_random_uuid(), :u, :e, 's1')"
-                    " RETURNING status, added_count, skipped_videos, failed_names, dismissed_at"
+                    " RETURNING status, added_count, skipped_videos, failed_names, dismissed_at,"
+                    " over_limit"
                 ),
                 {"u": user.id, "e": entry.id},
             )
         ).one()
-        assert row == ("waiting", 0, 0, [], None)
+        assert row == ("waiting", 0, 0, [], None, 0)
         await db_session.rollback()
 
     async def test_same_google_item_allowed_for_two_users(self, db_session: AsyncSession):
