@@ -2,6 +2,18 @@
 {% block title %}Home{% endblock %}
 {% block content %}
 <h1>Is everything all right?</h1>
+<section class="attention">
+  <h2>Needs attention</h2>
+  {% if attention %}
+  <ul>
+    {% for a, since in attention %}
+    <li><span class="{{ a.state }}">{% if a.link %}<a href="{{ a.link }}">{{ a.text }}</a>{% else %}{{ a.text }}{% endif %}</span>{% if since %} <span class="muted">{{ since }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="ok">All good</p>
+  {% endif %}
+</section>
 {% if new_messages %}<p><a href="/mailbox">{{ new_messages }} new message{{ "s" if new_messages != 1 }}</a></p>{% endif %}
 {% for card in cards %}
 <section class="card">
