@@ -128,6 +128,11 @@ docker compose --profile nuc pull edge
 echo '[6/8] Running Alembic migrations...'
 docker compose --profile nuc run --rm api alembic upgrade head
 echo '  Migrations complete'
+# Row 115: the logs database, before Fluent Bit starts with the rest below.
+# shellcheck source=lib/logs-db.sh
+source "${DEPLOY_DIR}/scripts/nuc/lib/logs-db.sh"
+pd_logs_db_setup
+echo '  Logs database ready'
 
 echo '[7/8] Starting all services...'
 docker compose --profile nuc up -d

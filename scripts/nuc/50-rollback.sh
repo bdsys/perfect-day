@@ -87,6 +87,9 @@ keep_container_logs rollback || true
 
 echo '[1/4] Checking out the previous commit (Caddyfile and app.env are kept)...'
 git checkout -q "${PREV_SHA}"
+# Row 115: a release from before the logs collector has no docker-compose.nuc.yml, and
+# compose refuses to run while COMPOSE_FILE names a missing file.
+compose_files_follow_checkout /etc/perfect-day/app.env
 
 echo '[2/4] Restoring the previous images...'
 for svc in ${APP_SERVICES}; do
