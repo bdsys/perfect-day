@@ -31,7 +31,7 @@ async def test_worker_down_is_listed_with_its_since_time(admin_client, sync_engi
     await admin_sign_in(admin_client)
     html = (await admin_client.get("/")).text
     # No worker runs in tests: the probe fails.
-    assert "Site: Worker down" in html
+    assert "Site: Worker is down." in html
     assert f"since {t.strftime('%H:%M')} UTC" in html
 
 
@@ -60,4 +60,4 @@ async def test_redis_down_still_renders_without_since(admin_client, sync_engine,
     r = await admin_client.get("/")
     assert r.status_code == 200
     box = r.text.split("Needs attention")[1].split("</section>")[0]
-    assert "Site: Worker down" in box and "since" not in box
+    assert "Site: Worker is down." in box and "since" not in box

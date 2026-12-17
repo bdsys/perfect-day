@@ -178,8 +178,12 @@ def user_plan(
 
 
 def _user_delete_page(request, admin, db, user, error=None, status_code=200) -> Response:
-    ctx = {"target": user, "summary": admin_ops.user_summary(db, user), "error": error,
-           "refused": ADMIN_DELETE_REFUSED if user.is_admin else None}
+    ctx = {
+        "target": user,
+        "summary": admin_ops.user_summary(db, user),
+        "error": error,
+        "refused": ADMIN_DELETE_REFUSED if user.is_admin else None,
+    }
     return page(request, "user_delete.html", ctx, admin, status_code)
 
 

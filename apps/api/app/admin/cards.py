@@ -28,6 +28,15 @@ CERT_PROBLEM_DAYS = 14
 MODEL_CHECK_STALE = timedelta(days=8)
 
 
+@dataclass(frozen=True)
+class Finding:
+    """One reason a card is amber or red (row 117): what is wrong and what to do."""
+
+    code: str
+    state: State
+    text: str
+
+
 @dataclass
 class Card:
     title: str
@@ -35,6 +44,19 @@ class Card:
     as_of: datetime | None
     lines: list[tuple[str, str]] = field(default_factory=list)
     note: str | None = None
+    findings: list[Finding] = field(default_factory=list)
+
+
+def _card(
+    title: str,
+    as_of: datetime | None,
+    lines: list[tuple[str, str]],
+    findings: list[Finding],
+    note: str | None = None,
+) -> Card:
+    """A card whose state is the worst of its findings."""
+    state = _worst("ok", *(f.state for f in findings))
+    return Card(title, state, as_of, lines, note, findings)
 
 
 @dataclass(frozen=True)
@@ -125,7 +147,14 @@ def _size(n: int) -> str:
 
 
 def _unreadable(title: str, source: str, now: datetime) -> Card:
-    return Card(title, "problem", now, [("Source", source)], note=f"Can't read {source}.")
+    text = f"Can't read {source}."
+    return Card(
+        title, "problem", now, [("Source", source)], text, [Finding("unreadable", "problem", text)]
+    )
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
 
 
 def read_status_file(directory: Path, name: str) -> dict | None:
@@ -159,17 +188,39 @@ def backups_card(
     except _Unreadable:
         return _unreadable(title, "backup-status.json", now)
 
-    states: list[State] = ["ok"]
+    found: list[Finding] = []
     lines: list[tuple[str, str]] = [("Last night", result)]
-    if status.get("error"):
-        lines.append(("Error", str(status["error"])))
+    error = str(status["error"]) if status.get("error") else None
+    if error:
+        lines.append(("Error", error))
+    why = f": {error}" if error else ""
     if result in ("failed", "nas_failed"):
-        states.append("problem")
+        found.append(
+            Finding(
+                "backup-failed",
+                "problem",
+                f"Last night's backup failed{why}. See deploy/nuc-ops.md § B7.",
+            )
+        )
     elif result == "warning":
-        states.append("warning")
+        found.append(
+            Finding(
+                "backup-warning",
+                "warning",
+                f"Last night's backup finished with a warning{why}. See deploy/nuc-ops.md § B7.",
+            )
+        )
     lines.append(("Last NAS copy", _ago(nas, now)))
     if now - nas > NAS_STALE:
-        states.append("problem")
+        hours = int((now - nas).total_seconds() // 3600)
+        found.append(
+            Finding(
+                "nas-stale",
+                "problem",
+                f"No NAS copy for {hours} h (over 36). "
+                "Check last night's backup: deploy/nuc-ops.md § B7.",
+            )
+        )
     if local_at is not None:
         lines.append(("Last local copy", _ago(local_at, now)))
     sizes = status.get("sizes")
@@ -179,10 +230,15 @@ def backups_card(
     nights = status.get("nas_nights")
     lines.append(("Nights on the NAS", str(nights) if isinstance(nights, int) else "not known yet"))
 
-    note = None
     if drill is None:
         lines.append(("Last restore drill", "never"))
-        states.append("warning")
+        found.append(
+            Finding(
+                "drill-never",
+                "warning",
+                "No restore drill has ever been run. Run one: deploy/nuc-ops.md § B7.",
+            )
+        )
     else:
         try:
             drilled = _when(drill.get("finished_at"))
@@ -191,9 +247,22 @@ def backups_card(
         drill_result = drill.get("result")
         lines.append(("Last restore drill", f"{drill_result}, {_ago(drilled, now)}"))
         if drill_result != "passed":
-            states.append("problem")
+            found.append(
+                Finding(
+                    "drill-failed",
+                    "problem",
+                    "The last restore drill failed. See deploy/nuc-ops.md § B7.",
+                )
+            )
         elif now - drilled > DRILL_STALE:
-            states.append("warning")
+            found.append(
+                Finding(
+                    "drill-stale",
+                    "warning",
+                    f"The last restore drill is {(now - drilled).days} days old (over 90). "
+                    "Run one: deploy/nuc-ops.md § B7.",
+                )
+            )
 
     offsite_date = None
     if offsite is not None:
@@ -203,13 +272,26 @@ def backups_card(
             offsite_date = None
     if offsite_date is None:
         lines.append(("Offsite copy", "never recorded"))
-        states.append("warning")
+        found.append(
+            Finding(
+                "offsite-never",
+                "warning",
+                "No offsite copy recorded. Take one, then press Offsite copy taken.",
+            )
+        )
     else:
         days = (now.date() - offsite_date).days
         lines.append(("Offsite copy", f"{days} days ago"))
         if timedelta(days=days) > OFFSITE_STALE:
-            states.append("warning")
-    return Card(title, _worst(*states), attempt, lines, note)
+            found.append(
+                Finding(
+                    "offsite-stale",
+                    "warning",
+                    f"The offsite copy is {days} days old (over 90). "
+                    "Take a new one, then press Offsite copy taken.",
+                )
+            )
+    return _card(title, attempt, lines, found)
 
 
 # ---------------------------------------------------------------------------
@@ -222,20 +304,39 @@ def storage_card(garage: GarageInfo | None, now: datetime) -> Card:
     if garage is None or garage.disk_total <= 0:
         return _unreadable(title, "Garage's admin API", now)
     free_pct = garage.disk_free * 100 / garage.disk_total
-    states: list[State] = ["ok"]
+    found: list[Finding] = []
     if not garage.healthy:
-        states.append("problem")
+        found.append(
+            Finding(
+                "garage",
+                "problem",
+                "Garage, the photo store, reports it isn't healthy. "
+                "See deploy/nuc-ops.md § B-Storage.",
+            )
+        )
     if free_pct < DISK_PROBLEM_PCT:
-        states.append("problem")
+        found.append(
+            Finding(
+                "disk",
+                "problem",
+                f"Free disk is {free_pct:.0f}% (under 10%). Free space on the NUC.",
+            )
+        )
     elif free_pct < DISK_WARNING_PCT:
-        states.append("warning")
+        found.append(
+            Finding(
+                "disk",
+                "warning",
+                f"Free disk is {free_pct:.0f}% (under 20%). Free space on the NUC soon.",
+            )
+        )
     lines = [
         ("Garage", "healthy" if garage.healthy else "not healthy"),
         ("Photo objects", f"{garage.objects:,}"),
         ("Photo store size", _size(garage.bytes)),
         ("Free disk", f"{free_pct:.0f}% ({_size(garage.disk_free)} of {_size(garage.disk_total)})"),
     ]
-    return Card(title, _worst(*states), now, lines)
+    return _card(title, now, lines, found)
 
 
 # ---------------------------------------------------------------------------
@@ -252,13 +353,12 @@ def site_card(
     places: PlaceListInfo | None = None,
 ) -> Card:
     title = "Site"
-    states: list[State] = ["ok"]
+    found: list[Finding] = []
     lines: list[tuple[str, str]] = []
-    notes: list[str] = []
+    unreadable_deploy = Finding("deploy", "problem", "Can't read deploy-status.json.")
 
     if deploy is None:
-        states.append("problem")
-        notes.append("Can't read deploy-status.json.")
+        found.append(unreadable_deploy)
     else:
         try:
             finished = _when(deploy.get("finished_at"))
@@ -266,40 +366,58 @@ def site_card(
             result = str(deploy.get("result"))
             lines.append(("Deployed", f"{commit}, {_ago(finished, now)} ({result})"))
             if result != "ok":
-                states.append("problem")
+                found.append(
+                    Finding(
+                        "deploy",
+                        "problem",
+                        f"The last deploy ({commit}) {result}. "
+                        "See deploy/nuc-ops.md § B-Update and § B-Rollback.",
+                    )
+                )
         except _Unreadable:
-            states.append("problem")
-            notes.append("Can't read deploy-status.json.")
+            found.append(unreadable_deploy)
 
     names = {"api": "API", "web": "Web", "worker": "Worker", "beat": "Beat"}
     if probes is None:
-        states.append("problem")
-        notes.append("Can't check the services.")
+        found.append(Finding("services", "problem", "Can't check the services."))
     else:
         for key, label in names.items():
             up = probes.get(key, False)
             lines.append((label, "up" if up else "down"))
             if not up:
-                states.append("problem")
+                found.append(
+                    Finding(
+                        key,
+                        "problem",
+                        f"{label} is down. Check: docker compose --profile nuc ps {key}.",
+                    )
+                )
 
+    renew = "Renew it: deploy/cloudflare.md § Section 4."
     if cert_not_after is None:
-        states.append("problem")
-        notes.append("ORIGIN_CERT_NOT_AFTER is not set.")
+        found.append(
+            Finding(
+                "cert",
+                "problem",
+                "ORIGIN_CERT_NOT_AFTER is not set. See deploy/cloudflare.md § Section 4.",
+            )
+        )
     else:
         days = (cert_not_after - now.date()).days
         lines.append(("Origin certificate", f"{days} days left ({cert_not_after.isoformat()})"))
-        if days < CERT_PROBLEM_DAYS:
-            states.append("problem")
-        elif days < CERT_WARNING_DAYS:
-            states.append("warning")
+        if days < CERT_WARNING_DAYS:
+            state: State = "problem" if days < CERT_PROBLEM_DAYS else "warning"
+            found.append(
+                Finding("cert", state, f"The origin certificate expires in {days} days. {renew}")
+            )
 
     if places is not None:
         state, line, note = _town_list(places, now)
-        states.append(state)
         lines.append(("Town list", line))
         if note:
-            notes.append(note)
-    return Card(title, _worst(*states), now, lines, " ".join(notes) or None)
+            found.append(Finding("town-list", state, f"Town list: {note}"))
+    texts = [f.text for f in found if f.code in ("deploy", "services", "town-list")]
+    return _card(title, now, lines, found, " ".join(texts) or None)
 
 
 def _town_list(p: PlaceListInfo, now: datetime) -> tuple[State, str, str | None]:
@@ -325,7 +443,7 @@ def scans_ai_card(stats: ScanAiStats | None, model_check: dict | None, now: date
     title = "Scans and AI"
     if stats is None:
         return _unreadable(title, "the database", now)
-    states: list[State] = ["ok"]
+    found: list[Finding] = []
     lines = [
         ("Failed scans, last 24 h", str(stats.failed_scans_24h)),
         ("Partial scans, last 24 h", str(stats.partial_scans_24h)),
@@ -336,16 +454,59 @@ def scans_ai_card(stats: ScanAiStats | None, model_check: dict | None, now: date
         cost = f"${stats.ai_cost_month:.2f}"
         if stats.ai_unpriced_month:
             cost += f", plus {stats.ai_unpriced_month} calls with no known price"
-            states.append("warning")
+            found.append(
+                Finding(
+                    "unpriced",
+                    "warning",
+                    _plural(stats.ai_unpriced_month, "AI call", "AI calls")
+                    + " this month "
+                    + ("has" if stats.ai_unpriced_month == 1 else "have")
+                    + " no known price: add the model to app/services/ai_costs.py.",
+                )
+            )
         lines.append(("AI cost this month", cost))
-    if stats.failed_scans_24h or stats.partial_scans_24h or stats.dropped_google_7d:
-        states.append("warning")
+    if stats.failed_scans_24h or stats.partial_scans_24h:
+        parts = []
+        if stats.failed_scans_24h:
+            parts.append(_plural(stats.failed_scans_24h, "scan failed", "scans failed"))
+        if stats.partial_scans_24h:
+            verb = "was" if stats.partial_scans_24h == 1 else "were"
+            parts.append(f"{stats.partial_scans_24h} {verb} partial")
+        found.append(
+            Finding(
+                "scans",
+                "warning",
+                f"{' and '.join(parts)} in the last 24 h. See the Logs page (worker).",
+            )
+        )
+    if stats.dropped_google_7d:
+        found.append(
+            Finding(
+                "google",
+                "warning",
+                f"{_plural(stats.dropped_google_7d, 'Google connection', 'Google connections')}"
+                " dropped in the last 7 days. The family reconnects in Settings.",
+            )
+        )
     if stats.ai_failed_month:
-        states.append("warning")
+        found.append(
+            Finding(
+                "ai-failed",
+                "warning",
+                f"{_plural(stats.ai_failed_month, 'AI draft', 'AI drafts')} failed this month."
+                " See the Logs page (worker).",
+            )
+        )
 
     if model_check is None:
         lines.append(("Model check", "not run yet"))
-        states.append("warning")
+        found.append(
+            Finding(
+                "model-check",
+                "warning",
+                "The weekly model check hasn't run yet. It runs Mondays at 06:00 UTC.",
+            )
+        )
     else:
         try:
             checked = _when(model_check.get("checked_at"))
@@ -354,7 +515,9 @@ def scans_ai_card(stats: ScanAiStats | None, model_check: dict | None, now: date
         warnings = model_check.get("warnings") or []
         if checked is None:
             lines.append(("Model check", "unreadable"))
-            states.append("warning")
+            found.append(
+                Finding("model-check", "warning", "The weekly model check's result is unreadable.")
+            )
         else:
             if model_check.get("skipped"):
                 text = "skipped (no API key)"
@@ -365,9 +528,24 @@ def scans_ai_card(stats: ScanAiStats | None, model_check: dict | None, now: date
             else:
                 text = "current"
             lines.append(("Model check", f"{text}, {_ago(checked, now)}"))
-            if warnings or now - checked > MODEL_CHECK_STALE:
-                states.append("warning")
-    return Card(title, _worst(*states), now, lines)
+            if warnings:
+                found.append(
+                    Finding(
+                        "model-check",
+                        "warning",
+                        f"The model check warns: {text}. See design/04-llm-integration.md.",
+                    )
+                )
+            elif now - checked > MODEL_CHECK_STALE:
+                found.append(
+                    Finding(
+                        "model-check",
+                        "warning",
+                        f"The weekly model check is {(now - checked).days} days old."
+                        " Check that beat is running.",
+                    )
+                )
+    return _card(title, now, lines, found)
 
 
 # ---------------------------------------------------------------------------
@@ -388,7 +566,17 @@ def people_card(stats: PeopleStats | None, overdue: list[OverdueRow] | None, now
     ]
     for row in overdue:
         lines.append((f"Overdue {row.kind}", f"{row.label}, due {_ago(row.due, now)}"))
-    return Card(title, "problem" if overdue else "ok", now, lines)
+    found = []
+    if overdue:
+        found.append(
+            Finding(
+                "overdue",
+                "problem",
+                f"{_plural(len(overdue), 'delete is', 'deletes are')} over 2 h overdue: the hourly"
+                " delete job isn't keeping up. Check worker and beat on the Logs page.",
+            )
+        )
+    return _card(title, now, lines, found)
 
 
 GATEWAY_CHECK_FRESH = timedelta(minutes=30)  # app.services.llm_gateway.CHECK_FRESH
@@ -418,7 +606,11 @@ def llm_gateway_card(
                     f"{when}a reply came from a model that is not on the laptop",
                 )
             )
-            return Card(title, "warning", now, lines)
+            text = (
+                "Local AI turned itself off: a reply came from a model that is not on the"
+                " laptop. Drafts go to Claude. See design/04-llm-integration.md § Local AI gateway."
+            )
+            return _card(title, now, lines, [Finding("auto-off", "warning", text)])
         return Card(title, "ok", now, lines)
 
     check = check or {}
@@ -446,9 +638,15 @@ def llm_gateway_card(
         shown = str(check.get("reason") or "failed")
     else:
         shown = "none yet"
-    return Card(
+    return _card(
         title,
-        "warning",
         checked_at,
         [("Status", "On, but not in use: drafts go to Claude"), ("Last check", shown)],
+        [
+            Finding(
+                "not-in-use",
+                "warning",
+                f"Local AI is on but not in use (last check: {shown}); drafts go to Claude.",
+            )
+        ],
     )

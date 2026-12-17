@@ -1,0 +1,186 @@
+"""Needs attention says what to look at (tracker row 117): every reason a card is amber
+or red is a finding with what is wrong and what to do."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.admin import cards
+from app.admin.cards import GarageInfo, OverdueRow, PeopleStats, ScanAiStats
+from tests.unit.test_admin_cards import (
+    CERT_OK,
+    DEPLOY,
+    GOOD_DRILL,
+    GOOD_OFFSITE,
+    NOW,
+    UP,
+    _places,
+    good_status,
+    iso,
+)
+
+
+def texts(card) -> list[str]:
+    return [f.text for f in card.findings]
+
+
+def test_all_ok_has_no_findings():
+    assert cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW).findings == []
+    assert cards.site_card(DEPLOY, UP, CERT_OK, NOW).findings == []
+
+
+def test_no_drill_says_run_one():
+    card = cards.backups_card(good_status(), None, GOOD_OFFSITE, NOW)
+    assert texts(card) == ["No restore drill has ever been run. Run one: deploy/nuc-ops.md § B7."]
+    assert card.findings[0].state == "warning" and card.findings[0].code == "drill-never"
+
+
+def test_old_drill():
+    drill = {**GOOD_DRILL, "finished_at": iso(timedelta(days=120))}
+    assert texts(cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW)) == [
+        "The last restore drill is 120 days old (over 90). Run one: deploy/nuc-ops.md § B7."
+    ]
+
+
+def test_failed_drill():
+    drill = {**GOOD_DRILL, "result": "failed"}
+    assert texts(cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW)) == [
+        "The last restore drill failed. See deploy/nuc-ops.md § B7."
+    ]
+
+
+@pytest.mark.parametrize("result", ["failed", "nas_failed"])
+def test_failed_backup_names_the_error(result):
+    status = good_status(result=result, error="NAS did not answer")
+    assert texts(cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW)) == [
+        "Last night's backup failed: NAS did not answer. See deploy/nuc-ops.md § B7."
+    ]
+
+
+def test_backup_warning_result():
+    status = good_status(result="warning", error="slow NAS")
+    assert texts(cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW)) == [
+        "Last night's backup finished with a warning: slow NAS. See deploy/nuc-ops.md § B7."
+    ]
+
+
+def test_stale_nas_copy():
+    status = good_status(last_nas_success=iso(timedelta(hours=50)))
+    assert texts(cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW)) == [
+        "No NAS copy for 50 h (over 36). Check last night's backup: deploy/nuc-ops.md § B7."
+    ]
+
+
+def test_offsite_never_and_old():
+    assert texts(cards.backups_card(good_status(), GOOD_DRILL, None, NOW)) == [
+        "No offsite copy recorded. Take one, then press Offsite copy taken."
+    ]
+    old = {"date": (NOW - timedelta(days=100)).date().isoformat()}
+    assert texts(cards.backups_card(good_status(), GOOD_DRILL, old, NOW)) == [
+        "The offsite copy is 100 days old (over 90). Take a new one, then press Offsite copy taken."
+    ]
+
+
+def test_storage_findings():
+    sick = GarageInfo(healthy=False, objects=1, bytes=1, disk_free=50, disk_total=100)
+    assert texts(cards.storage_card(sick, NOW)) == [
+        "Garage, the photo store, reports it isn't healthy. See deploy/nuc-ops.md § B-Storage."
+    ]
+    full = GarageInfo(healthy=True, objects=1, bytes=1, disk_free=5, disk_total=100)
+    assert texts(cards.storage_card(full, NOW)) == [
+        "Free disk is 5% (under 10%). Free space on the NUC."
+    ]
+    low = GarageInfo(healthy=True, objects=1, bytes=1, disk_free=15, disk_total=100)
+    assert texts(cards.storage_card(low, NOW)) == [
+        "Free disk is 15% (under 20%). Free space on the NUC soon."
+    ]
+
+
+def test_site_service_down():
+    card = cards.site_card(DEPLOY, {**UP, "worker": False}, CERT_OK, NOW)
+    assert texts(card) == ["Worker is down. Check: docker compose --profile nuc ps worker."]
+    assert card.findings[0].code == "worker"
+
+
+def test_site_failed_deploy_and_cert():
+    card = cards.site_card({**DEPLOY, "result": "failed"}, UP, CERT_OK, NOW)
+    assert texts(card) == [
+        "The last deploy (abc1234) failed. See deploy/nuc-ops.md § B-Update and § B-Rollback."
+    ]
+    soon = NOW.date() + timedelta(days=30)
+    assert texts(cards.site_card(DEPLOY, UP, soon, NOW)) == [
+        "The origin certificate expires in 30 days. Renew it: deploy/cloudflare.md § Section 4."
+    ]
+
+
+def test_site_town_list_note_becomes_a_finding():
+    card = cards.site_card(DEPLOY, UP, CERT_OK, NOW, places=_places(65, error="HTTP 503"))
+    assert len(card.findings) == 1 and card.findings[0].code == "town-list"
+    assert "HTTP 503" in card.findings[0].text
+
+
+def test_scans_and_ai_findings():
+    stats = ScanAiStats(
+        failed_scans_24h=2, partial_scans_24h=1, dropped_google_7d=1,
+        ai_drafts_month=9, ai_failed_month=3, ai_cost_month=Decimal("1"), ai_unpriced_month=4,
+    )  # fmt: skip
+    check = {"checked_at": iso(timedelta(days=1)), "warnings": []}
+    assert texts(cards.scans_ai_card(stats, check, NOW)) == [
+        "4 AI calls this month have no known price: add the model to app/services/ai_costs.py.",
+        "2 scans failed and 1 was partial in the last 24 h. See the Logs page (worker).",
+        "1 Google connection dropped in the last 7 days. The family reconnects in Settings.",
+        "3 AI drafts failed this month. See the Logs page (worker).",
+    ]
+
+
+def test_model_check_findings():
+    stats = ScanAiStats(0, 0, 0, 1, 0)
+    assert texts(cards.scans_ai_card(stats, None, NOW)) == [
+        "The weekly model check hasn't run yet. It runs Mondays at 06:00 UTC."
+    ]
+    old = {"checked_at": iso(timedelta(days=10)), "warnings": []}
+    assert texts(cards.scans_ai_card(stats, old, NOW)) == [
+        "The weekly model check is 10 days old. Check that beat is running."
+    ]
+    warn = {"checked_at": iso(timedelta(days=1)),
+            "warnings": [{"code": "retiring", "model": "claude-x"}]}  # fmt: skip
+    assert texts(cards.scans_ai_card(stats, warn, NOW)) == [
+        "The model check warns: retiring: claude-x. See design/04-llm-integration.md."
+    ]
+
+
+def test_people_overdue():
+    row = OverdueRow("user", __import__("uuid").uuid4(), "a@example.com", NOW - timedelta(days=1))
+    card = cards.people_card(PeopleStats({}, 0, 0, 0), [row], NOW)
+    assert texts(card) == [
+        "1 delete is over 2 h overdue: the hourly delete job isn't keeping up."
+        " Check worker and beat on the Logs page."
+    ]
+
+
+def test_gateway_finding_is_its_status():
+    card = cards.llm_gateway_card(True, {"enabled": True}, None, None, NOW)
+    assert texts(card) == [
+        "Local AI is on but not in use (last check: none yet); drafts go to Claude."
+    ]
+
+
+def test_unreadable_card_finding():
+    card = cards.backups_card(None, None, None, NOW)
+    assert texts(card) == ["Can't read backup-status.json."]
+
+
+def test_every_non_ok_card_has_a_finding():
+    """No card may be amber or red without saying why."""
+    samples = [
+        cards.backups_card(good_status(), None, None, NOW),
+        cards.storage_card(GarageInfo(True, 1, 1, 15, 100), NOW),
+        cards.site_card(None, None, None, NOW),
+        cards.scans_ai_card(None, None, NOW),
+        cards.people_card(None, None, NOW),
+    ]
+    for card in samples:
+        assert card.state != "ok" and card.findings, card.title
