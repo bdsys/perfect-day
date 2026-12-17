@@ -108,9 +108,7 @@ async def sync_calendar(
                     occurred_at = occurred_at.replace(tzinfo=UTC)
             else:
                 # date-only (all-day event): treat as midnight UTC on that date
-                occurred_at = datetime.fromisoformat(dt_str.replace("Z", "+00:00")).replace(
-                    tzinfo=UTC
-                )
+                occurred_at = datetime.fromisoformat(dt_str.replace("Z", "+00:00")).replace(tzinfo=UTC)
             if time_min <= occurred_at <= time_max:
                 filtered_events.append((occurred_at, ev))
 
@@ -172,9 +170,7 @@ async def _fetch_events(
         params["syncToken"] = sync_token
     else:
         # Full sync — bound to scan window
-        assert time_min is not None and time_max is not None, (
-            "_fetch_events requires time_min and time_max"
-        )
+        assert time_min is not None and time_max is not None, "_fetch_events requires time_min and time_max"
         params["timeMin"] = time_min.isoformat()
         params["timeMax"] = time_max.isoformat()
         params["orderBy"] = "startTime"

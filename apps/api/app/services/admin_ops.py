@@ -75,9 +75,9 @@ def find_entry(db: Session, entry_id: uuid.UUID) -> Entry:
 
 def user_summary(db: Session, user: User) -> DeleteSummary:
     diaries = db.scalar(
-        select(func.count())
-        .select_from(Diary)
-        .where(Diary.owner_user_id == user.id, Diary.deleted_at.is_(None))
+        select(func.count()).select_from(Diary).where(
+            Diary.owner_user_id == user.id, Diary.deleted_at.is_(None)
+        )
     )
     entries = db.scalar(
         select(func.count())
@@ -86,18 +86,18 @@ def user_summary(db: Session, user: User) -> DeleteSummary:
         .where(Diary.owner_user_id == user.id, Entry.deleted_at.is_(None))
     )
     photos = db.scalar(
-        select(func.count())
-        .select_from(Photo)
-        .where(Photo.user_id == user.id, Photo.deleted_at.is_(None))
+        select(func.count()).select_from(Photo).where(
+            Photo.user_id == user.id, Photo.deleted_at.is_(None)
+        )
     )
     return DeleteSummary(diaries or 0, entries or 0, photos or 0)
 
 
 def diary_summary(db: Session, diary: Diary) -> DeleteSummary:
     entries = db.scalar(
-        select(func.count())
-        .select_from(Entry)
-        .where(Entry.diary_id == diary.id, Entry.deleted_at.is_(None))
+        select(func.count()).select_from(Entry).where(
+            Entry.diary_id == diary.id, Entry.deleted_at.is_(None)
+        )
     )
     photos = db.scalar(
         select(func.count(func.distinct(EntryPhoto.photo_id)))

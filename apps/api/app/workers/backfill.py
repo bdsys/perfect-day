@@ -33,7 +33,9 @@ def failed_events_message(failed: int) -> str | None:
     return f"{failed} events couldn't be saved or checked. Run the backfill again to retry them."
 
 
-def _iter_week_chunks(from_date: date, to_date: date) -> Iterator[tuple[date, date]]:
+def _iter_week_chunks(
+    from_date: date, to_date: date
+) -> Iterator[tuple[date, date]]:
     """Yield (chunk_start, chunk_end_inclusive) windows of up to 7 days.
 
     Each chunk starts the day after the previous one ends, so no day is fetched

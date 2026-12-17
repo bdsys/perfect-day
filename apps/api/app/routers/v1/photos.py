@@ -1,5 +1,4 @@
 """Photo upload, encryption, retrieval, and attachment endpoints."""
-
 from __future__ import annotations
 
 import asyncio
@@ -126,12 +125,15 @@ async def list_user_photos(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[PhotoOut]:
-    q = select(Photo).where(
-        Photo.user_id == user.id,
-        Photo.deleted_at.is_(None),
-        Photo.finalized_at.is_not(None),
-        # Photos in the Shared-with-you box live there, not in the library (row 72).
-        ~exists().where(ReceivedPhoto.photo_id == Photo.id),
+    q = (
+        select(Photo)
+        .where(
+            Photo.user_id == user.id,
+            Photo.deleted_at.is_(None),
+            Photo.finalized_at.is_not(None),
+            # Photos in the Shared-with-you box live there, not in the library (row 72).
+            ~exists().where(ReceivedPhoto.photo_id == Photo.id),
+        )
     )
     if near is None:
         q = q.order_by(Photo.created_at.desc())
@@ -299,10 +301,8 @@ async def delete_photo(
 
     # Entries that used it may have taken their place from its GPS (item 24).
     entry_ids = (
-        (await db.execute(select(EntryPhoto.entry_id).where(EntryPhoto.photo_id == photo_id)))
-        .scalars()
-        .all()
-    )
+        await db.execute(select(EntryPhoto.entry_id).where(EntryPhoto.photo_id == photo_id))
+    ).scalars().all()
     if entry_ids:
         await db.commit()  # so the worker sees the photo gone
         from app.workers.tasks import queue_location_refresh

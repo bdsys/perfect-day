@@ -54,7 +54,9 @@ def google_event_to_entry_date(event: dict, diary_timezone: str) -> tuple[date |
     return None, None
 
 
-def google_event_times(event: dict, diary_timezone: str) -> tuple[datetime | None, datetime | None]:
+def google_event_times(
+    event: dict, diary_timezone: str
+) -> tuple[datetime | None, datetime | None]:
     """When a Google Calendar event starts and ends, as UTC instants.
 
     An all-day event runs from local midnight to local midnight in the diary's
