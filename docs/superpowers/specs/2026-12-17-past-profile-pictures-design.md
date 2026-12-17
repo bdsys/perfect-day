@@ -119,23 +119,27 @@ the `users` columns. So:
 - The new picture it stores isn't in `user_avatars`.
 
 **Repair when the new release is back** (calls made after the builder check, following
-Andrew's rule that nothing is deleted without being asked):
+Andrew's rules: nothing is deleted without being asked, and no phantom pictures):
 
 1. `GET /me/avatars` (and the use/delete endpoints) first add a row for
    `users.avatar_s3_key` if it has none. Nothing is enforced: a 6th from a rollback is
    allowed, and the limit applies to the next upload.
-2. **A row is never dropped automatically.** A kept picture whose object is missing
-   (`NoSuchKey`/404) stays listed. Its image endpoint answers 404, and the web shows a
-   plain "missing" placeholder with only ✕. Reason: a 404 can't tell "deleted during a
-   rollback" from "out of reach for now" (a wrong `S3_ENDPOINT_URL`, a storage move in
-   progress, a database restored ahead of its objects). Dropping rows then would forget
-   pictures that would have come back. If the picture in use is missing, `GET /me/avatar`
-   answers 404 as today and the header shows the initial.
-3. **Operators:** `manage.py photos verify` (the drill) and `manage.py photos missing`
-   (the storage-move check) would fail on such a row. Each names it as `avatar <user_id>
-   <row id>`. A new `manage.py avatars missing` lists kept pictures whose object is gone;
-   `--forget` deletes those rows after the operator has looked (`deploy/nuc-ops.md` § B7
-   and § B-Storage say when). This is an operator's explicit decision, never automatic.
+2. **A kept picture whose stored file is gone is removed** (Andrew, 2026-12-17: "If the
+   stored file can't be found we should just remove it. Why would we keep a phantom
+   around?"). Only when storage answers that the object doesn't exist (`NoSuchKey` or
+   404 from the store): then the row goes, and if it was the picture in use the profile
+   goes back to the initial (pointer columns cleared in the same transaction, so step 1
+   can't put it back). Any other storage error (store unreachable, timeout, 5xx, access
+   denied) keeps the row and answers 503: a store briefly out of reach must not wipe the
+   list while the files are still there. Checked when the list is read
+   (`GET /me/avatars` checks each row's object with a `HEAD`, at most 5) and when one
+   image or the picture in use (`GET /me/avatar`) is fetched.
+3. **Operators:** until the owner next opens their profile, `manage.py photos verify`
+   (the drill) and `manage.py photos missing` (the storage-move check) fail on such a
+   row, each naming it as `avatar <user_id> <row id>`. `manage.py avatars missing` lists
+   kept pictures whose object is gone; `--forget` removes them by the same rule as step 2
+   (only on "no such object"). `deploy/nuc-ops.md` § B7 and § B-Storage say when to run
+   it. Never run on its own: during a storage move a whole store can look empty.
 
 Rollbacks are rare, and this needs an upload or picture change during one.
 
@@ -193,9 +197,10 @@ Your icon
 - Backups: the drill decrypts every kept picture; `referenced_keys` lists them.
 - Migration: an existing picture becomes a kept picture in use; downgrade drops the
   table.
-- Rollback repair: a `users.avatar_s3_key` with no row gets one on `GET /me/avatars`; a
-  row whose object is missing stays, shows as missing, and goes only by ✕ or
-  `manage.py avatars missing --forget`.
+- Rollback repair: a `users.avatar_s3_key` with no row gets one on `GET /me/avatars`.
+- A row whose object is gone ("no such object") is removed when the list or its image
+  is read; if it was in use, the profile shows the initial. With the store unreachable,
+  the rows stay and the endpoint answers 503.
 - ✕ with storage refusing: 503, the row and the object both stay.
 
 ## Left to the builder
