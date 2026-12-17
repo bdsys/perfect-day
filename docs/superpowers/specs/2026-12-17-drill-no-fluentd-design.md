@@ -1,4 +1,4 @@
-# Row 119: the restore drill's containers keep their output local
+# Row 119: the restore drill's and the backup's export containers keep their output local
 
 Approved by Andrew 2026-12-17 (in conversation: "can you do 119 fix too", after the fix
 was described). Small change.
@@ -17,6 +17,21 @@ which would make the false alarm last a day.
 Vision: the admin home page must show real problems only, or real ones get ignored.
 Promise to families: **not touched**.
 
+**Widened 2026-12-17, after the final review.** Two more places did the same thing:
+
+- The drill's postgres, store and import containers are created by `restore.sh --into`,
+  which had its own `compose_p` without `-f`.
+- The nightly backup's `photos export` (`backup_make_night`, `scripts/nuc/lib/backup.sh`)
+  streams the whole bucket through a one-off api container too. On the NUC, the
+  2026-12-17 11:00 UTC backup, the first since row 115, wrote 5,799 "Buffer full" lines
+  to docker.service. The tracker had said the backup was not affected. That was wrong.
+
+Both now load `docker-compose.yml` alone: `restore.sh --into` in its `compose_p`, and the
+backup's export through `pd_compose_local_logs`. Production's own restore keeps the
+override, because its `up -d api worker beat` must keep their fluentd logging. Checked
+read-only on the NUC (Compose v5.8.1): with `-f docker-compose.yml` the project name is
+still `perfect-day` and no service has the fluentd driver.
+
 ## Approaches
 
 - **Chosen: the drill's compose calls name `docker-compose.yml` alone** (`docker compose
@@ -34,6 +49,13 @@ Promise to families: **not touched**.
 ## Design
 
 - `scripts/nuc/drill.sh`: `compose_p` adds `-f docker-compose.yml`. A comment says why.
+- `scripts/nuc/restore.sh`: the `--into` branch's `compose_p` adds `-f docker-compose.yml`.
+  The production branch keeps `pd_compose`.
+- `scripts/nuc/lib/backup.sh`: `pd_compose_local_logs` (`-f docker-compose.yml --profile
+  nuc`), used only for the photo export's `run`. Never for `up`.
+- Tests: `backup.test.sh` (the export loads the base file alone, the dump doesn't),
+  `restore.test.sh` (`--into` calls load the base file alone, production never uses
+  `-f`).
 - `scripts/nuc/tests/drill-status.test.sh` (docker is a PATH shim recording calls): every
   `docker compose` call the drill makes carries `-f docker-compose.yml` and never names
   `docker-compose.nuc.yml`.
@@ -45,3 +67,5 @@ Promise to families: **not touched**.
 - `make test-all` (runs the NUC script tests).
 - On the NUC, at the next drill: `DRILL PASSED`, no "Buffer full" lines from docker.service
   during the run, and Needs attention stays clear.
+- On the NUC, after the next nightly backup (11:00 UTC): backup `ok`, and no "Buffer
+  full" lines from docker.service around it.

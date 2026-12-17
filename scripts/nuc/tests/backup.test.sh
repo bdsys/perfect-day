@@ -139,6 +139,13 @@ check "status says ok" test "$(status .result)" = "ok"
 check "status night" test "$(status .night)" = "2026-11-18"
 check "logs to backup.log" grep -q "2026-11-18" "${PD_LOG_DIR}/backup.log"
 check "files are private (umask 077)" test "$(stat -c %a "${NIGHT}/db.sql.gz.age")" = "600"
+# Row 119: the photo export streams the whole bucket through a one-off container's
+# output. It loads docker-compose.yml alone, so that container keeps Docker's local log
+# and the stream never reaches Fluent Bit (the NUC override's fluentd driver).
+check "the photo export loads docker-compose.yml alone" \
+    bash -c 'grep "photos export" "$1" | grep -q -- "^docker compose -f docker-compose.yml --profile nuc run "' _ "${CALLS}/docker"
+check "the database dump keeps the production files" \
+    bash -c 'grep "pg_dump" "$1" | grep -q -- "^docker compose --profile nuc exec "' _ "${CALLS}/docker"
 
 echo "config backup"
 TAR_LIST="$(tar -tf "${NIGHT}/config.tar.age")"

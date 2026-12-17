@@ -30,6 +30,12 @@ backup_log() { echo "[backup $(date -u +%FT%TZ)] $*"; }
 
 # docker compose for the production project, run from the deploy dir.
 pd_compose() { (cd "${PD_DEPLOY_DIR}" && docker compose --profile nuc "$@"); }
+# The same project with docker-compose.yml alone (-f overrides COMPOSE_FILE), for a
+# one-off container whose output is a data stream (row 119). Through the NUC override's
+# fluentd driver that stream (the whole photo bucket) filled Docker's log buffer and
+# raised thousands of "Buffer full" errors; here it stays in Docker's local log, removed
+# with the container. Never for `up`: it would recreate services without their logging.
+pd_compose_local_logs() { (cd "${PD_DEPLOY_DIR}" && docker compose -f docker-compose.yml --profile nuc "$@"); }
 
 PD_ENVFILE_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/envfile.py"
 
@@ -138,7 +144,7 @@ backup_make_night() {
         || { echo "database dump failed" >&2; return 1; }
 
     backup_log "exporting photo objects"
-    pd_compose run --rm --no-deps -T -v "${PD_DEPLOY_DIR}/scripts:/scripts:ro" \
+    pd_compose_local_logs run --rm --no-deps -T -v "${PD_DEPLOY_DIR}/scripts:/scripts:ro" \
         -e PYTHONPATH=/app api python /scripts/manage.py photos export \
         2> "${dir}/export.err" | age -R "${PD_PUB}" > "${dir}/photos.tar.age.partial" \
         || { echo "photo export failed: $(tail -n 3 "${dir}/export.err")" >&2; return 1; }

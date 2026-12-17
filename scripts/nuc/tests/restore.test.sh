@@ -130,6 +130,9 @@ RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<"2026-11-18" 2>&1) || RC=$?
 check "exits 0" test "${RC}" -eq 0
 check "dump → stop → drop → restore → import → up → smoke" test "$(order)" = "dump stop drop restore import up smoke"
 check "stops only api, worker and beat" grep -q "stop api worker beat" "${CALLS}/docker"
+# Row 119: production keeps the NUC override, so api, worker and beat restart with
+# their fluentd logging.
+check "production compose calls never use -f" bash -c '! grep "compose" "$1" | grep -q -- " -f "' _ "${CALLS}/docker"
 check "the safety dump is kept and private" \
     bash -c 'f=$(ls "$1"/pre-restore-*.sql.gz) && [ "$(stat -c %a "$f")" = 600 ]' _ "${PD_BACKUP_ROOT}"
 check "decrypts with the backup key" grep -q -- "-d -i ${PD_ETC}/backup.key" "${CALLS}/age"
@@ -181,6 +184,10 @@ bash "${RESTORE}" 2026-11-18 --into perfect-day-drill </dev/null >/dev/null 2>&1
 check "every compose call names the project" bash -c '! grep "compose" "$1" | grep -qv -- "-p perfect-day-drill"' _ "${CALLS}/docker"
 check "starts postgres and the store the app uses (minio)" grep -q "up -d --wait postgres minio" "${CALLS}/docker"
 check "never --profile nuc" bash -c '! grep -q -- "--profile nuc" "$1"' _ "${CALLS}/docker"
+# Row 119: the drill's postgres, store and import containers keep Docker's local logs.
+check "every compose call loads docker-compose.yml alone" \
+    bash -c '! grep "compose" "$1" | grep -qv -- "^docker compose -f docker-compose.yml -p perfect-day-drill "' _ "${CALLS}/docker"
+check "never the NUC override" bash -c '! grep -q "docker-compose.nuc.yml" "$1"' _ "${CALLS}/docker"
 check "reuses production's api image instead of building one" grep -q "tag perfect-day-api:latest perfect-day-drill-api:latest" "${CALLS}/docker"
 check "tags before the import runs" bash -c 'grep -n "" "$1" | grep -E "tag perfect-day-api|photos import" | head -1 | grep -q " tag "' _ "${CALLS}/docker"
 

@@ -112,7 +112,10 @@ IMPORT=(run --rm --no-deps -T -v "${PD_DEPLOY_DIR}/scripts:/scripts:ro" -e PYTHO
 
 # ── into another project (the drill) ────────────────────────────────────────
 if [ -n "${INTO}" ]; then
-    compose_p() { (cd "${PD_DEPLOY_DIR}" && docker compose -p "${INTO}" "$@"); }
+    # Row 119: docker-compose.yml alone (-f overrides COMPOSE_FILE), so the drill's
+    # postgres, store and import containers keep Docker's local logs, removed with them,
+    # and none of their output goes to Fluent Bit.
+    compose_p() { (cd "${PD_DEPLOY_DIR}" && docker compose -f docker-compose.yml -p "${INTO}" "$@"); }
     # The api service has no image name, so a new project would build its own;
     # borrow production's built image under this project's name instead.
     docker tag perfect-day-api:latest "${INTO}-api:latest"
