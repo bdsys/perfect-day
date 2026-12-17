@@ -7,6 +7,7 @@ enough for this PoC. Uses two endpoints:
 - Archive: archive-api.open-meteo.com/v1/archive — historical, used for
   any date >= 2 days in the past. Backfill always uses archive.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -54,10 +55,7 @@ _WEATHERCODE_LABELS: dict[int, str] = {
     99: "thunderstorm with heavy hail",
 }
 
-_DAILY_VARS = (
-    "temperature_2m_max,temperature_2m_min,precipitation_sum,"
-    "weathercode,sunrise,sunset"
-)
+_DAILY_VARS = "temperature_2m_max,temperature_2m_min,precipitation_sum,weathercode,sunrise,sunset"
 
 
 def _coordinate(value: float) -> str:
@@ -114,7 +112,9 @@ async def fetch_daily(lat: float, lon: float, target: date) -> dict[str, Any] | 
                     continue
 
                 if not resp.is_success:
-                    log.warning("open_meteo_unexpected_status", status=resp.status_code, attempt=attempt)
+                    log.warning(
+                        "open_meteo_unexpected_status", status=resp.status_code, attempt=attempt
+                    )
                     if attempt == max_retries - 1:
                         return None
                     await asyncio.sleep(4**attempt)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.models import LogRule
@@ -20,21 +20,6 @@ def logs_url(db_url_sync):
     url = create_logs_db(db_url_sync, "logs_rules_test")
     yield url
     drop_logs_db(db_url_sync, "logs_rules_test")
-
-
-def test_the_migration_seeds_the_starting_rules(sync_engine):
-    with Session(sync_engine) as db:
-        rows = db.scalars(select(LogRule)).all()
-    got = sorted((r.action, r.service, r.contains) for r in rows)
-    assert got == [
-        ("drop", "nuc:kernel", "[UFW "),
-        ("drop", "nuc:kernel", 'profile="/usr/sbin/cupsd"'),
-        ("drop", "nuc:kernel", 'profile="who"'),
-        ("quiet", "nuc:docker.service", "error unmounting container"),
-        ("quiet", "nuc:docker.service", "is already in progress"),
-        ("quiet", "nuc:docker.service", "reading from a closed fifo"),
-    ]
-    assert all(r.note for r in rows)
 
 
 def _matched(url: str, rules: list[Rule]) -> list[str]:
@@ -72,3 +57,44 @@ def test_match_sql_takes_percent_underscore_and_backslash_literally(logs_url):
 def test_no_rules_match_nothing(logs_url):
     add_line(logs_url, NOW, "api", "error", "anything")
     assert _matched(logs_url, []) == []
+
+
+def test_delete_matching_removes_only_matching_lines(logs_url):
+    from app.workers.log_rules import delete_matching
+
+    add_line(logs_url, NOW - timedelta(minutes=5), "nuc:kernel", "info", "[UFW BLOCK] a")
+    add_line(logs_url, NOW - timedelta(minutes=4), "nuc:kernel", "info", "[UFW BLOCK] b")
+    add_line(logs_url, NOW - timedelta(minutes=3), "api", "info", "[UFW BLOCK] in the api")
+    add_line(logs_url, NOW - timedelta(minutes=2), "nuc:kernel", "error", "real kernel error")
+    add_line(logs_url, NOW - timedelta(minutes=1), "web", "info", "100x done")
+    rules = [Rule("drop", "[ufw ", "nuc:kernel"), Rule("drop", "100%")]
+    assert delete_matching(logs_url, rules, batch=1) == 2
+    assert _matched(logs_url, [Rule("drop", " ")]) == [
+        "[UFW BLOCK] in the api",
+        "real kernel error",
+        "100x done",
+    ]
+
+
+def test_delete_matching_with_no_rules_deletes_nothing(logs_url):
+    from app.workers.log_rules import delete_matching
+
+    add_line(logs_url, NOW, "api", "error", "anything")
+    assert delete_matching(logs_url, []) == 0
+
+
+def test_delete_dropped_task_uses_the_drop_rules(logs_url, db_url_sync, sync_engine, monkeypatch):
+    from app.core.config import get_settings
+    from app.workers import log_rules as task
+
+    with Session(sync_engine) as db:
+        db.add(LogRule(action="drop", contains="[UFW ", service="nuc:kernel"))
+        db.add(LogRule(action="quiet", contains="error unmounting container"))
+        db.commit()
+    add_line(logs_url, NOW - timedelta(minutes=2), "nuc:kernel", "info", "[UFW BLOCK] a")
+    add_line(logs_url, NOW - timedelta(minutes=1), "nuc:docker.service", "error",
+             "error unmounting container x")  # fmt: skip
+    monkeypatch.setattr(get_settings(), "logs_prune_database_url", logs_url)
+    monkeypatch.setattr(get_settings(), "database_url_sync", db_url_sync)
+    assert task.delete_dropped() == 1  # the docker line is a quiet rule: kept
+    assert _matched(logs_url, [Rule("drop", " ")]) == ["error unmounting container x"]

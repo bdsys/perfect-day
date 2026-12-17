@@ -6,6 +6,7 @@ calendar day covered by the entry, and calls open_meteo.fetch_daily for
 any day not already stored. Results are written with ON CONFLICT DO NOTHING
 so the function is safe to retry.
 """
+
 from __future__ import annotations
 
 import logging
@@ -95,8 +96,9 @@ def _resolve_lat_lon(entry: Any) -> tuple[float, float] | None:
 async def _existing_dates(db: AsyncSession, entry_id: uuid.UUID) -> set[date]:
     """Return the set of dates already enriched for this entry (kind='weather')."""
     result = await db.execute(
-        select(Enrichment.captured_for_at)
-        .where(Enrichment.entry_id == entry_id, Enrichment.kind == "weather")
+        select(Enrichment.captured_for_at).where(
+            Enrichment.entry_id == entry_id, Enrichment.kind == "weather"
+        )
     )
     rows = result.scalars().all()
     # captured_for_at is DateTime(timezone=True); extract the date portion.
