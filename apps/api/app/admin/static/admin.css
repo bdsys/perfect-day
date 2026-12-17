@@ -26,3 +26,38 @@ input, select, button { font: inherit; padding: .3rem .5rem; }
 .attention { border: 2px solid #ddd; padding: .5rem 1rem; margin: 1rem 0; }
 .attention ul { margin: .25rem 0; padding-left: 1.2rem; }
 .attention .problem, .attention .warning { font-weight: bold; }
+
+/* Logs page, row 117: each severity has its colour, full strength for a line's first
+   5 minutes and faint by 24 hours (age-0 .. age-5, set by the server and logs.js).
+   The severity word stays in its column: colour is never the only sign. */
+.log-lines tr { --sev: transparent; --a: 0; }
+.log-lines tr.sev-critical { --sev: 220, 38, 38; }
+.log-lines tr.sev-error { --sev: 234, 88, 12; }
+.log-lines tr.sev-warning { --sev: 217, 119, 6; }
+.log-lines tr.age-0 { --a: .32; } .log-lines tr.age-1 { --a: .22; } .log-lines tr.age-2 { --a: .15; }
+.log-lines tr.age-3 { --a: .10; } .log-lines tr.age-4 { --a: .06; } .log-lines tr.age-5 { --a: .03; }
+.log-lines tr.sev-critical, .log-lines tr.sev-error, .log-lines tr.sev-warning {
+  background: rgba(var(--sev), var(--a));
+  box-shadow: inset 4px 0 0 rgba(var(--sev), calc(var(--a) * 2 + .3));
+}
+.log-lines .sev { font-weight: bold; font-size: .85rem; text-transform: uppercase; }
+.log-lines tr.sev-critical .sev { color: #b00020; }
+.log-lines tr.sev-error .sev { color: #b33c00; }
+.log-lines tr.sev-warning .sev { color: #8a5a00; }
+.log-lines tr.sev-info .sev, .log-lines tr.sev-debug .sev { color: #666; font-weight: normal; }
+.log-lines tr[data-record] { cursor: pointer; }
+.log-lines tr.is-selected { outline: 2px solid #3b6fd8; outline-offset: -2px; }
+.log-lines tr.is-new { animation: log-flash 4s ease-out; }
+@keyframes log-flash { from { outline: 3px solid #3b6fd8; outline-offset: -3px; } to { outline: 3px solid transparent; outline-offset: -3px; } }
+@media (prefers-reduced-motion: reduce) { .log-lines tr.is-new { animation: none; outline: 2px solid #3b6fd8; outline-offset: -2px; } }
+.known { font-size: .75rem; border: 1px solid #999; border-radius: 3px; padding: 0 .25rem; color: #555; }
+#log-live { margin: .5rem 0; }
+.log-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(36rem, 95vw); background: #fff; border-left: 1px solid #ccc; box-shadow: -4px 0 12px rgba(0, 0, 0, .12); padding: 1rem; overflow-y: auto; z-index: 10; }
+.log-panel-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
+.log-panel-bar [aria-pressed="true"] { font-weight: bold; text-decoration: underline; }
+.log-panel h2 { font-size: 1rem; margin: 1rem 0 .25rem; }
+.log-raw { font-family: ui-monospace, monospace; font-size: .8rem; white-space: pre-wrap; word-break: break-word; background: #f6f6f6; padding: .5rem; margin: 0; }
+.log-fields { display: grid; grid-template-columns: max-content 1fr; gap: .25rem .75rem; margin: 0; }
+.log-fields dt { font-weight: bold; }
+.log-fields dd { margin: 0; font-family: ui-monospace, monospace; font-size: .85rem; white-space: pre-wrap; word-break: break-word; }
+.log-rules code { white-space: pre-wrap; word-break: break-word; }

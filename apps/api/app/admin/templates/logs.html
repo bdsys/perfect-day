@@ -2,7 +2,7 @@
 {% block title %}Logs{% endblock %}
 {% block content %}
 <h1>Logs</h1>
-<p class="muted">Lines from the app's services and the NUC, newest first. Times are UTC. Shown by default: critical and error from the last 24 hours. Lines are kept for the days set by <code>LOG_RETENTION_DAYS</code> (deploy/nuc-ops.md § B-Logs).</p>
+<p class="muted">Lines from the app's services and the NUC, newest first. Times are UTC. Shown by default: critical and error from the last 24 hours. Lines are kept for the days set by <code>LOG_RETENTION_DAYS</code> (deploy/nuc-ops.md § B-Logs). <a href="/log-rules">Log rules</a>: lines not to count, or not to keep.</p>
 
 <form method="get" action="/logs" class="log-filter">
   <fieldset><legend>Severity</legend>
@@ -21,28 +21,36 @@
       {% for p in periods %}<option value="{{ p }}"{% if p == f.period %} selected{% endif %}>{{ p }}</option>{% endfor %}
     </select>
   </label>
+  <label><input type="checkbox" name="hide_known" value="1"{% if f.hide_known %} checked{% endif %}> Hide known</label>
   <button type="submit">Show</button>
 </form>
 
+<div id="log-live" data-live="{{ '1' if live and collected and not unreadable else '0' }}" data-query="{{ f.query() }}" data-now="{{ now.isoformat() }}" hidden>
+  <button type="button" id="log-pause">Pause</button> <span class="muted" id="log-live-status">Refreshing every 10 seconds.</span>
+</div>
 {% if not collected %}
 <p class="muted">Logs aren't collected here. On the NUC they are (LOGS_DATABASE_URL).</p>
 {% elif unreadable %}
 <p class="problem">Can't read the logs right now: the logs database didn't answer. The rest of the panel still works.</p>
-{% elif not lines %}
-<p class="muted">No lines match.{% if f.before %} <a href="{{ newest }}">Back to the newest</a>{% endif %}</p>
 {% else %}
-{% if f.before %}<p><a href="{{ newest }}">Back to the newest</a></p>{% endif %}
-<table class="log-lines">
-  <tr><th>Time (UTC)</th><th>Service</th><th>Severity</th><th>Line</th></tr>
-  {% for l in lines %}
-  <tr class="sev-{{ l.severity }}">
-    <td class="nowrap">{{ l.time.strftime("%Y-%m-%d %H:%M:%S") }}</td>
-    <td>{{ l.service }}</td>
-    <td><span class="state {% if l.severity in ('critical', 'error') %}problem{% elif l.severity == 'warning' %}warning{% else %}muted{% endif %}">{{ l.severity }}</span></td>
-    <td class="log-message">{% if l.message|length > message_shown %}<details><summary>{{ l.message[:message_shown] }} <span class="muted">(… {{ l.message|length - message_shown }} more characters: show the whole line)</span></summary>{{ l.message }}</details>{% else %}{{ l.message }}{% endif %}</td>
-  </tr>
-  {% endfor %}
+{% if not lines %}<p class="muted" id="log-empty">No lines match.{% if f.before %} <a href="{{ newest }}">Back to the newest</a>{% endif %}</p>{% endif %}
+{% if f.before and lines %}<p><a href="{{ newest }}">Back to the newest</a></p>{% endif %}
+<table class="log-lines"{% if not lines %} hidden{% endif %}>
+  <thead><tr><th>Time (UTC)</th><th>Service</th><th>Severity</th><th>Line</th><th></th></tr></thead>
+  <tbody id="log-rows">{% include "log_rows.html" %}</tbody>
 </table>
 {% if older %}<p><a href="{{ older }}">Older</a></p>{% endif %}
 {% endif %}
+
+<aside id="log-panel" class="log-panel" hidden aria-label="Line details">
+  <div class="log-panel-bar">
+    <button type="button" data-tab="pretty" aria-pressed="true">Pretty</button>
+    <button type="button" data-tab="raw" aria-pressed="false">Raw</button>
+    <button type="button" id="log-copy">Copy</button>
+    <a id="log-add-rule" href="/log-rules/new">Add rule from this line</a>
+    <button type="button" id="log-close" aria-label="Close">Close</button>
+  </div>
+  <div id="log-panel-body"></div>
+</aside>
+<script src="/static/logs.js" defer></script>
 {% endblock %}
