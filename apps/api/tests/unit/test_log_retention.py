@@ -37,3 +37,26 @@ def test_prune_task_does_nothing_without_a_logs_database(monkeypatch) -> None:
     monkeypatch.setattr(log_retention, "prune_logs_once", lambda *a, **k: called.append(a) or 0)
     assert log_retention.prune_logs() == 0
     assert called == []
+
+
+@pytest.mark.parametrize("raw", ["abc", "", "12.5", "ninety"])
+def test_a_retention_setting_that_isnt_a_whole_number_keeps_90_and_the_app_starts(
+    monkeypatch, raw: str
+) -> None:
+    """A typo in LOG_RETENTION_DAYS must not stop the shared settings from loading (the
+    API and the worker read them), and must not delete everything."""
+    monkeypatch.setenv("MASTER_SECRET", "a" * 64)
+    monkeypatch.setenv("OAUTH_TOKEN_SECRET", "b" * 64)
+    monkeypatch.setenv("LOG_RETENTION_DAYS", raw)
+    from app.core.config import Settings
+
+    assert Settings().log_retention_days == 90  # type: ignore[call-arg]
+
+
+def test_a_whole_number_setting_is_read(monkeypatch) -> None:
+    monkeypatch.setenv("MASTER_SECRET", "a" * 64)
+    monkeypatch.setenv("OAUTH_TOKEN_SECRET", "b" * 64)
+    monkeypatch.setenv("LOG_RETENTION_DAYS", " 120 ")
+    from app.core.config import Settings
+
+    assert Settings().log_retention_days == 120  # type: ignore[call-arg]

@@ -92,6 +92,18 @@ class Settings(BaseSettings):
     log_retention_days: int = 90
     logs_prune_database_url: str = ""
 
+    @field_validator("log_retention_days", mode="before")
+    @classmethod
+    def _retention_days_or_default(cls, v: object) -> object:
+        """A typo must not stop every service from starting: anything that isn't a whole
+        number keeps 90 (the prune also refuses values below 1)."""
+        if isinstance(v, str):
+            try:
+                return int(v.strip())
+            except ValueError:
+                return 90
+        return v
+
     @field_validator("master_secret", "oauth_token_secret")
     @classmethod
     def validate_hex_32(cls, v: str) -> str:
