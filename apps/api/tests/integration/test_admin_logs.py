@@ -340,3 +340,15 @@ async def test_the_page_links_to_the_rules(admin_client, sync_engine, logs_url):
     make_admin(sync_engine)
     await admin_client_signed(admin_client)
     assert 'href="/log-rules"' in await _page(admin_client)
+
+
+async def test_the_page_offers_refresh_choices_and_a_bar(admin_client, sync_engine, logs_url):
+    """Row 120: 10 s, 30 s, 1 min, 5 min, and a bar to the next refresh."""
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    html = await _page(admin_client)
+    choice = re.search(r'<select id="log-every">(.*?)</select>', html, re.S)
+    assert choice, html
+    values = re.findall(r'<option value="(\d+)"[^>]*>([^<]+)</option>', choice.group(1))
+    assert values == [("10", "10 s"), ("30", "30 s"), ("60", "1 min"), ("300", "5 min")]
+    assert '<progress id="log-next" max="10" value="0"' in html
