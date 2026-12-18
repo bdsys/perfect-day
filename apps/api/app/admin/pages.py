@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.admin import audit, health_watch, sessions, status_store
 from app.admin.config import get_admin_settings
 from app.admin.db import get_sync_session
-from app.admin.guards import Admin, check_csrf, page, redirect, require_admin
+from app.admin.guards import Admin, check_csrf, page, redirect, require_admin, safe_next
 from app.admin.logs import error_count, logs_engine, newest_line_time, quiet_rules
 from app.admin.mailbox import open_message_count
 from app.admin.sources import build_cards
@@ -81,6 +81,24 @@ def record_offsite(
     status_store.set_status(db, status_store.OFFSITE, {"date": now.date().isoformat()}, now)
     audit.record(db, admin.user.id, "admin.offsite.record")
     return redirect("/")
+
+
+@router.post("/theme")
+def set_theme(
+    csrf: str = Form(""),
+    theme: str = Form(""),
+    next: str = Form("/"),  # noqa: A002 - the form field's name
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_sync_session, scope="function"),
+) -> Response:
+    """Save the admin's appearance setting (row 118). It is the account's own setting,
+    shared with the main site, so it is not audited: it changes no one's data."""
+    check_csrf(csrf, admin.session)
+    if theme not in ("system", "light", "dark"):
+        raise HTTPException(status_code=400, detail="Bad theme")
+    admin.user.theme = theme  # loaded by require_admin in this same session
+    db.commit()
+    return redirect(safe_next(next))
 
 
 @router.post("/llm-gateway")
