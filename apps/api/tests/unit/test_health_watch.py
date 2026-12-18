@@ -1,5 +1,5 @@
 """Needs attention on the admin home page (tracker row 115): what is wrong, since when,
-errors in the last hour, a silent log collector, and "All good"."""
+errors in the last 24 hours (row 120), a silent log collector, and "All good"."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from app.admin import cards
 from app.admin.cards import Card
-from app.admin.health_watch import attention, items_from_cards, read_since, record
+from app.admin.health_watch import ago_text, attention, items_from_cards, read_since, record
 
 NOW = datetime(2026, 12, 17, 21, 11, tzinfo=UTC)
 
@@ -74,14 +74,14 @@ def test_an_item_that_goes_away_is_recorded_ok():
 
 def test_worker_down_shows_with_its_since():
     since = {"site:worker": ("problem", NOW - timedelta(minutes=3))}
-    out = attention([_site(worker="down")], since, errors_last_hour=0,
+    out = attention([_site(worker="down")], since, errors=0,
                     newest_log=NOW - timedelta(minutes=1), now=NOW)  # fmt: skip
     assert [(a.text, a.since) for a in out] == [(WORKER_DOWN, NOW - timedelta(minutes=3))]
 
 
 def test_each_finding_is_its_own_item_saying_what_to_do():
     card = cards.backups_card(None, None, None, NOW)
-    out = attention([card], {}, errors_last_hour=0, newest_log=NOW, now=NOW)
+    out = attention([card], {}, errors=0, newest_log=NOW, now=NOW)
     assert [a.text for a in out] == ["Backups: Can't read backup-status.json."]
 
 
@@ -98,15 +98,47 @@ def test_no_drill_says_what_to_do_not_needs_a_look():
 def test_a_card_without_findings_still_shows_its_note():
     """Fallback only: every card rule gives a finding."""
     card = Card("Storage", "problem", NOW, [], note="Can't read Garage's admin API.")
-    out = attention([card], {}, errors_last_hour=0, newest_log=NOW, now=NOW)
+    out = attention([card], {}, errors=0, newest_log=NOW, now=NOW)
     assert [a.text for a in out] == ["Storage: Can't read Garage's admin API."]
 
 
-def test_errors_in_the_last_hour_link_to_the_logs():
-    out = attention([_ok("Site")], {}, errors_last_hour=3, newest_log=NOW, now=NOW)
-    assert [(a.text, a.link) for a in out] == [("3 errors in the last hour", "/logs?since=1h")]
-    one = attention([_ok("Site")], {}, errors_last_hour=1, newest_log=NOW, now=NOW)
-    assert one[0].text == "1 error in the last hour"
+LINK = "/logs?since=24h&severity=critical&severity=error"
+
+
+def _errors(n: int, newest: datetime) -> list:
+    return attention([_ok("Site")], {}, errors=n, newest_log=NOW, now=NOW, newest_error=newest)
+
+
+def test_errors_over_a_day_link_to_the_logs():
+    out = _errors(3, NOW - timedelta(hours=4))
+    assert [(a.text, a.link, a.state) for a in out] == [
+        ("3 errors in the last 24 hours (newest 4 h ago)", LINK, "warning")
+    ]
+    one = _errors(1, NOW - timedelta(minutes=12))
+    assert (one[0].text, one[0].state) == (
+        "1 error in the last 24 hours (newest 12 min ago)",
+        "problem",
+    )
+
+
+def test_an_error_turns_amber_after_an_hour():
+    def state(minutes: int) -> str:
+        return _errors(1, NOW - timedelta(minutes=minutes))[0].state
+
+    assert (state(59), state(61)) == ("problem", "warning")
+
+
+def test_an_error_from_the_future_counts_as_just_now():
+    out = _errors(1, NOW + timedelta(seconds=30))
+    assert (out[0].text, out[0].state) == (
+        "1 error in the last 24 hours (newest 0 min ago)",
+        "problem",
+    )
+
+
+def test_ago_text():
+    gaps = [timedelta(minutes=m) for m in (-1, 12, 240, 4320)]
+    assert [ago_text(g) for g in gaps] == ["0 min", "12 min", "4 h", "3 days"]
 
 
 def test_a_silent_collector_shows_minutes():
@@ -117,7 +149,7 @@ def test_a_silent_collector_shows_minutes():
 
 
 def test_unreadable_logs():
-    out = attention([_ok("Site")], {}, errors_last_hour=None, newest_log=None, now=NOW)
+    out = attention([_ok("Site")], {}, errors=None, newest_log=None, now=NOW)
     assert [a.text for a in out] == ["Can't read the logs"]
 
 
