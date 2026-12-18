@@ -7,6 +7,7 @@ PoC-grade Postgres schema. All tables have `created_at`, `updated_at` (omitted f
 ```
 users ──┬──< social_identities
         ├──< oauth_tokens
+        ├──< user_avatars
         ├──< photos ──< diary_photos >── diaries
         ├──< notification_preferences
         └──< diaries ──┬──< diary_permissions >── users
@@ -35,6 +36,19 @@ users ──┬──< social_identities
 - `hard_delete_after` timestamptz NULL  *(set on account deletion request; 7-day grace)*
 - `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`, never overwritten. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
 - `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed)*
+- `avatar_icon` text NULL  *(a preset icon name, check `ck_users_avatar_icon`)*
+- `avatar_s3_key` text NULL, `avatar_dek_ciphertext` bytea NULL  *(the picture in use; never with an icon, `ck_users_avatar_exclusive`. Since row 94 a pointer to a `user_avatars` row; kept as columns so the release before row 94 runs on the same schema)*
+
+### `user_avatars`
+Row 94, migration 0043: every profile picture a person uploaded and keeps, up to 5
+(`AVATAR_KEEP_LIMIT`; a 6th upload is refused, never makes room). Owner-only; each file
+encrypted under its own key, like `photos`.
+- `id` UUID PK
+- `user_id` UUID FK → users ON DELETE CASCADE
+- `s3_key` text UNIQUE NOT NULL  *(`{user_id}/avatar/{hex}.jpg`)*
+- `dek_ciphertext` bytea NOT NULL
+- `created_at` timestamptz NOT NULL DEFAULT now()  *(newest first on screen; index `(user_id, created_at)`)*
+- `missing_since` timestamptz NULL  *(set when storage answers that the file does not exist: hidden and not counted while set, cleared if the file is found again, row deleted after 7 days, `AVATAR_MISSING_FORGET`. Any other storage error changes nothing)*
 
 ### `social_identities`
 - `id` UUID PK

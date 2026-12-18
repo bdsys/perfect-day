@@ -148,6 +148,30 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     )
 
 
+class UserAvatar(Base):
+    """A profile picture the user uploaded and keeps (row 94), up to AVATAR_KEEP_LIMIT.
+
+    The one in use is still named by `users.avatar_s3_key` / `avatar_dek_ciphertext`, so
+    the release before row 94 keeps working on this schema.
+    """
+
+    __tablename__ = "user_avatars"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    s3_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    dek_ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    # Set when storage says the file is gone: hidden while set, deleted after 7 days.
+    missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (Index("ix_user_avatars_user_created", "user_id", "created_at"),)
+
+
 class SocialIdentity(TimestampMixin, Base):
     __tablename__ = "social_identities"
 

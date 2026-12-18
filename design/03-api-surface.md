@@ -18,10 +18,14 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | POST | `/v1/auth/logout` | Revoke current refresh token. |
 | POST | `/v1/auth/logout-all` | Revoke all of the user's refresh tokens. |
 | GET | `/v1/auth/me` | Current user profile: `id`, `email`, `display_name`, `subscription_tier`, `is_admin`, `email_verified_at`, `temperature_unit` (`F`/`C`), `theme` (`system`/`light`/`dark`), `avatar` (`{kind: "photo"}`, `{kind: "icon", name}` or `{kind: "initial"}`) `deletion_scheduled_for` (the deadline while the account is pending deletion, else null) and `ai_agreed_at` (row 112; null until the account agrees). Also served to an account pending deletion. |
-| PATCH | `/v1/auth/me` | Save profile choices: `display_name` (1 to 100 characters after trimming, not null; the name a shared wish list shows), `temperature_unit` (`F`/`C`, not null), `theme` (`system`/`light`/`dark`, not null) and `avatar_icon` (a preset name; explicit `null` = use my initial, which also removes a photo). Unknown fields are refused. Returns the profile. |
-| PUT | `/v1/auth/me/avatar` | Set the profile photo; the body is the raw image bytes (same types and size cap as `POST /v1/photos`). Replaces any icon. 413 over the cap, 415 `unsupported_mime`. Returns the profile. |
-| GET | `/v1/auth/me/avatar` | The caller's own profile photo as `image/jpeg` (`Cache-Control: private, no-store`); 404 `not_found` without one. |
-| DELETE | `/v1/auth/me/avatar` | Remove the photo or icon and go back to the initial. Returns the profile. |
+| PATCH | `/v1/auth/me` | Save profile choices: `display_name` (1 to 100 characters after trimming, not null; the name a shared wish list shows), `temperature_unit` (`F`/`C`, not null), `theme` (`system`/`light`/`dark`, not null) and `avatar_icon` (a preset name; explicit `null` = use my initial). Choosing either keeps every uploaded picture (row 94). Unknown fields are refused. Returns the profile. |
+| PUT | `/v1/auth/me/avatar` | Upload a profile picture, keep it and use it; the body is the raw image bytes (same types and size cap as `POST /v1/photos`). Replaces any icon. 409 `avatar_limit` (`details.limit` 5) once 5 are kept: nothing is stored. 413 over the cap, 415 `unsupported_mime`. Returns the profile. |
+| GET | `/v1/auth/me/avatar` | The picture in use as `image/jpeg` (`Cache-Control: private, no-store`); 404 `not_found` without one or when its file is gone (the picture is then hidden, row 94). 503 `storage_unavailable` when storage fails otherwise. |
+| DELETE | `/v1/auth/me/avatar` | Use my initial: stop using a picture or icon. Kept pictures stay. Returns the profile. |
+| GET | `/v1/auth/me/avatars` | Row 94: the kept pictures, newest first: `[{id, created_at, in_use}]`, no storage keys. Hidden ones (file gone) are left out. 503 `storage_unavailable` when storage can't be reached (nothing changes). |
+| GET | `/v1/auth/me/avatars/{id}` | One kept picture as `image/jpeg` (`private, no-store`). Another person's id is 404. |
+| PUT | `/v1/auth/me/avatars/{id}/use` | Use a kept picture again (clears any icon). Returns the profile. |
+| DELETE | `/v1/auth/me/avatars/{id}` | Delete a kept picture for good: its file first, then the row; the initial if it was in use. 503 `storage_unavailable` keeps both. Returns the profile. |
 | POST | `/v1/auth/password/forgot` | Send password reset email. |
 | POST | `/v1/auth/password/reset` | Reset with email token. |
 | POST | `/v1/auth/reauth` | Confirm password to elevate session for sensitive admin actions (15-min window). |

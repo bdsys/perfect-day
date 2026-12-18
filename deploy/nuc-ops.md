@@ -346,6 +346,14 @@ Bit. Before row 119 (2026-12-17) the photo stream filled Docker's log buffer: ab
 "Buffer full" errors from docker.service each time, and a false "errors in the last
 hour" on the admin home page after every backup and drill.
 
+**A drill that fails on `avatar <user> <row>` (row 94).** A kept profile picture's file is
+gone. The app hides such a picture at once and forgets it after 7 days; it happens after a
+rollback, when the release before row 94 replaced a picture and deleted its file. On the
+NUC, `sudo ./scripts/admin.sh avatars missing` lists them by row id; after checking that
+the store is the right one and complete, `sudo ./scripts/admin.sh avatars missing --forget`
+removes them. **Never during a storage move or a restore:** a store being filled answers
+"no such file" for everything.
+
 **Restore production from a night** (replaces the live database and photos). It first checks the whole night decrypts with the key, then asks you to type the date and keeps a safety dump. If a later step fails it starts the app again and prints the exact commands to load the safety dump back:
 
 ```bash
@@ -533,6 +541,11 @@ port (3903); no compose file publishes that port, and a unit test keeps it that 
 Moving photos to another S3 server later uses the same pieces: `manage.py photos export`
 piped into `photos import --exact`, then `photos digest` on both sides and `photos verify`
 (see `docs/superpowers/specs/2026-11-18-garage-design.md`).
+
+**Bring the photos back before the app goes live** after a storage move or a restore (row
+94). The app hides a kept profile picture whose file the store says is gone and forgets it
+after 7 days, so an app pointed at an empty or half-filled store for days would forget
+pictures. `photos missing` and `avatars missing` must show `missing=0` before you start it.
 
 ## B-Admin — the admin panel (row 62)
 

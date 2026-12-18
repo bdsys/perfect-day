@@ -9,6 +9,7 @@ callers run these in an executor.
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from io import BytesIO
 
 import structlog
@@ -32,6 +33,16 @@ from app.services.photos import (
 )
 
 log = structlog.get_logger()
+
+# Row 94: how many uploaded pictures a person keeps. A 6th upload is refused until one
+# is deleted: pictures (often of a child) are never deleted without being asked.
+AVATAR_KEEP_LIMIT = 5
+# A kept picture whose file storage says is gone is hidden at once and forgotten after
+# this long: a store that is empty or half restored (a storage move, a restore that
+# brought the database back first) must not lose every picture on the first look.
+AVATAR_MISSING_FORGET = timedelta(days=7)
+
+_GONE_CODES = ("404", "NoSuchKey", "NotFound")
 
 AVATAR_SIZE = 256
 AVATAR_QUALITY = 85
@@ -101,3 +112,23 @@ def delete_avatar_object(s3_key: str) -> None:
     except Exception as exc:  # noqa: BLE001
         # Class only: the key names the user and the message can echo it.
         log.warning("avatar_delete_failed", error_class=type(exc).__name__)
+
+
+def avatar_object_gone(s3_key: str) -> bool:
+    """True only when storage answers that *s3_key* does not exist.
+
+    Any other failure (store unreachable, timeout, 5xx, access denied) raises: a store
+    briefly out of reach must never make kept pictures look deleted (row 94).
+    """
+    from botocore.exceptions import ClientError
+
+    from app.core.dependencies import get_s3_quick
+    from app.services.photos import _bucket
+
+    try:
+        get_s3_quick().head_object(Bucket=_bucket(), Key=s3_key)
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") in _GONE_CODES:
+            return True
+        raise
+    return False

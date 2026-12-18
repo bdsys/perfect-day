@@ -183,3 +183,32 @@ async def test_hard_delete_user_revokes_google(client, db_session, photos_bucket
     db_session.expire_all()
     rows = (await db_session.execute(select(OAuthToken).where(OAuthToken.user_id == user_id))).all()
     assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_hard_delete_removes_every_kept_picture(client, db_session, s3_client, photos_bucket):
+    """Row 94: kept pictures not in use go too, files and rows."""
+    from sqlalchemy import select
+
+    from app.models import UserAvatar
+    from app.services.avatar import make_avatar_jpeg, store_avatar
+    from app.workers.hard_delete import hard_delete_user
+    from tests.fixtures.factories import make_user, mark_due_for_hard_delete
+    from tests.integration.photo_helpers import jpeg_with_exif
+
+    user = await make_user(db_session)
+    for _ in range(2):
+        key, wrapped = store_avatar(user.id, make_avatar_jpeg(jpeg_with_exif()))
+        db_session.add(UserAvatar(user_id=user.id, s3_key=key, dek_ciphertext=wrapped))
+    user.avatar_icon = "cat"
+    await db_session.commit()
+    user_id = user.id
+    await mark_due_for_hard_delete(db_session, user)
+
+    await hard_delete_user(user_id)
+
+    listed = s3_client.list_objects_v2(Bucket=photos_bucket, Prefix=f"{user_id}/")
+    assert listed.get("Contents", []) == []
+    db_session.expire_all()
+    left = await db_session.execute(select(UserAvatar).where(UserAvatar.user_id == user_id))
+    assert left.first() is None

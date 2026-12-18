@@ -143,3 +143,18 @@ def test_run_hard_delete_serialises() -> None:
     assert len(spans) == 2
     (a0, a1), (b0, b1) = sorted(spans)
     assert b0 >= a1
+
+
+def test_purge_smoke_full_delete_with_kept_pictures_only(sync_engine) -> None:
+    """Row 94: an icon in use but a kept picture stored still needs the storage scrub."""
+    from app.models import UserAvatar
+    from app.services import admin_ops
+
+    with Session(sync_engine) as db:
+        u = _user(db, "smoke+1700000094@example.com", avatar_icon="cat")
+        uid = u.id
+        db.add(UserAvatar(user_id=uid, s3_key=f"{uid}/avatar/k.jpg", dek_ciphertext=b"w"))
+        db.commit()
+        total, full = admin_ops.purge_smoke(db)
+    assert total == 1
+    assert full == [uid]

@@ -1,13 +1,13 @@
 'use client'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import Avatar from '@/components/Avatar'
 import ThemeChoice from '@/components/ThemeChoice'
 import {
-  api, ApiError, setAccessToken, type AvatarChoice, type AvatarIconName, type HandoverOption, type Integration, type TemperatureUnit,
+  api, ApiError, setAccessToken, type AvatarChoice, type AvatarIconName, type HandoverOption, type Integration, type KeptAvatar, type TemperatureUnit,
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { AVATAR_ICONS, TONES } from '@/lib/avatarIcons'
@@ -19,6 +19,7 @@ import { useAccountTheme } from '@/lib/useAccountTheme'
 const ICON_ERROR = "Couldn't save your icon. Try again."
 
 function iconErrorMessage(e: unknown): string {
+  if (e instanceof ApiError && e.code === 'avatar_limit') return 'You have 5 pictures. Delete one to upload another.'
   if (e instanceof ApiError && e.status === 413) return 'That photo is too large.'
   if (e instanceof ApiError && e.status === 415) return "That file isn't a photo we can use."
   return ICON_ERROR
@@ -68,6 +69,11 @@ export default function ProfilePage() {
   const { theme } = useTheme()
   const { choose: chooseTheme, failed: themeFailed } = useAccountTheme()
   const [busy, setBusy] = useState<string | null>(null)
+  // Row 94: kept pictures and their thumbnails (object URLs, revoked when replaced).
+  const [kept, setKept] = useState<KeptAvatar[]>([])
+  const [thumbs, setThumbs] = useState<Record<string, string>>({})
+  const thumbsRef = useRef<Record<string, string>>({})
+  const goneReloaded = useRef<Set<string>>(new Set())
   const [iconError, setIconError] = useState('')
   const [unitError, setUnitError] = useState('')
   const [google, setGoogle] = useState<Integration | null>(null)
@@ -94,6 +100,82 @@ export default function ProfilePage() {
     loadGoogle()
   }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!user) return
+    void loadKept()
+  }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => () => {
+    Object.values(thumbsRef.current).forEach((u) => URL.revokeObjectURL(u))
+  }, [])
+
+  async function loadKept() {
+    let list: KeptAvatar[]
+    try {
+      list = await api.auth.keptAvatars()
+    } catch {
+      return // the row just stays as it was; uploading and icons still work
+    }
+    setKept(list)
+    const next: Record<string, string> = {}
+    let gone = false
+    await Promise.all(
+      list.map(async (k) => {
+        if (thumbsRef.current[k.id]) {
+          next[k.id] = thumbsRef.current[k.id]
+          return
+        }
+        try {
+          next[k.id] = URL.createObjectURL(await api.auth.keptAvatar(k.id))
+        } catch (e) {
+          // The server hides a picture whose file is gone: reload once to drop it.
+          if (e instanceof ApiError && e.status === 404 && !goneReloaded.current.has(k.id)) {
+            goneReloaded.current.add(k.id)
+            gone = true
+          }
+        }
+      }),
+    )
+    Object.entries(thumbsRef.current).forEach(([id, u]) => {
+      if (next[id] !== u) URL.revokeObjectURL(u)
+    })
+    thumbsRef.current = next
+    setThumbs(next)
+    if (gone) await loadKept()
+  }
+
+  async function chooseKept(id: string) {
+    if (busy) return
+    setBusy('icon')
+    setIconError('')
+    try {
+      await api.auth.useKeptAvatar(id)
+      setAvatar({ kind: 'photo' })
+      await refreshUser()
+      await loadKept()
+    } catch (e) {
+      setIconError(iconErrorMessage(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function deleteKept(id: string) {
+    if (busy) return
+    if (!window.confirm("Delete this picture? It can't be brought back.")) return
+    setBusy('icon')
+    setIconError('')
+    try {
+      await api.auth.deleteKeptAvatar(id)
+      await refreshUser()
+      await loadKept()
+    } catch {
+      setIconError("Couldn't delete that picture. Try again.")
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function loadGoogle() {
     try {
       const list = await api.integrations.list()
@@ -113,6 +195,7 @@ export default function ProfilePage() {
       await api.auth.updateProfile({ avatar_icon: name })
       setAvatar(name ? { kind: 'icon', name } : { kind: 'initial' })
       await refreshUser()
+      await loadKept()
     } catch (e) {
       setIconError(iconErrorMessage(e))
     } finally {
@@ -127,6 +210,7 @@ export default function ProfilePage() {
       await api.auth.uploadAvatar(file)
       setAvatar({ kind: 'photo' })
       await refreshUser()
+      await loadKept()
     } catch (e) {
       setIconError(iconErrorMessage(e))
     } finally {
@@ -289,6 +373,41 @@ export default function ProfilePage() {
               Use my initial
             </button>
           </div>
+          {kept.length > 0 && (
+            <div className="kept-pictures">
+              <h3 className="kept-pictures-title">Your pictures</h3>
+              <ul className="kept-list">
+                {kept.map((k) => (
+                  <li key={k.id} className="kept-item">
+                    <button
+                      type="button"
+                      className="icon-choice"
+                      aria-label="Use this picture"
+                      aria-pressed={k.in_use}
+                      disabled={iconBusy}
+                      onClick={() => chooseKept(k.id)}
+                    >
+                      <span className="avatar" style={{ width: 44, height: 44 }}>
+                        {thumbs[k.id] && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={thumbs[k.id]} alt="" width={44} height={44} />
+                        )}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="kept-delete"
+                      aria-label="Delete this picture"
+                      disabled={iconBusy}
+                      onClick={() => deleteKept(k.id)}
+                    >
+                      ✕
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="icon-grid">
             {AVATAR_ICONS.map(({ name, Icon, tone }) => (
               <button

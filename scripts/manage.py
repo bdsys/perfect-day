@@ -541,6 +541,44 @@ def photos_verify(limit: int) -> None:
 
 
 # ---------------------------------------------------------------------------
+# avatars (row 94: kept profile pictures)
+# ---------------------------------------------------------------------------
+
+
+@cli.group()
+def avatars() -> None:
+    """Kept profile pictures."""
+
+
+@avatars.command("missing")
+@click.option(
+    "--forget",
+    is_flag=True,
+    help="Delete the rows whose file storage says is gone (after you have looked).",
+)
+def avatars_missing(forget: bool) -> None:
+    """List kept pictures whose file storage says does not exist; exit 1 if any.
+
+    The app hides such a picture at once and forgets it after 7 days. Never run
+    --forget during a storage move or a restore: a store being filled looks empty
+    (deploy/nuc-ops.md § B7, § B-Storage). Prints row ids only: keys hold user ids.
+    """
+    from app.services.backup_verify import forget_kept_avatars, gone_kept_avatars
+
+    with _make_session() as db:
+        gone = gone_kept_avatars(db)
+        click.echo(f"missing={len(gone)}")
+        for row_id, _user_id in gone[:10]:
+            click.echo(f"  avatar row {row_id}")
+        if forget:
+            n = forget_kept_avatars(db, [row_id for row_id, _ in gone])
+            click.echo(f"forgot={n}")
+            return
+    if gone:
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
 # llm (row 28: the local AI gateway)
 # ---------------------------------------------------------------------------
 
