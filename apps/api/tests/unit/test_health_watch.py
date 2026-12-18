@@ -102,7 +102,7 @@ def test_a_card_without_findings_still_shows_its_note():
     assert [a.text for a in out] == ["Storage: Can't read Garage's admin API."]
 
 
-LINK = "/logs?since=24h&severity=critical&severity=error"
+LINK = "/logs?since=24h&severity=critical&severity=error&hide_known=1"
 
 
 def _errors(n: int, newest: datetime) -> list:

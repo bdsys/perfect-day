@@ -39,7 +39,8 @@ runs by itself: Andrew sees what went wrong since he last looked, without watchi
    ```
 
    Red only when the newest counted line is under 1 hour old; amber otherwise. It links to
-   the Logs page's last 24 hours of criticals and errors. A "Don't count" rule (row 117)
+   the Logs page's last 24 hours of criticals and errors, with **Hide known** on, so the
+   page shows the lines the count counted. A "Don't count" rule (row 117)
    still keeps matching lines out of the count and out of "newest".
 
 ## Decisions (mine unless marked)
@@ -52,6 +53,9 @@ runs by itself: Andrew sees what went wrong since he last looked, without watchi
   "Paused." / "Paused while Details is open." Today the refresh already skips in both cases;
   now it shows. On Resume or closing Details the page refreshes at once and the bar starts
   again from empty: you've been away from the newest lines.
+- **The bar counts real time** (added after the review): a phone asleep or a background tab
+  runs no timers, so when the page is shown again a refresh that is due happens at once. A
+  request that hasn't answered in 30 s is given up and the status says it couldn't refresh.
 - **Changing the choice** restarts the bar from empty with the new time; no refresh at that
   moment.
 - **The bar is a native `<progress>`** updated once a second by `logs.js`: no inline style,

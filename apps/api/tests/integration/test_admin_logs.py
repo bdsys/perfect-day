@@ -333,7 +333,8 @@ async def test_home_page_shows_an_error_three_hours_old(admin_client, sync_engin
     assert item, home
     assert "1 error in the last 24 hours (newest 3 h ago)" in item.group(0)
     assert "warning" in item.group(0) and "problem" not in item.group(0)
-    assert 'href="/logs?since=24h&amp;severity=critical&amp;severity=error"' in item.group(0)
+    link = "/logs?since=24h&amp;severity=critical&amp;severity=error&amp;hide_known=1"
+    assert f'href="{link}"' in item.group(0)
 
 
 async def test_the_page_links_to_the_rules(admin_client, sync_engine, logs_url):

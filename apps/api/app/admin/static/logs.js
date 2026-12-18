@@ -24,7 +24,9 @@
 
   var live, rows, panel, body, pauseButton, status, everySelect, bar;
   var every = 10; // seconds between refreshes
-  var elapsed = 0; // seconds since the last refresh (the bar)
+  var last = 0; // when the bar last started (ms): it counts real time, because a phone
+  // asleep or a background tab runs no timers, and coming back must refresh if due
+  var TIMEOUT_MS = 30000; // a refresh that hasn't answered by then is given up
   var paused = false;
   var started = false;
   var busy = false;
@@ -141,7 +143,7 @@
   }
 
   function restartBar() {
-    elapsed = 0;
+    last = Date.now();
     if (bar) {
       bar.max = every;
       bar.value = 0;
@@ -158,8 +160,13 @@
       setStatus(why);
       return Promise.resolve();
     }
-    elapsed += 1;
-    if (bar) bar.value = elapsed;
+    var elapsed = Math.floor((Date.now() - last) / 1000);
+    if (elapsed < 0) {
+      // the device clock was set back: count from now
+      restartBar();
+      elapsed = 0;
+    }
+    if (bar) bar.value = Math.min(elapsed, every);
     if (elapsed < every) return Promise.resolve();
     restartBar();
     return tick();
@@ -179,13 +186,21 @@
     }
     if (panel && !panel.hidden) return Promise.resolve();
     busy = true;
+    // A request that never answers (the NUC stuck, the phone changing networks) would
+    // otherwise hold `busy` for good while the bar kept filling.
+    var abort = window.AbortController ? new window.AbortController() : null;
+    var timer = abort ? window.setTimeout(function () { abort.abort(); }, TIMEOUT_MS) : 0;
     var url =
       "/logs/rows?" +
       live.getAttribute("data-query") +
       "&after=" +
       encodeURIComponent(askFrom());
     return window
-      .fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" } })
+      .fetch(url, {
+        credentials: "same-origin",
+        headers: { Accept: "text/html" },
+        signal: abort ? abort.signal : undefined,
+      })
       .then(function (r) {
         if (r.status === 204) return "";
         if (!r.ok) throw new Error("HTTP " + r.status);
@@ -204,6 +219,7 @@
         setStatus("Couldn't refresh; trying again in " + words(every) + ".");
       })
       .then(function () {
+        if (timer) window.clearTimeout(timer);
         busy = false;
       });
   }
@@ -395,6 +411,10 @@
       updateAges(new Date());
       setStatus(running());
       window.setInterval(step, 1000);
+      // Shown again (back to the tab, phone woken): refresh now if it's due.
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") step();
+      });
     }
     if (pauseButton) {
       pauseButton.addEventListener("click", function () {

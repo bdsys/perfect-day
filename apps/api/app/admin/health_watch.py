@@ -35,7 +35,7 @@ INTERVAL_SECONDS = 60
 LOG_SILENT = timedelta(minutes=15)  # beat's heartbeat logs every 5 minutes
 ERROR_WINDOW = timedelta(hours=24)  # row 120: errors counted over a day
 ERROR_FRESH = timedelta(hours=1)  # red while the newest is younger than this
-ERRORS_LINK = "/logs?since=24h&severity=critical&severity=error"
+ERRORS_LINK = "/logs?since=24h&severity=critical&severity=error&hide_known=1"  # like the count
 
 
 @dataclass(frozen=True)

@@ -18,6 +18,9 @@ const { JSDOM } = require(process.env.JSDOM);
 const fs = require("fs");
 const src = fs.readFileSync(process.env.SCRIPT, "utf8");
 let fails = 0;
+// A promise that never settles lets node exit early with code 0: count that as a failure.
+let finished = false;
+process.on("exit", (code) => { if (!finished && code === 0) { console.log("admin-logs-js: stopped before the end"); process.exitCode = 1; } });
 const ok = (cond, what) => { console.log((cond ? "  ok   " : "  FAIL ") + what); if (!cond) fails++; };
 
 const row = (key, time, sev, msg, extra = "") => {
@@ -36,6 +39,9 @@ function load(live, fetchImpl, before) {
   const dom = new JSDOM(page(live), { runScripts: "outside-only", url: "http://admin.test/logs" });
   const w = dom.window;
   w.fetch = fetchImpl;
+  // A clock the tests move (row 120): the page counts real time, not calls.
+  w.__now = Date.parse("2026-12-18T00:00:00Z");
+  w.Date.now = () => w.__now;
   if (before) before(w);
   w.setInterval = () => 0; // the test calls tick() itself
   w.eval(src);
@@ -146,7 +152,7 @@ function load(live, fetchImpl, before) {
   const choose = (w, v) => { const el = w.document.getElementById("log-every"); el.value = v; el.dispatchEvent(new w.Event("change")); };
   const bar = (w) => w.document.getElementById("log-next");
   const said = (w) => w.document.getElementById("log-live-status").textContent;
-  const steps = async (w, k) => { for (let i = 0; i < k; i++) await w.pdLogs.step(); await settle(); };
+  const steps = async (w, k) => { for (let i = 0; i < k; i++) { w.__now += 1000; await w.pdLogs.step(); } await settle(); };
 
   // 10 s by default: one refresh on the 10th second, the bar counts up to it.
   let k1 = counter();
@@ -222,7 +228,7 @@ function load(live, fetchImpl, before) {
   // A refresh slower than the interval: never two requests at once.
   let slow = 0;
   const sl = load("1", () => { slow++; return new Promise(() => {}); });
-  for (let i = 0; i < 25; i++) sl.pdLogs.step();
+  for (let i = 0; i < 25; i++) { sl.__now += 1000; sl.pdLogs.step(); }
   await settle();
   ok(slow === 1, "a slow refresh isn't asked for twice (" + slow + ")");
 
@@ -238,7 +244,59 @@ function load(live, fetchImpl, before) {
   await steps(old, 30);
   ok(k8.n === 0, "an older page never refreshes");
 
+
+  // Review fix: a phone asleep, or a background tab, runs no timers. Coming back, the page
+  // refreshes at once if it's due, not after another full interval.
+  let k9 = counter();
+  const zz = load("1", k9.fetch);
+  choose(zz, "300");
+  await steps(zz, 10);
+  zz.__now += 2 * 3600 * 1000; // two hours with the timers frozen
+  await steps(zz, 1);
+  ok(k9.n === 1, "back after two hours: the next second refreshes (" + k9.n + ")");
+  let k10 = counter();
+  const vv = load("1", k10.fetch);
+  choose(vv, "300");
+  vv.__now += 3600 * 1000;
+  Object.defineProperty(vv.document, "visibilityState", { value: "visible", configurable: true });
+  vv.document.dispatchEvent(new vv.Event("visibilitychange"));
+  await settle();
+  ok(k10.n === 1, "the tab shown again after an hour refreshes at once (" + k10.n + ")");
+  let k11 = counter();
+  const vq = load("1", k11.fetch);
+  vq.document.getElementById("log-pause").click();
+  vq.__now += 3600 * 1000;
+  Object.defineProperty(vq.document, "visibilityState", { value: "visible", configurable: true });
+  vq.document.dispatchEvent(new vq.Event("visibilitychange"));
+  await settle();
+  ok(k11.n === 0, "shown again while paused: no refresh");
+
+  // The device clock set back an hour (a time sync): refreshing carries on.
+  let k12 = counter();
+  const back = load("1", k12.fetch);
+  await steps(back, 3);
+  back.__now -= 3600 * 1000;
+  await steps(back, 11); // one second to notice the jump, then a full 10
+  ok(k12.n === 1, "a clock set back doesn't stop refreshing (" + k12.n + ")");
+
+  // Review fix: a request that never answers gives up after 30 s and says so; the next one runs.
+  const timers = [];
+  let hung = 0;
+  const hh = load("1", (url, opts) => { hung++; return new Promise((_, reject) => { if (opts && opts.signal) opts.signal.addEventListener("abort", () => reject(new Error("aborted"))); }); },
+    (w) => { const real = w.setTimeout.bind(w); w.setTimeout = (fn, ms) => { if (ms === 30000) { timers.push(fn); return 0; } return real(fn, ms); }; });
+  for (let i = 0; i < 10; i++) { hh.__now += 1000; hh.pdLogs.step(); } // not awaited: it hangs
+  await settle();
+  ok(hung === 1 && timers.length === 1, "a refresh is given 30 seconds (" + hung + ", " + timers.length + ")");
+  timers[0]();
+  await settle(); await settle();
+  ok(said(hh) === "Couldn't refresh; trying again in 10 seconds.", "a hung refresh says it failed (" + said(hh) + ")");
+  for (let i = 0; i < 10; i++) { hh.__now += 1000; hh.pdLogs.step(); }
+  await settle();
+  ok(hung === 2, "and the next one is asked for (" + hung + ")");
+
+  finished = true;
   if (fails) { console.log("admin-logs-js: " + fails + " failed"); process.exit(1); }
+  finished = true;
   console.log("admin-logs-js: all passed");
 })().catch((e) => { console.log("admin-logs-js: error " + e.stack); process.exit(1); });
 NODE
