@@ -1,0 +1,193 @@
+"""The Feed (row 121): entries of the diaries other people share with the caller."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import AwareDatetime, BaseModel
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core.auth import get_current_user
+from app.core.database import get_db
+from app.models import Diary, DiaryPermission, Entry, EntryPhoto, User
+from app.routers.v1.diaries import _get_diary_or_404
+from app.services.feed import feed_conditions, mark_seen, new_counts, new_entry_ids
+from app.services.profile import PersonOut, person_out
+
+router = APIRouter(tags=["feed"])
+
+
+class FeedEntryOut(BaseModel):
+    """What a card shows, and nothing else: no places, events, AI details or drafts."""
+
+    id: uuid.UUID
+    diary_id: uuid.UUID
+    diary_name: str
+    owner: PersonOut
+    entry_date: date
+    entry_end_date: date | None
+    title: str | None
+    body_markdown: str | None
+    photo_ids: list[uuid.UUID]
+    published_at: datetime
+
+
+class FeedOut(BaseModel):
+    entries: list[FeedEntryOut]
+    next_cursor: str | None
+    as_of: datetime  # send back to POST /feed/seen: later entries stay new
+    new_entry_ids: list[uuid.UUID] | None  # the first page only
+    has_shared_diaries: bool
+
+
+class SeenIn(BaseModel):
+    up_to: AwareDatetime
+
+
+class OwnDiaryOut(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class FeedSummaryOut(BaseModel):
+    new_entries: int
+    home: Literal["/feed", "/diaries"]  # where signing in lands
+    own_diaries: list[OwnDiaryOut]
+
+
+def _cursor(entry: Entry) -> str:
+    assert entry.published_at is not None  # feed_conditions
+    return f"{entry.published_at.astimezone(UTC).isoformat()}_{entry.id}"
+
+
+def _read_cursor(raw: str) -> tuple[datetime, uuid.UUID]:
+    at, _, entry_id = raw.partition("_")
+    try:
+        published_at, parsed_id = datetime.fromisoformat(at), uuid.UUID(entry_id)
+        if published_at.tzinfo is None:
+            raise ValueError("no time zone")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid_cursor") from None
+    return published_at, parsed_id
+
+
+async def _has_shared_diaries(db: AsyncSession, user: User) -> bool:
+    stmt = (
+        select(DiaryPermission.id)
+        .join(Diary, Diary.id == DiaryPermission.diary_id)
+        .where(
+            DiaryPermission.user_id == user.id,
+            Diary.owner_user_id != user.id,
+            Diary.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    return (await db.scalar(stmt)) is not None
+
+
+@router.get("/feed", response_model=FeedOut)
+async def get_feed(
+    cursor: str | None = None,
+    limit: int = Query(10, ge=1, le=30),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> FeedOut:
+    """Newest published first, whatever day each entry is about."""
+    as_of = datetime.now(UTC)
+    stmt = (
+        select(Entry, Diary.name, User)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
+        .join(User, User.id == Diary.owner_user_id)
+        .options(selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo))
+        .where(*feed_conditions(user.id))
+        .order_by(Entry.published_at.desc(), Entry.id.desc())
+        .limit(limit + 1)  # one more says whether there is a next page
+    )
+    if cursor is not None:
+        at, entry_id = _read_cursor(cursor)
+        stmt = stmt.where(
+            or_(
+                Entry.published_at < at,
+                and_(Entry.published_at == at, Entry.id < entry_id),
+            )
+        )
+    rows = (await db.execute(stmt)).all()
+    page = rows[:limit]
+    return FeedOut(
+        entries=[
+            FeedEntryOut(
+                id=entry.id,
+                diary_id=entry.diary_id,
+                diary_name=diary_name,
+                owner=person_out(owner),
+                entry_date=entry.entry_date,
+                entry_end_date=entry.entry_end_date,
+                title=entry.title,
+                body_markdown=entry.body_markdown,
+                photo_ids=[
+                    ep.photo_id
+                    for ep in sorted(
+                        entry.entry_photos,
+                        key=lambda ep: (ep.position is None, ep.position or 0),
+                    )
+                    if ep.photo is not None and ep.photo.deleted_at is None
+                ],
+                published_at=entry.published_at,
+            )
+            for entry, diary_name, owner in page
+        ],
+        next_cursor=_cursor(page[-1][0]) if len(rows) > limit else None,
+        as_of=as_of,
+        new_entry_ids=await new_entry_ids(db, user.id, as_of) if cursor is None else None,
+        has_shared_diaries=await _has_shared_diaries(db, user),
+    )
+
+
+@router.post("/feed/seen", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_feed_seen(
+    body: SeenIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The caller saw the Feed as it was at `up_to` (the first page's `as_of`)."""
+    await mark_seen(db, user.id, up_to=min(body.up_to, datetime.now(UTC)))
+
+
+@router.post("/diaries/{diary_id}/entries/seen", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_diary_seen(
+    diary_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The caller opened this diary. The page calls this before loading the entries, so one
+    published in between is shown, not lost. The owner has no row: nothing is stored."""
+    await _get_diary_or_404(diary_id, user, db)
+    await mark_seen(db, user.id, up_to=datetime.now(UTC), diary_id=diary_id)
+
+
+@router.get("/feed/summary", response_model=FeedSummaryOut)
+async def feed_summary(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> FeedSummaryOut:
+    """What the header and the landing page need, in one small answer."""
+    own = (
+        await db.execute(
+            select(Diary.id, Diary.name)
+            .where(Diary.owner_user_id == user.id, Diary.deleted_at.is_(None))
+            .order_by(Diary.name, Diary.id)
+        )
+    ).all()
+    counts = await new_counts(db, user.id, datetime.now(UTC))
+    to_feed = not own and await _has_shared_diaries(db, user)
+    return FeedSummaryOut(
+        new_entries=sum(counts.values()),
+        home="/feed" if to_feed else "/diaries",
+        own_diaries=[OwnDiaryOut(id=i, name=n) for i, n in own],
+    )

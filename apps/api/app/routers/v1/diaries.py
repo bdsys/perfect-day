@@ -15,9 +15,11 @@ from app.core.auth import deletion_state, get_current_user
 from app.core.database import get_db
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
 from app.services.diary_slugs import unique_slug
+from app.services.feed import new_counts
 from app.services.guest_photos import GuestPhotosWaitingOut, waiting_for_diaries
 from app.services.name_rule import sync_name_rule
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
+from app.services.profile import PersonOut, person_out
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import effective_role, people_counts, person_name
 from app.services.tier import limits_for, tier_limit_error
@@ -119,6 +121,8 @@ class DiaryOut(_DiaryFields):
     # No defaults: a response built without them must fail, not claim ownership.
     role: Literal["owner", "editor", "viewer"]  # the caller's effective role
     owner_name: str
+    owner: PersonOut | None = None  # members only (row 121)
+    new_entries: int | None = None  # members only: published since they last looked
     people: PeopleOut | None = None  # owner only
     deletion_notice: DeletionNoticeOut | None = None  # members only
     # Photos from guests waiting for review: owner and editors, and only when some are.
@@ -232,6 +236,8 @@ async def _diaries_out(
         == "editor"
     ]
     waiting = await waiting_for_diaries(db, managed)
+    is_member = any(d.owner_user_id != user.id for d in diaries)
+    new = await new_counts(db, user.id, datetime.now(UTC)) if is_member else {}
     result = []
     for d in diaries:
         owner = owners[d.owner_user_id]
@@ -259,8 +265,11 @@ async def _diaries_out(
                     else None,
                 )
             )
-    for out in result:
+    for d, out in zip(diaries, result, strict=True):
         out.guest_photos = waiting.get(out.id)
+        if out.role != "owner":
+            out.owner = person_out(owners[d.owner_user_id])
+            out.new_entries = new.get(out.id, 0)
     return result
 
 
