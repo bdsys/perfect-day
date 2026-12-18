@@ -79,3 +79,16 @@ def test_theme_switch_rule_beats_form_inline() -> None:
     assert rule, "no theme-switch rule with a gap"
     selector = rule.group(1).strip()
     assert selector.startswith("form.") or ".inline.theme-switch" in selector, selector
+
+
+def test_live_controls_sit_on_one_line_without_beating_hidden() -> None:
+    """Row 120: Pause, Every and the bar wrap as one row; `display` on #log-live must not
+    override its `hidden` attribute (an older page keeps the controls hidden)."""
+    css = re.sub(r"/\*.*?\*/", "", CSS, flags=re.S)
+    rules = re.findall(r"([^{}]*#log-live[^{}]*)\{([^}]*)\}", css)
+    shown = [sel.strip() for sel, body in rules if re.search(r"display\s*:\s*flex", body)]
+    assert shown == ["#log-live:not([hidden])"], shown
+    for sel, body in rules:
+        if "display" in body and "label" not in sel:
+            assert ":not([hidden])" in sel, sel
+    assert any("#log-live label" in sel and "display: inline" in body for sel, body in rules)

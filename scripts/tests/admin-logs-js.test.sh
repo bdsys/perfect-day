@@ -2,6 +2,7 @@
 # Tests for the admin Logs page's script (apps/api/app/admin/static/logs.js, tracker
 # row 117) in jsdom: the refresh adds only new rows, flashed, and stops when paused or on
 # older pages; ages fade; the side panel shows a line pretty and raw, as text only.
+# Row 120: the Every choice (10 s, 30 s, 1 min, 5 min, kept per browser) and the bar.
 # Needs apps/web's node_modules (jsdom), which CI installs before make test-scripts.
 # Usage: bash scripts/tests/admin-logs-js.test.sh
 set -euo pipefail
@@ -17,6 +18,9 @@ const { JSDOM } = require(process.env.JSDOM);
 const fs = require("fs");
 const src = fs.readFileSync(process.env.SCRIPT, "utf8");
 let fails = 0;
+// A promise that never settles lets node exit early with code 0: count that as a failure.
+let finished = false;
+process.on("exit", (code) => { if (!finished && code === 0) { console.log("admin-logs-js: stopped before the end"); process.exitCode = 1; } });
 const ok = (cond, what) => { console.log((cond ? "  ok   " : "  FAIL ") + what); if (!cond) fails++; };
 
 const row = (key, time, sev, msg, extra = "") => {
@@ -26,15 +30,19 @@ const row = (key, time, sev, msg, extra = "") => {
 };
 const T1 = "2026-12-17T10:00:00.123456+00:00", T2 = "2026-12-17T10:00:05+00:00";
 const page = (live) => `<!doctype html><body>
-<div id="log-live" data-live="${live}" data-query="severity=error&amp;since=24h" data-now="${T1}" hidden><button id="log-pause">Pause</button><span id="log-live-status"></span></div>
+<div id="log-live" data-live="${live}" data-query="severity=error&amp;since=24h" data-now="${T1}" hidden><button id="log-pause">Pause</button><label>Every <select id="log-every"><option value="10">10 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option></select></label><progress id="log-next" max="10" value="0"></progress><span id="log-live-status"></span></div>
 <table class="log-lines"><tbody id="log-rows">${row("k1", T1, "error", "first")}</tbody></table>
 <aside id="log-panel" hidden><div class="log-panel-bar"><button data-tab="pretty" aria-pressed="true">Pretty</button><button data-tab="raw" aria-pressed="false">Raw</button><button id="log-copy">Copy</button><span id="log-copy-status"></span><a id="log-add-rule" href="/log-rules/new">Add</a><button id="log-close">Close</button></div><div id="log-panel-body"></div></aside>
 </body>`;
 
-function load(live, fetchImpl) {
+function load(live, fetchImpl, before) {
   const dom = new JSDOM(page(live), { runScripts: "outside-only", url: "http://admin.test/logs" });
   const w = dom.window;
   w.fetch = fetchImpl;
+  // A clock the tests move (row 120): the page counts real time, not calls.
+  w.__now = Date.parse("2026-12-18T00:00:00Z");
+  w.Date.now = () => w.__now;
+  if (before) before(w);
   w.setInterval = () => 0; // the test calls tick() itself
   w.eval(src);
   w.document.dispatchEvent(new w.Event("DOMContentLoaded"));
@@ -137,7 +145,158 @@ function load(live, fetchImpl) {
     ok(got === want, "Add rule pre-fills " + JSON.stringify(want) + " (got " + JSON.stringify(got) + ")");
   }
 
+
+  // ---- Row 120: how often, and when the next refresh is ----
+  const counter = () => { const c = { n: 0 }; c.fetch = async () => { c.n++; return { ok: true, status: 200, text: async () => "" }; }; return c; };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const choose = (w, v) => { const el = w.document.getElementById("log-every"); el.value = v; el.dispatchEvent(new w.Event("change")); };
+  const bar = (w) => w.document.getElementById("log-next");
+  const said = (w) => w.document.getElementById("log-live-status").textContent;
+  const steps = async (w, k) => { for (let i = 0; i < k; i++) { w.__now += 1000; await w.pdLogs.step(); } await settle(); };
+
+  // 10 s by default: one refresh on the 10th second, the bar counts up to it.
+  let k1 = counter();
+  const d = load("1", k1.fetch);
+  ok(d.pdLogs.every() === 10 && bar(d).max === 10, "10 s by default (every=" + d.pdLogs.every() + ", max=" + bar(d).max + ")");
+  await steps(d, 9);
+  ok(k1.n === 0 && bar(d).value === 9, "10 s: no refresh after 9 seconds, bar at 9 (" + k1.n + ", " + bar(d).value + ")");
+  await steps(d, 1);
+  ok(k1.n === 1 && bar(d).value === 0, "10 s: refreshes on the 10th second and the bar starts again (" + k1.n + ", " + bar(d).value + ")");
+
+  // 30 s: no refresh at 29, one at 30; stored; status says so.
+  let k2 = counter();
+  const c = load("1", k2.fetch);
+  choose(c, "30");
+  ok(c.localStorage.getItem("pd-admin-logs-every") === "30", "the choice is kept in this browser");
+  ok(said(c).includes("every 30 seconds"), "status names 30 seconds (" + said(c) + ")");
+  await steps(c, 29);
+  ok(k2.n === 0 && bar(c).value === 29 && bar(c).max === 30, "30 s: bar at 29 of 30, no refresh yet (" + k2.n + ", " + bar(c).value + "/" + bar(c).max + ")");
+  await steps(c, 1);
+  ok(k2.n === 1, "30 s: refreshes on the 30th second (" + k2.n + ")");
+
+  // Remembered: a later visit starts at 5 minutes.
+  let k3 = counter();
+  const r = load("1", k3.fetch, (w) => w.localStorage.setItem("pd-admin-logs-every", "300"));
+  ok(r.pdLogs.every() === 300 && r.document.getElementById("log-every").value === "300" && bar(r).max === 300, "a kept choice of 5 minutes is used on the next visit");
+  ok(said(r).includes("every 5 minutes"), "status names 5 minutes (" + said(r) + ")");
+  await steps(r, 60);
+  ok(k3.n === 0, "5 min: no refresh after a minute");
+
+  // A stored value that isn't a choice falls back to 10 s.
+  const u = load("1", counter().fetch, (w) => w.localStorage.setItem("pd-admin-logs-every", "7"));
+  ok(u.pdLogs.every() === 10 && u.document.getElementById("log-every").value === "10", "an unknown kept value means 10 s");
+
+  // Storage refused (private browsing): still refreshes, the choice still works for this visit.
+  let k4 = counter();
+  const x = load("1", k4.fetch, (w) => Object.defineProperty(w, "localStorage", { get() { throw new Error("denied"); } }));
+  ok(x.pdLogs.every() === 10, "no storage: 10 s");
+  choose(x, "60");
+  ok(x.pdLogs.every() === 60 && said(x).includes("every 1 minute"), "no storage: the choice still applies (" + said(x) + ")");
+  await steps(x, 60);
+  ok(k4.n === 1, "no storage: refreshes after a minute (" + k4.n + ")");
+
+  // Changing the choice mid-way starts the bar again, without a refresh.
+  let k5 = counter();
+  const m = load("1", k5.fetch);
+  await steps(m, 7);
+  choose(m, "30");
+  ok(bar(m).value === 0 && k5.n === 0, "changing the choice empties the bar and doesn't refresh");
+
+  // Paused: the bar empties and says so; Resume refreshes at once.
+  let k6 = counter();
+  const q = load("1", k6.fetch);
+  await steps(q, 4);
+  q.document.getElementById("log-pause").click();
+  await steps(q, 20);
+  ok(k6.n === 0 && bar(q).value === 0 && said(q) === "Paused.", "paused: no refresh, bar empty, says Paused. (" + k6.n + ", " + bar(q).value + ", " + said(q) + ")");
+  q.document.getElementById("log-pause").click();
+  await settle();
+  ok(k6.n === 1 && bar(q).value === 0, "Resume refreshes at once and starts the bar again (" + k6.n + ")");
+
+  // Details open: the bar stops and says why; Close refreshes at once.
+  let k7 = counter();
+  const z = load("1", async () => ({ ok: true, status: 200, text: async () => row("k9", T2, "error", "x") }));
+  await z.pdLogs.tick();
+  z.document.querySelector('tr[data-key="k9"] .row-open').click();
+  z.fetch = k7.fetch;
+  await steps(z, 15);
+  ok(k7.n === 0 && bar(z).value === 0 && said(z) === "Paused while Details is open.", "Details open: no refresh, bar empty, says why (" + said(z) + ")");
+  z.document.getElementById("log-close").click();
+  await settle();
+  ok(k7.n === 1, "Close refreshes at once (" + k7.n + ")");
+
+  // A refresh slower than the interval: never two requests at once.
+  let slow = 0;
+  const sl = load("1", () => { slow++; return new Promise(() => {}); });
+  for (let i = 0; i < 25; i++) { sl.__now += 1000; sl.pdLogs.step(); }
+  await settle();
+  ok(slow === 1, "a slow refresh isn't asked for twice (" + slow + ")");
+
+  // A failed refresh names the chosen interval.
+  const f = load("1", async () => ({ ok: false, status: 502, text: async () => "" }));
+  choose(f, "60");
+  await steps(f, 60);
+  ok(said(f) === "Couldn't refresh; trying again in 1 minute.", "a failed refresh says when it tries again (" + said(f) + ")");
+
+  // An older page: no bar running, no refresh.
+  let k8 = counter();
+  const old = load("0", k8.fetch);
+  await steps(old, 30);
+  ok(k8.n === 0, "an older page never refreshes");
+
+
+  // Review fix: a phone asleep, or a background tab, runs no timers. Coming back, the page
+  // refreshes at once if it's due, not after another full interval.
+  let k9 = counter();
+  const zz = load("1", k9.fetch);
+  choose(zz, "300");
+  await steps(zz, 10);
+  zz.__now += 2 * 3600 * 1000; // two hours with the timers frozen
+  await steps(zz, 1);
+  ok(k9.n === 1, "back after two hours: the next second refreshes (" + k9.n + ")");
+  let k10 = counter();
+  const vv = load("1", k10.fetch);
+  choose(vv, "300");
+  vv.__now += 3600 * 1000;
+  Object.defineProperty(vv.document, "visibilityState", { value: "visible", configurable: true });
+  vv.document.dispatchEvent(new vv.Event("visibilitychange"));
+  await settle();
+  ok(k10.n === 1, "the tab shown again after an hour refreshes at once (" + k10.n + ")");
+  let k11 = counter();
+  const vq = load("1", k11.fetch);
+  vq.document.getElementById("log-pause").click();
+  vq.__now += 3600 * 1000;
+  Object.defineProperty(vq.document, "visibilityState", { value: "visible", configurable: true });
+  vq.document.dispatchEvent(new vq.Event("visibilitychange"));
+  await settle();
+  ok(k11.n === 0, "shown again while paused: no refresh");
+
+  // The device clock set back an hour (a time sync): refreshing carries on.
+  let k12 = counter();
+  const back = load("1", k12.fetch);
+  await steps(back, 3);
+  back.__now -= 3600 * 1000;
+  await steps(back, 11); // one second to notice the jump, then a full 10
+  ok(k12.n === 1, "a clock set back doesn't stop refreshing (" + k12.n + ")");
+
+  // Review fix: a request that never answers gives up after 30 s and says so; the next one runs.
+  const timers = [];
+  let hung = 0;
+  const hh = load("1", (url, opts) => { hung++; return new Promise((_, reject) => { if (opts && opts.signal) opts.signal.addEventListener("abort", () => reject(new Error("aborted"))); }); },
+    (w) => { const real = w.setTimeout.bind(w); w.setTimeout = (fn, ms) => { if (ms === 30000) { timers.push(fn); return 0; } return real(fn, ms); }; });
+  for (let i = 0; i < 10; i++) { hh.__now += 1000; hh.pdLogs.step(); } // not awaited: it hangs
+  await settle();
+  ok(hung === 1 && timers.length === 1, "a refresh is given 30 seconds (" + hung + ", " + timers.length + ")");
+  timers[0]();
+  await settle(); await settle();
+  ok(said(hh) === "Couldn't refresh; trying again in 10 seconds.", "a hung refresh says it failed (" + said(hh) + ")");
+  for (let i = 0; i < 10; i++) { hh.__now += 1000; hh.pdLogs.step(); }
+  await settle();
+  ok(hung === 2, "and the next one is asked for (" + hung + ")");
+
+  finished = true;
   if (fails) { console.log("admin-logs-js: " + fails + " failed"); process.exit(1); }
+  finished = true;
   console.log("admin-logs-js: all passed");
 })().catch((e) => { console.log("admin-logs-js: error " + e.stack); process.exit(1); });
 NODE

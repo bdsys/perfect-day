@@ -241,23 +241,22 @@ def query_lines(
     return out
 
 
-def error_count(
+def error_summary(
     engine: Engine, since: timedelta, now: datetime | None = None, *, quiet: Sequence[Rule] = ()
-) -> int:
-    """Critical and error lines in the last `since`, without those a "Don't count" rule
-    matches (row 117)."""
+) -> tuple[int, datetime | None]:
+    """Critical and error lines in the last `since`, and when the newest of them was, without
+    those a "Don't count" rule matches (rows 117, 120)."""
     now = now or datetime.now(UTC)
     known, params = match_sql(quiet, prefix="q")
     with engine.connect() as conn:
-        return int(
-            conn.execute(
-                text(
-                    "SELECT count(*) FROM log_lines WHERE time >= :after "  # noqa: S608
-                    f"AND data->>'severity' IN ('critical', 'error') AND NOT {known}"
-                ),
-                {**params, "after": _naive(now - since)},
-            ).scalar_one()
-        )
+        count, newest = conn.execute(
+            text(
+                "SELECT count(*), max(time) FROM log_lines WHERE time >= :after "  # noqa: S608
+                f"AND data->>'severity' IN ('critical', 'error') AND NOT {known}"
+            ),
+            {**params, "after": _naive(now - since)},
+        ).one()
+    return int(count), (_utc(newest) if newest is not None else None)
 
 
 def newest_line_time(engine: Engine) -> datetime | None:

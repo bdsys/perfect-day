@@ -1,4 +1,5 @@
-// The admin Logs page (tracker row 117): refreshes itself every 10 seconds, flashes new
+// The admin Logs page (tracker row 117): refreshes itself every 10 seconds (row 120: or
+// 30 s, 1 min, 5 min, kept in this browser, with a bar filling to the next refresh), flashes new
 // rows, fades each row's colour with its age, and opens a side panel with the line's
 // fields (Pretty) and the whole stored record (Raw).
 //
@@ -9,7 +10,9 @@
 (function () {
   "use strict";
 
-  var EVERY_MS = 10000;
+  // Row 120: how often the page refreshes, in seconds; kept per browser under STORE.
+  var CHOICES = [10, 30, 60, 300];
+  var STORE = "pd-admin-logs-every";
   var FLASH_MS = 4000;
   // Upper bounds of age-0 .. age-4, in minutes; older is age-5 (logs.py AGE_STEPS).
   var AGE_STEPS = [5, 30, 120, 360, 1440];
@@ -19,8 +22,13 @@
   // already shown are skipped by their key.
   var OVERLAP_MS = 5 * 60000;
 
-  var live, rows, panel, body, pauseButton, status;
+  var live, rows, panel, body, pauseButton, status, everySelect, bar;
+  var every = 10; // seconds between refreshes
+  var last = 0; // when the bar last started (ms): it counts real time, because a phone
+  // asleep or a background tab runs no timers, and coming back must refresh if due
+  var TIMEOUT_MS = 30000; // a refresh that hasn't answered by then is given up
   var paused = false;
+  var started = false;
   var busy = false;
   var current = null; // the record shown in the panel
   var tab = "pretty";
@@ -101,19 +109,98 @@
     if (status) status.textContent = text;
   }
 
+  function words(seconds) {
+    if (seconds === 60) return "1 minute";
+    if (seconds % 60 === 0) return seconds / 60 + " minutes";
+    return seconds + " seconds";
+  }
+
+  function running() {
+    return "Refreshing every " + words(every) + ".";
+  }
+
+  // Safari's private browsing (and a blocked site) refuses storage: then 10 s, not kept.
+  function kept() {
+    var value = null;
+    try {
+      value = parseInt(window.localStorage.getItem(STORE), 10);
+    } catch (e) {
+      value = null;
+    }
+    return CHOICES.indexOf(value) >= 0 ? value : 10;
+  }
+
+  function keep(seconds) {
+    try {
+      window.localStorage.setItem(STORE, String(seconds));
+    } catch (e) {
+      // not kept; this visit still uses it
+    }
+  }
+
+  function isLive() {
+    return !!live && live.getAttribute("data-live") === "1";
+  }
+
+  function restartBar() {
+    last = Date.now();
+    if (bar) {
+      bar.max = every;
+      bar.value = 0;
+    }
+  }
+
+  // The page's clock, once a second: fills the bar and refreshes when it is full. Stopped
+  // (bar empty, and saying why) while paused or while a line's Details are open.
+  function step() {
+    if (!isLive()) return Promise.resolve();
+    var why = paused ? "Paused." : panel && !panel.hidden ? "Paused while Details is open." : "";
+    if (why) {
+      restartBar();
+      setStatus(why);
+      return Promise.resolve();
+    }
+    var elapsed = Math.floor((Date.now() - last) / 1000);
+    if (elapsed < 0) {
+      // the device clock was set back: count from now
+      restartBar();
+      elapsed = 0;
+    }
+    if (bar) bar.value = Math.min(elapsed, every);
+    if (elapsed < every) return Promise.resolve();
+    restartBar();
+    return tick();
+  }
+
+  // Back from Pause or Details: you've been away from the newest lines.
+  function refreshNow() {
+    if (!isLive()) return;
+    restartBar();
+    setStatus(running());
+    tick();
+  }
+
   function tick() {
     if (!live || live.getAttribute("data-live") !== "1" || paused || busy) {
       return Promise.resolve();
     }
     if (panel && !panel.hidden) return Promise.resolve();
     busy = true;
+    // A request that never answers (the NUC stuck, the phone changing networks) would
+    // otherwise hold `busy` for good while the bar kept filling.
+    var abort = window.AbortController ? new window.AbortController() : null;
+    var timer = abort ? window.setTimeout(function () { abort.abort(); }, TIMEOUT_MS) : 0;
     var url =
       "/logs/rows?" +
       live.getAttribute("data-query") +
       "&after=" +
       encodeURIComponent(askFrom());
     return window
-      .fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" } })
+      .fetch(url, {
+        credentials: "same-origin",
+        headers: { Accept: "text/html" },
+        signal: abort ? abort.signal : undefined,
+      })
       .then(function (r) {
         if (r.status === 204) return "";
         if (!r.ok) throw new Error("HTTP " + r.status);
@@ -124,14 +211,15 @@
         updateAges(new Date());
         setStatus(
           added
-            ? added + " new line" + (added === 1 ? "" : "s") + ". Refreshing every 10 seconds."
-            : "Refreshing every 10 seconds.",
+            ? added + " new line" + (added === 1 ? "" : "s") + ". " + running()
+            : running(),
         );
       })
       .catch(function () {
-        setStatus("Couldn't refresh; trying again in 10 seconds.");
+        setStatus("Couldn't refresh; trying again in " + words(every) + ".");
       })
       .then(function () {
+        if (timer) window.clearTimeout(timer);
         busy = false;
       });
   }
@@ -287,27 +375,57 @@
     current = null;
     var selected = rows ? rows.querySelectorAll("tr.is-selected") : [];
     for (var i = 0; i < selected.length; i++) selected[i].classList.remove("is-selected");
+    if (!paused) refreshNow();
   }
 
   function start() {
+    // Once only: a second start would add a second set of listeners (two Pause handlers
+    // undo each other) and restart the clock.
+    if (started) return;
+    started = true;
     live = document.getElementById("log-live");
     rows = document.getElementById("log-rows");
     panel = document.getElementById("log-panel");
     body = document.getElementById("log-panel-body");
     pauseButton = document.getElementById("log-pause");
     status = document.getElementById("log-live-status");
+    everySelect = document.getElementById("log-every");
+    bar = document.getElementById("log-next");
     if (!live) return;
 
+    every = kept();
+    if (everySelect) {
+      everySelect.value = String(every);
+      everySelect.addEventListener("change", function () {
+        var value = parseInt(everySelect.value, 10);
+        if (CHOICES.indexOf(value) < 0) return;
+        every = value;
+        keep(value);
+        restartBar();
+        if (!paused) setStatus(running());
+      });
+    }
+    restartBar();
     if (live.getAttribute("data-live") === "1" && rows) {
       live.hidden = false;
       updateAges(new Date());
-      window.setInterval(tick, EVERY_MS);
+      setStatus(running());
+      window.setInterval(step, 1000);
+      // Shown again (back to the tab, phone woken): refresh now if it's due.
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "visible") step();
+      });
     }
     if (pauseButton) {
       pauseButton.addEventListener("click", function () {
         paused = !paused;
         pauseButton.textContent = paused ? "Resume" : "Pause";
-        setStatus(paused ? "Paused." : "Refreshing every 10 seconds.");
+        if (paused) {
+          restartBar();
+          setStatus("Paused.");
+        } else {
+          refreshNow();
+        }
       });
     }
     if (rows && panel) {
@@ -332,7 +450,14 @@
     }
   }
 
-  window.pdLogs = { tick: tick, updateAges: updateAges };
+  window.pdLogs = {
+    tick: tick,
+    updateAges: updateAges,
+    step: step,
+    every: function () {
+      return every;
+    },
+  };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);
   } else {
