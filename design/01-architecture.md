@@ -150,7 +150,7 @@ Every line our containers print, and the NUC's own lines that are ours, go to **
  │ Admin panel (home network only)        │   │ Worker, run by beat            │  │
  │ - Logs page, live refresh, side panel  │   │ - prune_logs: older than       │  │
  │ - Needs attention: errors in the last  │   │   LOG_RETENTION_DAYS, 04:30 UTC│  │
- │   hour, minus "Don't count" rules      │   │ - delete_dropped: lines a      │  │
+ │   24 hours, minus "Don't count" rules  │   │ - delete_dropped: lines a      │  │
  │ - Log rules page: rules in the app     │   │   "Don't keep" rule matches,   │  │
  │   database (`log_rules`)               │   │   every 15 minutes             │  │
  │ - health watch every 60 s → Redis      │   └────────────────────────────────┘  │

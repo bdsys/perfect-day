@@ -675,6 +675,13 @@ store; their data stays in their volumes. Later deploys don't.
 
 **Not backed up:** the nightly dump takes the app's database only.
 
+**Errors on the home page, and the Logs page's refresh (row 120).** Needs attention counts
+critical and error lines over the last 24 hours, minus "Don't count" rules: "3 errors in the
+last 24 hours (newest 4 h ago)", red while the newest is under an hour old, amber after; it
+links to those lines on the Logs page. The Logs page refreshes every 10 s, 30 s, 1 min or
+5 min (**Every**, kept in that browser), with a bar filling to the next refresh; Pause and
+an open Details panel stop it, and Resume or Close refresh at once.
+
 **Log rules (row 117).** The Logs page links to **Log rules**: lines not to count
 (kept, tagged "known", left out of Needs attention's error count) or not to keep
 (dropped by Fluent Bit). Add one from any line with the side panel's **Add rule from this

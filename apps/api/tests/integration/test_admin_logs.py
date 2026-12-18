@@ -260,7 +260,7 @@ async def test_quiet_lines_are_tagged_known_and_can_be_hidden(admin_client, sync
 
 
 async def test_the_error_count_leaves_known_lines_out(admin_client, sync_engine, logs_url):
-    from app.admin.logs import error_count, logs_engine
+    from app.admin.logs import error_summary, logs_engine
     from app.services.log_rules import Rule
 
     add_line(
@@ -272,8 +272,37 @@ async def test_the_error_count_leaves_known_lines_out(admin_client, sync_engine,
     )
     add_line(logs_url, NOW - timedelta(minutes=1), "api", "error", "a real error")
     quiet = [Rule("quiet", "unmounting container", "nuc:docker.service")]
-    assert error_count(logs_engine(), timedelta(hours=1), NOW) == 2
-    assert error_count(logs_engine(), timedelta(hours=1), NOW, quiet=quiet) == 1
+    count, newest = error_summary(logs_engine(), timedelta(hours=1), NOW)
+    assert count == 2 and newest == NOW - timedelta(minutes=1)
+    count, newest = error_summary(logs_engine(), timedelta(hours=1), NOW, quiet=quiet)
+    assert count == 1 and newest == NOW - timedelta(minutes=1)
+
+
+async def test_newest_skips_quiet_lines(admin_client, sync_engine, logs_url):
+    """Row 120: a quiet line newer than every counted one doesn't make the item look fresh."""
+    from app.admin.logs import error_summary, logs_engine
+    from app.services.log_rules import Rule
+
+    add_line(logs_url, NOW - timedelta(hours=2), "api", "error", "a real error")
+    add_line(
+        logs_url,
+        NOW - timedelta(minutes=1),
+        "nuc:docker.service",
+        "error",
+        "error unmounting container abc",
+    )
+    quiet = [Rule("quiet", "unmounting container", "nuc:docker.service")]
+    assert error_summary(logs_engine(), timedelta(hours=24), NOW, quiet=quiet) == (
+        1,
+        NOW - timedelta(hours=2),
+    )
+
+
+async def test_no_errors_means_no_newest(admin_client, sync_engine, logs_url):
+    from app.admin.logs import error_summary, logs_engine
+
+    add_line(logs_url, NOW - timedelta(minutes=1), "api", "info", "fine")
+    assert error_summary(logs_engine(), timedelta(hours=24), NOW) == (0, None)
 
 
 async def test_home_page_count_uses_the_quiet_rules(admin_client, sync_engine, logs_url):
@@ -288,10 +317,39 @@ async def test_home_page_count_uses_the_quiet_rules(admin_client, sync_engine, l
     make_admin(sync_engine)
     await admin_client_signed(admin_client)
     home = (await admin_client.get("/")).text
-    assert "in the last hour" not in home
+    assert "in the last 24 hours" not in home
+
+
+async def test_home_page_shows_an_error_three_hours_old(admin_client, sync_engine, logs_url):
+    """Row 120: errors over 24 hours, amber once the newest is over an hour old."""
+    now = datetime.now(UTC)  # the home page reads the real clock
+    add_line(logs_url, now - timedelta(hours=3), "api", "error", "old error")
+    add_line(logs_url, now - timedelta(hours=25), "api", "error", "too old")
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    home = (await admin_client.get("/")).text
+    one_li = r"<li[^>]*>(?:(?!</li>).)*in the last 24 hours(?:(?!</li>).)*</li>"
+    item = re.search(one_li, home, re.S)
+    assert item, home
+    assert "1 error in the last 24 hours (newest 3 h ago)" in item.group(0)
+    assert "warning" in item.group(0) and "problem" not in item.group(0)
+    link = "/logs?since=24h&amp;severity=critical&amp;severity=error&amp;hide_known=1"
+    assert f'href="{link}"' in item.group(0)
 
 
 async def test_the_page_links_to_the_rules(admin_client, sync_engine, logs_url):
     make_admin(sync_engine)
     await admin_client_signed(admin_client)
     assert 'href="/log-rules"' in await _page(admin_client)
+
+
+async def test_the_page_offers_refresh_choices_and_a_bar(admin_client, sync_engine, logs_url):
+    """Row 120: 10 s, 30 s, 1 min, 5 min, and a bar to the next refresh."""
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    html = await _page(admin_client)
+    choice = re.search(r'<select id="log-every">(.*?)</select>', html, re.S)
+    assert choice, html
+    values = re.findall(r'<option value="(\d+)"[^>]*>([^<]+)</option>', choice.group(1))
+    assert values == [("10", "10 s"), ("30", "30 s"), ("60", "1 min"), ("300", "5 min")]
+    assert '<progress id="log-next" max="10" value="0"' in html

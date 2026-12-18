@@ -8,7 +8,8 @@ keeps working while the worker is down. If the admin app ever runs more than one
 process, a Redis lock lets only one of them write.
 
 The home page reads the "since" times from there, and adds the logs database's view:
-errors in the last hour, and a collector that has gone quiet.
+errors over the last 24 hours (row 120: red while the newest is under an hour old, amber
+after), and a collector that has gone quiet.
 """
 
 from __future__ import annotations
@@ -32,6 +33,9 @@ LOCK_KEY = "admin:health_watch:lock"
 LOCK_SECONDS = 90
 INTERVAL_SECONDS = 60
 LOG_SILENT = timedelta(minutes=15)  # beat's heartbeat logs every 5 minutes
+ERROR_WINDOW = timedelta(hours=24)  # row 120: errors counted over a day
+ERROR_FRESH = timedelta(hours=1)  # red while the newest is younger than this
+ERRORS_LINK = "/logs?since=24h&severity=critical&severity=error&hide_known=1"  # like the count
 
 
 @dataclass(frozen=True)
@@ -118,13 +122,16 @@ def read_since(r: Any) -> dict[str, tuple[str, datetime]]:
 def attention(
     cards: list[Card],
     since: dict[str, tuple[str, datetime]],
-    errors_last_hour: int | None,
+    errors: int | None,
     newest_log: datetime | None,
     now: datetime,
     *,
+    newest_error: datetime | None = None,
     logs_collected: bool = True,
 ) -> list[Attention]:
-    """Everything red or amber, worst first; an empty list means all good."""
+    """Everything red or amber, worst first; an empty list means all good. `errors` is the
+    count over ERROR_WINDOW (None: the logs database didn't answer); `newest_error` when
+    the newest of them was."""
     out: list[Attention] = []
     items = items_from_cards(cards)
 
@@ -149,16 +156,19 @@ def attention(
             out.append(Attention(f"{card.title}: {reason}", began(key), state=card.state))
 
     if logs_collected:
-        if errors_last_hour is None:
+        if errors is None:
             out.append(Attention("Can't read the logs", link="/logs", state="problem"))
         else:
-            if errors_last_hour > 0:
-                noun = "error" if errors_last_hour == 1 else "errors"
+            if errors > 0:
+                noun = "error" if errors == 1 else "errors"
+                newest = newest_error or now
+                fresh = now - newest < ERROR_FRESH
+                ago = ago_text(now - newest)
                 out.append(
                     Attention(
-                        f"{errors_last_hour} {noun} in the last hour",
-                        link="/logs?since=1h",
-                        state="problem",
+                        f"{errors} {noun} in the last 24 hours (newest {ago} ago)",
+                        link=ERRORS_LINK,
+                        state="problem" if fresh else "warning",
                     )
                 )
             if newest_log is None:
@@ -178,16 +188,19 @@ def attention(
     return out
 
 
+def ago_text(gap: timedelta) -> str:
+    """ "12 min", "4 h", "3 days"; a gap below zero (a clock a little ahead) is "0 min"."""
+    minutes = int(max(gap, timedelta(0)).total_seconds() // 60)
+    if minutes < 60:
+        return f"{minutes} min"
+    if minutes < 48 * 60:
+        return f"{minutes // 60} h"
+    return f"{minutes // (24 * 60)} days"
+
+
 def since_text(since: datetime, now: datetime) -> str:
     """ "since 21:08 UTC (3 min)"; a date when it began before today."""
-    gap = max(now - since, timedelta(0))
-    minutes = int(gap.total_seconds() // 60)
-    if minutes < 60:
-        ago = f"{minutes} min"
-    elif minutes < 48 * 60:
-        ago = f"{minutes // 60} h"
-    else:
-        ago = f"{minutes // (24 * 60)} days"
+    ago = ago_text(now - since)
     fmt = "%H:%M" if since.date() == now.date() else "%Y-%m-%d %H:%M"
     return f"since {since.astimezone(UTC).strftime(fmt)} UTC ({ago})"
 
