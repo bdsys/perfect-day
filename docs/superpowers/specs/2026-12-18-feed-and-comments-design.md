@@ -1,6 +1,6 @@
 # Feed, reactions, comments and the bell (tracker rows 121 and 122)
 
-Status: **waiting for Andrew's approval.**
+Status: **approved by Andrew 2026-12-18.**
 
 "Andrew" marks what he decided. "Call" marks what Claude filled in and Andrew can change.
 
