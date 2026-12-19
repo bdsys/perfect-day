@@ -1,6 +1,6 @@
 # The Mailbox shows who is writing, and messages can be deleted (tracker row 123)
 
-Status: approved by Andrew 2026-12-19 ("Don't put the disclaimer in the /ai page." Otherwise "it's good to go"). Approach 1 picked by him the same day. Builds on row 111 (`2026-12-15-developer-mailbox-design.md`). Size: a small change.
+Status: approved by Andrew 2026-12-19 ("Don't put the disclaimer in the /ai page." Otherwise "it's good to go"). Approach 1 picked by him the same day. Built, deployed and confirmed by Andrew 2026-12-19 (PR #216). Builds on row 111 (`2026-12-15-developer-mailbox-design.md`). Size: a small change.
 
 ## Intent
 
