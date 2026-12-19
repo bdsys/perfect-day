@@ -16,6 +16,7 @@ from app.core.database import get_db
 from app.core.security import hash_token
 from app.models import Diary, DiaryPermission, Invitation, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services.profile import member_name, need_a_name
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import (
     INVITE_TTL,
@@ -140,6 +141,7 @@ async def create_invitation(
     if role == "editor":
         ensure_editor_allowed(owner_tier)
     await ensure_room_for_person(db, diary, owner_tier)
+    need_a_name(owner)  # the person invited sees who is sharing (row 125)
 
     raw, hashed = new_invite_token()
     inv = Invitation(
@@ -243,6 +245,7 @@ async def new_invitation_link(
         ensure_editor_allowed(owner_tier)
     if expired:
         await ensure_room_for_person(db, diary, owner_tier, exclude_invitation_id=inv.id)
+    need_a_name(user)
     raw, hashed = new_invite_token()
     inv.token = hashed
     inv.expires_at = datetime.now(UTC) + INVITE_TTL
@@ -363,7 +366,7 @@ class InviteAcceptOut(BaseModel):
 
 
 def _invite_error(
-    status_code: int, code: str, details: dict[str, str] | None = None
+    status_code: int, code: str, details: dict[str, str | None] | None = None
 ) -> HTTPException:
     detail: dict[str, object] = {"code": code}
     if details is not None:
@@ -414,7 +417,7 @@ async def _resolve_invitation(
 
     owner = (await db.execute(select(User).where(User.id == diary.owner_user_id))).scalar_one()
     # Someone who isn't the invitee gets no full email address, only a display name or a mask.
-    owner_label = (owner.display_name or "").strip() or mask_email(owner.email)
+    owner_label = (owner.display_name or "").strip() or None  # the page says it another way
     if normalize_email(user.email) != normalize_email(inv.invited_email):
         raise _invite_error(
             403,
@@ -461,7 +464,7 @@ async def look_at_invitation(
     return InvitePreviewOut(
         diary_id=diary.id,
         diary_name=diary.name,
-        owner_name=person_name(owner),
+        owner_name=member_name(owner),
         role=role,
         status=state,
     )

@@ -6,10 +6,10 @@ import uuid
 from datetime import datetime
 from typing import Literal, cast
 
+from fastapi import HTTPException
 from pydantic import BaseModel
 
 from app.models import User
-from app.services.sharing import person_name
 
 
 class AvatarPhoto(BaseModel):
@@ -56,21 +56,27 @@ def _avatar(user: User) -> AvatarPhoto | AvatarIcon | AvatarInitial:
 
 
 class PersonOut(BaseModel):
-    """Someone as other people in a diary see them (row 121): never their email, except
-    where `person_name` already falls back to it."""
+    """Someone as other people in a diary see them (row 121): never their email
+    address (`member_name`)."""
 
     id: uuid.UUID
     name: str
     avatar: AvatarPhoto | AvatarIcon | AvatarInitial
 
 
-def person_out(user: User) -> PersonOut:
-    return PersonOut(id=user.id, name=person_name(user), avatar=_avatar(user))
-
-
 def member_name(user: User) -> str:
-    """What other people in a diary call them (row 122): never their email address."""
+    """What other people in a diary call them, its owner too (rows 122 and 125): never their
+    email address. `person_name` is for the owner, about people they invited by email."""
     return (user.display_name or "").strip() or "Someone"
+
+
+def need_a_name(user: User) -> None:
+    """409 `display_name_required` unless *user*, the caller, has a name for others to see."""
+    if not (user.display_name or "").strip():
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "display_name_required", "details": {"caller_is_owner": True}},
+        )
 
 
 def member_out(user: User) -> PersonOut:

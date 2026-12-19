@@ -21,7 +21,7 @@ test.describe('Diary sharing', () => {
     // Owner, diary, one published entry and one draft, all through the API.
     const ctx = await playwrightRequest.newContext()
     const reg = await ctx.post(`${API}/v1/auth/register`, {
-      data: { ai_agreement: true, email: ownerEmail, password, display_name: 'Andrew' },
+      data: { ai_agreement: true, email: ownerEmail, password }, // no name yet: sharing asks (row 125)
     })
     if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
     const { access_token: token } = (await reg.json()) as { access_token: string }
@@ -55,6 +55,8 @@ test.describe('Diary sharing', () => {
     await page.waitForURL(`**/diaries/${diaryId}/sharing`)
     await page.getByLabel('Email').fill(momEmail)
     await page.getByRole('button', { name: 'Make invite link' }).click()
+    await page.getByLabel('What should the family call you?').fill('Andrew')
+    await page.getByRole('button', { name: 'Save and make link' }).click()
     await expect(page.getByText(`Invite link for ${momEmail}. It works once, for 7 days.`)).toBeVisible({
       timeout: 10_000,
     })

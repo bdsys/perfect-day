@@ -8,7 +8,7 @@ jest.mock('@/lib/api', () => {
     ...actual,
     api: {
       diaries: { get: jest.fn() },
-      auth: { myPlan: jest.fn() },
+      auth: { myPlan: jest.fn(), updateProfile: jest.fn() },
       sharing: {
         invite: jest.fn(),
         invitations: jest.fn(),
@@ -22,8 +22,9 @@ jest.mock('@/lib/api', () => {
   }
 })
 
+const mockRefreshUser = jest.fn().mockResolvedValue(undefined)
 jest.mock('@/lib/auth-context', () => {
-  const value = { user: { id: 'u1', email: 'a@b.com' }, loading: false }
+  const value = { user: { id: 'u1', email: 'a@b.com' }, loading: false, refreshUser: () => mockRefreshUser() }
   return { useAuth: () => value }
 })
 
@@ -179,5 +180,70 @@ describe('SharingPage', () => {
     setup({ members: [{ ...MEMBER, role: 'editor', effective_role: 'viewer' }] })
     render(<SharingPage />)
     expect(await screen.findByText('Mom · Editor — needs Family')).toBeInTheDocument()
+  })
+})
+
+describe('an owner without a name (row 125)', () => {
+  const needsName = new ApiError(409, 'display_name_required', 'display_name_required', { caller_is_owner: true })
+  const made = { ...PENDING, invited_email: 'new@x.com', token: 'tok' }
+  const nameBox = () => screen.findByLabelText('What should the family call you?')
+
+  it('is asked once, then the invite link is made', async () => {
+    const invite = api.sharing.invite as jest.Mock
+    invite.mockRejectedValueOnce(needsName).mockResolvedValueOnce(made)
+    ;(api.auth.updateProfile as jest.Mock).mockResolvedValue({})
+    render(<SharingPage />)
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'new@x.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Make invite link' }))
+    const box = await nameBox()
+    expect(box).toHaveFocus()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.change(box, { target: { value: ' Sam ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and make link' }))
+    expect(await screen.findByText('Invite link for new@x.com. It works once, for 7 days.')).toBeInTheDocument()
+    expect(api.auth.updateProfile).toHaveBeenCalledWith({ display_name: 'Sam' })
+    expect(invite.mock.calls).toEqual([['diary-1', 'new@x.com', 'viewer'], ['diary-1', 'new@x.com', 'viewer']])
+    expect(mockRefreshUser).toHaveBeenCalled()
+    expect(screen.queryByLabelText('What should the family call you?')).not.toBeInTheDocument()
+  })
+
+  it('is asked for a new link too', async () => {
+    const newLink = api.sharing.newLink as jest.Mock
+    newLink.mockRejectedValueOnce(needsName).mockResolvedValueOnce({ ...made, invited_email: 'gran@x.com' })
+    ;(api.auth.updateProfile as jest.Mock).mockResolvedValue({})
+    render(<SharingPage />)
+    fireEvent.click((await screen.findAllByRole('button', { name: 'New link' }))[0])
+    fireEvent.change(await nameBox(), { target: { value: 'Sam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and make link' }))
+    expect(await screen.findByText('Invite link for gran@x.com. It works once, for 7 days.')).toBeInTheDocument()
+    expect(newLink.mock.calls).toEqual([['diary-1', 'inv-1'], ['diary-1', 'inv-1']])
+  })
+
+  it('still makes the link when only reloading the profile fails', async () => {
+    ;(api.sharing.invite as jest.Mock).mockRejectedValueOnce(needsName).mockResolvedValueOnce(made)
+    ;(api.auth.updateProfile as jest.Mock).mockResolvedValue({})
+    mockRefreshUser.mockRejectedValueOnce(new Error('down'))
+    render(<SharingPage />)
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'new@x.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Make invite link' }))
+    fireEvent.change(await nameBox(), { target: { value: 'Sam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and make link' }))
+    expect(await screen.findByText('Invite link for new@x.com. It works once, for 7 days.')).toBeInTheDocument()
+  })
+
+  it('keeps the address when the name is not saved, or they cancel', async () => {
+    ;(api.sharing.invite as jest.Mock).mockRejectedValue(needsName)
+    ;(api.auth.updateProfile as jest.Mock).mockRejectedValue(new Error('down'))
+    render(<SharingPage />)
+    fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'new@x.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Make invite link' }))
+    fireEvent.change(await nameBox(), { target: { value: 'Sam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and make link' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your name was not saved. Try again.')
+    expect(await nameBox()).toHaveValue('Sam')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('What should the family call you?')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toHaveValue('new@x.com')
+    expect(api.sharing.invite).toHaveBeenCalledTimes(1)
   })
 })
