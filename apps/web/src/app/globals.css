@@ -1197,6 +1197,10 @@ input:focus {
   gap: 0.5rem;
 }
 
+.talk input[type='text'] {
+  margin: 0.25rem 0 0.5rem;
+}
+
 /* 16 px: iPhones zoom the page when you type in anything smaller. */
 .talk textarea,
 .talk input[type='text'] {
