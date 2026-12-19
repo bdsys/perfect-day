@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.admin import audit
@@ -87,4 +87,32 @@ def mark_done(
     db.commit()
     if getattr(result, "rowcount", 0):  # a second click or tab changes nothing
         audit.record(db, admin.user.id, "admin.message.done", "developer_message", message_id)
+    return redirect("/mailbox")
+
+
+@router.get("/mailbox/{message_id}/delete")
+def delete_form(
+    request: Request,
+    message_id: uuid.UUID,
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_sync_session, scope="function"),
+) -> Response:
+    message = db.get(DeveloperMessage, message_id)
+    if message is None:  # already deleted, say in another tab
+        return redirect("/mailbox")
+    return page(request, "message_delete.html", {"m": message, **_SHOW}, admin)
+
+
+@router.post("/mailbox/{message_id}/delete")
+def delete_message(
+    message_id: uuid.UUID,
+    csrf: str = Form(""),
+    admin: Admin = Depends(require_admin),
+    db: Session = Depends(get_sync_session, scope="function"),
+) -> Response:
+    """For good, with the sender's IP, country, browser and callback email (row 123)."""
+    check_csrf(csrf, admin.session)
+    result = db.execute(delete(DeveloperMessage).where(DeveloperMessage.id == message_id))
+    if getattr(result, "rowcount", 0):  # a second click or tab changes nothing
+        audit.record(db, admin.user.id, "admin.message.delete", "developer_message", message_id)
     return redirect("/mailbox")

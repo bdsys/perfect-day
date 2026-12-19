@@ -6,6 +6,7 @@ import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -298,3 +299,106 @@ async def test_browser_name_and_diary_names_are_escaped(admin_client, sync_engin
 
     assert "<script>x" not in html
     assert html.count("&lt;script&gt;x&lt;/script&gt;") == 3  # each one is shown, escaped
+
+
+# --- Row 123: deleting a message ---
+
+
+def _exists(sync_engine, message_id) -> bool:
+    with Session(sync_engine) as db:
+        return db.get(DeveloperMessage, message_id) is not None
+
+
+def _deletes(sync_engine) -> list[AuditLog]:
+    with Session(sync_engine) as db:
+        q = select(AuditLog).where(AuditLog.action == "admin.message.delete")
+        return list(db.scalars(q))
+
+
+async def test_delete_asks_first(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "ask@example.com", display_name="Sam Example")
+    mid = _message(sync_engine, fam, body="Delete this one", **SENDER)
+    html, _ = await _mailbox(admin_client)
+    assert f'href="/mailbox/{mid}/delete"' in html
+
+    r = await admin_client.get(f"/mailbox/{mid}/delete")
+
+    assert r.status_code == 200
+    for text in ("Delete this one", "Sam Example", "203.0.113.7", "This can't be undone."):
+        assert text in r.text, text
+    assert _exists(sync_engine, mid)
+
+
+@pytest.mark.parametrize("done", [False, True])
+async def test_delete_removes_the_message(admin_client, sync_engine, done):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "gone@example.com")
+    mid = _message(sync_engine, fam, body="Secret text", done_at=NOW if done else None)
+    other = _message(sync_engine, fam, body="Keep this")
+    csrf = await admin_sign_in(admin_client)
+    assert f'href="/mailbox/{mid}/delete"' in (await admin_client.get("/mailbox")).text
+
+    r = await admin_client.post(f"/mailbox/{mid}/delete", data={"csrf": csrf})
+
+    assert r.status_code == 303
+    assert r.headers["location"] == "/mailbox"
+    assert not _exists(sync_engine, mid)
+    assert _exists(sync_engine, other)
+    [entry] = _deletes(sync_engine)
+    assert entry.target_id == mid
+    assert entry.meta is None
+
+
+async def test_delete_lowers_the_home_count(admin_client, sync_engine):
+    from app.admin.mailbox import open_message_count
+
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "fewer@example.com")
+    mid = _message(sync_engine, fam)
+    _message(sync_engine, fam)
+    csrf = await admin_sign_in(admin_client)
+    with Session(sync_engine) as db:
+        assert open_message_count(db) == 2
+
+    await admin_client.post(f"/mailbox/{mid}/delete", data={"csrf": csrf})
+
+    with Session(sync_engine) as db:
+        assert open_message_count(db) == 1
+
+
+async def test_delete_twice_is_harmless(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "again@example.com")
+    mid = _message(sync_engine, fam)
+    csrf = await admin_sign_in(admin_client)
+
+    await admin_client.post(f"/mailbox/{mid}/delete", data={"csrf": csrf})
+    second = await admin_client.post(f"/mailbox/{mid}/delete", data={"csrf": csrf})
+    confirm = await admin_client.get(f"/mailbox/{mid}/delete")
+
+    assert (second.status_code, second.headers["location"]) == (303, "/mailbox")
+    assert (confirm.status_code, confirm.headers["location"]) == (303, "/mailbox")
+    assert len(_deletes(sync_engine)) == 1
+
+
+async def test_delete_without_csrf_is_refused(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "nocsrf@example.com")
+    mid = _message(sync_engine, fam)
+    await admin_sign_in(admin_client)
+
+    r = await admin_client.post(f"/mailbox/{mid}/delete", data={"csrf": "wrong"})
+
+    assert r.status_code == 403
+    assert _exists(sync_engine, mid)
+
+
+async def test_delete_signed_out_goes_to_sign_in(admin_client, sync_engine):
+    fam = _family(sync_engine, "out@example.com")
+    mid = _message(sync_engine, fam)
+
+    r = await admin_client.post(f"/mailbox/{mid}/delete", data={"csrf": "x"})
+
+    assert r.headers["location"].endswith("/login")
+    assert _exists(sync_engine, mid)

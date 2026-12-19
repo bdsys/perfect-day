@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "_message.html" import sender_lines with context %}
+{% block title %}Delete message{% endblock %}
+{% block content %}
+<h1>Delete message</h1>
+<section class="card">
+  {{ sender_lines(m) }}
+  <p class="message-body">{{ m.body }}</p>
+</section>
+<p>This can't be undone. The sender isn't told.</p>
+<form method="post" action="/mailbox/{{ m.id }}/delete">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button type="submit">Delete for good</button>
+  <a href="/mailbox">Cancel</a>
+</form>
+{% endblock %}

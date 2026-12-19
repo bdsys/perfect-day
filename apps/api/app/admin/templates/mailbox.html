@@ -29,6 +29,7 @@
   <form method="post" action="/mailbox/{{ m.id }}/done">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Done</button>
+    <a href="/mailbox/{{ m.id }}/delete">Delete</a>
   </form>
 </section>
 {% endfor %}
@@ -39,6 +40,7 @@
   {{ sender_lines(m) }}
   <p class="message-body">{{ m.body }}</p>
   <p>Reply to: <a href="{{ mailto(m.callback_email) }}">{{ m.callback_email }}</a></p>
+  <p><a href="/mailbox/{{ m.id }}/delete">Delete</a></p>
 </section>
 {% endfor %}
 {% endblock %}
