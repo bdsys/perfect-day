@@ -1,0 +1,6 @@
+{# Row 123: the first lines of a message, the same in the Mailbox and on its delete page. #}
+{% macro sender_lines(m) %}
+  <p><strong>{{ m.user.display_name or "no name" }}</strong> · <a href="/users">{{ m.user.email }}</a>{% if m.user.deleted_at %} <span class="muted">(account being deleted)</span>{% endif %} · {{ m.user.subscription_tier | capitalize }} · joined {{ m.user.created_at.strftime("%Y-%m-%d") }}</p>
+  <p class="muted">Sent {{ m.created_at.strftime("%Y-%m-%d %H:%M UTC") }}{% if m.done_at %} · done {{ m.done_at.strftime("%Y-%m-%d %H:%M UTC") }}{% endif %} · {{ browser_name(m.sender_browser) }} · {{ country_label(m.sender_country) }} · {% if m.sender_ip %}<a href="/logs/requests?message={{ m.id }}">{{ m.sender_ip }}</a>{% else %}IP not recorded{% endif %}</p>
+  {% if m.sender_browser %}<details class="muted"><summary>Full browser text</summary><p class="message-body">{{ m.sender_browser }}</p></details>{% endif %}
+{% endmacro %}

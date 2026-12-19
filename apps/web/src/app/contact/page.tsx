@@ -4,6 +4,7 @@
  * Row 111: a signed-in family writes to the developers. The message lands in the admin
  * panel's Mailbox; Andrew replies by email from pd@bdsys.net, outside Perfect Day.
  * Spec: docs/superpowers/specs/2026-12-15-developer-mailbox-design.md
+ * Row 123: says which details go with the message (2026-12-19-mailbox-sender-details-design.md).
  */
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -94,6 +95,12 @@ export default function ContactPage() {
               }}
             />
             <p className="profile-helper">We use this email only to reply to this message.</p>
+          </div>
+          <div className="form-field">
+            <p className="profile-helper">
+              We&apos;ll see your account details, browser, country and IP address with this message,
+              to help us fix problems.
+            </p>
           </div>
           <button type="submit" className="btn btn-primary" disabled={!canSend}>
             Send
