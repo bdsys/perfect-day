@@ -6,6 +6,7 @@ import AppHeader from '@/components/AppHeader'
 import { useParams, useRouter } from 'next/navigation'
 import { api, ApiError, type Diary, type Entry, type Integration, type ScanRun, type ScanConfig, type BackfillRun } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
+import { useFeedSummary } from '@/lib/feed-summary'
 import { StatusPanel } from '@/components/StatusPanel'
 import { AiStatusBadge } from '@/components/AiStatusBadge'
 import { usePolling } from '@/lib/usePolling'
@@ -99,6 +100,7 @@ export default function DiaryDetailPage() {
   const [newEntryEndDate, setNewEntryEndDate] = useState('')
   const [newEntryTitle, setNewEntryTitle] = useState('')
   const [newEntryError, setNewEntryError] = useState('')
+  const { refresh: refreshCount } = useFeedSummary()
   const pollFailuresRef = useRef(0)
   const [aiFailures, setAiFailures] = useState(0)
   const aiInFlightRef = useRef(false)
@@ -139,6 +141,14 @@ export default function DiaryDetailPage() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
   }, [user, diaryId, statusFilter])
+
+  // Someone else's diary, now open: its entries are no longer new (row 121). Whose it is
+  // is known only once it has loaded. If this fails, only the count stays up.
+  const openedAsMember = diary !== null && diary.role !== 'owner'
+  useEffect(() => {
+    if (!openedAsMember) return
+    api.diaries.entriesSeen(diaryId).then(refreshCount).catch(() => {})
+  }, [openedAsMember, diaryId, refreshCount])
 
   // The API returns one page at a time; a full page means there may be more.
   function showFirstPage(page: Entry[]) {
