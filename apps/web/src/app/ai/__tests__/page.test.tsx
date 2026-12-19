@@ -48,6 +48,16 @@ describe('What we do with AI (row 95)', () => {
     expect(screen.queryByText(/^- /)).not.toBeInTheDocument()
   })
 
+  it('says who will see your profile picture, before it happens (row 121)', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { level: 2, name: 'Who can see your profile picture?' })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Starting in December 2026, people you share a diary with see your profile picture next to it. Nobody else can. Pictures are never sent to the AI.',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('says photos are never sent', () => {
     render(<AiPage />)
     expect(screen.getByText(/It is never sent your photos/)).toBeInTheDocument()

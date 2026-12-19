@@ -9,7 +9,7 @@
  * apps/api/app/core/ai_agreement.py (a test checks).
  */
 
-export const AI_TERMS_VERSION = '2026-12-16'
+export const AI_TERMS_VERSION = '2026-12-18'
 
 export const AI_PAGE_TITLE = 'What we do with AI'
 
@@ -54,6 +54,12 @@ export const AI_SECTIONS: AiSection[] = [
       '- when the entry already has your own writing, that text and the entry’s title.',
       'To suggest rules, it is sent the titles and places of events behind entries you published.',
       'It is never sent your photos, where they were taken, anyone’s email address, even one typed into an event, or Perfect Day’s own private links (invitations and photo links). Nothing of a diary is sent until the diary’s owner has agreed.',
+    ],
+  },
+  {
+    question: 'Who can see your profile picture?',
+    answer: [
+      'Starting in December 2026, people you share a diary with see your profile picture next to it. Nobody else can. Pictures are never sent to the AI.',
     ],
   },
   {

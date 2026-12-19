@@ -5,4 +5,4 @@ web copy in `apps/web/src/lib/aiPage.ts` must hold the same value; a unit test c
 that. Change both on the day the page or the agreement changes.
 """
 
-AI_TERMS_VERSION = "2026-12-16"
+AI_TERMS_VERSION = "2026-12-18"
