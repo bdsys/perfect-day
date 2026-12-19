@@ -30,6 +30,7 @@ from app.services.ai_drafts import ai_draft_usage
 from app.services.flagged_words import still_present
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.read_only import ensure_diary_writable
+from app.services.talk import TalkCounts, talk_counts
 from app.services.tier import tier_limit_error
 from app.workers.twins import collapse as collapse_twins
 from app.workers.tz_utils import entry_dates_from_events
@@ -185,6 +186,8 @@ class EntryOut(BaseModel):
     # An AI draft is queued or being written for this entry. Set by the list, the single
     # GET and regenerate; None everywhere else.
     ai_status: AiStatus | None = None
+    # Row 122: how many reactions and comments. Set by the list, for published entries.
+    talk: TalkCounts | None = None
 
     model_config = {"from_attributes": True}
 
@@ -579,6 +582,8 @@ async def list_entries(
         _entry_out_from_orm(e, can_edit=role != "viewer", exact_places=role is None)
         for e in result.scalars()
     ]
+    counts = await talk_counts(db, [o.id for o in outs if o.status == "published"])
+    outs = [o.model_copy(update={"talk": counts.get(o.id)}) for o in outs]
     if role == "viewer":
         return outs  # no AI indicator for viewers, as in diary_ai_status
     statuses = await ai_statuses(db, [o.id for o in outs])

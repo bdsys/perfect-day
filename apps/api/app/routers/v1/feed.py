@@ -16,8 +16,10 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services.bell import mark_own_diary_seen, new_notices
 from app.services.feed import feed_conditions, mark_seen, new_counts, new_entry_ids
 from app.services.profile import PersonOut, person_out
+from app.services.talk import ReactionOut, reactions_for, talk_counts
 
 router = APIRouter(tags=["feed"])
 
@@ -35,6 +37,8 @@ class FeedEntryOut(BaseModel):
     body_markdown: str | None
     photo_ids: list[uuid.UUID]
     published_at: datetime
+    reactions: list[ReactionOut]  # row 122
+    comment_count: int
 
 
 class FeedOut(BaseModel):
@@ -56,6 +60,7 @@ class OwnDiaryOut(BaseModel):
 
 class FeedSummaryOut(BaseModel):
     new_entries: int
+    new_notices: int  # the number on the bell (row 122)
     home: Literal["/feed", "/diaries"]  # where signing in lands
     own_diaries: list[OwnDiaryOut]
 
@@ -119,6 +124,9 @@ async def get_feed(
         )
     rows = (await db.execute(stmt)).all()
     page = rows[:limit]
+    shown = [entry.id for entry, _, _ in page]
+    reactions = await reactions_for(db, shown, user)
+    talk = await talk_counts(db, shown)
     return FeedOut(
         entries=[
             FeedEntryOut(
@@ -139,6 +147,8 @@ async def get_feed(
                     if ep.photo is not None and ep.photo.deleted_at is None
                 ],
                 published_at=entry.published_at,
+                reactions=reactions.get(entry.id, []),
+                comment_count=talk[entry.id].comments,
             )
             for entry, diary_name, owner in page
         ],
@@ -166,9 +176,14 @@ async def mark_diary_seen(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """The caller opened this diary. The page calls this once the diary has loaded, because
-    only then does it know it is someone else's. The owner has no row: nothing is stored."""
-    await _get_diary_or_404(diary_id, user, db)
-    await mark_seen(db, user.id, up_to=datetime.now(UTC), diary_id=diary_id)
+    only then is it on screen. A member has seen its entries; its owner, what others said
+    about them (row 122)."""
+    diary, _ = await _get_diary_or_404(diary_id, user, db)
+    now = datetime.now(UTC)
+    if diary.owner_user_id == user.id:
+        await mark_own_diary_seen(db, diary_id, now)
+    else:
+        await mark_seen(db, user.id, up_to=now, diary_id=diary_id)
 
 
 @router.get("/feed/summary", response_model=FeedSummaryOut)
@@ -184,10 +199,12 @@ async def feed_summary(
             .order_by(Diary.name, Diary.id)
         )
     ).all()
-    counts = await new_counts(db, user.id, datetime.now(UTC))
+    now = datetime.now(UTC)
+    counts = await new_counts(db, user.id, now)
     to_feed = not own and await _has_shared_diaries(db, user)
     return FeedSummaryOut(
         new_entries=sum(counts.values()),
+        new_notices=await new_notices(db, user, now),
         home="/feed" if to_feed else "/diaries",
         own_diaries=[OwnDiaryOut(id=i, name=n) for i, n in own],
     )

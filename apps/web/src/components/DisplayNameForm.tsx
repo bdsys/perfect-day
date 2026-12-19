@@ -10,10 +10,20 @@ interface Props {
   busy: boolean
   onSubmit: (name: string) => void
   onCancel?: () => void
+  label?: string
+  autoFocus?: boolean
 }
 
-/** Asks the owner for the name a wish list's link shows ("Shared by ..."). */
-export default function DisplayNameForm({ initial = '', submitLabel, busy, onSubmit, onCancel }: Props) {
+/** Asks for the name other people see: on a wish list's link, or (with its own label) in a diary. */
+export default function DisplayNameForm({
+  initial = '',
+  submitLabel,
+  busy,
+  onSubmit,
+  onCancel,
+  label = DISPLAY_NAME_LABEL,
+  autoFocus = false,
+}: Props) {
   const [name, setName] = useState(initial)
   return (
     <form
@@ -24,8 +34,15 @@ export default function DisplayNameForm({ initial = '', submitLabel, busy, onSub
       style={{ marginBottom: '1rem' }}
     >
       <label>
-        {DISPLAY_NAME_LABEL}
-        <input type="text" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        {label}
+        <input
+          type="text"
+          required
+          maxLength={100}
+          autoFocus={autoFocus}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
       </label>
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
         <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>

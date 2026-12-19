@@ -49,6 +49,9 @@ class ProfilePatch(BaseModel):
     display_name: str | None = None
     # Absent: no change. Explicit null: use my initial.
     avatar_icon: str | None = None
+    # Row 122: notices about comments and replies, and about reactions.
+    notify_comments: bool | None = None
+    notify_reactions: bool | None = None
 
     @field_validator("avatar_icon")
     @classmethod
@@ -69,6 +72,13 @@ class ProfilePatch(BaseModel):
     def _theme_not_null(cls, v: object) -> object:
         if v is None:
             raise ValueError("theme cannot be null")
+        return v
+
+    @field_validator("notify_comments", "notify_reactions", mode="before")
+    @classmethod
+    def _notices_not_null(cls, v: object) -> object:
+        if v is None:
+            raise ValueError("a notice setting cannot be null")
         return v
 
     @field_validator("display_name")
@@ -232,6 +242,10 @@ async def patch_me(
         user.theme = body.theme
     if "display_name" in fields and body.display_name is not None:
         user.display_name = body.display_name
+    if body.notify_comments is not None:
+        user.notify_comments = body.notify_comments
+    if body.notify_reactions is not None:
+        user.notify_reactions = body.notify_reactions
     await db.commit()
     return user_profile(user)
 

@@ -1,0 +1,80 @@
+import type { Notice, Reaction, ReactionKind, TalkCounts } from '@/lib/api'
+
+/** "Talk" is an entry's reactions and comments together (row 122). */
+export const REACTIONS: { kind: ReactionKind; emoji: string; label: string }[] = [
+  { kind: 'like', emoji: '👍', label: 'Like' },
+  { kind: 'love', emoji: '❤️', label: 'Love' },
+  { kind: 'laugh', emoji: '😂', label: 'Laugh' },
+  { kind: 'cry', emoji: '😢', label: 'Cry' },
+  { kind: 'yay', emoji: '🎉', label: 'Yay' },
+]
+
+/** "Ana", "Ana and Leo", "You, Ana and Leo". */
+function listNames(names: string[]): string {
+  if (names.length < 2) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/** "❤️ You, Ana and Grandpa Joe · 😂 Leo": everyone, you first. */
+export function reactionSummary(reactions: Reaction[]): string {
+  return REACTIONS.map(({ kind, emoji }) => {
+    const these = reactions.filter((r) => r.kind === kind)
+    const names = [
+      ...these.filter((r) => r.mine).map(() => 'You'),
+      ...these.filter((r) => !r.mine).map((r) => r.name),
+    ]
+    return names.length > 0 ? `${emoji} ${listNames(names)}` : ''
+  })
+    .filter(Boolean)
+    .join(' · ')
+}
+
+export function plural(n: number, one: string): string {
+  return `${n} ${one}${n === 1 ? '' : 's'}`
+}
+
+/** "3 reactions · 2 comments"; empty when there are none. */
+export function countsLine({ reactions, comments }: TalkCounts): string {
+  return [reactions > 0 && plural(reactions, 'reaction'), comments > 0 && plural(comments, 'comment')]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** One line of the bell. Never what the comment says. */
+export function noticeText(n: Notice): string {
+  const title = n.entry_title?.trim()
+  const entry = title ? `'${title}'` : `an entry in ${n.diary_name}`
+  const more = n.names.length - 2
+  const who = more > 0 ? `${n.names[0]}, ${n.names[1]} and ${plural(more, 'other')}` : listNames(n.names)
+  if (n.kind === 'comment') return `${who} commented on ${entry}`
+  if (n.kind === 'also_commented') return `${who} also commented on ${entry}`
+  const emojis = REACTIONS.filter((r) => n.reactions.includes(r.kind)).map((r) => r.emoji)
+  return `${who} reacted ${emojis.join(' ')} to ${entry}`
+}
+
+/** "just now", "5 min ago", "2 h ago", then the weekday, then the date. */
+export function timeAgo(iso: string, now: Date): string {
+  const at = new Date(iso)
+  const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`
+  if (minutes < 7 * 24 * 60) return at.toLocaleDateString(undefined, { weekday: 'long' })
+  return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+const SHOW_COMMENTS = 'perfect-day:show-comments'
+
+/** A notice was tapped for the entry already on screen: a link there would bring in nothing new. */
+export function showComments(entryId: string): void {
+  window.dispatchEvent(new CustomEvent(SHOW_COMMENTS, { detail: entryId }))
+}
+
+/** Calls `show` when that happens for this entry; returns how to stop. */
+export function onShowComments(entryId: string, show: () => void): () => void {
+  const listener = (e: Event) => {
+    if ((e as CustomEvent<string>).detail === entryId) show()
+  }
+  window.addEventListener(SHOW_COMMENTS, listener)
+  return () => window.removeEventListener(SHOW_COMMENTS, listener)
+}
