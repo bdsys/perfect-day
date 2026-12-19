@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import deletion_state, get_current_user
 from app.core.database import get_db
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
+from app.services.bell import new_on_own_diaries
 from app.services.diary_slugs import unique_slug
 from app.services.feed import new_counts
 from app.services.guest_photos import GuestPhotosWaitingOut, waiting_for_diaries
@@ -124,6 +125,9 @@ class DiaryOut(_DiaryFields):
     owner: PersonOut | None = None  # members only (row 121)
     new_entries: int | None = None  # members only: published since they last looked
     people: PeopleOut | None = None  # owner only
+    # Owner only (row 122): by others, since the owner last opened the diary.
+    new_comments: int | None = None
+    new_reactions: int | None = None
     deletion_notice: DeletionNoticeOut | None = None  # members only
     # Photos from guests waiting for review: owner and editors, and only when some are.
     guest_photos: GuestPhotosWaitingOut | None = None
@@ -238,6 +242,8 @@ async def _diaries_out(
     waiting = await waiting_for_diaries(db, managed)
     is_member = any(d.owner_user_id != user.id for d in diaries)
     new = await new_counts(db, user.id, datetime.now(UTC)) if is_member else {}
+    is_owner = any(d.owner_user_id == user.id for d in diaries)
+    talk = await new_on_own_diaries(db, user) if is_owner else {}
     result = []
     for d in diaries:
         owner = owners[d.owner_user_id]
@@ -270,6 +276,8 @@ async def _diaries_out(
         if out.role != "owner":
             out.owner = person_out(owners[d.owner_user_id])
             out.new_entries = new.get(out.id, 0)
+        else:
+            out.new_comments, out.new_reactions = talk.get(out.id, (0, 0))
     return result
 
 

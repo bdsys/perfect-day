@@ -63,6 +63,7 @@ def create_app() -> FastAPI:
     # v1 routers (imported lazily to keep startup order explicit)
     from app.routers.v1 import (
         auth,
+        bell,
         calendar_events,
         developer_messages,
         diaries,
@@ -101,6 +102,7 @@ def create_app() -> FastAPI:
     app.include_router(feed.router, prefix="/v1")
     app.include_router(people.router, prefix="/v1")
     app.include_router(talk.router, prefix="/v1")
+    app.include_router(bell.router, prefix="/v1")
     app.include_router(calendar_events.router, prefix="/v1")
     app.include_router(integrations.router, prefix="/v1")
     app.include_router(rules.router, prefix="/v1")

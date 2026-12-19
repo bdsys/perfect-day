@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Literal, cast
 
 from pydantic import BaseModel
-from sqlalchemy import literal, select, tuple_
+from sqlalchemy import func, literal, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Diary, EntryComment, EntryReaction, User
@@ -42,6 +42,11 @@ class TalkOut(BaseModel):
     reactions: list[ReactionOut]
     comments: list[CommentOut]  # oldest first
     has_earlier: bool
+
+
+class TalkCounts(BaseModel):
+    reactions: int = 0
+    comments: int = 0
 
 
 def comment_out(comment: EntryComment, author: User, diary: Diary, caller: User) -> CommentOut:
@@ -75,6 +80,23 @@ async def reactions_for(
                 )
             )
     return found
+
+
+async def talk_counts(
+    db: AsyncSession, entry_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, TalkCounts]:
+    """How many reactions and comments each entry has."""
+    counts = {entry_id: TalkCounts() for entry_id in entry_ids}
+    if entry_ids:
+        for field, model in (("reactions", EntryReaction), ("comments", EntryComment)):
+            rows = await db.execute(
+                select(model.entry_id, func.count())
+                .where(model.entry_id.in_(entry_ids))
+                .group_by(model.entry_id)
+            )
+            for entry_id, n in rows.all():
+                setattr(counts[entry_id], field, n)
+    return counts
 
 
 async def comments_page(
