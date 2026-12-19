@@ -17,6 +17,8 @@ users ──┬──< social_identities
                                       ├──< entry_photos >── photos
                                       ├──< enrichments
                                       ├──< llm_generations
+                                      ├──< entry_reactions >── users
+                                      ├──< entry_comments >── users
                                       └──< entries (parent_entry_id, future use)
 ```
 
@@ -36,6 +38,8 @@ users ──┬──< social_identities
 - `hard_delete_after` timestamptz NULL  *(set on account deletion request; 7-day grace)*
 - `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`, never overwritten. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
 - `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed)*
+- `notify_comments`, `notify_reactions` boolean NOT NULL DEFAULT true  *(row 122, migration 0045: whether the bell and the Diaries page tell this person about comments, and about reactions)*
+- `bell_seen_at` timestamptz NULL  *(row 122: when they last opened the bell. It only moves forward.)*
 - `avatar_icon` text NULL  *(a preset icon name, check `ck_users_avatar_icon`)*
 - `avatar_s3_key` text NULL, `avatar_dek_ciphertext` bytea NULL  *(the picture in use; never with an icon, `ck_users_avatar_exclusive`. Since row 94 a pointer to a `user_avatars` row; kept as columns so the release before row 94 runs on the same schema)*
 
@@ -90,6 +94,7 @@ encrypted under its own key, like `photos`.
 - `owned_since` timestamptz NOT NULL  *(when the current owner got the diary: creation, or the hand-over at an account deletion)*
 - `handover_to_user_id` UUID FK → users NULL, ON DELETE SET NULL  *(the member the owner chose to receive this diary when their account is hard-deleted; cleared on restore, on Decline, and when that member is removed. NULL means the diary is deleted with the account.)*
 - `name_rule_made_at` timestamptz NULL  *(set when the diary's name rule is made, and by migration 0027 on every diary that already had a rule. Never cleared, so a name rule the owner deleted is not made again. See `auto_creation_rules`.)*
+- `talk_seen_at` timestamptz NULL  *(row 122, migration 0045: when the owner last opened the diary; the counts on its card are from after this)*
 
 App-layer check: per-user diary count vs tier (free=1, plus=2, family=4).
 
@@ -137,6 +142,21 @@ Coordinates in API responses go to the diary owner only; co-parents and viewers 
 INDEX on (`diary_id`, `published_at` DESC, `id` DESC) for published, live entries (`ix_entries_feed`): the Feed (row 121) is read from the diaries a person can open right now; nothing is copied per person.
 
 INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_date` DESC, then `created_at` DESC. Multi-day entries display under their `entry_date` with the range.
+
+### `entry_reactions`
+*(row 122, migration 0045)*
+- `entry_id` UUID FK → entries ON DELETE CASCADE, `user_id` UUID FK → users ON DELETE CASCADE; together the PK, so one per person per entry
+- `kind` varchar(5) NOT NULL  *(`like | love | laugh | cry | yay`, check `ck_entry_reactions_kind`)*
+- `reacted_at` timestamptz NOT NULL  *(when they first reacted; changing the kind keeps it, so a change is not new again)*
+
+### `entry_comments`
+*(row 122, migration 0045)*
+- `id` UUID PK
+- `entry_id` UUID FK → entries ON DELETE CASCADE, `user_id` UUID FK → users ON DELETE CASCADE
+- `body` text NOT NULL  *(plain text, up to 2,000 characters; not encrypted by the app, like entry text. Never in an AI prompt or a log line)*
+- `created_at` timestamptz NOT NULL
+
+Notices are never stored: the bell and the counts are worked out on each read from these two tables, the reader's current access and the seen times. See [07-notifications.md](07-notifications.md) § The bell.
 
 ### `events`
 *(raw source data tied to an entry — what the LLM prompt is built from)*

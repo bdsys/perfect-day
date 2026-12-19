@@ -17,8 +17,8 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | POST | `/v1/auth/refresh` | Rotate refresh token; return new access token. Reuse of a just-rotated token within a 30-second grace window is treated as a client retry (returns the same new token), not a theft signal. Reuse outside the window revokes the entire token family. Revocation rate is recorded for monitoring. |
 | POST | `/v1/auth/logout` | Revoke current refresh token. |
 | POST | `/v1/auth/logout-all` | Revoke all of the user's refresh tokens. |
-| GET | `/v1/auth/me` | Current user profile: `id`, `email`, `display_name`, `subscription_tier`, `is_admin`, `email_verified_at`, `temperature_unit` (`F`/`C`), `theme` (`system`/`light`/`dark`), `avatar` (`{kind: "photo"}`, `{kind: "icon", name}` or `{kind: "initial"}`) `deletion_scheduled_for` (the deadline while the account is pending deletion, else null) and `ai_agreed_at` (row 112; null until the account agrees). Also served to an account pending deletion. |
-| PATCH | `/v1/auth/me` | Save profile choices: `display_name` (1 to 100 characters after trimming, not null; the name a shared wish list shows), `temperature_unit` (`F`/`C`, not null), `theme` (`system`/`light`/`dark`, not null) and `avatar_icon` (a preset name; explicit `null` = use my initial). Choosing either keeps every uploaded picture (row 94). Unknown fields are refused. Returns the profile. |
+| GET | `/v1/auth/me` | Current user profile: `id`, `email`, `display_name`, `subscription_tier`, `is_admin`, `email_verified_at`, `temperature_unit` (`F`/`C`), `theme` (`system`/`light`/`dark`), `notify_comments` and `notify_reactions` (row 122), `avatar` (`{kind: "photo"}`, `{kind: "icon", name}` or `{kind: "initial"}`) `deletion_scheduled_for` (the deadline while the account is pending deletion, else null) and `ai_agreed_at` (row 112; null until the account agrees). Also served to an account pending deletion. |
+| PATCH | `/v1/auth/me` | Save profile choices: `display_name` (1 to 100 characters after trimming, not null; the name a shared wish list shows), `temperature_unit` (`F`/`C`, not null), `theme` (`system`/`light`/`dark`, not null), `notify_comments` and `notify_reactions` (booleans, not null; row 122) and `avatar_icon` (a preset name; explicit `null` = use my initial). Choosing either keeps every uploaded picture (row 94). Unknown fields are refused. Returns the profile. |
 | PUT | `/v1/auth/me/avatar` | Upload a profile picture, keep it and use it; the body is the raw image bytes (same types and size cap as `POST /v1/photos`). Replaces any icon. 409 `avatar_limit` (`details.limit` 5) once 5 are kept: nothing is stored. 413 over the cap, 415 `unsupported_mime`. Returns the profile. |
 | GET | `/v1/auth/me/avatar` | The picture in use as `image/jpeg` (`Cache-Control: private, no-store`); 404 `not_found` without one or when its file is gone (the picture is then hidden, row 94). 503 `storage_unavailable` when storage fails otherwise. |
 | DELETE | `/v1/auth/me/avatar` | Use my initial: stop using a picture or icon. Kept pictures stay. Returns the profile. |
@@ -83,7 +83,7 @@ Built 2026-11-22 (item 19). People limits count members plus pending, unexpired 
 | GET | `/v1/auth/account/handover-options` | Owned live diaries with at least one active member: `[{diary_id, diary_name, members: [{user_id, name}]}]`. |
 | DELETE | `/v1/auth/account` | Optional body `{handovers: {diaryId: recipientUserId}}`. Default is no hand-over (every diary is deleted). The whole request is validated first and replaces any earlier choice; 422 `invalid_handover` for a diary that is not theirs, a recipient who is not a member or is not active, or themself. The 200 response echoes `handovers` as recorded, so a client can tell when a proxy dropped the body. |
 
-`GET /v1/diaries` and `GET /v1/diaries/{id}` return, to members only, `owner` (`{id, name, avatar}`) and `new_entries` (row 121: published since they last looked; null for the owner), and to everyone `role` (`owner`, `editor`, `viewer`; the caller's effective role), `owner_name`, `people` (`{used, limit}`, owner only; `limit` null is unlimited) and `deletion_notice` (`{owner_name, deletes_on, becomes_yours, goes_to_name}`, members only, while the owner's account deletion is pending; `goes_to_name` is who the owner chose to receive the diary, or null). Viewers get published entries only, and their entries carry no `rule_matches` and no `last_generation`.
+`GET /v1/diaries` and `GET /v1/diaries/{id}` return, to members only, `owner` (`{id, name, avatar}`) and `new_entries` (row 121: published since they last looked; null for the owner), to the owner only `new_comments` and `new_reactions` (row 122: by others since they last opened the diary; 0 for a kind switched off; null for members), and to everyone `role` (`owner`, `editor`, `viewer`; the caller's effective role), `owner_name`, `people` (`{used, limit}`, owner only; `limit` null is unlimited) and `deletion_notice` (`{owner_name, deletes_on, becomes_yours, goes_to_name}`, members only, while the owner's account deletion is pending; `goes_to_name` is who the owner chose to receive the diary, or null). Viewers get published entries only, and their entries carry no `rule_matches` and no `last_generation`.
 
 ## Feed (row 121)
 
@@ -91,11 +91,27 @@ Entries of the diaries other people share with the caller. Own diaries are never
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/v1/feed` | Published entries, newest published first. `?cursor=&limit=` (1 to 30, default 10). Returns `{entries, next_cursor, as_of, new_entry_ids, has_shared_diaries}`; `new_entry_ids` comes with the first page only. An entry holds its diary's name, the owner (`{id, name, avatar}`), dates, title, text and photo ids: no places, events, AI details or drafts. 400 `invalid_cursor`. |
+| GET | `/v1/feed` | Published entries, newest published first. `?cursor=&limit=` (1 to 30, default 10). Returns `{entries, next_cursor, as_of, new_entry_ids, has_shared_diaries}`; `new_entry_ids` comes with the first page only. An entry holds its diary's name, the owner (`{id, name, avatar}`), dates, title, text, photo ids, `reactions` and `comment_count` (row 122): no places, events, AI details or drafts. 400 `invalid_cursor`. |
 | POST | `/v1/feed/seen` | Body `{up_to}` (the first page's `as_of`): everything published up to then is seen. 204. |
-| POST | `/v1/diaries/{id}/entries/seen` | The caller opened this diary: only its entries are seen. 204. |
-| GET | `/v1/feed/summary` | `{new_entries, home, own_diaries}`: the header's counter, where signing in lands (`/feed` for someone who owns no diary and has one shared with them, else `/diaries`) and the diaries they own. |
+| POST | `/v1/diaries/{id}/entries/seen` | The caller opened this diary. A member: only its entries are seen. The owner: what others said on it is (row 122). 204. |
+| GET | `/v1/feed/summary` | `{new_entries, new_notices, home, own_diaries}`: the header's counter, the number on the bell (row 122), where signing in lands (`/feed` for someone who owns no diary and has one shared with them, else `/diaries`) and the diaries they own. |
 | GET | `/v1/people/{id}/avatar` | Someone's profile picture as `image/jpeg` (`private, no-store`). See [08-security-privacy.md](08-security-privacy.md) § Diary sharing for who can load whose; anyone else gets a 404. |
+
+## Reactions, comments and the bell (row 122)
+
+For everyone who can read a published entry, its owner included. A draft, an entry in the trash, or a diary the caller is not in is a 404.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/entries/{id}/talk` | `{diary_name, reactions: [{kind, name, mine}], comments: [{id, author: {id, name, avatar}, body, created_at, can_delete}], has_earlier}`. The latest 50 comments, oldest first; `?before=` (the oldest comment shown) for earlier ones. 400 `invalid_cursor`. |
+| PUT | `/v1/entries/{id}/reaction` | Body `{kind}`: `like`, `love`, `laugh`, `cry` or `yay`. One per person; another kind replaces it. Returns the reactions. 409 `display_name_required`. |
+| DELETE | `/v1/entries/{id}/reaction` | Take the caller's reaction back. Returns the reactions. |
+| POST | `/v1/entries/{id}/comments` | Body `{body}`, 1 to 2,000 characters of plain text. 201 with the comment. 409 `display_name_required`; 429 over 10 a minute, across entries. |
+| DELETE | `/v1/entries/{id}/comments/{commentId}` | The writer or the diary's owner; 403 for another member. 204. |
+| GET | `/v1/bell` | `{notices: [{kind, entry_id, entry_title, diary_name, names, reactions, at, is_new}], as_of}`, newest first, the last 30 days, at most 50. `kind` is `comment` (on your own diary), `also_commented` (after your comment on someone else's) or `reactions` (one line per entry). Never what a comment says. |
+| POST | `/v1/bell/seen` | Body `{up_to}` (the list's `as_of`): everything up to then is seen. 204. |
+
+Names are display names, or "Someone"; never an email address. In a diary's entry list, a published entry carries `talk: {reactions, comments}` (counts).
 
 ## Entries
 
@@ -261,7 +277,6 @@ Gated by `users.is_admin = true`. Destructive actions require recent re-auth (mu
 # v1/search — full-text over entries (pg_trgm or pgvector)
 # GET    /v1/diaries/{id}/search?q=
 
-# v1/reactions, v1/comments — explicit non-goals
 ```
 
 ## System / health
