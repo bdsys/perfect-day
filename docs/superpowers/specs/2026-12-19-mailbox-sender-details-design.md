@@ -1,6 +1,6 @@
 # The Mailbox shows who is writing, and messages can be deleted (tracker row 123)
 
-Status: waiting for Andrew's approval. Approach 1 picked by Andrew 2026-12-19. Builds on row 111 (`2026-12-15-developer-mailbox-design.md`). Size: a small change.
+Status: approved by Andrew 2026-12-19 ("Don't put the disclaimer in the /ai page." Otherwise "it's good to go"). Approach 1 picked by him the same day. Builds on row 111 (`2026-12-15-developer-mailbox-design.md`). Size: a small change.
 
 ## Intent
 
@@ -71,11 +71,11 @@ Account facts are headed "Account now", so they aren't taken for how things were
 
 ## Promise to families: touched
 
-Nothing goes to a third party, and nothing here goes to the AI. But an IP, country and browser kept with a message is a change to how families' data is handled, so:
+Nothing goes to a third party, and nothing here goes to the AI. An IP, country and browser kept with a message is still a change to how families' data is handled, so families are told where it happens:
 
-- **First, on its own:** `/ai` says it, with its date moved, live before the feature ships. Proposed text: "When you contact the developers, we keep your IP address, country and browser with your message, and look at your account's details (such as your plan, number of diaries and last calendar scan) to help with your problem. We delete the IP address after 90 days; copies in our encrypted backups are gone about 3 months later. Only the people who run Perfect Day see this."
-- **With the feature:** the contact form says: "We'll see your account details, browser, country and IP address with this message, to help us fix problems."
-- `design/08-security-privacy.md` § Messages to the developers is updated with the build.
+- **On the contact form, with the feature:** "We'll see your account details, browser, country and IP address with this message, to help us fix problems."
+- **Not on `/ai`** (Andrew, 2026-12-19). That page publicly promises to announce changes to what the AI is sent and to who receives it; this is neither. `design/08-security-privacy.md` § Our promise to families says every handling change goes on the page, so the build records this decision there.
+- `design/08-security-privacy.md` § Messages to the developers is updated with the build, including the 90 days and the backups.
 
 All of it goes with the account when the account is deleted, as messages do today.
 
