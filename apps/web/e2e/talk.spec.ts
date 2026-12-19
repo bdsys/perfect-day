@@ -120,11 +120,14 @@ test('family reacts and comments; the bell tells the right people', async ({ bro
   await bell(gPage).click()
   await expect(bellList(gPage).getByText("Ana also commented on 'Swings at the park'")).toBeVisible()
 
-  // 4. The owner, still on the entry: the notice brings Ana's comment in.
+  // 4. The owner, still on the entry and half-way through a comment of his own: the notice
+  // brings Ana's comment in and leaves his words alone.
+  await oPage.getByLabel('Write a comment').fill('Half a thought')
   await expect(oPage.getByText('She loves it!')).toHaveCount(0)
   await bell(oPage).click()
   await bellList(oPage).getByText("Ana commented on 'Swings at the park'").click()
   await expect(oPage.getByText('She loves it!')).toBeVisible({ timeout: 10_000 })
+  await expect(oPage.getByLabel('Write a comment')).toHaveValue('Half a thought')
 
   // 5. He deletes Grandma's comment, and it is gone for Ana.
   oPage.on('dialog', (d) => d.accept())

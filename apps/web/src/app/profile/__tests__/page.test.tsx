@@ -30,6 +30,10 @@ jest.mock('@/lib/api', () => {
 jest.mock('@/lib/navigate', () => ({ navigateTo: jest.fn(), replaceLocation: jest.fn() }))
 
 const mockRefreshUser = jest.fn()
+const mockRefreshCounts = jest.fn().mockResolvedValue(null)
+jest.mock('@/lib/feed-summary', () => ({
+  useFeedSummary: () => ({ summary: null, failed: false, pathname: '/profile', refresh: mockRefreshCounts }),
+}))
 const mockLogout = jest.fn()
 let mockUser: Record<string, unknown> | null
 jest.mock('@/lib/auth-context', () => ({
@@ -565,6 +569,7 @@ describe('Notices (row 122)', () => {
     await act(async () => { fireEvent.click(reactions()) })
     expect(a.auth.updateProfile.mock.calls).toEqual([[{ notify_reactions: false }]])
     expect(mockRefreshUser).toHaveBeenCalled()
+    expect(mockRefreshCounts).toHaveBeenCalledTimes(1) // the bell's number follows at once
     expect(reactions()).not.toBeChecked()
     expect(comments()).toBeChecked()
     await act(async () => { fireEvent.click(comments()) })

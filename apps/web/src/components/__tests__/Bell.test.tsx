@@ -1,10 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Bell } from '@/components/Bell'
 import { api, type Notice } from '@/lib/api'
-import { openAt } from '@/lib/navigate'
+import { onShowComments } from '@/lib/talk'
 
 jest.mock('@/lib/api', () => ({ api: { bell: { list: jest.fn(), seen: jest.fn() } } }))
-jest.mock('@/lib/navigate', () => ({ openAt: jest.fn() }))
 let mockFeed: Record<string, unknown>
 jest.mock('@/lib/feed-summary', () => ({ useFeedSummary: () => mockFeed }))
 const mockRefresh = jest.fn()
@@ -85,24 +84,31 @@ it('a count that cannot be cleared does not get in the way', async () => {
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
-it('a notice for the entry already on screen loads it again', async () => {
+it('a notice for the entry already on screen asks for its comments again, without leaving the page', async () => {
+  const shown = jest.fn()
+  const stop = onShowComments('e1', shown)
   summary(1, '/entries/e1')
   list.mockResolvedValue({ notices: [notice(), notice({ entry_id: 'e2' })], as_of: 'T1' })
   render(<Bell />)
   await open()
   const [here] = screen.getAllByRole('link')
   expect(fireEvent.click(here)).toBe(false) // the link's own navigation is off
-  expect(openAt).toHaveBeenCalledWith('/entries/e1#comments')
+  expect(shown).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('region', { name: 'Notices' })).toBeNull()
+  stop()
 })
 
 it('tapping a notice for another entry just follows the link, and closes the list', async () => {
+  const shown = jest.fn()
+  const stop = onShowComments('e2', shown)
   summary(1, '/entries/e1')
   list.mockResolvedValue({ notices: [notice({ entry_id: 'e2' })], as_of: 'T1' })
   render(<Bell />)
   await open()
   await act(async () => { fireEvent.click(screen.getByRole('link')) })
-  expect(openAt).not.toHaveBeenCalled()
+  expect(shown).not.toHaveBeenCalled()
   expect(screen.queryByRole('link')).toBeNull()
+  stop()
 })
 
 it('closes with Escape, a tap outside, or moving focus out, and loads afresh each time', async () => {

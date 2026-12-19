@@ -4,8 +4,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import Link from 'next/link'
 import { api, type Notice } from '@/lib/api'
 import { useFeedSummary } from '@/lib/feed-summary'
-import { openAt } from '@/lib/navigate'
-import { noticeText, timeAgo } from '@/lib/talk'
+import { noticeText, showComments, timeAgo } from '@/lib/talk'
 
 /**
  * Row 122: what others said on your entries, and after your own comments. The count comes
@@ -61,13 +60,14 @@ export function Bell() {
     setOpen(!open)
   }
 
-  function follow(e: MouseEvent, notice: Notice, href: string) {
+  function follow(e: MouseEvent, notice: Notice) {
     if (e.ctrlKey || e.metaKey || e.shiftKey) return
     setOpen(false)
     if (pathname !== `/entries/${notice.entry_id}`) return
-    // Already on that entry: a link to where you are would not bring in the new comment.
+    // Already on that entry: its comments load again in place. Never a page load, which
+    // would throw away an edit or a comment being written.
     e.preventDefault()
-    openAt(href)
+    showComments(notice.entry_id)
   }
 
   return (
@@ -99,20 +99,17 @@ export function Bell() {
             <p className="bell-empty">Nothing new yet. Comments and reactions will show up here.</p>
           ) : (
             <ul>
-              {notices.map((n) => {
-                const href = `/entries/${n.entry_id}#comments`
-                return (
-                  <li key={`${n.kind} ${n.entry_id} ${n.at}`}>
-                    <Link href={href} onClick={(e) => follow(e, n, href)}>
-                      <span className="bell-line">
-                        {noticeText(n)}
-                        <small>{`${n.diary_name} · ${timeAgo(n.at, new Date())}`}</small>
-                      </span>
-                      {n.is_new && <span className="new-tag">New</span>}
-                    </Link>
-                  </li>
-                )
-              })}
+              {notices.map((n) => (
+                <li key={`${n.kind} ${n.entry_id} ${n.at}`}>
+                  <Link href={`/entries/${n.entry_id}#comments`} onClick={(e) => follow(e, n)}>
+                    <span className="bell-line">
+                      {noticeText(n)}
+                      <small>{`${n.diary_name} · ${timeAgo(n.at, new Date())}`}</small>
+                    </span>
+                    {n.is_new && <span className="new-tag">New</span>}
+                  </Link>
+                </li>
+              ))}
             </ul>
           )}
         </div>

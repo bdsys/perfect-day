@@ -62,3 +62,19 @@ export function timeAgo(iso: string, now: Date): string {
   if (minutes < 7 * 24 * 60) return at.toLocaleDateString(undefined, { weekday: 'long' })
   return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
+
+const SHOW_COMMENTS = 'perfect-day:show-comments'
+
+/** A notice was tapped for the entry already on screen: a link there would bring in nothing new. */
+export function showComments(entryId: string): void {
+  window.dispatchEvent(new CustomEvent(SHOW_COMMENTS, { detail: entryId }))
+}
+
+/** Calls `show` when that happens for this entry; returns how to stop. */
+export function onShowComments(entryId: string, show: () => void): () => void {
+  const listener = (e: Event) => {
+    if ((e as CustomEvent<string>).detail === entryId) show()
+  }
+  window.addEventListener(SHOW_COMMENTS, listener)
+  return () => window.removeEventListener(SHOW_COMMENTS, listener)
+}

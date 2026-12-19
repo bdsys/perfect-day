@@ -12,6 +12,7 @@ import {
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { AVATAR_ICONS, TONES } from '@/lib/avatarIcons'
+import { useFeedSummary } from '@/lib/feed-summary'
 import { googleStatusMessage } from '@/lib/googleStatus'
 import { navigateTo } from '@/lib/navigate'
 import { useTheme } from '@/lib/theme'
@@ -64,6 +65,7 @@ function GoogleResult({ onConnected }: { onConnected: () => void }) {
 
 export default function ProfilePage() {
   const { user, loading: authLoading, avatarUrl, refreshUser, logout } = useAuth()
+  const { refresh: refreshCounts } = useFeedSummary()
   const router = useRouter()
   const [planName, setPlanName] = useState('')
   const [avatar, setAvatar] = useState<AvatarChoice | undefined>(user?.avatar)
@@ -224,6 +226,7 @@ export default function ProfilePage() {
     setNoticesError('')
     try {
       await api.auth.updateProfile({ [field]: on })
+      void refreshCounts() // the bell's number
       await refreshUser()
     } catch {
       setNotices(before)

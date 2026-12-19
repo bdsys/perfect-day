@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { EntryTalk } from '@/components/EntryTalk'
 import { api, ApiError, type Reaction, type Talk, type TalkComment } from '@/lib/api'
+import { showComments } from '@/lib/talk'
 
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
@@ -156,6 +157,22 @@ describe('comments', () => {
   })
 
   it.each([
+    ['So high! And again', 'And again'],
+    ['Something else', 'Something else'],
+  ])('keeps what is typed while one is being sent: %s', async (typed, left) => {
+    render(<EntryTalk entryId="e1" start={start()} />)
+    talk.get.mockResolvedValue(loaded())
+    await openComments()
+    let answer: (c: TalkComment) => void = () => {}
+    talk.comment.mockReturnValueOnce(new Promise((ok) => (answer = ok)))
+    fireEvent.change(box(), { target: { value: 'So high!' } })
+    fireEvent.click(button('Send'))
+    fireEvent.change(box(), { target: { value: typed } })
+    await act(async () => answer(said('c9', 'Mary', 'So high!', true)))
+    expect(box()).toHaveValue(left)
+  })
+
+  it.each([
     [new TypeError('Failed to fetch'), 'Your comment was not sent. Try again.'],
     [new ApiError(429, 'too many'), 'That was a lot of comments. Wait a minute, then send it again.'],
     [new ApiError(404, 'not_found'), 'This entry is no longer shared, so your comment was not sent.'],
@@ -291,4 +308,20 @@ it.each([
   await act(async () => fireEvent.click(button('Delete')))
   expect(scroll).toHaveBeenCalledTimes(times)
   window.location.hash = ''
+})
+
+it('a notice tapped while the entry is open brings the new comment in and keeps what is being written', async () => {
+  const scroll = jest.fn()
+  Element.prototype.scrollIntoView = scroll
+  talk.get.mockResolvedValueOnce(loaded({ comments: [said('c1', 'Ana', 'First')] }))
+  render(<section id="comments"><EntryTalk entryId="e1" alwaysOpen /></section>)
+  await act(async () => {})
+  fireEvent.change(box(), { target: { value: 'Half a thought' } })
+  await act(async () => showComments('another-entry'))
+  expect(talk.get).toHaveBeenCalledTimes(1)
+  talk.get.mockResolvedValueOnce(loaded({ comments: [said('c1', 'Ana', 'First'), said('c2', 'Leo', 'Second')] }))
+  await act(async () => showComments('e1'))
+  expect(screen.getByText('Second')).toBeInTheDocument()
+  expect(box()).toHaveValue('Half a thought')
+  expect(scroll).toHaveBeenCalledTimes(1)
 })

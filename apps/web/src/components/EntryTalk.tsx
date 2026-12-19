@@ -5,7 +5,7 @@ import DisplayNameForm from '@/components/DisplayNameForm'
 import { PersonAvatar } from '@/components/PersonAvatar'
 import { api, ApiError, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
-import { plural, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
+import { onShowComments, plural, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
 
 const MAX_CHARS = 2000
 
@@ -84,6 +84,13 @@ export function EntryTalk({ entryId, start, alwaysOpen = false }: Props) {
     if (ready && window.location.hash === '#comments') document.getElementById('comments')?.scrollIntoView()
   }, [ready])
 
+  useEffect(() => {
+    if (!alwaysOpen) return
+    return onShowComments(entryId, () => {
+      void load().then(() => document.getElementById('comments')?.scrollIntoView())
+    })
+  }, [alwaysOpen, entryId, load])
+
   function toggle() {
     if (!open) void load()
     setOpen(!open)
@@ -115,7 +122,8 @@ export function EntryTalk({ entryId, start, alwaysOpen = false }: Props) {
       const comment = await api.talk.comment(entryId, text.trim())
       setTalk((t) => t && { ...t, comments: [...t.comments, comment] })
       setCount((n) => n + 1)
-      setText('')
+      // Whatever was typed while it was on its way stays.
+      setText((now) => (now.startsWith(text) ? now.slice(text.length).trimStart() : now))
       setAfterName(null)
     } catch (e) {
       if (needsName(e)) setAfterName('send')
