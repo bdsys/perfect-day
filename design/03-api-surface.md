@@ -83,7 +83,19 @@ Built 2026-11-22 (item 19). People limits count members plus pending, unexpired 
 | GET | `/v1/auth/account/handover-options` | Owned live diaries with at least one active member: `[{diary_id, diary_name, members: [{user_id, name}]}]`. |
 | DELETE | `/v1/auth/account` | Optional body `{handovers: {diaryId: recipientUserId}}`. Default is no hand-over (every diary is deleted). The whole request is validated first and replaces any earlier choice; 422 `invalid_handover` for a diary that is not theirs, a recipient who is not a member or is not active, or themself. The 200 response echoes `handovers` as recorded, so a client can tell when a proxy dropped the body. |
 
-`GET /v1/diaries` and `GET /v1/diaries/{id}` return `role` (`owner`, `editor`, `viewer`; the caller's effective role), `owner_name`, `people` (`{used, limit}`, owner only; `limit` null is unlimited) and `deletion_notice` (`{owner_name, deletes_on, becomes_yours, goes_to_name}`, members only, while the owner's account deletion is pending; `goes_to_name` is who the owner chose to receive the diary, or null). Viewers get published entries only, and their entries carry no `rule_matches` and no `last_generation`.
+`GET /v1/diaries` and `GET /v1/diaries/{id}` return, to members only, `owner` (`{id, name, avatar}`) and `new_entries` (row 121: published since they last looked; null for the owner), and to everyone `role` (`owner`, `editor`, `viewer`; the caller's effective role), `owner_name`, `people` (`{used, limit}`, owner only; `limit` null is unlimited) and `deletion_notice` (`{owner_name, deletes_on, becomes_yours, goes_to_name}`, members only, while the owner's account deletion is pending; `goes_to_name` is who the owner chose to receive the diary, or null). Viewers get published entries only, and their entries carry no `rule_matches` and no `last_generation`.
+
+## Feed (row 121)
+
+Entries of the diaries other people share with the caller. Own diaries are never in it, and every read goes through the caller's current memberships, so removing someone takes effect on their next load.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/feed` | Published entries, newest published first. `?cursor=&limit=` (1 to 30, default 10). Returns `{entries, next_cursor, as_of, new_entry_ids, has_shared_diaries}`; `new_entry_ids` comes with the first page only. An entry holds its diary's name, the owner (`{id, name, avatar}`), dates, title, text and photo ids: no places, events, AI details or drafts. 400 `invalid_cursor`. |
+| POST | `/v1/feed/seen` | Body `{up_to}` (the first page's `as_of`): everything published up to then is seen. 204. |
+| POST | `/v1/diaries/{id}/entries/seen` | The caller opened this diary: only its entries are seen. 204. |
+| GET | `/v1/feed/summary` | `{new_entries, home, own_diaries}`: the header's counter, where signing in lands (`/feed` for someone who owns no diary and has one shared with them, else `/diaries`) and the diaries they own. |
+| GET | `/v1/people/{id}/avatar` | Someone's profile picture as `image/jpeg` (`private, no-store`). See [08-security-privacy.md](08-security-privacy.md) § Diary sharing for who can load whose; anyone else gets a 404. |
 
 ## Entries
 
@@ -112,7 +124,7 @@ Built 2026-11-22 (item 19). People limits count members plus pending, unexpired 
 |---|---|---|
 | POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. |
 | GET | `/v1/photos` | The caller's own photo library, newest first. `?near=YYYY-MM-DD` sorts by closeness of the photo's date to that day (photos with no date last). |
-| GET | `/v1/photos/{id}?kind=full\|thumb\|original` | Decrypt-and-stream the image. `full` is the default. |
+| GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. |
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
 | DELETE | `/v1/photos/{id}` | Soft delete (uploader only). |
 | POST | `/v1/entries/{id}/photos` | Attach photos to an entry. |
@@ -123,6 +135,7 @@ The old `upload-url` and `finalize` endpoints and the browser-to-MinIO upload ar
 `kind`:
 - `full` — the display image. For HEIC/HEIF photos this is an encrypted JPEG copy made at upload (`photos.display_s3_key`), so browsers can show it. A beat sweep makes the copy for any HEIC photo that lacks one.
 - `thumb` — the thumbnail, falling back to the full image when there is none.
+- `screen` — a smaller JPEG made for the request, for the Feed (row 121). 409 `unreadable_photo` when the stored file can't be opened as an image.
 - `original` — the stored file as uploaded.
 
 Anyone other than the uploader gets the full-size bytes with the location (GPS) removed (S-12). The uploader gets the file as stored.

@@ -118,6 +118,7 @@ Replaces the Free / Tier 1 / Tier 2 structure in `docs/archive/OPUS_INITIAL_PLAN
 - AI auto-generation is the main upgrade hook — not enrichments (too obscure). Andrew decided Free keeps 1 photo per entry as a second upgrade reason (2026-11-15).
 - Plus vs. Family = solo vs. household. Simple mental model.
 - Sharing (built 2026-11-22, `design/09-poc-scope.md` item 19): the limit counts members plus pending invites, per diary. Editors are Family only; on a downgrade nobody loses access, and an editor whose owner is no longer on Family acts as a viewer. Planned for Family: the co-parent's own calendar feeding the same diary (not built).
+- Feed (built 2026-12-18, row 121): new entries from every diary shared with you on one page, with a counter; on every plan. Serves the core goal directly: a grandparent signs in and lands on the entries.
 
 > **Implementation note:** Tier enforcement is `design/09-poc-scope.md` item 18 (Wave C). **Built** on `feat/18-tier-enforcement`. Usage is one row per spent draft in `ai_draft_spends` (per owner, month in the owner's oldest diary's timezone); see `docs/superpowers/specs/2026-11-15-tier-enforcement-design.md`.
 

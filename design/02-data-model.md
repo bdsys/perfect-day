@@ -101,6 +101,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `user_id` UUID FK → users
 - `role` text NOT NULL  *(`viewer | editor`)*  *(owner is implied by `diaries.owner_user_id`)*
 - `notifications_muted` boolean NOT NULL DEFAULT false
+- `entries_seen_at` timestamptz NULL  *(row 121, migration 0044: when this person last saw the diary's entries. An entry is new to them when it was published after this and within the last 7 days, and they neither published nor hand-made it. NULL = the last 7 days are new. It only moves forward.)*
 - UNIQUE (`diary_id`, `user_id`)
 
 ### `invitations`
@@ -124,6 +125,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `status` text NOT NULL  *(`draft | published`)*  *(`archived` removed — no endpoint sets it, and fewer states means fewer test paths)*
 - `created_by` text NOT NULL  *(`auto | manual`)*
 - `published_at` timestamptz NULL
+- `published_by_user_id` UUID FK → users NULL ON DELETE SET NULL  *(row 121: who published it, so nobody's own entry counts as new to them)*
 - `deleted_at` timestamptz NULL
 - `location_name` text NULL, `lat` / `lon` numeric(9,6) NULL  *(where the entry happened; item 24)*
 - `location_far` boolean NOT NULL DEFAULT false  *(a photo place whose nearest town is more than 25 km away; the web adds "closest location found, further than 25 km away". Row 89, migration 0037)*
@@ -131,6 +133,8 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `tz_override` text NULL  *(IANA zone; when set, the entry's event times are shown in it and its dates follow its events there. NULL = `diaries.timezone`.)*
 
 Coordinates in API responses go to the diary owner only; co-parents and viewers get the place name (a photo's GPS can pinpoint a home or a school).
+
+INDEX on (`diary_id`, `published_at` DESC, `id` DESC) for published, live entries (`ix_entries_feed`): the Feed (row 121) is read from the diaries a person can open right now; nothing is copied per person.
 
 INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_date` DESC, then `created_at` DESC. Multi-day entries display under their `entry_date` with the range.
 
