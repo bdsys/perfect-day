@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import func, select, text
 
 from app.models import DeveloperMessage
@@ -130,11 +131,67 @@ async def test_message_text_is_not_logged(client, db_session, capsys):
     r = await client.post(
         URL,
         json={"body": "SECRET-MSG-TEXT", "callback_email": "secret-cb@example.org"},
-        headers=auth,
+        headers=auth | {"User-Agent": "SECRET-BROWSER", "CF-IPCountry": "ZQ"},
     )
 
     assert r.status_code == 201
     out = capsys.readouterr()
     assert "SECRET-MSG-TEXT" not in out.out + out.err
     assert "secret-cb@example.org" not in out.out + out.err
+    [line] = [x for x in (out.out + out.err).splitlines() if "developer_message_received" in x]
+    for private in ("SECRET-BROWSER", "ZQ", "127.0.0.1"):  # row 123
+        assert private not in line
     assert "developer_message_received" in out.out + out.err
+
+
+# --- Row 123: the IP, country and browser are saved with the message ---
+
+
+async def _send(client, auth, **headers):
+    body = {"body": "Hi", "callback_email": "me@example.org"}
+    return await client.post(URL, json=body, headers=auth | headers)
+
+
+async def test_ip_country_and_browser_are_saved(client, db_session):
+    auth, _ = await _signed_in(client, "dm-facts@example.com")
+    ua = "Mozilla/5.0 (iPhone) Safari"
+
+    r = await _send(client, auth, **{"User-Agent": ua, "CF-IPCountry": "US"})
+
+    assert r.status_code == 201, r.text
+    assert set(r.json()) == {"id", "created_at"}  # nothing new goes back to the user
+    [row] = await _rows(db_session)
+    assert row.sender_ip == "127.0.0.1"  # the test client's address
+    assert (row.sender_country, row.sender_browser) == ("US", ua)
+
+
+@pytest.mark.parametrize("country", [None, "", "USA", "us", "<b", "U S"])
+async def test_a_bad_country_is_not_saved(client, db_session, country):
+    auth, _ = await _signed_in(client, "dm-country@example.com")
+    headers = {} if country is None else {"CF-IPCountry": country}
+
+    r = await _send(client, auth, **headers)
+
+    assert r.status_code == 201, r.text
+    [row] = await _rows(db_session)
+    assert row.sender_country is None
+
+
+async def test_a_long_browser_is_cut_to_300(client, db_session):
+    auth, _ = await _signed_in(client, "dm-ua@example.com")
+
+    r = await _send(client, auth, **{"User-Agent": "x" * 2000})
+
+    assert r.status_code == 201, r.text
+    [row] = await _rows(db_session)
+    assert row.sender_browser == "x" * 300
+
+
+async def test_an_empty_browser_is_not_saved(client, db_session):
+    auth, _ = await _signed_in(client, "dm-noua@example.com")
+
+    r = await _send(client, auth, **{"User-Agent": ""})
+
+    assert r.status_code == 201, r.text
+    [row] = await _rows(db_session)
+    assert row.sender_browser is None

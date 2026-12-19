@@ -3,17 +3,19 @@
 Signed in only. Messages are read in the admin panel's Mailbox and answered by email
 from pd@bdsys.net, outside Perfect Day. They are never sent to the AI or shown to any
 user, and only a message's id and length are logged, never its text or callback email.
+The sender's IP, country and browser are saved with it, for troubleshooting (row 123).
 Spec: docs/superpowers/specs/2026-12-15-developer-mailbox-design.md
 """
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +29,8 @@ router = APIRouter(tags=["developer-messages"])
 
 MAX_BODY = 5000
 PER_DAY = 3  # per account, rolling 24 hours (Andrew, 2026-12-15)
+MAX_BROWSER = 300
+_COUNTRY = re.compile(r"[A-Z0-9]{2}")
 
 
 class DeveloperMessageIn(BaseModel):
@@ -49,9 +53,22 @@ class DeveloperMessageOut(BaseModel):
     created_at: datetime
 
 
+def sender_facts(request: Request) -> tuple[str | None, str | None, str | None]:
+    """IP, country, browser as saved with a message; None for what isn't known.
+
+    The address is the visitor's own (row 71). Cloudflare adds the country; there is none
+    in dev or on the home network.
+    """
+    ip = request.client.host if request.client else None
+    country = request.headers.get("CF-IPCountry", "")
+    browser = request.headers.get("User-Agent", "")[:MAX_BROWSER]
+    return ip, country if _COUNTRY.fullmatch(country) else None, browser or None
+
+
 @router.post("/developer-messages", status_code=201, response_model=DeveloperMessageOut)
 async def send_developer_message(
     payload: DeveloperMessageIn,
+    request: Request,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> DeveloperMessageOut:
@@ -65,11 +82,15 @@ async def send_developer_message(
     ).scalar_one()
     if sent >= PER_DAY:
         raise HTTPException(status_code=429, detail={"code": "too_many_messages"})
+    ip, country, browser = sender_facts(request)
     message = DeveloperMessage(
         id=uuid.uuid4(),
         user_id=user.id,
         callback_email=str(payload.callback_email),
         body=payload.body,
+        sender_ip=ip,
+        sender_country=country,
+        sender_browser=browser,
     )
     db.add(message)
     await db.commit()

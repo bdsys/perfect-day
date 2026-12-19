@@ -2,7 +2,7 @@
 {% block title %}Logs{% endblock %}
 {% block content %}
 <h1>Logs</h1>
-<p class="muted">Lines from the app's services and the NUC, newest first. Times are UTC. Shown by default: critical and error from the last 24 hours. Lines are kept for the days set by <code>LOG_RETENTION_DAYS</code> (deploy/nuc-ops.md § B-Logs). <a href="/log-rules">Log rules</a>: lines not to count, or not to keep.</p>
+<p class="muted">Lines from the app's services and the NUC, newest first. Times are UTC. Shown by default: critical and error from the last 24 hours. Lines are kept for the days set by <code>LOG_RETENTION_DAYS</code> (deploy/nuc-ops.md § B-Logs). <a href="/log-rules">Log rules</a>: lines not to count, or not to keep. <a href="/logs/requests">Requests by IP</a>: what one visitor asked for.</p>
 
 <form method="get" action="/logs" class="log-filter">
   <fieldset><legend>Severity</legend>

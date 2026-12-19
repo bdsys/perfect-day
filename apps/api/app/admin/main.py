@@ -22,6 +22,7 @@ from app.admin.logs import router as logs_router
 from app.admin.mailbox import router as mailbox_router
 from app.admin.netlock import NetworkLockMiddleware, parse_networks
 from app.admin.pages import router as pages_router
+from app.admin.requests_by_ip import router as requests_by_ip_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 
@@ -65,6 +66,7 @@ def create_admin_app() -> FastAPI:
     app.include_router(ai_costs_router)
     app.include_router(mailbox_router)
     app.include_router(logs_router)
+    app.include_router(requests_by_ip_router)
     app.include_router(log_rules_router)
     # The stylesheet (a file: the CSP allows no inline <style>). Behind the same lock.
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")

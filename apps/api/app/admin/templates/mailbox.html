@@ -1,6 +1,20 @@
 {% extends "base.html" %}
+{% from "_message.html" import sender_lines with context %}
 {% block title %}Mailbox{% endblock %}
-{% macro sender(m) %}{{ m.user.email }}{% if m.user.deleted_at %} <span class="muted">(account being deleted)</span>{% endif %}{% endmacro %}
+{% macro account_now(a) %}
+  <h3>Account now</h3>
+  <p>Google Calendar: {% if a.calendar == "connected" %}connected{% elif a.calendar == "lost" %}<strong class="problem">disconnected since {{ a.calendar_lost_at.strftime("%Y-%m-%d") }}</strong>{% else %}not connected{% endif %}<br>
+  Entries: {{ a.published }} published, {{ a.drafts }} draft{{ "" if a.drafts == 1 else "s" }}<br>
+  Shares {{ a.shares }} {{ "diary" if a.shares == 1 else "diaries" }} · {{ a.shared_with_them }} shared with them</p>
+  {% if a.diaries %}
+  <p>{{ a.diaries | length }} {{ "diary" if a.diaries | length == 1 else "diaries" }}:</p>
+  <ul class="sender-diaries">
+    {% for d in a.diaries %}
+    <li>{{ d.name }}: {% if d.started_at %}last scan {{ d.started_at.strftime("%Y-%m-%d %H:%M UTC") }}, <span class="{{ {"success": "ok", "partial": "warning", "failed": "problem"}.get(d.status, "muted") }}">{{ d.status }}</span>{% else %}never scanned{% endif %}{% for p in d.problems %}<br>{{ p }}{% endfor %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}<p>No diaries of their own.</p>{% endif %}
+{% endmacro %}
 {% block content %}
 <h1>Mailbox</h1>
 <p class="muted">Messages from families. Reply by email from pd@bdsys.net to the callback address; Perfect Day sends nothing.</p>
@@ -8,12 +22,14 @@
 {% if not open %}<p>No open messages.</p>{% endif %}
 {% for m in open %}
 <section class="card">
-  <p><a href="/users">{{ sender(m) }}</a> <span class="muted">· {{ m.created_at.strftime("%Y-%m-%d %H:%M UTC") }}</span></p>
+  {{ sender_lines(m) }}
   <p class="message-body">{{ m.body }}</p>
   <p>Reply to: <a href="{{ mailto(m.callback_email) }}">{{ m.callback_email }}</a></p>
+  {{ account_now(accounts[m.user_id]) }}
   <form method="post" action="/mailbox/{{ m.id }}/done">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit">Done</button>
+    <a href="/mailbox/{{ m.id }}/delete">Delete</a>
   </form>
 </section>
 {% endfor %}
@@ -21,9 +37,10 @@
 {% if not done %}<p>None yet.</p>{% endif %}
 {% for m in done %}
 <section class="card">
-  <p>{{ sender(m) }} <span class="muted">· sent {{ m.created_at.strftime("%Y-%m-%d %H:%M UTC") }} · done {{ m.done_at.strftime("%Y-%m-%d %H:%M UTC") }}</span></p>
+  {{ sender_lines(m) }}
   <p class="message-body">{{ m.body }}</p>
   <p>Reply to: <a href="{{ mailto(m.callback_email) }}">{{ m.callback_email }}</a></p>
+  <p><a href="/mailbox/{{ m.id }}/delete">Delete</a></p>
 </section>
 {% endfor %}
 {% endblock %}

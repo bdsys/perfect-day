@@ -185,7 +185,10 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `callback_email` text NOT NULL  *(prefilled from the account, editable; used only to reply)*
 - `body` text NOT NULL  *(1–5,000 characters after trimming)*
 - `created_at` timestamptz NOT NULL default now()
-- `done_at` timestamptz NULL  *(set by "Done" in the Mailbox; kept, never deleted by the admin)*
+- `done_at` timestamptz NULL  *(set by "Done" in the Mailbox; kept until the admin deletes the message or the account goes)*
+- `sender_ip` text NULL  *(row 123: the visitor's address when they sent it; cleared after `LOG_RETENTION_DAYS`)*
+- `sender_country` text NULL  *(row 123: Cloudflare's two-character `CF-IPCountry`)*
+- `sender_browser` text NULL  *(row 123: the `User-Agent`, first 300 characters)*
 - Indexes: `(done_at, created_at)`, `(user_id, created_at)` *(the 3-a-day count)*
 
 ### `photos`

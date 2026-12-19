@@ -46,6 +46,15 @@ describe('Contact the developers (row 111)', () => {
     expect(screen.getByText('We use this email only to reply to this message.')).toBeInTheDocument()
   })
 
+  it('says what we will see with the message (row 123)', () => {
+    render(<ContactPage />)
+    expect(
+      screen.getByText(
+        "We'll see your account details, browser, country and IP address with this message, to help us fix problems.",
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('cannot send an empty or blank message', () => {
     render(<ContactPage />)
     const button = screen.getByRole('button', { name: 'Send' })
