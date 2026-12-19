@@ -1,5 +1,17 @@
 # Notification Design
 
+## The bell (row 122, built 2026-12-18)
+
+The only notices the app shows today. The rest of this document is the plan for push and email.
+
+- **Who hears what:** a diary's owner, about every reaction and comment on its entries; someone who commented on another person's entry, about later comments there. Nobody about their own.
+- **Nothing is stored.** The list and its number are worked out on each read from `entry_comments`, `entry_reactions`, the reader's current access and `users.bell_seen_at`. A deleted comment, a reaction taken back, an unpublished entry or a removed person drops out by itself, also when the reader's own comment, the reason they were told, is deleted.
+- **What a line says:** who, and on which entry. Never what the comment says. Reactions to one entry share a line. The last 30 days, at most 50 lines.
+- **Clearing:** opening the bell clears its number. Opening one of your own diaries clears the counts on that diary's card. They don't clear each other.
+- **When it updates:** with the header's summary (`GET /v1/feed/summary`): on a page change or on coming back to the tab, when the last answer is over 30 seconds old. Not by itself on a page left open.
+- **Settings:** Profile → Notices, "Comments and replies" and "Reactions", both on by default. Off means no notices and no "new" counts of that kind.
+- **Not used:** the `notifications` table below. When push and email are built, they can write to it as a comment is posted.
+
 ## Notification events (PoC)
 
 | Kind | Trigger | Channels | Priority |

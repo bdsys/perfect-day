@@ -47,7 +47,7 @@ Projects 2–4 get their own designs. Nothing in this one may make them harder: 
 - The per-rule share setting (project 3); entries are published by hand as today.
 - A co-parent's calendar feeding the diary (project 4).
 - Separate audiences ("Mom sees everything, the wider family sees highlights"). Logged for later; against the "magic" principle for now.
-- Comments or reactions.
+- Comments or reactions. *(Reversed by Andrew 2026-12-17, built 2026-12-18: `2026-12-18-feed-and-comments-design.md`.)*
 - "Anyone with the link" access, public pages (X-2 social sharing is a separate backlog item).
 - Changing which roles see exact coordinates (owner only stays).
 
