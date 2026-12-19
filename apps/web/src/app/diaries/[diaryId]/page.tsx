@@ -12,6 +12,7 @@ import { AiStatusBadge } from '@/components/AiStatusBadge'
 import { usePolling } from '@/lib/usePolling'
 import { formatDateRange } from '@/lib/date'
 import { navigateTo } from '@/lib/navigate'
+import { countsLine } from '@/lib/talk'
 import { useResetOnBfcacheRestore } from '@/lib/useResetOnBfcacheRestore'
 import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
@@ -47,6 +48,9 @@ function EntryCard({ entry, aiStalled, showStatus }: { entry: Entry; aiStalled: 
           <AiStatusBadge status={entry.ai_status ?? null} stalled={aiStalled} />
           {entry.events && entry.events.length > 0 && (
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>• {entry.events.length} event{entry.events.length !== 1 ? 's' : ''}</span>
+          )}
+          {entry.talk && countsLine(entry.talk) && (
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{countsLine(entry.talk)}</span>
           )}
         </div>
       </div>

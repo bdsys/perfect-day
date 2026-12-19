@@ -5,6 +5,9 @@ import { FeedCard } from '@/components/FeedCard'
 jest.mock('@/components/FeedPhotos', () => ({
   FeedPhotos: ({ photoIds }: { photoIds: string[] }) => <p>{`photos ${photoIds.join()}`}</p>,
 }))
+jest.mock('@/components/EntryTalk', () => ({
+  EntryTalk: ({ entryId, start }: { entryId: string; start: unknown }) => <p>{`talk ${entryId} ${JSON.stringify(start)}`}</p>,
+}))
 
 const entry: FeedEntry = {
   id: 'e1',
@@ -17,6 +20,8 @@ const entry: FeedEntry = {
   body_markdown: 'A morning at the park.',
   photo_ids: ['a', 'b'],
   published_at: '2026-12-13T10:00:00Z',
+  reactions: [],
+  comment_count: 0,
 }
 const card = (over: Partial<FeedEntry> = {}, isNew = false) =>
   render(<FeedCard entry={{ ...entry, ...over }} isNew={isNew} />)
@@ -29,6 +34,13 @@ it('shows whose day it was, the photos and the story', () => {
   expect(screen.getByRole('link', { name: 'Swings' })).toHaveAttribute('href', '/entries/e1')
   expect(screen.getByText('A morning at the park.')).toBeInTheDocument()
   expect(screen.queryByText('New')).toBeNull()
+})
+
+it('can be reacted to and commented on (row 122)', () => {
+  card({ reactions: [{ kind: 'love', name: 'Ana', mine: false }], comment_count: 2 })
+  expect(
+    screen.getByText('talk e1 {"reactions":[{"kind":"love","name":"Ana","mine":false}],"comments":2}'),
+  ).toBeInTheDocument()
 })
 
 it('says New when it is', () => {

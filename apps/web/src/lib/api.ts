@@ -387,6 +387,37 @@ export interface Person {
   avatar: AvatarChoice
 }
 
+export type ReactionKind = 'like' | 'love' | 'laugh' | 'cry' | 'yay'
+
+export interface Reaction {
+  kind: ReactionKind
+  name: string
+  mine: boolean
+}
+
+export interface TalkComment {
+  id: string
+  author: Person
+  body: string
+  created_at: string
+  /** Your own, or you own the diary. */
+  can_delete: boolean
+}
+
+/** An entry's reactions and comments (row 122). */
+export interface Talk {
+  diary_name: string
+  reactions: Reaction[]
+  /** Oldest first. */
+  comments: TalkComment[]
+  has_earlier: boolean
+}
+
+export interface TalkCounts {
+  reactions: number
+  comments: number
+}
+
 /** One card in the Feed. */
 export interface FeedEntry {
   id: string
@@ -399,6 +430,8 @@ export interface FeedEntry {
   body_markdown: string | null
   photo_ids: string[]
   published_at: string
+  reactions: Reaction[]
+  comment_count: number
 }
 
 export interface FeedPage {
@@ -585,6 +618,8 @@ export interface Entry {
   can_edit: boolean
   /** The owner's plan; only on the single-entry GET */
   plan?: OwnerPlan | null
+  /** Row 122: how many; only in a diary's list, and only for published entries. */
+  talk?: TalkCounts | null
 }
 
 /** What PATCH /v1/entries/{id} accepts. location: null = use the automatic place. */
@@ -1161,6 +1196,25 @@ export const api = {
     },
     async summary(): Promise<FeedSummary> {
       return apiFetch('/v1/feed/summary')
+    },
+  },
+
+  talk: {
+    /** `before`: the oldest comment already shown. */
+    async get(entryId: string, before?: string): Promise<Talk> {
+      return apiFetch(`/v1/entries/${entryId}/talk${before ? `?before=${encodeURIComponent(before)}` : ''}`)
+    },
+    async react(entryId: string, kind: ReactionKind): Promise<Reaction[]> {
+      return apiFetch(`/v1/entries/${entryId}/reaction`, { method: 'PUT', body: JSON.stringify({ kind }) })
+    },
+    async unreact(entryId: string): Promise<Reaction[]> {
+      return apiFetch(`/v1/entries/${entryId}/reaction`, { method: 'DELETE' })
+    },
+    async comment(entryId: string, body: string): Promise<TalkComment> {
+      return apiFetch(`/v1/entries/${entryId}/comments`, { method: 'POST', body: JSON.stringify({ body }) })
+    },
+    async deleteComment(entryId: string, commentId: string): Promise<void> {
+      return apiFetch(`/v1/entries/${entryId}/comments/${commentId}`, { method: 'DELETE' })
     },
   },
 

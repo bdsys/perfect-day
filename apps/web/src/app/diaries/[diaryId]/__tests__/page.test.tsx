@@ -923,3 +923,20 @@ describe('what is new in a shared diary (row 121)', () => {
     expect(screen.queryByText('down')).toBeNull()
   })
 })
+
+it('the list shows how many reacted and commented, only where someone did (row 122)', async () => {
+  const entry = (id: string, talk: unknown) => ({
+    id, diary_id: 'diary-1', title: `Entry ${id}`, entry_date: '2026-12-12', entry_end_date: null,
+    body_markdown: 'Text', status: 'published', events: [], talk,
+  })
+  ;(api.entries.list as jest.Mock).mockResolvedValue([
+    entry('a', { reactions: 3, comments: 1 }),
+    entry('b', { reactions: 0, comments: 0 }),
+    entry('c', null),
+  ])
+  render(<DiaryDetailPage />)
+  expect(await screen.findByRole('link', { name: /Entry a/ })).toHaveTextContent('3 reactions · 1 comment')
+  for (const id of ['b', 'c']) {
+    expect(screen.getByRole('link', { name: new RegExp(`Entry ${id}`) })).not.toHaveTextContent(/reaction|comment/)
+  }
+})

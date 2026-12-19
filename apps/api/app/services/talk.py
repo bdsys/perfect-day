@@ -39,6 +39,7 @@ class CommentOut(BaseModel):
 
 
 class TalkOut(BaseModel):
+    diary_name: str
     reactions: list[ReactionOut]
     comments: list[CommentOut]  # oldest first
     has_earlier: bool

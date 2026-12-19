@@ -62,6 +62,7 @@ async def test_a_viewer_reacts_and_comments_and_everyone_sees_who(client, f):
         r = await client.get(_talk(f.entry), headers=auth(who))
         assert r.status_code == 200
         assert r.json() == {
+            "diary_name": "Nora's Diary",
             "reactions": [{"kind": "love", "name": "Mary", "mine": who is f.mary}],
             "comments": [{**written, "can_delete": can_delete}],
             "has_earlier": False,
