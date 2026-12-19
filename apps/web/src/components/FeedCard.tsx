@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { EntryTalk } from '@/components/EntryTalk'
 import { FeedPhotos } from '@/components/FeedPhotos'
 import { PersonAvatar } from '@/components/PersonAvatar'
 import type { FeedEntry } from '@/lib/api'
@@ -48,6 +49,7 @@ export function FeedCard({ entry, isNew }: { entry: FeedEntry; isNew: boolean })
           <button type="button" className="feed-card-more" onClick={() => setExpanded(true)}>Read more</button>
         )}
       </div>
+      <EntryTalk entryId={entry.id} start={{ reactions: entry.reactions, comments: entry.comment_count }} />
     </article>
   )
 }

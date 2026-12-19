@@ -134,7 +134,7 @@ async def test_feed_hides_private_fields(client, db_session, family):
     entry = r.json()["entries"][0]
     assert set(entry) == {
         "id", "diary_id", "diary_name", "owner", "entry_date", "entry_end_date",
-        "title", "body_markdown", "photo_ids", "published_at",
+        "title", "body_markdown", "photo_ids", "published_at", "reactions", "comment_count",
     }  # fmt: skip
     assert entry["owner"] == {
         "id": str(owner.id),
@@ -247,7 +247,12 @@ async def test_summary_home(client, db_session, owns, shared, home):
         await _share(db_session, theirs, me)
         await _published(db_session, theirs, timedelta(hours=1))
     body = (await client.get("/v1/feed/summary", headers=_auth(me))).json()
-    assert body == {"new_entries": 1 if shared else 0, "home": home, "own_diaries": own_ids}
+    assert body == {
+        "new_entries": 1 if shared else 0,
+        "new_notices": 0,
+        "home": home,
+        "own_diaries": own_ids,
+    }
 
 
 async def test_a_shared_diary_in_the_trash_does_not_make_the_feed_home(

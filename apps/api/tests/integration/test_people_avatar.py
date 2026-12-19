@@ -8,8 +8,8 @@ import pytest
 from sqlalchemy import delete, select
 
 from app.core.security import create_access_token
-from app.models import Diary, DiaryPermission, User, UserAvatar
-from tests.fixtures.factories import make_diary, make_user
+from app.models import Diary, DiaryPermission, EntryComment, EntryReaction, User, UserAvatar
+from tests.fixtures.factories import make_diary, make_entry, make_user
 from tests.integration.photo_helpers import jpeg_with_exif, register_and_login
 
 ME = "/v1/auth/me/avatar"
@@ -101,3 +101,49 @@ async def test_a_missing_file_is_404_and_changes_nothing(
         await db_session.execute(select(UserAvatar).where(UserAvatar.user_id == owner.id))
     ).scalar_one()
     assert kept.missing_since is None
+
+
+async def test_a_commenters_picture_is_for_people_in_that_diary(client, db_session, family):
+    """Row 122: everyone in the diary, only while the comment can be read there and the
+    writer is still in the diary."""
+    owner, _, member, diary = family
+    cousin, _ = await _with_picture(client, db_session, "cousin@example.com")
+    membership = DiaryPermission(diary_id=diary.id, user_id=cousin.id, role="viewer")
+    db_session.add(membership)
+    entry = await make_entry(db_session, diary, status="published")
+    stranger = await make_user(db_session)
+
+    async def seen_by() -> list[int]:
+        return [(await _get(client, who, cousin)).status_code for who in (owner, member, stranger)]
+
+    db_session.add(EntryReaction(entry_id=entry.id, user_id=cousin.id, kind="love"))
+    await db_session.commit()
+    assert await seen_by() == [404, 404, 404]  # a reaction shows a name only
+
+    db_session.add(EntryComment(entry_id=entry.id, user_id=cousin.id, body="Hi"))
+    await db_session.commit()
+    assert await seen_by() == [200, 200, 404]
+
+    entry.status = "draft"
+    await db_session.commit()
+    assert await seen_by() == [404, 404, 404]
+    entry.status = "published"
+    await db_session.commit()
+    assert await seen_by() == [200, 200, 404]
+
+    await db_session.delete(membership)
+    await db_session.commit()
+    assert await seen_by() == [404, 404, 404]
+
+
+async def test_a_picture_never_crosses_diaries(client, db_session, family):
+    """A picture is never shown through a diary only one of the two is in."""
+    owner, _, member, _ = family
+    cousin, _ = await _with_picture(client, db_session, "cousin@example.com")
+    cousins_diary = await make_diary(db_session, cousin, name="Cousins")
+    db_session.add(DiaryPermission(diary_id=cousins_diary.id, user_id=owner.id, role="viewer"))
+    entry = await make_entry(db_session, cousins_diary, status="published")
+    db_session.add(EntryComment(entry_id=entry.id, user_id=cousin.id, body="Hi"))
+    await db_session.commit()
+    assert (await _get(client, owner, cousin)).status_code == 200
+    assert (await _get(client, member, cousin)).status_code == 404

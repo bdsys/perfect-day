@@ -2,6 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react'
 import AppHeader from '@/components/AppHeader'
+import { EntryTalk } from '@/components/EntryTalk'
+import { PeoplePictures } from '@/components/PersonAvatar'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { api, type Entry, type OwnerPlan, type TemperatureUnit } from '@/lib/api'
 import { formatEventTime } from '@/lib/eventTime'
@@ -693,6 +695,15 @@ function EntryDetailPageInner() {
                 onIndexChange={setLightboxIndex}
                 onClose={() => setLightboxIndex(null)}
               />
+            )}
+
+            {/* What people say, in its own section: never part of the entry (row 122). */}
+            {entry.status === 'published' && (
+              <section id="comments" className="entry-talk">
+                <PeoplePictures>
+                  <EntryTalk key={entry.id} entryId={entry.id} alwaysOpen />
+                </PeoplePictures>
+              </section>
             )}
 
             {/* Owner and editors only: viewers read the entry, not what it was made from (Andrew, 2026-11-23). */}

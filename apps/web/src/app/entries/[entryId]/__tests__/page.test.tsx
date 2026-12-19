@@ -4,6 +4,9 @@ import EntryDetailPage from '../page'
 import { api, ApiError, type Entry, type OwnerPlan, type PhotoImport } from '@/lib/api'
 
 jest.mock('@/lib/navigate', () => ({ navigateTo: jest.fn() }))
+jest.mock('@/components/EntryTalk', () => ({
+  EntryTalk: ({ entryId, alwaysOpen }: { entryId: string; alwaysOpen?: boolean }) => <p>{`talk ${entryId} ${alwaysOpen}`}</p>,
+}))
 jest.mock('@/components/PhotoThumbnail', () => ({ PhotoThumbnail: () => <span data-testid="thumb" /> }))
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
@@ -696,5 +699,31 @@ describe('entry page: "Always add ...?" after a pick', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.getByText(/^Added\./)).toBeVisible()
     expect(getAlways).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('reactions and comments (row 122)', () => {
+  const show = async (over: Partial<Entry>) => {
+    get.mockResolvedValue({ ...entry([]), ...over })
+    listForEntry.mockResolvedValue([])
+    await act(async () => { render(<EntryDetailPage />) })
+  }
+
+  it.each([true, false])('show on a published entry, outside its card (can edit: %s)', async (can_edit) => {
+    await show({ status: 'published', can_edit })
+    const talk = screen.getByText('talk e1 true')
+    expect(talk.closest('section')).toHaveAttribute('id', 'comments')
+    expect(screen.getByTestId('entry-body')).not.toContainElement(talk)
+  })
+
+  it('are not there for a draft', async () => {
+    await show({ status: 'draft' })
+    expect(screen.queryByText(/^talk/)).toBeNull()
+  })
+
+  it('are hidden while editing', async () => {
+    await show({ status: 'published' })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.queryByText(/^talk/)).toBeNull()
   })
 })

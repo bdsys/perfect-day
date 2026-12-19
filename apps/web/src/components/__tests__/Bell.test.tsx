@@ -1,0 +1,133 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { Bell } from '@/components/Bell'
+import { api, type Notice } from '@/lib/api'
+import { onShowComments } from '@/lib/talk'
+
+jest.mock('@/lib/api', () => ({ api: { bell: { list: jest.fn(), seen: jest.fn() } } }))
+let mockFeed: Record<string, unknown>
+jest.mock('@/lib/feed-summary', () => ({ useFeedSummary: () => mockFeed }))
+const mockRefresh = jest.fn()
+
+const list = api.bell.list as jest.Mock
+const seen = api.bell.seen as jest.Mock
+
+const notice = (over: Partial<Notice> = {}): Notice => ({
+  kind: 'comment', entry_id: 'e1', entry_title: 'Swings', diary_name: 'Nora’s Diary',
+  names: ['Ana'], reactions: [], at: new Date().toISOString(), is_new: true, ...over,
+})
+const summary = (new_notices?: number, pathname = '/diaries') => {
+  mockFeed = { summary: { new_entries: 0, new_notices, home: '/diaries', own_diaries: [] }, pathname, refresh: mockRefresh }
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  summary(0)
+  seen.mockResolvedValue(undefined)
+  mockRefresh.mockResolvedValue(null)
+})
+
+const bell = () => screen.getByRole('button', { name: /^Notices/ })
+const open = () => act(async () => fireEvent.click(bell()))
+
+it.each([
+  [0, 'Notices', ''],
+  [undefined, 'Notices', ''], // an answer from before this release
+  [2, 'Notices, 2 new', '2'],
+  [12, 'Notices, 12 new', '9+'],
+])('shows how many are new: %s', (n, name, badge) => {
+  summary(n)
+  render(<Bell />)
+  expect(bell()).toHaveAccessibleName(name)
+  expect(bell()).toHaveTextContent(badge)
+})
+
+it('opening it shows the list and clears the count for what it showed', async () => {
+  summary(1)
+  list.mockResolvedValue({ notices: [notice(), notice({ entry_id: 'e2', names: ['Leo'], is_new: false })], as_of: 'T1' })
+  render(<Bell />)
+  await open()
+  const links = screen.getAllByRole('link')
+  expect(links.map((l) => l.getAttribute('href'))).toEqual(['/entries/e1#comments', '/entries/e2#comments'])
+  expect(links[0]).toHaveTextContent(/Ana commented on 'Swings'.*Nora’s Diary · just now/)
+  expect(links[0]).toHaveTextContent('New')
+  expect(links[1]).not.toHaveTextContent('New')
+  expect(seen).toHaveBeenCalledWith('T1')
+  expect(mockRefresh).toHaveBeenCalledTimes(1)
+})
+
+it('says so when there is nothing', async () => {
+  list.mockResolvedValue({ notices: [], as_of: 'T1' })
+  render(<Bell />)
+  await open()
+  expect(screen.getByText('Nothing new yet. Comments and reactions will show up here.')).toBeInTheDocument()
+})
+
+it('a list that does not load keeps the count, and can be tried again', async () => {
+  summary(1)
+  list.mockRejectedValueOnce(new Error('down'))
+  render(<Bell />)
+  await open()
+  expect(screen.getByRole('alert')).toHaveTextContent('Notices could not be loaded.')
+  expect(seen).not.toHaveBeenCalled()
+  list.mockResolvedValueOnce({ notices: [notice()], as_of: 'T1' })
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })))
+  expect(screen.getByRole('link')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('a count that cannot be cleared does not get in the way', async () => {
+  seen.mockRejectedValue(new Error('down'))
+  list.mockResolvedValue({ notices: [notice()], as_of: 'T1' })
+  render(<Bell />)
+  await open()
+  expect(screen.getByRole('link')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('a notice for the entry already on screen asks for its comments again, without leaving the page', async () => {
+  const shown = jest.fn()
+  const stop = onShowComments('e1', shown)
+  summary(1, '/entries/e1')
+  list.mockResolvedValue({ notices: [notice(), notice({ entry_id: 'e2' })], as_of: 'T1' })
+  render(<Bell />)
+  await open()
+  const [here] = screen.getAllByRole('link')
+  expect(fireEvent.click(here)).toBe(false) // the link's own navigation is off
+  expect(shown).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('region', { name: 'Notices' })).toBeNull()
+  stop()
+})
+
+it('tapping a notice for another entry just follows the link, and closes the list', async () => {
+  const shown = jest.fn()
+  const stop = onShowComments('e2', shown)
+  summary(1, '/entries/e1')
+  list.mockResolvedValue({ notices: [notice({ entry_id: 'e2' })], as_of: 'T1' })
+  render(<Bell />)
+  await open()
+  await act(async () => { fireEvent.click(screen.getByRole('link')) })
+  expect(shown).not.toHaveBeenCalled()
+  expect(screen.queryByRole('link')).toBeNull()
+  stop()
+})
+
+it('closes with Escape, a tap outside, or moving focus out, and loads afresh each time', async () => {
+  list.mockResolvedValue({ notices: [notice()], as_of: 'T1' })
+  render(<><Bell /><button type="button">Account menu</button></>)
+  const outside = screen.getByRole('button', { name: 'Account menu' })
+  await open()
+  expect(bell()).toHaveAttribute('aria-expanded', 'true')
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(screen.queryByRole('link')).toBeNull()
+  expect(bell()).toHaveFocus()
+  await open()
+  fireEvent.mouseDown(outside)
+  expect(screen.queryByRole('link')).toBeNull()
+  await open()
+  act(() => outside.focus())
+  expect(screen.queryByRole('link')).toBeNull()
+  await open()
+  await open() // a second tap on the bell closes it
+  expect(bell()).toHaveAttribute('aria-expanded', 'false')
+  expect(list).toHaveBeenCalledTimes(4)
+})

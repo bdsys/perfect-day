@@ -1,0 +1,233 @@
+"""The bell (row 122): what others said about entries a person cares about.
+
+Nothing is stored per notice. Every read works the notices out from the comments and
+reactions themselves, the person's access right now and when they last looked, so a deleted
+comment, a reaction taken back or a lost membership disappears by itself.
+
+Who hears what: a diary's owner about every comment and reaction on its entries since they
+own it; someone who commented about later comments on that entry; nobody about themselves.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta
+from typing import Literal, cast
+
+from pydantic import BaseModel
+from sqlalchemy import ColumnElement, and_, distinct, exists, func, or_, select, tuple_, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from app.models import (
+    REACTION_KINDS,
+    Diary,
+    DiaryPermission,
+    Entry,
+    EntryComment,
+    EntryReaction,
+    User,
+)
+from app.services.profile import member_name
+from app.services.talk import ReactionKind
+
+WINDOW = timedelta(days=30)
+MAX_LINES = 50
+
+
+class NoticeOut(BaseModel):
+    """One line. Never what a comment says."""
+
+    kind: Literal["comment", "also_commented", "reactions"]
+    entry_id: uuid.UUID
+    entry_title: str | None
+    diary_name: str
+    names: list[str]  # newest first, one per person
+    reactions: list[ReactionKind]
+    at: datetime
+    is_new: bool
+
+
+def _readable() -> list[ColumnElement[bool]]:
+    """For a select joined to Entry and Diary: the entry can be opened and talked about."""
+    return [
+        Entry.status == "published",
+        Entry.deleted_at.is_(None),
+        Diary.deleted_at.is_(None),
+    ]
+
+
+def _comments(user: User, since: datetime) -> list[ColumnElement[bool]]:
+    """The comments after *since* that *user* hears about."""
+    mine = aliased(EntryComment)
+    i_commented_before = exists().where(
+        mine.entry_id == EntryComment.entry_id,
+        mine.user_id == user.id,
+        tuple_(mine.created_at, mine.id) < tuple_(EntryComment.created_at, EntryComment.id),
+    )
+    i_am_in_it = exists().where(
+        DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == user.id
+    )
+    return [
+        *_readable(),
+        EntryComment.created_at > since,
+        EntryComment.user_id != user.id,
+        or_(
+            and_(Diary.owner_user_id == user.id, EntryComment.created_at > Diary.owned_since),
+            and_(Diary.owner_user_id != user.id, i_am_in_it, i_commented_before),
+        ),
+    ]
+
+
+def _reactions(user: User, since: datetime) -> list[ColumnElement[bool]]:
+    """The reactions after *since* that *user* hears about: those on their own diaries."""
+    return [
+        *_readable(),
+        EntryReaction.reacted_at > since,
+        EntryReaction.user_id != user.id,
+        Diary.owner_user_id == user.id,
+        EntryReaction.reacted_at > Diary.owned_since,
+    ]
+
+
+async def notices(db: AsyncSession, user: User, now: datetime) -> list[NoticeOut]:
+    """The person's notices, newest first. Reactions to one entry are one line."""
+    since = now - WINDOW
+    seen = user.bell_seen_at
+
+    def is_new(at: datetime) -> bool:
+        return seen is None or at > seen
+
+    lines: list[NoticeOut] = []
+    if user.notify_comments:
+        rows = await db.execute(
+            select(EntryComment.created_at, User, Entry, Diary)
+            .join(User, User.id == EntryComment.user_id)
+            .join(Entry, Entry.id == EntryComment.entry_id)
+            .join(Diary, Diary.id == Entry.diary_id)
+            .where(*_comments(user, since))
+            .order_by(EntryComment.created_at.desc(), EntryComment.id.desc())
+            .limit(MAX_LINES)
+        )
+        for at, author, entry, diary in rows.all():
+            lines.append(
+                NoticeOut(
+                    kind="comment" if diary.owner_user_id == user.id else "also_commented",
+                    entry_id=entry.id,
+                    entry_title=entry.title,
+                    diary_name=diary.name,
+                    names=[member_name(author)],
+                    reactions=[],
+                    at=at,
+                    is_new=is_new(at),
+                )
+            )
+    if user.notify_reactions:
+        rows = await db.execute(
+            select(EntryReaction, User, Entry, Diary)
+            .join(User, User.id == EntryReaction.user_id)
+            .join(Entry, Entry.id == EntryReaction.entry_id)
+            .join(Diary, Diary.id == Entry.diary_id)
+            .where(*_reactions(user, since))
+            .order_by(EntryReaction.reacted_at.desc(), EntryReaction.user_id)
+        )
+        by_entry: dict[uuid.UUID, NoticeOut] = {}
+        for reaction, person, entry, diary in rows.all():
+            line = by_entry.get(entry.id)
+            if line is None:  # the newest comes first and dates the line
+                line = by_entry[entry.id] = NoticeOut(
+                    kind="reactions",
+                    entry_id=entry.id,
+                    entry_title=entry.title,
+                    diary_name=diary.name,
+                    names=[],
+                    reactions=[],
+                    at=reaction.reacted_at,
+                    is_new=is_new(reaction.reacted_at),
+                )
+            line.names.append(member_name(person))
+            if reaction.kind not in line.reactions:
+                line.reactions.append(cast(ReactionKind, reaction.kind))
+        for line in by_entry.values():
+            line.reactions.sort(key=REACTION_KINDS.index)
+        lines.extend(by_entry.values())
+    return sorted(lines, key=lambda n: n.at, reverse=True)[:MAX_LINES]
+
+
+async def new_notices(db: AsyncSession, user: User, now: datetime) -> int:
+    """How many of the person's notices are new: the number on the bell."""
+    since = now - WINDOW
+    if user.bell_seen_at is not None:
+        since = max(since, user.bell_seen_at)
+    total = 0
+    if user.notify_comments:
+        stmt = (
+            select(func.count())
+            .select_from(EntryComment)
+            .join(Entry, Entry.id == EntryComment.entry_id)
+            .join(Diary, Diary.id == Entry.diary_id)
+            .where(*_comments(user, since))
+        )
+        total += await db.scalar(stmt) or 0
+    if user.notify_reactions:
+        stmt = (
+            select(func.count(distinct(EntryReaction.entry_id)))
+            .join(Entry, Entry.id == EntryReaction.entry_id)
+            .join(Diary, Diary.id == Entry.diary_id)
+            .where(*_reactions(user, since))
+        )
+        total += await db.scalar(stmt) or 0
+    return total
+
+
+async def mark_bell_seen(db: AsyncSession, user: User, *, up_to: datetime) -> None:
+    """The person saw the bell as it was at *up_to*. Never moves the time back."""
+    await db.execute(
+        update(User)
+        .where(User.id == user.id, or_(User.bell_seen_at.is_(None), User.bell_seen_at < up_to))
+        .values(bell_seen_at=up_to)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+
+
+async def new_on_own_diaries(db: AsyncSession, owner: User) -> dict[uuid.UUID, tuple[int, int]]:
+    """Comments and reactions by others since *owner* last opened each of their diaries.
+    Diaries with none, and kinds they turned off, are left out or 0."""
+    counts: dict[uuid.UUID, tuple[int, int]] = {}
+    c, r = EntryComment, EntryReaction
+    wanted = (
+        (owner.notify_comments, c.entry_id, c.user_id, c.created_at),
+        (owner.notify_reactions, r.entry_id, r.user_id, r.reacted_at),
+    )
+    for i, (on, entry_id, by, at) in enumerate(wanted):
+        if not on:
+            continue
+        rows = await db.execute(
+            select(Entry.diary_id, func.count())
+            .where(
+                Entry.id == entry_id,
+                Diary.id == Entry.diary_id,
+                *_readable(),
+                Diary.owner_user_id == owner.id,
+                by != owner.id,
+                at > Diary.owned_since,
+                or_(Diary.talk_seen_at.is_(None), at > Diary.talk_seen_at),
+            )
+            .group_by(Entry.diary_id)
+        )
+        for diary_id, n in rows.all():
+            comments, reactions = counts.get(diary_id, (0, 0))
+            counts[diary_id] = (n, reactions) if i == 0 else (comments, n)
+    return counts
+
+
+async def mark_own_diary_seen(db: AsyncSession, diary_id: uuid.UUID, now: datetime) -> None:
+    """The owner opened their diary: its card starts counting again from here."""
+    await db.execute(
+        update(Diary)
+        .where(Diary.id == diary_id)
+        .values(talk_seen_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
