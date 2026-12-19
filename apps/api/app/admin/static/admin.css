@@ -112,6 +112,7 @@ input, select, button { font: inherit; padding: .3rem .5rem; }
 .log-lines td { vertical-align: top; }
 .log-lines .nowrap { white-space: nowrap; }
 /* Requests by IP (row 123) */
+.requests td { vertical-align: top; }
 .requests .nowrap { white-space: nowrap; }
 .requests .wrap { overflow-wrap: anywhere; }
 .log-message { font-family: ui-monospace, monospace; font-size: .85rem; white-space: pre-wrap; word-break: break-word; }

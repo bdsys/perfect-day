@@ -21,15 +21,13 @@
 {% if more and found %}<p class="warning">Only the newest {{ limit }} are shown. For earlier ones, set "Up to" to {{ found[-1].time.strftime("%Y-%m-%d %H:%M") }}.</p>{% endif %}
 {% if found %}
 <table class="requests">
-  <thead><tr><th>Time (UTC)</th><th>Status</th><th>Method</th><th>Path</th><th>Site</th></tr></thead>
+  <thead><tr><th>Time (UTC)</th><th>Status</th><th>Request</th></tr></thead>
   <tbody>
     {% for r in found %}
     <tr>
-      <td class="nowrap">{{ r.time.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+      <td><span class="nowrap">{{ r.time.strftime("%Y-%m-%d") }}</span> <span class="nowrap">{{ r.time.strftime("%H:%M:%S") }}</span></td>
       <td class="{{ "problem" if r.status >= 500 else "warning" if r.status >= 400 else "" }}">{{ r.status }}</td>
-      <td>{{ r.method }}</td>
-      <td class="wrap">{{ r.path }}</td>
-      <td class="wrap">{{ r.host }}</td>
+      <td class="wrap">{{ r.method }} {{ r.path }}<br><span class="muted">{{ r.host }}</span></td>
     </tr>
     {% endfor %}
   </tbody>

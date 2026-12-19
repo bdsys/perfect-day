@@ -96,10 +96,12 @@ export default function ContactPage() {
             />
             <p className="profile-helper">We use this email only to reply to this message.</p>
           </div>
-          <p className="profile-helper">
-            We&apos;ll see your account details, browser, country and IP address with this message, to
-            help us fix problems.
-          </p>
+          <div className="form-group">
+            <p className="profile-helper">
+              We&apos;ll see your account details, browser, country and IP address with this message,
+              to help us fix problems.
+            </p>
+          </div>
           <button type="submit" className="btn btn-primary" disabled={!canSend}>
             Send
           </button>
