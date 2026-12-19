@@ -5,10 +5,22 @@ import { navigateTo } from '@/lib/navigate'
 const logout = jest.fn().mockResolvedValue(undefined)
 let mockAuth: Record<string, unknown>
 
+let mockFeed: Record<string, unknown>
+
 jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
+jest.mock('@/lib/feed-summary', () => ({ useFeedSummary: () => mockFeed }))
 jest.mock('@/lib/navigate', () => ({ navigateTo: jest.fn() }))
 
+function feed(new_entries: number | null, pathname = '/diaries') {
+  mockFeed = {
+    summary: new_entries === null ? null : { new_entries, home: '/diaries', own_diaries: [] },
+    failed: new_entries === null,
+    pathname,
+  }
+}
+
 beforeEach(() => {
+  feed(0)
   logout.mockClear()
   ;(navigateTo as jest.Mock).mockClear()
   mockAuth = {
@@ -20,7 +32,7 @@ beforeEach(() => {
 
 it('shows the back link and the brand', () => {
   render(<AppHeader back={{ href: '/diaries', label: '← Diaries' }} />)
-  expect(screen.getByRole('link', { name: 'Perfect Day' })).toHaveAttribute('href', '/diaries')
+  expect(screen.getByRole('link', { name: 'Perfect Day' })).toHaveAttribute('href', '/')
   expect(screen.getByRole('link', { name: '← Diaries' })).toHaveAttribute('href', '/diaries')
 })
 
@@ -54,7 +66,7 @@ it('arrow keys move between the items', () => {
   render(<AppHeader />)
   fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
   const profile = screen.getByRole('menuitem', { name: 'Profile' })
-  const shared = screen.getByRole('menuitem', { name: 'Shared with you' })
+  const shared = screen.getByRole('menuitem', { name: 'Photos sent to you' })
   const signOut = screen.getByRole('menuitem', { name: 'Sign out' })
   expect(profile).toHaveFocus()
   fireEvent.keyDown(profile, { key: 'ArrowDown' })
@@ -91,9 +103,64 @@ it('Sign out logs out and goes to /login', async () => {
 it('has_shared_with_you', () => {
   render(<AppHeader />)
   fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
-  const shared = screen.getByRole('menuitem', { name: 'Shared with you' })
+  const shared = screen.getByRole('menuitem', { name: 'Photos sent to you' })
   expect(shared).toHaveAttribute('href', '/shared')
   const profile = screen.getByRole('menuitem', { name: 'Profile' })
   fireEvent.keyDown(profile, { key: 'ArrowDown' })
   expect(shared).toHaveFocus()
+})
+
+it('Feed and Diaries are in the header, with no count when nothing is new', () => {
+  render(<AppHeader />)
+  const link = screen.getByRole('link', { name: 'Feed' })
+  expect(link).toHaveAttribute('href', '/feed')
+  expect(link).toHaveTextContent(/^Feed$/)
+  expect(screen.getByRole('link', { name: 'Diaries' })).toHaveAttribute('href', '/diaries')
+})
+
+it.each([
+  [3, '3'],
+  [9, '9'],
+  [12, '9+'],
+])('%i new entries show as %s', (n, shown) => {
+  feed(n)
+  render(<AppHeader />)
+  expect(screen.getByRole('link', { name: `Feed, ${n} new` })).toHaveTextContent(`Feed${shown}`)
+})
+
+it('still works, without a count, when the count could not be loaded', () => {
+  feed(null)
+  render(<AppHeader />)
+  expect(screen.getByRole('link', { name: 'Feed' })).toHaveTextContent(/^Feed$/)
+})
+
+it.each([
+  ['/feed', 'Feed'],
+  ['/diaries', 'Diaries'],
+  ['/diaries/d1/settings', 'Diaries'],
+  ['/entries/e1', 'Diaries'],
+  ['/rules/r1', 'Diaries'],
+  ['/profile', null],
+])('on %s the current link is %s', (pathname, current) => {
+  feed(0, pathname)
+  render(<AppHeader />)
+  for (const name of ['Feed', 'Diaries']) {
+    const link = screen.getByRole('link', { name })
+    if (name === current) expect(link).toHaveAttribute('aria-current', 'page')
+    else expect(link).not.toHaveAttribute('aria-current')
+  }
+})
+
+it('shows no Feed or Diaries to someone signed out', () => {
+  mockAuth = { user: null, logout }
+  render(<AppHeader />)
+  expect(screen.queryByRole('link', { name: 'Feed' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Diaries' })).toBeNull()
+})
+
+it('the back link is on its own line, outside the bar', () => {
+  render(<AppHeader back={{ href: '/diaries', label: '← Diaries' }} />)
+  const back = screen.getByRole('link', { name: '← Diaries' })
+  expect(back.closest('.app-header')).toBeNull()
+  expect(back.closest('.app-header-backrow')).not.toBeNull()
 })

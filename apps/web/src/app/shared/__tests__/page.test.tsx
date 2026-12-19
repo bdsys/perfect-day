@@ -48,7 +48,13 @@ beforeEach(() => {
   listEntries.mockResolvedValue([{ id: 'e1', title: 'Park day' }])
 })
 
-describe('Shared with you', () => {
+describe('Photos sent to you', () => {
+  it('is titled so it cannot be mistaken for the Feed', async () => {
+    listReceived.mockResolvedValue([])
+    render(<SharedPage />)
+    expect(await screen.findByRole('heading', { name: 'Photos sent to you' })).toBeInTheDocument()
+  })
+
   it('lists_and_deletes', async () => {
     listReceived.mockResolvedValue([ready('r1'), ready('r2', { from_name: 'Kim' })])
     removeReceived.mockResolvedValue(undefined)

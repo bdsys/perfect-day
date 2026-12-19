@@ -157,6 +157,51 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
+.app-header-links {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-left: auto;
+  margin-right: 0.9rem;
+}
+
+.app-header-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem 0 0.2rem;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.app-header-link[aria-current='page'] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* How many entries are new: white on blue, readable in both themes. */
+.count-badge {
+  background: var(--accent-fill);
+  color: var(--on-fill);
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+/* A page's back link, under the bar and in line with the content. */
+.app-header-backrow {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0.75rem 1rem 0;
+  line-height: 1.2;
+}
+
 .app-header-account {
   position: relative;
   flex: none;
@@ -838,4 +883,215 @@ input:focus {
   margin: 0.25rem 0 0;
   font-size: 0.75rem;
   opacity: 0.7;
+}
+
+/* Feed (row 121): one column of cards, photos to swipe, the whole story. */
+.feed {
+  padding-top: 1rem;
+  padding-bottom: 2rem;
+}
+
+.feed-newer {
+  display: block;
+  margin: 0 auto 1rem;
+}
+
+.feed-older {
+  text-align: center;
+}
+
+.feed-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 1rem;
+  overflow: hidden;
+}
+
+.feed-card-who {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  line-height: 1.3;
+}
+
+.feed-card-names {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.feed-card-names p {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.feed-card-diary {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.new-tag {
+  flex: none;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0 0.5rem;
+}
+
+.feed-strip {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.feed-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* The whole picture, never cropped, in a box whose size is known before it loads. */
+.feed-photo {
+  flex: 0 0 100%;
+  aspect-ratio: 1;
+  max-height: 480px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  background: var(--bg);
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.feed-photo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.feed-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.feed-photo-count {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  padding-top: 0.3rem;
+  text-align: center;
+}
+
+.feed-card-text {
+  padding: 0.7rem 0.9rem 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.feed-card-text h2 {
+  font-size: 1.1rem;
+  line-height: 1.35;
+  margin-bottom: 0.25rem;
+}
+
+.feed-card-text h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.feed-card-story {
+  white-space: pre-wrap;
+}
+
+.feed-card-more {
+  background: none;
+  border: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  padding: 0.35rem 0;
+}
+
+.feed-empty h2 {
+  font-size: 1.2rem;
+  margin-bottom: 0.5rem;
+}
+
+.feed-empty h3 {
+  font-size: 1rem;
+  margin: 1.25rem 0 0.5rem;
+}
+
+.feed-empty ol {
+  margin: 0.75rem 0 0.75rem 1.25rem;
+}
+
+/* Diaries page (row 121): yours and shared under their own headings. */
+.diary-section {
+  margin-bottom: 2rem;
+}
+
+.diary-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.diary-item {
+  margin-bottom: 0.75rem;
+}
+
+.diary-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.diary-card:hover {
+  border-color: var(--accent);
+}
+
+.diary-card-main {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diary-card-main strong,
+.diary-card-main small {
+  display: block;
+}
+
+.diary-card-main small {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin-top: 0.15rem;
+}
+
+.diary-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.access-tag {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  padding: 0 0.5rem;
+}
+
+.access-tag.can-edit {
+  background: var(--published-bg);
+  border-color: var(--published-border);
+  color: var(--published-text);
 }

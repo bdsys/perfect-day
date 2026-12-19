@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { AuthProvider } from '@/lib/auth-context'
+import { FeedSummaryProvider } from '@/lib/feed-summary'
 import ThemeWatcher from '@/components/ThemeWatcher'
 import { SiteFooter } from '@/components/SiteFooter'
 import { THEME_SCRIPT } from '@/lib/themeScript'
@@ -21,7 +22,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body>
         <ThemeWatcher />
-        <AuthProvider footer={<SiteFooter />}>{children}</AuthProvider>
+        <AuthProvider footer={<SiteFooter />}>
+          <FeedSummaryProvider>{children}</FeedSummaryProvider>
+        </AuthProvider>
       </body>
     </html>
   )

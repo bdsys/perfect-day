@@ -202,7 +202,7 @@ function SharedWithYou() {
     <>
       <AppHeader />
       <div className="container" style={{ paddingTop: '1.5rem' }}>
-        <h1 className="page-title">Shared with you</h1>
+        <h1 className="page-title">Photos sent to you</h1>
         {note && <p>{note}</p>}
         {error && <p className="error-message" role="alert">{error}</p>}
         {photos && photos.length === 0 && <p>Nothing here yet. Photos other parents send you appear here.</p>}

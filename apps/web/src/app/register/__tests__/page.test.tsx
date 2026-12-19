@@ -42,7 +42,7 @@ describe('sign-up asks for the AI agreement (row 112)', () => {
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
     await waitFor(() => expect(mockRegister).toHaveBeenCalledWith('a@b.c', 'Password1!', undefined))
-    expect(mockPush).toHaveBeenCalledWith('/diaries')
+    expect(mockPush).toHaveBeenCalledWith('/')
   })
 
   it('the box says what is sent and links to What we do with AI', () => {

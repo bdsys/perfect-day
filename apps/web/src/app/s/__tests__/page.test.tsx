@@ -77,7 +77,7 @@ describe('ShareLanding', () => {
     ['own_link', 409, 'This is your link. Send it to the person you want to have these photos.'],
     ['link_inactive', 404, "This link isn't working any more."],
     ['nothing_left', 409, "These photos aren't available any more."],
-    ['box_full', 409, 'Your Shared with you box is full. Add or delete some photos first.'],
+    ['box_full', 409, 'Your “Photos sent to you” box is full. Add or delete some photos first.'],
   ])('signed in, %s shows its words', async (code, status, text) => {
     mockClaim.mockRejectedValue(fail(status, code))
     render(<ShareLanding token="tok" initial={open} />)
@@ -88,6 +88,6 @@ describe('ShareLanding', () => {
   it('a_full_box_offers_the_way_to_it', async () => {
     mockClaim.mockRejectedValue(fail(409, 'box_full'))
     render(<ShareLanding token="tok" initial={open} />)
-    expect(await screen.findByRole('link', { name: 'Open Shared with you' })).toHaveAttribute('href', '/shared')
+    expect(await screen.findByRole('link', { name: 'Open Photos sent to you' })).toHaveAttribute('href', '/shared')
   })
 })

@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/auth-context'
 import { AgreementText } from '@/components/AiText'
 import GoogleSignInButton from '@/components/GoogleSignInButton'
 import { authErrorMessage } from '@/lib/authErrors'
-import { safeNext } from '@/lib/nextPath'
+import { HOME, safeNext } from '@/lib/nextPath'
 
 export default function RegisterPage() {
   return (
@@ -21,7 +21,7 @@ export default function RegisterPage() {
 function RegisterForm() {
   const router = useRouter()
   const next = safeNext(useSearchParams().get('next'))
-  const nextQuery = next === '/diaries' ? '' : `?next=${encodeURIComponent(next)}`
+  const nextQuery = next === HOME ? '' : `?next=${encodeURIComponent(next)}`
   const { user, loading: authLoading, register, loginWithGoogle } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
