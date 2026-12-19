@@ -96,7 +96,7 @@ describe('NewDiaryPage', () => {
 
   it('has a back link to /diaries', () => {
     render(<NewDiaryPage />)
-    const back = screen.getByRole('link', { name: /diaries/i })
+    const back = screen.getByRole('link', { name: '← Diaries' })
     expect(back).toHaveAttribute('href', '/diaries')
   })
 })

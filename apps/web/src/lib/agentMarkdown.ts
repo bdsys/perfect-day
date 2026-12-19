@@ -216,12 +216,13 @@ const ROUTES: Route[] = [
   { pattern: '/diaries/:id/wish-lists', kind: 'signed-in', title: 'Wish lists' },
   { pattern: '/diaries/:id/wish-lists/:id', kind: 'signed-in', title: 'Wish list' },
   { pattern: '/entries/:id', kind: 'signed-in', title: 'Entry' },
+  { pattern: '/feed', kind: 'signed-in', title: 'Feed' },
   { pattern: '/google-photos/open', kind: 'signed-in', title: 'Google Photos' },
   { pattern: '/contact', kind: 'signed-in', title: 'Contact the developers' },
   { pattern: '/photos', kind: 'signed-in', title: 'Photos' },
   { pattern: '/profile', kind: 'signed-in', title: 'Profile' },
   { pattern: '/rules/:id', kind: 'signed-in', title: 'Edit rule' },
-  { pattern: '/shared', kind: 'signed-in', title: 'Shared with you' },
+  { pattern: '/shared', kind: 'signed-in', title: 'Photos sent to you' },
 ]
 
 export const ROUTE_PATTERNS = ROUTES.map((r) => r.pattern)

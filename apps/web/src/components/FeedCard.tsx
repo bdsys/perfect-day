@@ -1,0 +1,53 @@
+'use client'
+
+import { useState } from 'react'
+import Link from 'next/link'
+import { FeedPhotos } from '@/components/FeedPhotos'
+import { PersonAvatar } from '@/components/PersonAvatar'
+import type { FeedEntry } from '@/lib/api'
+import { formatDateRange } from '@/lib/date'
+
+const WHOLE_CHARS = 320
+const WHOLE_LINES = 6
+// Shorter than WHOLE_CHARS, so "Read more" never opens just a word or two.
+const START_CHARS = 280
+
+/** The first lines of a long story; null when it is short enough to show whole. */
+function startOf(story: string): string | null {
+  const lines = story.split('\n')
+  if (story.length <= WHOLE_CHARS && lines.length <= WHOLE_LINES) return null
+  const start = lines.slice(0, WHOLE_LINES).join('\n')
+  if (start.length <= START_CHARS) return `${start.trimEnd()}…`
+  const cut = start.slice(0, START_CHARS)
+  const lastSpace = cut.search(/\s\S*$/)
+  return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`
+}
+
+/** One entry of a diary shared with you: whose, when, the photos and the whole story. */
+export function FeedCard({ entry, isNew }: { entry: FeedEntry; isNew: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  const title = entry.title?.trim() || '(no title yet)'
+  const story = entry.body_markdown?.trim() ?? ''
+  const start = expanded ? null : startOf(story)
+
+  return (
+    <article className="feed-card">
+      <header className="feed-card-who">
+        <PersonAvatar person={entry.owner} size={32} />
+        <div className="feed-card-names">
+          <Link href={`/diaries/${entry.diary_id}`} className="feed-card-diary">{entry.diary_name}</Link>
+          <p>{`${entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}`}</p>
+        </div>
+        {isNew && <span className="new-tag">New</span>}
+      </header>
+      {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} />}
+      <div className="feed-card-text">
+        <h2><Link href={`/entries/${entry.id}`}>{title}</Link></h2>
+        {story && <p className="feed-card-story">{start ?? story}</p>}
+        {start !== null && (
+          <button type="button" className="feed-card-more" onClick={() => setExpanded(true)}>Read more</button>
+        )}
+      </div>
+    </article>
+  )
+}

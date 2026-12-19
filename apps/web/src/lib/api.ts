@@ -215,6 +215,8 @@ export interface UserProfile {
   ai_agreed_at: string | null
 }
 
+export type PhotoKind = 'full' | 'thumb' | 'screen'
+
 export type Photo = {
   id: string
   mime_type: string | null
@@ -366,12 +368,54 @@ export interface Diary {
   /** The caller's effective role */
   role: DiaryRole
   owner_name: string
+  /** Members only: whose diary it is, with their picture (row 121) */
+  owner?: Person | null
+  /** Members only: published since they last looked, 7 days at most */
+  new_entries?: number | null
   /** Owner only */
   people?: PeopleCount | null
   /** Members only */
   deletion_notice?: DeletionNotice | null
   /** Owner and editors only; null when no photo from a guest is waiting. */
   guest_photos?: GuestPhotosWaiting | null
+}
+
+/** Someone as the other people in a diary see them. */
+export interface Person {
+  id: string
+  name: string
+  avatar: AvatarChoice
+}
+
+/** One card in the Feed. */
+export interface FeedEntry {
+  id: string
+  diary_id: string
+  diary_name: string
+  owner: Person
+  entry_date: string
+  entry_end_date: string | null
+  title: string | null
+  body_markdown: string | null
+  photo_ids: string[]
+  published_at: string
+}
+
+export interface FeedPage {
+  entries: FeedEntry[]
+  next_cursor: string | null
+  /** Send back to `feed.seen`: anything published later stays new. */
+  as_of: string
+  /** On the first page only. */
+  new_entry_ids: string[] | null
+  has_shared_diaries: boolean
+}
+
+export interface FeedSummary {
+  new_entries: number
+  /** Where signing in lands. */
+  home: '/feed' | '/diaries'
+  own_diaries: { id: string; name: string }[]
 }
 
 export interface GuestPhotosWaiting {
@@ -1108,7 +1152,30 @@ export const api = {
     },
   },
 
+  feed: {
+    async list(cursor?: string): Promise<FeedPage> {
+      return apiFetch(`/v1/feed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
+    },
+    async seen(upTo: string): Promise<void> {
+      return apiFetch('/v1/feed/seen', { method: 'POST', body: JSON.stringify({ up_to: upTo }) })
+    },
+    async summary(): Promise<FeedSummary> {
+      return apiFetch('/v1/feed/summary')
+    },
+  },
+
+  people: {
+    /** The picture of someone whose diary you are in. */
+    async avatar(userId: string): Promise<Blob> {
+      return apiFetchBlob(`/v1/people/${encodeURIComponent(userId)}/avatar`)
+    },
+  },
+
   diaries: {
+    /** You opened this shared diary: its entries are no longer new to you. */
+    async entriesSeen(id: string): Promise<void> {
+      return apiFetch(`/v1/diaries/${id}/entries/seen`, { method: 'POST' })
+    },
     async list(): Promise<Diary[]> {
       return apiFetch('/v1/diaries')
     },
@@ -1478,7 +1545,8 @@ export const api = {
       return attempt(true)
     },
 
-    get: (photoId: string, kind: 'full' | 'thumb' = 'full'): Promise<Blob> =>
+    /** `screen`: at most 1280 px, for the Feed. */
+    get: (photoId: string, kind: PhotoKind = 'full'): Promise<Blob> =>
       apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`),
 
     delete: (photoId: string) =>

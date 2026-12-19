@@ -337,6 +337,9 @@ class DiaryPermission(TimestampMixin, Base):
     notifications_muted: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
+    # Row 121: when this person last saw the diary's entries (in the Feed or the diary).
+    # NULL: never, and the last 7 days count as new.
+    entries_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     diary: Mapped[Diary] = relationship(back_populates="permissions")
     user: Mapped[User] = relationship()
@@ -865,6 +868,11 @@ class Entry(TimestampMixin, SoftDeleteMixin, Base):
         String(20), nullable=False, server_default="manual"
     )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Row 121: who published it last, so it isn't new to them in the Feed. NULL for entries
+    # published before this was recorded, and once that person's account is gone.
+    published_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
     # The AI's pending version of an entry that already has text (follow-up 25.3).
     # It never overwrites the text; the person accepts or dismisses it.
     suggested_title: Mapped[str | None] = mapped_column(Text)
@@ -909,6 +917,14 @@ class Entry(TimestampMixin, SoftDeleteMixin, Base):
 
     __table_args__ = (
         Index("ix_entries_diary_entry_date", "diary_id", "entry_date"),
+        # Row 121: the Feed reads published entries by publish time.
+        Index(
+            "ix_entries_feed",
+            "diary_id",
+            text("published_at DESC"),
+            text("id DESC"),
+            postgresql_where=text("status = 'published' AND deleted_at IS NULL"),
+        ),
         CheckConstraint("status IN ('draft','published')", name="ck_entries_status"),
         CheckConstraint("created_by IN ('auto','manual')", name="ck_entries_created_by"),
         CheckConstraint(

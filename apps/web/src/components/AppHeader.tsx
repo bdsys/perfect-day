@@ -4,15 +4,25 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import Link from 'next/link'
 import Avatar from '@/components/Avatar'
 import { useAuth } from '@/lib/auth-context'
+import { useFeedSummary } from '@/lib/feed-summary'
 import { navigateTo } from '@/lib/navigate'
 
 interface Props {
   back?: { href: string; label: string }
 }
 
-/** The one header on every signed-in page: brand, the page's back link, and the account menu. */
+/** Pages under a diary count as Diaries. */
+const DIARY_PAGES = /^\/(diaries|entries|rules)(\/|$)/
+
+/**
+ * The one header on every signed-in page: brand, Feed with its unseen count, Diaries and
+ * the account menu. A page's back link sits on its own line below: a phone has no room
+ * for both (row 121).
+ */
 export default function AppHeader({ back }: Props) {
   const { user, avatarUrl, logout } = useAuth()
+  const { summary, pathname } = useFeedSummary()
+  const fresh = summary?.new_entries ?? 0
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -58,12 +68,37 @@ export default function AppHeader({ back }: Props) {
   }
 
   return (
+    <>
     <nav className="app-header">
       <div className="app-header-inner">
         <div className="app-header-left">
-          <Link href="/diaries" className="app-header-brand">Perfect Day</Link>
-          {back && <Link href={back.href} className="app-header-back">{back.label}</Link>}
+          <Link href="/" className="app-header-brand">Perfect Day</Link>
         </div>
+        {user && (
+          <div className="app-header-links">
+            <Link
+              href="/feed"
+              className="app-header-link"
+              aria-label={fresh > 0 ? `Feed, ${fresh} new` : undefined}
+              aria-current={pathname === '/feed' ? 'page' : undefined}
+              onClick={(e) => {
+                // Already there, a link does nothing: load it afresh, from the top.
+                if (pathname !== '/feed' || e.ctrlKey || e.metaKey || e.shiftKey) return
+                e.preventDefault()
+                navigateTo('/feed')
+              }}
+            >
+              Feed{fresh > 0 && <span className="count-badge">{fresh > 9 ? '9+' : fresh}</span>}
+            </Link>
+            <Link
+              href="/diaries"
+              className="app-header-link"
+              aria-current={pathname && DIARY_PAGES.test(pathname) ? 'page' : undefined}
+            >
+              Diaries
+            </Link>
+          </div>
+        )}
         {user && (
           <div className="app-header-account" ref={wrapRef}>
             <button
@@ -83,7 +118,7 @@ export default function AppHeader({ back }: Props) {
                   Profile
                 </Link>
                 <Link ref={sharedRef} href="/shared" role="menuitem" className="app-menu-item" onClick={() => setOpen(false)}>
-                  Shared with you
+                  Photos sent to you
                 </Link>
                 <button ref={signOutRef} type="button" role="menuitem" className="app-menu-item" onClick={onSignOut}>
                   Sign out
@@ -94,5 +129,11 @@ export default function AppHeader({ back }: Props) {
         )}
       </div>
     </nav>
+    {back && (
+      <div className="app-header-backrow">
+        <Link href={back.href} className="app-header-back">{back.label}</Link>
+      </div>
+    )}
+    </>
   )
 }

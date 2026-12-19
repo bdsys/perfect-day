@@ -15,7 +15,7 @@ interface Props {
 
 const INACTIVE = "This link isn't working any more."
 const ALREADY_OPENED = 'These photos were already opened.'
-const BOX_FULL = 'Your Shared with you box is full. Add or delete some photos first.'
+const BOX_FULL = 'Your “Photos sent to you” box is full. Add or delete some photos first.'
 
 const CLAIM_COPY: Record<string, string> = {
   already_opened: ALREADY_OPENED,
@@ -70,7 +70,7 @@ export default function ShareLanding({ token, initial }: Props) {
     body = problem ? (
       <>
         <p>{problem}</p>
-        {problem === BOX_FULL && <p><Link href="/shared">Open Shared with you</Link></p>}
+        {problem === BOX_FULL && <p><Link href="/shared">Open Photos sent to you</Link></p>}
       </>
     ) : (
       <div className="loading">Getting your photos…</div>

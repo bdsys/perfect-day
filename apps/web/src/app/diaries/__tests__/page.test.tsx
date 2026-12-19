@@ -136,9 +136,11 @@ describe('DiariesPage sharing', () => {
     ;(api.auth.myPlan as jest.Mock).mockResolvedValue({ ...plusPlan, read_only_diary_ids: ['b'] })
     render(<DiariesPage />)
     expect(await screen.findByText('Shared by Mom')).toBeInTheDocument()
-    expect(screen.getByText('Shared with 2 of 3 people')).toBeInTheDocument()
+    expect(screen.getByText('You own this · Shared with 2 of 3 people')).toBeInTheDocument()
+    expect(screen.getByText('You own this')).toBeInTheDocument()
     expect(await screen.findByText('Read-only on the Plus plan')).toBeInTheDocument()
-    expect(screen.getAllByText(/Scan every/)).toHaveLength(2)
+    // Time zone and scan times are in the diary's settings, not here.
+    expect(screen.queryByText(/Scan every|Los_Angeles/)).not.toBeInTheDocument()
   })
 
   it('a person with only shared diaries sees no badge, no New diary, and a way to create one', async () => {
@@ -174,5 +176,58 @@ describe('DiariesPage: guest photos banner', () => {
     expect(status).toHaveTextContent('2 photos from guests are waiting. The first is deleted Sun 3 Jan.')
     expect(screen.getAllByRole('status')).toHaveLength(1)
     expect(within(status).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/diaries/d1/guest-photos')
+  })
+})
+
+describe('DiariesPage: yours and shared, kept apart (row 121)', () => {
+  const mine = { ...base, id: 'a', name: 'Mine', role: 'owner', owner_name: 'Me', people: { used: 0, limit: 3 } }
+  const shared = (id: string, over: object) => ({
+    ...base, id, name: `Shared ${id}`, role: 'viewer', owner_name: 'Sam', people: null,
+    owner: { id: 'p1', name: 'Sam', avatar: { kind: 'initial' } }, new_entries: 0, ...over,
+  })
+  const show = (...diaries: object[]) => {
+    ;(api.diaries.list as jest.Mock).mockResolvedValue(diaries)
+    render(<DiariesPage />)
+  }
+  const section = (name: string) => screen.findByRole('region', { name })
+
+  it('puts each diary under its own heading', async () => {
+    show(shared('b', {}), mine)
+    const yours = await section('Your diaries')
+    const theirs = await section('Shared with you')
+    expect(within(yours).getByRole('link', { name: /Mine/ })).toHaveAttribute('href', '/diaries/a')
+    expect(within(yours).queryByText('Shared b')).toBeNull()
+    expect(within(theirs).getByRole('link', { name: /Shared b/ })).toHaveAttribute('href', '/diaries/b')
+    expect(within(theirs).queryByText('Mine')).toBeNull()
+    for (const name of ['New diary', 'Photos', 'Deleted diaries']) {
+      expect(within(yours).getByRole('link', { name })).toBeInTheDocument()
+    }
+  })
+
+  it('says what you can do in a shared diary, and what is new there', async () => {
+    show(
+      shared('b', { new_entries: 2 }),
+      shared('c', { role: 'editor', new_entries: 1 }),
+      shared('d', { new_entries: 0 }),
+    )
+    const cards = within(await section('Shared with you')).getAllByRole('link', { name: /^Shared|Shared by/ })
+    expect(within(cards[0]).getByText('Can view')).toBeInTheDocument()
+    expect(within(cards[0]).getByText('2 new entries')).toBeInTheDocument()
+    expect(within(cards[0]).getByText('Shared by Sam')).toBeInTheDocument()
+    expect(within(cards[1]).getByText('Can edit')).toBeInTheDocument()
+    expect(within(cards[1]).getByText('1 new entry')).toBeInTheDocument()
+    expect(within(cards[2]).queryByText(/new entr/)).toBeNull()
+  })
+
+  it('shows only the section that has something in it', async () => {
+    show(mine)
+    await section('Your diaries')
+    expect(screen.queryByRole('heading', { name: 'Shared with you' })).toBeNull()
+  })
+
+  it('someone who owns none sees no "Your diaries"', async () => {
+    show(shared('b', {}))
+    await section('Shared with you')
+    expect(screen.queryByRole('heading', { name: 'Your diaries' })).toBeNull()
   })
 })

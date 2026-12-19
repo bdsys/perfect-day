@@ -9,6 +9,7 @@ from typing import Literal, cast
 from pydantic import BaseModel
 
 from app.models import User
+from app.services.sharing import person_name
 
 
 class AvatarPhoto(BaseModel):
@@ -49,6 +50,19 @@ def _avatar(user: User) -> AvatarPhoto | AvatarIcon | AvatarInitial:
     if user.avatar_icon is not None:
         return AvatarIcon(kind="icon", name=user.avatar_icon)
     return AvatarInitial(kind="initial")
+
+
+class PersonOut(BaseModel):
+    """Someone as other people in a diary see them (row 121): never their email, except
+    where `person_name` already falls back to it."""
+
+    id: uuid.UUID
+    name: str
+    avatar: AvatarPhoto | AvatarIcon | AvatarInitial
+
+
+def person_out(user: User) -> PersonOut:
+    return PersonOut(id=user.id, name=person_name(user), avatar=_avatar(user))
 
 
 def user_profile(user: User) -> UserProfile:

@@ -155,7 +155,7 @@ test.describe('Invitations', () => {
     await viewer.fill('#email', viewerEmail)
     await viewer.fill('#password', password)
     await viewer.click('button[type=submit]')
-    await viewer.waitForURL(/\/diaries/, { timeout: 10_000 })
+    await viewer.waitForURL(/\/feed$/, { timeout: 10_000 }) // only shared diaries: lands on the Feed
     await viewer.goto(`/diaries/${diaryId}`)
     const comingUp = viewer.getByRole('region', { name: 'Coming up' })
     await expect(comingUp).toBeVisible({ timeout: 10_000 })

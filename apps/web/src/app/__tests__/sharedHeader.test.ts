@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 
 const PAGES = [
+  'feed/page.tsx',
   'diaries/page.tsx',
   'diaries/new/page.tsx',
   'diaries/restore/page.tsx',

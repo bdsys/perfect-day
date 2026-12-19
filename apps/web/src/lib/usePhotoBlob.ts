@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { api } from './api'
+import { api, type PhotoKind } from './api'
 
 type Loaded = { photoId: string; src: string | null; error: boolean }
 
@@ -10,7 +10,7 @@ type Loaded = { photoId: string; src: string | null; error: boolean }
  * caller sees "loading" in the same render, never the previous photo's revoked URL or
  * its error (tracker row 61).
  */
-export function usePhotoBlob(photoId: string, kind: 'full' | 'thumb'): { src: string | null; error: boolean } {
+export function usePhotoBlob(photoId: string, kind: PhotoKind): { src: string | null; error: boolean } {
   const [loaded, setLoaded] = useState<Loaded | null>(null)
 
   useEffect(() => {

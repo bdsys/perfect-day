@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/auth-context'
 import GoogleSignInButton from '@/components/GoogleSignInButton'
 import { authErrorMessage } from '@/lib/authErrors'
 import { formatDeadline } from '@/lib/deadline'
-import { safeNext } from '@/lib/nextPath'
+import { HOME, safeNext } from '@/lib/nextPath'
 
 /** After deleting an account, /login?deleted=<iso> says when it will be deleted. */
 function DeletionNotice() {
@@ -33,7 +33,7 @@ function LoginForm() {
   const { user, loading: authLoading, login, loginWithGoogle } = useAuth()
   const router = useRouter()
   const next = safeNext(useSearchParams().get('next'))
-  const nextQuery = next === '/diaries' ? '' : `?next=${encodeURIComponent(next)}`
+  const nextQuery = next === HOME ? '' : `?next=${encodeURIComponent(next)}`
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')

@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth-context'
 import { googleStatusMessage } from '@/lib/googleStatus'
 import AppHeader from '@/components/AppHeader'
 import GuestPhotosBanner from '@/components/GuestPhotosBanner'
+import { PeoplePictures, PersonAvatar } from '@/components/PersonAvatar'
 import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
 import { diaryLimitNote, formatResetDate, peopleCounter } from '@/lib/plan'
@@ -51,6 +52,45 @@ function planDetails(plan: MyPlan) {
   return details
 }
 
+/** A diary of yours: that you own it, who sees it, and anything that stops you writing in it. */
+function OwnCard({ diary: d, plan }: { diary: Diary; plan: MyPlan | null }) {
+  const people = d.people != null && d.people.used > 0 ? ` · ${peopleCounter(d.people.used, d.people.limit)}` : ''
+  return (
+    <div className="diary-item">
+      {d.guest_photos && <GuestPhotosBanner diaryId={d.id} waiting={d.guest_photos} />}
+      <Link href={`/diaries/${d.id}`} className="card diary-card">
+        <span className="diary-card-main">
+          <strong>{d.name}</strong>
+          <small>{`You own this${people}`}</small>
+          {plan?.read_only_diary_ids.includes(d.id) && <small>Read-only on the {plan.plan_name} plan</small>}
+        </span>
+      </Link>
+    </div>
+  )
+}
+
+/** Someone else's diary: whose, what you can do there now, and what you haven't seen. */
+function SharedCard({ diary: d }: { diary: Diary }) {
+  const fresh = d.new_entries ?? 0
+  const canEdit = d.role === 'editor'
+  return (
+    <div className="diary-item">
+      {d.guest_photos && <GuestPhotosBanner diaryId={d.id} waiting={d.guest_photos} />}
+      <Link href={`/diaries/${d.id}`} className="card diary-card">
+        <PersonAvatar person={d.owner ?? { id: '', name: d.owner_name, avatar: { kind: 'initial' } }} size={36} />
+        <span className="diary-card-main">
+          <strong>{d.name}</strong>
+          <small>{`Shared by ${d.owner_name}`}</small>
+          <span className="diary-card-tags">
+            <span className={`access-tag${canEdit ? ' can-edit' : ''}`}>{canEdit ? 'Can edit' : 'Can view'}</span>
+            {fresh > 0 && <span className="new-tag">{`${fresh} new ${fresh === 1 ? 'entry' : 'entries'}`}</span>}
+          </span>
+        </span>
+      </Link>
+    </div>
+  )
+}
+
 export default function DiariesPage() {
   const { user, loading: authLoading } = useAuth()
   const router = useRouter()
@@ -77,7 +117,9 @@ export default function DiariesPage() {
   }, [user])
 
   // Someone who was only invited owns nothing yet: no plan chrome, just what was shared with them.
-  const ownsNone = diaries.length > 0 && !diaries.some((d) => d.role === 'owner')
+  const own = diaries.filter((d) => d.role === 'owner')
+  const shared = diaries.filter((d) => d.role !== 'owner')
+  const ownsNone = diaries.length > 0 && own.length === 0
   // Nothing that invites creating a diary shows until the list says whether they own one.
   const showPlanChrome = !loading && !ownsNone
   const atLimit = showPlanChrome && plan != null && plan.diaries_used >= plan.diaries_limit
@@ -89,70 +131,59 @@ export default function DiariesPage() {
     <>
       <AppHeader />
       <div className="container" style={{ paddingTop: '1.5rem' }}>
-        <div className="page-header">
-          <h1 className="page-title">Your diaries</h1>
-          {showPlanChrome && <div className="page-actions">
-            {atLimit ? (
-              <button type="button" className="btn btn-primary" disabled aria-describedby="diary-limit-note">New diary</button>
-            ) : (
-              <Link href="/diaries/new" className="btn btn-primary">New diary</Link>
-            )}
-            <Link href="/photos" className="btn btn-secondary">Photos</Link>
-            <Link href="/diaries/restore" className="btn btn-secondary">Deleted diaries</Link>
-          </div>}
-        </div>
-
-        {showPlanChrome && plan?.tier === 'free' && (
-          <div style={{ marginBottom: '0.75rem' }}>
-            <PlanBadge label="Diaries" used={plan.diaries_used} limit={plan.diaries_limit} details={planDetails(plan)} />
-          </div>
-        )}
-        {atLimit && plan && <LimitNote id="diary-limit-note">{diaryLimitNote(plan.plan_name, plan.diaries_limit)}</LimitNote>}
-
         {error && <p className="error-message" style={{ marginBottom: '1rem' }}>{error}</p>}
         <Suspense>
           <GoogleStatusBanner />
         </Suspense>
 
-        {loading ? (
-          <div className="loading">Loading…</div>
-        ) : diaries.length === 0 ? (
-          <div className="empty-state">
-            <p>No diaries yet. Create your first one below.</p>
-          </div>
-        ) : (
-          <div>
-            {diaries.map((d) => (
-              <div key={d.id} style={{ marginBottom: '0.75rem' }}>
-              {d.guest_photos && <GuestPhotosBanner diaryId={d.id} waiting={d.guest_photos} />}
-              <Link href={`/diaries/${d.id}`} style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}>
-                <div className="card" style={{ cursor: 'pointer', transition: 'border-color 0.15s' }}>
-                  <div style={{ fontWeight: 600, fontSize: '1rem' }}>{d.name}</div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                    {d.role === 'owner' ? `${d.timezone} · Scan every ${d.scan_interval_minutes} min` : `Shared by ${d.owner_name}`}
-                  </div>
-                  {d.role === 'owner' && d.people != null && d.people.used > 0 && (
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                      {peopleCounter(d.people.used, d.people.limit)}
-                    </div>
-                  )}
-                  {d.role === 'owner' && plan?.read_only_diary_ids.includes(d.id) && (
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-                      Read-only on the {plan.plan_name} plan
-                    </div>
-                  )}
-                </div>
-              </Link>
+        {loading && <div className="loading">Loading…</div>}
+
+        {showPlanChrome && (
+          <section aria-labelledby="your-diaries" className="diary-section">
+            <div className="diary-section-head">
+              <h1 id="your-diaries" className="page-title">Your diaries</h1>
+              {atLimit ? (
+                <button type="button" className="btn btn-primary" disabled aria-describedby="diary-limit-note">New diary</button>
+              ) : (
+                <Link href="/diaries/new" className="btn btn-primary">New diary</Link>
+              )}
+            </div>
+            {plan?.tier === 'free' && (
+              <div style={{ marginBottom: '0.75rem' }}>
+                <PlanBadge label="Diaries" used={plan.diaries_used} limit={plan.diaries_limit} details={planDetails(plan)} />
               </div>
-            ))}
-            {ownsNone && (
-              <p style={{ marginTop: '1.5rem', color: 'var(--text-muted)' }}>
-                Want a diary of your own? <Link href="/diaries/new">Create one</Link>
-              </p>
             )}
-          </div>
+            {atLimit && plan && <LimitNote id="diary-limit-note">{diaryLimitNote(plan.plan_name, plan.diaries_limit)}</LimitNote>}
+            {own.length === 0 ? (
+              <div className="empty-state">
+                <p>No diaries yet. Create your first one above.</p>
+              </div>
+            ) : (
+              own.map((d) => <OwnCard key={d.id} diary={d} plan={plan} />)
+            )}
+            <div className="page-actions">
+              <Link href="/photos" className="btn btn-secondary">Photos</Link>
+              <Link href="/diaries/restore" className="btn btn-secondary">Deleted diaries</Link>
+            </div>
+          </section>
         )}
 
+        {shared.length > 0 && (
+          <section aria-labelledby="shared-diaries" className="diary-section">
+            <div className="diary-section-head">
+              <h2 id="shared-diaries" className="page-title">Shared with you</h2>
+            </div>
+            <PeoplePictures>
+              {shared.map((d) => <SharedCard key={d.id} diary={d} />)}
+            </PeoplePictures>
+          </section>
+        )}
+
+        {ownsNone && (
+          <p style={{ marginTop: '1.5rem', color: 'var(--text-muted)' }}>
+            Want a diary of your own? <Link href="/diaries/new">Create one</Link>
+          </p>
+        )}
       </div>
     </>
   )

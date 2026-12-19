@@ -12,6 +12,7 @@ jest.mock('@/lib/api', () => {
     api: {
       diaries: {
         get: jest.fn(),
+        entriesSeen: jest.fn().mockResolvedValue(undefined),
         getScanConfig: jest.fn(),
         triggerBackfill: jest.fn(),
         getBackfillRun: jest.fn(),
@@ -26,6 +27,11 @@ jest.mock('@/lib/api', () => {
     },
   }
 })
+
+const mockRefreshCount = jest.fn()
+jest.mock('@/lib/feed-summary', () => ({
+  useFeedSummary: () => ({ summary: null, failed: false, pathname: null, refresh: mockRefreshCount }),
+}))
 
 // One stable value, like the real provider: a new object per render would re-run the page's load effect.
 jest.mock('@/lib/auth-context', () => {
@@ -884,5 +890,36 @@ describe('row 100: new drafts', () => {
     await tick(30000)
     expect(api.entries.draftSummary).not.toHaveBeenCalled()
     expect(screen.queryByText(/to look at|Writing/)).not.toBeInTheDocument()
+  })
+})
+
+describe('what is new in a shared diary (row 121)', () => {
+  const asRole = (role: string) =>
+    (api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role, owner_name: 'Sam' })
+
+  it('opening it clears its count, once', async () => {
+    asRole('viewer')
+    ;(api.diaries.entriesSeen as jest.Mock).mockResolvedValue(undefined)
+    render(<DiaryDetailPage />)
+    await waitFor(() => expect(mockRefreshCount).toHaveBeenCalledTimes(1))
+    expect(api.diaries.entriesSeen).toHaveBeenCalledTimes(1)
+    expect(api.diaries.entriesSeen).toHaveBeenCalledWith('diary-1')
+  })
+
+  it('opening your own asks nothing', async () => {
+    asRole('owner')
+    render(<DiaryDetailPage />)
+    await screen.findByText('Emma diary')
+    await act(async () => {})
+    expect(api.diaries.entriesSeen).not.toHaveBeenCalled()
+  })
+
+  it('a count that cannot be cleared does not get in the way', async () => {
+    asRole('viewer')
+    ;(api.diaries.entriesSeen as jest.Mock).mockRejectedValue(new Error('down'))
+    render(<DiaryDetailPage />)
+    await screen.findByText('Emma diary')
+    await act(async () => {})
+    expect(screen.queryByText('down')).toBeNull()
   })
 })

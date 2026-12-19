@@ -53,7 +53,7 @@ describe('LoginPage return path', () => {
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/diaries'))
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/'))
   })
 
   it('goes to next after Google sign-in', async () => {

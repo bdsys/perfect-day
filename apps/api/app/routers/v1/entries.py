@@ -731,6 +731,7 @@ async def publish_entry(
     # original LLM body is not stored separately, so there is nothing to diff.
     entry.status = "published"
     entry.published_at = datetime.now(tz=UTC)
+    entry.published_by_user_id = user.id
     # Publishing is the parent's sign-off: warnings and any pending suggestion go.
     entry.flagged_tokens = []
     _clear_suggestion(entry)

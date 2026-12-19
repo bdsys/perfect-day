@@ -197,6 +197,8 @@ def strip_location(data: bytes, mime: str) -> bytes:
             # A colour profile carries no location: keep it so wide-gamut photos stay vivid.
             icc = img.info.get("icc_profile")
             icc_kw = {"icc_profile": icc} if icc else {}
+            # A caption some programs write into the file itself; savers copy it too.
+            img.info.pop("comment", None)
             out = BytesIO()
             if fmt in ("JPEG", "MPO"):
                 # Keep only Orientation. Make, MakerNote, GPS and the IFD1 thumbnail can
@@ -253,10 +255,43 @@ def generate_thumbnail(image_bytes: bytes, mime: str) -> bytes:
                 Image.Resampling.LANCZOS,
             )
             out = BytesIO()
-            img.save(out, format="JPEG", quality=THUMBNAIL_QUALITY, optimize=True)
+            img.save(out, format="JPEG", quality=THUMBNAIL_QUALITY, optimize=True, comment=b"")
             return out.getvalue()
     except (UnidentifiedImageError, OSError) as e:
         raise ValueError(f"undecodable image: {e}") from e
+
+
+SCREEN_LONGEST_EDGE: int = 1280
+SCREEN_QUALITY: int = 80
+
+
+def make_screen_jpeg(data: bytes) -> bytes:
+    """A phone-sized copy for the Feed (row 121): upright, at most 1280 px on its longest
+    edge, never enlarged, with no metadata but the colour profile, so it is safe to show to
+    anyone who may see the photo. Made on each view: nothing new is stored.
+
+    Raises ValueError if the bytes are not a readable image.
+    """
+    from PIL import Image, ImageOps
+
+    _refuse_huge(data)
+    try:
+        with _decode_slots, Image.open(BytesIO(data)) as img:
+            # A JPEG decodes at a reduced scale (never below this size), so a 12 MP phone
+            # photo costs the NUC a fraction of a full decode.
+            img.draft("RGB", (SCREEN_LONGEST_EDGE, SCREEN_LONGEST_EDGE))
+            icc = img.info.get("icc_profile")  # colour only: no location in it
+            upright = ImageOps.exif_transpose(img) or img
+            rgb = upright if upright.mode == "RGB" else upright.convert("RGB")
+            rgb.thumbnail((SCREEN_LONGEST_EDGE, SCREEN_LONGEST_EDGE), Image.Resampling.LANCZOS)
+            out = BytesIO()
+            # Pillow copies a file's own caption ("comment") unless it is given another.
+            rgb.save(
+                out, "JPEG", quality=SCREEN_QUALITY, icc_profile=icc, exif=b"", comment=b""
+            )
+            return out.getvalue()
+    except Exception as e:
+        raise ValueError("unreadable_image") from e
 
 
 DISPLAY_QUALITY: int = 90
@@ -283,7 +318,7 @@ def make_display_jpeg(data: bytes, mime: str) -> bytes | None:
             upright = ImageOps.exif_transpose(img) or img
             rgb = upright if upright.mode == "RGB" else upright.convert("RGB")
             out = BytesIO()
-            rgb.save(out, format="JPEG", quality=DISPLAY_QUALITY, icc_profile=icc)
+            rgb.save(out, format="JPEG", quality=DISPLAY_QUALITY, icc_profile=icc, comment=b"")
             return out.getvalue()
     except Exception as e:
         raise ValueError("unreadable_image") from e

@@ -25,6 +25,6 @@ describe('safeNext', () => {
     null,
     '',
   ])('falls back for %p', (raw) => {
-    expect(safeNext(raw)).toBe('/diaries')
+    expect(safeNext(raw)).toBe('/')
   })
 })
