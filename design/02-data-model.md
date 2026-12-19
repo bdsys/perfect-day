@@ -17,6 +17,8 @@ users ──┬──< social_identities
                                       ├──< entry_photos >── photos
                                       ├──< enrichments
                                       ├──< llm_generations
+                                      ├──< entry_reactions >── users
+                                      ├──< entry_comments >── users
                                       └──< entries (parent_entry_id, future use)
 ```
 
