@@ -68,6 +68,15 @@ def person_out(user: User) -> PersonOut:
     return PersonOut(id=user.id, name=person_name(user), avatar=_avatar(user))
 
 
+def member_name(user: User) -> str:
+    """What other people in a diary call them (row 122): never their email address."""
+    return (user.display_name or "").strip() or "Someone"
+
+
+def member_out(user: User) -> PersonOut:
+    return PersonOut(id=user.id, name=member_name(user), avatar=_avatar(user))
+
+
 def user_profile(user: User) -> UserProfile:
     """Build the profile. Callers reach this through the grace dependency, which has
     already refused blocked accounts, so a set `deleted_at` here means pending."""

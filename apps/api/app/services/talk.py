@@ -1,0 +1,98 @@
+"""Reactions and comments on published entries (row 122); "talk" is both together.
+
+Everyone in the diary sees them, with who wrote them. A person's name here is their display
+name or "Someone", never their email: people in a diary don't know each other's addresses.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+from datetime import datetime
+from typing import Literal, cast
+
+from pydantic import BaseModel
+from sqlalchemy import literal, select, tuple_
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import Diary, EntryComment, EntryReaction, User
+from app.services.profile import PersonOut, member_name, member_out
+
+COMMENTS_PAGE = 50
+COMMENT_MAX_CHARS = 2000
+
+ReactionKind = Literal["like", "love", "laugh", "cry", "yay"]
+
+
+class ReactionOut(BaseModel):
+    kind: ReactionKind
+    name: str
+    mine: bool
+
+
+class CommentOut(BaseModel):
+    id: uuid.UUID
+    author: PersonOut
+    body: str
+    created_at: datetime
+    can_delete: bool  # the writer's own, or the caller owns the diary
+
+
+class TalkOut(BaseModel):
+    reactions: list[ReactionOut]
+    comments: list[CommentOut]  # oldest first
+    has_earlier: bool
+
+
+def comment_out(comment: EntryComment, author: User, diary: Diary, caller: User) -> CommentOut:
+    return CommentOut(
+        id=comment.id,
+        author=member_out(author),
+        body=comment.body,
+        created_at=comment.created_at,
+        can_delete=caller.id in (comment.user_id, diary.owner_user_id),
+    )
+
+
+async def reactions_for(
+    db: AsyncSession, entry_ids: list[uuid.UUID], caller: User
+) -> dict[uuid.UUID, list[ReactionOut]]:
+    """Who reacted to each entry, first to react first. Entries with none give []."""
+    found: dict[uuid.UUID, list[ReactionOut]] = defaultdict(list)
+    if entry_ids:
+        rows = await db.execute(
+            select(EntryReaction, User)
+            .join(User, User.id == EntryReaction.user_id)
+            .where(EntryReaction.entry_id.in_(entry_ids))
+            .order_by(EntryReaction.reacted_at, EntryReaction.user_id)
+        )
+        for reaction, person in rows.all():
+            found[reaction.entry_id].append(
+                ReactionOut(
+                    kind=cast(ReactionKind, reaction.kind),
+                    name=member_name(person),
+                    mine=person.id == caller.id,
+                )
+            )
+    return found
+
+
+async def comments_page(
+    db: AsyncSession, entry_id: uuid.UUID, *, before: EntryComment | None
+) -> tuple[list[tuple[EntryComment, User]], bool]:
+    """The newest comments (or the newest ones older than *before*), oldest first, and
+    whether there are earlier ones still."""
+    stmt = (
+        select(EntryComment, User)
+        .join(User, User.id == EntryComment.user_id)
+        .where(EntryComment.entry_id == entry_id)
+        .order_by(EntryComment.created_at.desc(), EntryComment.id.desc())
+        .limit(COMMENTS_PAGE + 1)
+    )
+    if before is not None:
+        stmt = stmt.where(
+            tuple_(EntryComment.created_at, EntryComment.id)
+            < tuple_(literal(before.created_at), literal(before.id))
+        )
+    rows = [(comment, author) for comment, author in (await db.execute(stmt)).all()]
+    return rows[:COMMENTS_PAGE][::-1], len(rows) > COMMENTS_PAGE

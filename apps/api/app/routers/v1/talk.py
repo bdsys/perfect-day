@@ -1,0 +1,175 @@
+"""Reacting to an entry and commenting on it (row 122): for everyone in the diary."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import AfterValidator, BaseModel
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth import get_current_user
+from app.core.database import get_db
+from app.middleware.rate_limit import COMMENT_LIMIT, limiter
+from app.models import Diary, Entry, EntryComment, EntryReaction, User
+from app.routers.v1.diaries import _get_diary_or_404
+from app.services.talk import (
+    COMMENT_MAX_CHARS,
+    CommentOut,
+    ReactionKind,
+    ReactionOut,
+    TalkOut,
+    comment_out,
+    comments_page,
+    reactions_for,
+)
+
+router = APIRouter(prefix="/entries/{entry_id}", tags=["talk"])
+
+
+def _clean_body(body: str) -> str:
+    body = body.replace("\x00", "").strip()  # Postgres can't store a null character
+    if not 1 <= len(body) <= COMMENT_MAX_CHARS:
+        raise ValueError(f"a comment must be 1 to {COMMENT_MAX_CHARS} characters")
+    return body
+
+
+class ReactionIn(BaseModel):
+    kind: ReactionKind
+
+
+class CommentIn(BaseModel):
+    body: Annotated[str, AfterValidator(_clean_body)]
+
+
+async def _published_entry(
+    entry_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> tuple[uuid.UUID, Diary]:
+    """The entry and its diary, for anyone in the diary. Only a published entry can be
+    talked about: for anything else this is the same 404 as for an outsider."""
+    diary_id = await db.scalar(
+        select(Entry.diary_id).where(
+            Entry.id == entry_id, Entry.deleted_at.is_(None), Entry.status == "published"
+        )
+    )
+    if diary_id is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    diary, _ = await _get_diary_or_404(diary_id, user, db)
+    return entry_id, diary
+
+
+def _need_a_name(user: User) -> None:
+    """Everyone in the diary sees who said it, and never an email address instead."""
+    if not (user.display_name or "").strip():
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "display_name_required", "details": {"caller_is_owner": True}},
+        )
+
+
+async def _comment_or(
+    db: AsyncSession, entry_id: uuid.UUID, comment_id: uuid.UUID, error: HTTPException
+) -> EntryComment:
+    comment = await db.scalar(
+        select(EntryComment).where(
+            EntryComment.id == comment_id, EntryComment.entry_id == entry_id
+        )
+    )
+    if comment is None:
+        raise error
+    return comment
+
+
+@router.get("/talk", response_model=TalkOut)
+async def get_talk(
+    before: uuid.UUID | None = None,
+    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> TalkOut:
+    """Who reacted, and the newest comments. `before` is the oldest comment already shown."""
+    entry_id, diary = target
+    older_than = None
+    if before is not None:
+        gone = HTTPException(status_code=400, detail="invalid_cursor")
+        older_than = await _comment_or(db, entry_id, before, gone)
+    comments, has_earlier = await comments_page(db, entry_id, before=older_than)
+    return TalkOut(
+        reactions=(await reactions_for(db, [entry_id], user)).get(entry_id, []),
+        comments=[comment_out(c, author, diary, user) for c, author in comments],
+        has_earlier=has_earlier,
+    )
+
+
+@router.put("/reaction", response_model=list[ReactionOut])
+async def put_reaction(
+    body: ReactionIn,
+    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[ReactionOut]:
+    """React, or pick another reaction. Changing keeps the time, so it isn't news again."""
+    entry_id, _ = target
+    _need_a_name(user)
+    await db.execute(
+        insert(EntryReaction)
+        .values(entry_id=entry_id, user_id=user.id, kind=body.kind)
+        .on_conflict_do_update(index_elements=["entry_id", "user_id"], set_={"kind": body.kind})
+    )
+    await db.commit()
+    return (await reactions_for(db, [entry_id], user)).get(entry_id, [])
+
+
+@router.delete("/reaction", response_model=list[ReactionOut])
+async def delete_reaction(
+    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[ReactionOut]:
+    entry_id, _ = target
+    await db.execute(
+        delete(EntryReaction).where(
+            EntryReaction.entry_id == entry_id, EntryReaction.user_id == user.id
+        )
+    )
+    await db.commit()
+    return (await reactions_for(db, [entry_id], user)).get(entry_id, [])
+
+
+@router.post("/comments", response_model=CommentOut, status_code=status.HTTP_201_CREATED)
+@limiter.shared_limit(COMMENT_LIMIT, scope="comments")
+async def post_comment(
+    request: Request,
+    body: CommentIn,
+    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> CommentOut:
+    entry_id, diary = target
+    _need_a_name(user)
+    comment = EntryComment(entry_id=entry_id, user_id=user.id, body=body.body)
+    db.add(comment)
+    await db.commit()
+    return comment_out(comment, user, diary, user)
+
+
+@router.delete("/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_comment(
+    comment_id: uuid.UUID,
+    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The writer deletes their own; the diary's owner deletes any."""
+    entry_id, diary = target
+    gone = HTTPException(status_code=404, detail="not_found")
+    comment = await _comment_or(db, entry_id, comment_id, gone)
+    if user.id not in (comment.user_id, diary.owner_user_id):
+        raise HTTPException(status_code=403, detail="forbidden")
+    await db.delete(comment)
+    await db.commit()
