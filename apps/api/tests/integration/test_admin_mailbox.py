@@ -282,9 +282,11 @@ async def test_a_message_from_before_reads_clearly(admin_client, sync_engine):
 
     for text in (
         "no name", "IP not recorded", "country not recorded", "browser not recorded",
-        "never connected", "No diaries",
+        "Google Calendar: not connected", "No diaries",
     ):  # fmt: skip
         assert text in html, text
+    # Disconnecting deletes the connection, so "never" would be a guess.
+    assert "never connected" not in html
     assert "None" not in html
 
 

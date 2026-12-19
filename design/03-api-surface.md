@@ -129,7 +129,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | POST | `/v1/entries/{id}/merge` | Reserved/optional for PoC. |
 | POST | `/v1/entries/{id}/photos` | Attach photos. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
-| POST | `/v1/developer-messages` | Row 111: a message to the developers, `{body, callback_email}` → 201 `{id, created_at}`. Signed-in users; body 1–5,000 characters after trimming (422), a valid email (422); at most 3 per account in any 24 hours, then 429 `{"detail": {"code": "too_many_messages"}}`. Read in the admin Mailbox only. |
+| POST | `/v1/developer-messages` | Row 111: a message to the developers, `{body, callback_email}` → 201 `{id, created_at}`. Signed-in users; body 1–5,000 characters after trimming (422), a valid email (422); at most 3 per account in any 24 hours, then 429 `{"detail": {"code": "too_many_messages"}}`. Saves the request's IP, country (`CF-IPCountry`) and `User-Agent` with the message (row 123). Read in the admin Mailbox only. |
 | GET | `/v1/geocode?q=` | City search for the place boxes (2–100 chars, up to 5 results). Proxies Open-Meteo; 503 `geocoding_unavailable` when it is down. Signed-in users. |
 
 `EntryOut` carries `location` (`{name, lat, lon, source, far}`; `lat`/`lon` are null unless the caller owns the diary; a `photo` place's `name` is its nearest town from the offline list, null until the list loads, and `far` is true when that town is more than 25 km away, row 89), `tz_override` and `can_edit`. Each of its `events` has empty `location` and `attendees` unless the caller owns the diary (S-13). `PATCH /v1/diaries/{id}` accepts `location_name` with `lat`/`lon` (both or neither) for the home place.

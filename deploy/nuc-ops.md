@@ -589,10 +589,33 @@ and are kept until you delete them or the family's account is deleted.
 
 An open message also shows the account as it is now (Google Calendar connection, entries,
 shares, each diary's last scan and its error), and every message shows the browser,
-country and IP it was sent from (row 123). To find the sender's requests in the logs,
-search for that IP around the time it was sent. The IP is cleared after
-`LOG_RETENTION_DAYS`, as the logs are. **Delete** asks first, then removes the message
-for good; copies stay in the nightly backups until those age out, about 3 months.
+country and IP it was sent from (row 123). "Not connected" can mean never connected,
+disconnected by the family in Perfect Day, or connected without calendar access. The IP is
+cleared after `LOG_RETENTION_DAYS`, as the logs are. **Delete** asks first, then removes
+the message for good; copies stay in the nightly backups until those age out, about 3
+months.
+
+The Logs page can't search by IP. This lists the requests from that address in the hour
+before the message:
+
+```bash
+# on the NUC, in /opt/perfect-day: the sender's IP, then when they sent it (UTC)
+sudo docker compose --profile nuc exec -T postgres \
+  sh -c 'psql -U "$POSTGRES_USER" -d perfectday_logs -v ip="$1" -v sent="$2"' _ \
+  '203.0.113.7' '2026-12-19 14:05' <<'SQL'
+SELECT time, substring(data->>'message' from '"status":(\d+)') AS status,
+       substring(data->>'message' from '"method":"([^"]+)"') AS method,
+       substring(data->>'message' from '"uri":"([^"?]+)') AS path
+FROM log_lines
+WHERE data->>'service' = 'edge'
+  AND strpos(data->>'message', '"client_ip":"' || :'ip' || '"') > 0
+  AND time BETWEEN :'sent'::timestamp - interval '1 hour' AND :'sent'::timestamp
+ORDER BY time;
+SQL
+```
+
+Everyone in one home, and sometimes many phones on one mobile network, share an address,
+so some of the requests may be someone else's.
 
 **If it refuses you (403):** check the allowed networks, which `40-update.sh` set from the
 NUC's own subnet on the first deploy with the panel:

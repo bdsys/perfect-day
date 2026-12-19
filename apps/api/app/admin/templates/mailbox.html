@@ -3,7 +3,7 @@
 {% block title %}Mailbox{% endblock %}
 {% macro account_now(a) %}
   <h3>Account now</h3>
-  <p>Google Calendar: {% if a.calendar == "connected" %}connected{% elif a.calendar == "lost" %}<strong class="problem">disconnected since {{ a.calendar_lost_at.strftime("%Y-%m-%d") }}</strong>{% else %}never connected{% endif %}<br>
+  <p>Google Calendar: {% if a.calendar == "connected" %}connected{% elif a.calendar == "lost" %}<strong class="problem">disconnected since {{ a.calendar_lost_at.strftime("%Y-%m-%d") }}</strong>{% else %}not connected{% endif %}<br>
   Entries: {{ a.published }} published, {{ a.drafts }} draft{{ "" if a.drafts == 1 else "s" }}<br>
   Shares {{ a.shares }} {{ "diary" if a.shares == 1 else "diaries" }} · {{ a.shared_with_them }} shared with them</p>
   {% if a.diaries %}

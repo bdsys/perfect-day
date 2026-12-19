@@ -40,7 +40,7 @@ Andrew asked for the last sign-in's IP. This saves the IP at Send instead: peopl
 **Looked up when the Mailbox opens:**
 
 - name (`display_name`, or "no name"), account email, plan, date joined;
-- Google Calendar: connected, disconnected (since when) or never connected (`calendar_state`);
+- Google Calendar: connected, disconnected (since when: Google or the family ended the permission) or not connected (`calendar_state`: never connected, disconnected in Perfect Day, which deletes the connection, or connected without calendar access);
 - diaries owned; entries in them, published and drafts apart; own diaries shared with at least one person; diaries shared with them. Deleted diaries and entries are left out;
 - for each diary they own: its name, when it last scanned, the result, and the scan's error message as the family sees it.
 
@@ -85,7 +85,7 @@ All of it goes with the account when the account is deleted, as messages do toda
 
 - From a phone, send a message: the Mailbox shows the right name, plan, browser and country, and the IP matches the phone's (try Wi-Fi and mobile data).
 - The counts match SQL for an account with diaries, drafts, published entries and shares both ways, with a deleted diary and entry left out.
-- An account with Google disconnected and a failed scan shows both; one that never connected Google says so.
+- An account with Google disconnected and a failed scan shows both; one with no calendar connection says "not connected".
 - No name, no diaries, and a message from before the change all read clearly.
 - Opening the Mailbox doesn't run more queries per message as messages grow.
 - Delete removes the row, after a confirm, from either list; the home count drops; without the form's CSRF token it is refused; the audit entry holds no text or email.
