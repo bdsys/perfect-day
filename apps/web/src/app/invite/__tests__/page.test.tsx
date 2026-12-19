@@ -89,6 +89,12 @@ describe('InvitePage', () => {
     expect(screen.queryByRole('button', { name: 'Sign out and use another account' })).not.toBeInTheDocument()
   })
 
+  it('an owner without a name is "the person who sent it" (row 125)', async () => {
+    mockPreview.mockRejectedValue(new ApiError(410, 'x', 'invite_expired', { owner_name: null }))
+    render(<InvitePage />)
+    expect(await screen.findByText('This invite has expired. Ask the person who sent it for a new link.')).toBeInTheDocument()
+  })
+
   it('expired', async () => {
     mockPreview.mockRejectedValue(new ApiError(410, 'x', 'invite_expired', { owner_name: 'Andrew' }))
     render(<InvitePage />)

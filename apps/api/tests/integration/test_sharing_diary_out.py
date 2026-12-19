@@ -14,6 +14,7 @@ from tests.integration.sharing_helpers import (
     invite,
     make_shared_diary,
     register,
+    set_name,
     set_tier,
 )
 
@@ -69,11 +70,12 @@ async def test_shared_diary_says_who_shared_it(client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_owner_name_falls_back_to_email(client):
+async def test_owner_without_a_name_is_someone(client):
     owner, did = await make_shared_diary(client, "do2@example.com")
     guest = await _join(client, owner, did, "do2g@example.com")
+    await set_name("do2@example.com", None)  # shared before row 125 asked for a name
     got = (await client.get(f"/v1/diaries/{did}", headers=guest)).json()
-    assert got["owner_name"] == "do2@example.com"
+    assert got["owner_name"] == "Someone"
 
 
 @pytest.mark.asyncio
@@ -97,8 +99,8 @@ async def test_members_see_deletion_notice(client, db_session):
     nb = (await client.get(f"/v1/diaries/{did}", headers=b)).json()["deletion_notice"]
     assert na["becomes_yours"] is True
     assert nb["becomes_yours"] is False
-    assert na["goes_to_name"] == "do4a@example.com"
-    assert nb["goes_to_name"] == "do4a@example.com"
+    assert na["goes_to_name"] == "Someone"
+    assert nb["goes_to_name"] == "Someone"
     assert datetime.fromisoformat(na["deletes_on"]) == deadline
     listed = next(d for d in (await client.get("/v1/diaries", headers=a)).json() if d["id"] == did)
     assert listed["deletion_notice"]["becomes_yours"] is True

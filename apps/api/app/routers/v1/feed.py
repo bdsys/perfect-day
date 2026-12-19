@@ -18,7 +18,7 @@ from app.models import Diary, DiaryPermission, Entry, EntryPhoto, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.bell import mark_own_diary_seen, new_notices
 from app.services.feed import feed_conditions, mark_seen, new_counts, new_entry_ids
-from app.services.profile import PersonOut, person_out
+from app.services.profile import PersonOut, member_out
 from app.services.talk import ReactionOut, reactions_for, talk_counts
 
 router = APIRouter(tags=["feed"])
@@ -133,7 +133,7 @@ async def get_feed(
                 id=entry.id,
                 diary_id=entry.diary_id,
                 diary_name=diary_name,
-                owner=person_out(owner),
+                owner=member_out(owner),
                 entry_date=entry.entry_date,
                 entry_end_date=entry.entry_end_date,
                 title=entry.title,

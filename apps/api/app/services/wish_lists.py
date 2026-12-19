@@ -22,6 +22,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.security import hash_token
 from app.models import Diary, User, WishList, WishListClaim, WishListItem
+from app.services.profile import member_name
 from app.services.public_links import active_link, link_token
 from app.services.sharing import person_name
 
@@ -159,13 +160,18 @@ async def load_item(db: AsyncSession, item_id: uuid.UUID) -> WishListItem:
     return item
 
 
-def _claim_out(c: WishListClaim) -> ClaimOut:
+def _claim_out(c: WishListClaim, *, owner: bool) -> ClaimOut:
     signed_in = c.user is not None
-    name = person_name(c.user) if c.user is not None else (c.name or "")
+    name = c.name or ""
+    if c.user is not None:
+        name = person_name(c.user) if owner else member_name(c.user)
     return ClaimOut(id=c.id, name=name, signed_in=signed_in, created_at=c.created_at)
 
 
-def item_out(item: WishListItem, *, caller_id: uuid.UUID, manager: bool) -> ItemOut:
+def item_out(
+    item: WishListItem, *, caller_id: uuid.UUID, manager: bool, owner: bool
+) -> ItemOut:
+    """*owner*: the caller owns the diary, so someone without a name shows as their email."""
     claims = list(item.claims)
     return ItemOut(
         id=item.id,
@@ -176,7 +182,7 @@ def item_out(item: WishListItem, *, caller_id: uuid.UUID, manager: bool) -> Item
         taken=(not item.many) and len(claims) >= 1,
         claim_count=len(claims),
         mine=any(c.user_id == caller_id for c in claims),
-        claims=[_claim_out(c) for c in claims] if manager else None,
+        claims=[_claim_out(c, owner=owner) for c in claims] if manager else None,
     )
 
 
@@ -197,6 +203,7 @@ async def wish_list_out(
 ) -> WishListOut:
     link = None
     shared_by = None
+    owner_id = await db.scalar(select(Diary.owner_user_id).where(Diary.id == wl.diary_id))
     if manager:
         row = await active_link(db, kind="wish_list", target_id=wl.id)
         if row is not None:
@@ -210,7 +217,10 @@ async def wish_list_out(
         list_date=wl.list_date,
         pasted_list_url=wl.pasted_list_url,
         status=wl.status,
-        items=[item_out(i, caller_id=caller.id, manager=manager) for i in wl.items],
+        items=[
+            item_out(i, caller_id=caller.id, manager=manager, owner=owner_id == caller.id)
+            for i in wl.items
+        ],
         link=link,
         shared_by=shared_by,
     )

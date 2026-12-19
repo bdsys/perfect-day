@@ -193,7 +193,7 @@ async def add_item(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ItemOut:
     # The list row lock makes the cap and the next position safe against a parallel add.
-    wl, _, _ = await _manage_list(db, wish_list_id, user, lock=True)
+    wl, _, role = await _manage_list(db, wish_list_id, user, lock=True)
     count, top = (
         await db.execute(
             select(func.count(), func.coalesce(func.max(WishListItem.position), -1)).where(
@@ -221,15 +221,17 @@ async def add_item(
             .execution_options(populate_existing=True)
         )
     ).scalar_one()
-    out = item_out(item, caller_id=user.id, manager=True)
+    out = item_out(item, caller_id=user.id, manager=True, owner=role is None)
     await db.commit()
     return out
 
 
-async def _manage_item(db: AsyncSession, item_id: uuid.UUID, user: User) -> WishListItem:
+async def _manage_item(
+    db: AsyncSession, item_id: uuid.UUID, user: User
+) -> tuple[WishListItem, str | None]:
     item = await load_item(db, item_id)
-    await _manage_list(db, item.wish_list_id, user)
-    return item
+    _, _, role = await _manage_list(db, item.wish_list_id, user)
+    return item, role
 
 
 @router.patch("/wish-list-items/{item_id}", response_model=ItemOut)
@@ -239,7 +241,7 @@ async def patch_item(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ItemOut:
-    item = await _manage_item(db, item_id, user)
+    item, role = await _manage_item(db, item_id, user)
     sent = body.model_fields_set
     if body.name is not None:
         item.name = body.name
@@ -258,7 +260,7 @@ async def patch_item(
             .execution_options(populate_existing=True)
         )
     ).scalar_one()
-    out = item_out(item, caller_id=user.id, manager=True)
+    out = item_out(item, caller_id=user.id, manager=True, owner=role is None)
     await db.commit()
     return out
 
@@ -269,7 +271,7 @@ async def delete_item(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
-    item = await _manage_item(db, item_id, user)
+    item, _ = await _manage_item(db, item_id, user)
     await db.execute(delete(WishListItem).where(WishListItem.id == item.id))
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -359,7 +361,12 @@ async def claim(
 ) -> ItemOut:
     item, role = await _claimable_item(db, item_id, user)
     await claim_item(db, item.id, user=user)
-    out = item_out(await load_item_full(db, item.id), caller_id=user.id, manager=role != "viewer")
+    out = item_out(
+        await load_item_full(db, item.id),
+        caller_id=user.id,
+        manager=role != "viewer",
+        owner=role is None,
+    )
     await db.commit()
     return out
 
@@ -381,7 +388,12 @@ async def unclaim(
     if mine is None:
         raise HTTPException(status_code=404, detail="claim_not_found")
     await undo_claim(db, mine, user=user)
-    out = item_out(await load_item_full(db, item.id), caller_id=user.id, manager=role != "viewer")
+    out = item_out(
+        await load_item_full(db, item.id),
+        caller_id=user.id,
+        manager=role != "viewer",
+        owner=role is None,
+    )
     await db.commit()
     return out
 

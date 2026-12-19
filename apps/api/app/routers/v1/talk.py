@@ -16,6 +16,7 @@ from app.core.database import get_db
 from app.middleware.rate_limit import COMMENT_LIMIT, limiter
 from app.models import Diary, Entry, EntryComment, EntryReaction, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services.profile import need_a_name
 from app.services.talk import (
     COMMENT_MAX_CHARS,
     CommentOut,
@@ -63,15 +64,6 @@ async def _published_entry(
     return entry_id, diary
 
 
-def _need_a_name(user: User) -> None:
-    """Everyone in the diary sees who said it, and never an email address instead."""
-    if not (user.display_name or "").strip():
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "display_name_required", "details": {"caller_is_owner": True}},
-        )
-
-
 async def _comment_or(
     db: AsyncSession, entry_id: uuid.UUID, comment_id: uuid.UUID, error: HTTPException
 ) -> EntryComment:
@@ -116,7 +108,7 @@ async def put_reaction(
 ) -> list[ReactionOut]:
     """React, or pick another reaction. Changing keeps the time, so it isn't news again."""
     entry_id, _ = target
-    _need_a_name(user)
+    need_a_name(user)
     await db.execute(
         insert(EntryReaction)
         .values(entry_id=entry_id, user_id=user.id, kind=body.kind)
@@ -152,7 +144,7 @@ async def post_comment(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CommentOut:
     entry_id, diary = target
-    _need_a_name(user)
+    need_a_name(user)
     comment = EntryComment(entry_id=entry_id, user_id=user.id, body=body.body)
     db.add(comment)
     await db.commit()

@@ -131,8 +131,9 @@ async def test_url_is_trimmed_and_scheme_lowercased(client):
 
 
 async def test_publish_needs_owner_display_name(client):
-    owner, did = await _owner(client, "wl5-o@example.com", tier="family", name="   ")
+    owner, did = await _owner(client, "wl5-o@example.com", tier="family")
     editor = await _member(client, owner, did, "wl5-e@example.com", "editor")
+    await _set_display_name("wl5-o@example.com", "   ")
     wl = await _new_list(client, owner, did)
 
     r = await client.post(f"/v1/wish-lists/{wl['id']}/publish", headers=owner)

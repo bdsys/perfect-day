@@ -39,6 +39,7 @@ from app.services.party_polls import (
     questions_out,
     save_poll,
 )
+from app.services.profile import member_name
 from app.services.public_links import active_link, link_expired, link_token
 from app.services.sharing import person_name
 from app.services.tier import limits_for, tier_limit_error
@@ -267,9 +268,12 @@ async def check_attachable(db: AsyncSession, party: Party, wish_list_id: uuid.UU
         raise HTTPException(status_code=409, detail="wish_list_not_published")
 
 
-def rsvp_out(r: PartyRsvp) -> RsvpOut:
+def rsvp_out(r: PartyRsvp, *, show_email: bool) -> RsvpOut:
+    """*show_email*: to the diary's owner and to the person themself, instead of no name."""
     signed_in = r.user is not None
-    name = person_name(r.user) if r.user is not None else (r.name or "")
+    name = r.name or ""
+    if r.user is not None:
+        name = person_name(r.user) if show_email else member_name(r.user)
     return RsvpOut(
         id=r.id,
         name=name,
@@ -302,7 +306,8 @@ async def party_out(
         if row is not None:
             token = link_token(row)
             link = LinkOut(token=token, path=f"/p/{token}")
-        rsvps = [rsvp_out(r) for r in party.rsvps]
+        is_owner = diary.owner_user_id == caller.id
+        rsvps = [rsvp_out(r, show_email=is_owner) for r in party.rsvps]
     wish_list = None
     if party.wish_list_id is not None:
         wl = (
@@ -328,7 +333,7 @@ async def party_out(
         rsvp_open=rsvp_open(party, diary.timezone),
         coming=coming_count(party),
         wish_list=wish_list,
-        my_rsvp=rsvp_out(mine) if mine is not None else None,
+        my_rsvp=rsvp_out(mine, show_email=True) if mine is not None else None,
         questions=questions_out(party),
         rsvps=rsvps,
         link=link,

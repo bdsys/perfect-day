@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
+import DisplayNameForm from '@/components/DisplayNameForm'
 import LimitNote from '@/components/LimitNote'
 import { api, inviteUrl, type Diary, type Invitation, type Member, type MyPlan } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
@@ -28,7 +29,8 @@ function inviteErrorMessage(e: unknown, plan: MyPlan | null): string {
 
 export default function SharingPage() {
   const { diaryId } = useParams<{ diaryId: string }>()
-  const { user, loading: authLoading } = useAuth()
+  const { user, loading: authLoading, refreshUser } = useAuth()
+  const userId = user?.id
   const router = useRouter()
   const [diary, setDiary] = useState<Diary | null>(null)
   const [plan, setPlan] = useState<MyPlan | null>(null)
@@ -42,6 +44,8 @@ export default function SharingPage() {
   // The raw token lives only here: never in storage or the URL.
   const [link, setLink] = useState<{ email: string; url: string } | null>(null)
   const [copied, setCopied] = useState(false)
+  // What to finish once the owner has a name: people they share with see it (row 125).
+  const [afterName, setAfterName] = useState<(() => Promise<void>) | null>(null)
 
   useEffect(() => {
     if (!authLoading && !user) router.replace('/login')
@@ -59,7 +63,7 @@ export default function SharingPage() {
   }, [diaryId])
 
   useEffect(() => {
-    if (!user || !diaryId) return
+    if (!userId || !diaryId) return
     ;(async () => {
       try {
         const d = await api.diaries.get(diaryId)
@@ -82,7 +86,7 @@ export default function SharingPage() {
         setLoading(false)
       }
     })()
-  }, [user, diaryId, router])
+  }, [userId, diaryId, router])
 
   async function run(action: () => Promise<void>) {
     setError('')
@@ -90,10 +94,27 @@ export default function SharingPage() {
     try {
       await action()
     } catch (e: unknown) {
-      setError(inviteErrorMessage(e, plan))
+      if ((e as { code?: string } | null)?.code === 'display_name_required') setAfterName(() => action)
+      else setError(inviteErrorMessage(e, plan))
     } finally {
       setBusy(false)
     }
+  }
+
+  async function saveName(name: string) {
+    if (!afterName) return
+    setError('')
+    setBusy(true)
+    try {
+      await api.auth.updateProfile({ display_name: name })
+    } catch {
+      setError('Your name was not saved. Try again.')
+      setBusy(false)
+      return
+    }
+    await refreshUser().catch(() => {}) // the name is saved; the header catches up later
+    setAfterName(null)
+    await run(afterName)
   }
 
   function showLink(inv: Invitation) {
@@ -177,7 +198,22 @@ export default function SharingPage() {
 
         {error && <p className="error-message" role="alert" style={{ marginBottom: '1rem' }}>{error}</p>}
 
-        {atLimit && people?.limit != null ? (
+        {afterName ? (
+          <div style={{ marginBottom: '1.5rem' }}>
+            <p>The person you share with will see who it&apos;s from.</p>
+            <DisplayNameForm
+              label="What should the family call you?"
+              submitLabel="Save and make link"
+              busy={busy}
+              autoFocus
+              onSubmit={saveName}
+              onCancel={() => {
+                setError('')
+                setAfterName(null)
+              }}
+            />
+          </div>
+        ) : atLimit && people?.limit != null ? (
           <div style={{ marginBottom: '1.5rem' }}>
             <LimitNote>{peopleLimitNote(plan?.plan_name ?? null, people.limit)}</LimitNote>
             <Link href="/plans" className="plan-upgrade">Upgrade now</Link>

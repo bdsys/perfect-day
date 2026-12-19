@@ -22,7 +22,7 @@ test.describe('Wish lists', () => {
     const listTitle = `Birthday ${stamp}`
     const listDate = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10) // diary timezone is UTC
 
-    // Owner (no display name yet), diary, viewer account and invitation, through the API.
+    // Owner (no display name yet), and a diary, through the API.
     const ctx = await playwrightRequest.newContext()
     const reg = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email: ownerEmail, password } })
     if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
@@ -30,20 +30,6 @@ test.describe('Wish lists', () => {
     const diary = await ctx.post(`${API}/v1/diaries`, { headers, data: { name: 'Family Diary', timezone: 'UTC' } })
     if (!diary.ok()) throw new Error(`Create diary failed: ${diary.status()} ${await diary.text()}`)
     const { id: diaryId } = (await diary.json()) as { id: string }
-
-    const inv = await ctx.post(`${API}/v1/diaries/${diaryId}/invitations`, {
-      headers,
-      data: { email: viewerEmail, role: 'viewer' },
-    })
-    if (!inv.ok()) throw new Error(`Invite failed: ${inv.status()} ${await inv.text()}`)
-    const { token: inviteToken } = (await inv.json()) as { token: string }
-    const vreg = await ctx.post(`${API}/v1/auth/register`, {
-      data: { ai_agreement: true, email: viewerEmail, password, display_name: viewerName },
-    })
-    if (!vreg.ok()) throw new Error(`Viewer register failed: ${vreg.status()} ${await vreg.text()}`)
-    const vheaders = { Authorization: `Bearer ${((await vreg.json()) as { access_token: string }).access_token}` }
-    const acc = await ctx.post(`${API}/v1/invitations/${inviteToken}/accept`, { headers: vheaders })
-    if (!acc.ok()) throw new Error(`Accept failed: ${acc.status()} ${await acc.text()}`)
 
     // 1. Owner: new list, two items, publish (asked for a name).
     await page.goto('/login')
@@ -79,6 +65,21 @@ test.describe('Wish lists', () => {
     const detail = await got.get(`${API}/v1/wish-lists/${listId}`, { headers })
     const linkPath = ((await detail.json()) as { link: { path: string } }).link.path
     expect(linkPath).toMatch(/^\/p\/.+/)
+
+    // The viewer joins now that the owner has a name: sharing waits for one (row 125).
+    const inv = await ctx.post(`${API}/v1/diaries/${diaryId}/invitations`, {
+      headers,
+      data: { email: viewerEmail, role: 'viewer' },
+    })
+    if (!inv.ok()) throw new Error(`Invite failed: ${inv.status()} ${await inv.text()}`)
+    const { token: inviteToken } = (await inv.json()) as { token: string }
+    const vreg = await ctx.post(`${API}/v1/auth/register`, {
+      data: { ai_agreement: true, email: viewerEmail, password, display_name: viewerName },
+    })
+    if (!vreg.ok()) throw new Error(`Viewer register failed: ${vreg.status()} ${await vreg.text()}`)
+    const vheaders = { Authorization: `Bearer ${((await vreg.json()) as { access_token: string }).access_token}` }
+    const acc = await ctx.post(`${API}/v1/invitations/${inviteToken}/accept`, { headers: vheaders })
+    if (!acc.ok()) throw new Error(`Accept failed: ${acc.status()} ${await acc.text()}`)
 
     // 2. Viewer: sees it under Coming up, claims item 1.
     const viewerCtx = await browser.newContext()

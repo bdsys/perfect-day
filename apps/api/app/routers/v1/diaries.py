@@ -20,9 +20,9 @@ from app.services.feed import new_counts
 from app.services.guest_photos import GuestPhotosWaitingOut, waiting_for_diaries
 from app.services.name_rule import sync_name_rule
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
-from app.services.profile import PersonOut, person_out
+from app.services.profile import PersonOut, member_name, member_out
 from app.services.read_only import ensure_diary_writable
-from app.services.sharing import effective_role, people_counts, person_name
+from app.services.sharing import effective_role, people_counts
 from app.services.tier import limits_for, tier_limit_error
 
 router = APIRouter(prefix="/diaries", tags=["diaries"])
@@ -195,7 +195,7 @@ def _diary_out(
         fields["lat"] = None
         fields["lon"] = None
     out = DiaryOut(
-        **fields, role=role, owner_name=person_name(owner), people=people if is_owner else None
+        **fields, role=role, owner_name=member_name(owner), people=people if is_owner else None
     )
     if not is_owner and deletion_state(owner) == "pending":
         deadline = owner.hard_delete_after
@@ -205,7 +205,7 @@ def _diary_out(
             owner_name=out.owner_name,
             deletes_on=deadline,
             becomes_yours=diary.handover_to_user_id == caller.id,
-            goes_to_name=person_name(goes_to) if goes_to is not None else None,
+            goes_to_name=member_name(goes_to) if goes_to is not None else None,
         )
     return out
 
@@ -274,7 +274,7 @@ async def _diaries_out(
     for d, out in zip(diaries, result, strict=True):
         out.guest_photos = waiting.get(out.id)
         if out.role != "owner":
-            out.owner = person_out(owners[d.owner_user_id])
+            out.owner = member_out(owners[d.owner_user_id])
             out.new_entries = new.get(out.id, 0)
         else:
             out.new_comments, out.new_reactions = talk.get(out.id, (0, 0))

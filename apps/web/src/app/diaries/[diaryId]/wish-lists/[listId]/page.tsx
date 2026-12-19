@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth-context'
 import { formatListDate } from '@/lib/date'
 import { readOnlyBanner } from '@/lib/plan'
 import { wishListErrorMessage } from '@/lib/wishListErrors'
+import { ownerLabel } from '@/lib/ownerName'
 
 const LOAD_ERROR_COPY = { not_found: "This list isn't available any more." }
 
@@ -232,7 +233,7 @@ export default function WishListPage() {
                 </div>
 
                 {needsName === 'editor' && (
-                  <p role="status">{`Ask ${diary?.owner_name ?? 'the owner'} to publish this list. Perfect Day will ask them for their name.`}</p>
+                  <p role="status">{`Ask ${ownerLabel(diary?.owner_name)} to publish this list. Perfect Day will ask them for their name.`}</p>
                 )}
                 {needsName === 'owner' && (
                   <DisplayNameForm submitLabel="Save and publish" busy={busy} onSubmit={saveNameAndPublish} />
