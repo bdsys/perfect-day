@@ -96,7 +96,7 @@ export default function ContactPage() {
             />
             <p className="profile-helper">We use this email only to reply to this message.</p>
           </div>
-          <div className="form-group">
+          <div className="form-field">
             <p className="profile-helper">
               We&apos;ll see your account details, browser, country and IP address with this message,
               to help us fix problems.
