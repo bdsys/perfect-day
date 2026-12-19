@@ -111,6 +111,9 @@ input, select, button { font: inherit; padding: .3rem .5rem; }
 .log-filter label { margin-right: .5rem; }
 .log-lines td { vertical-align: top; }
 .log-lines .nowrap { white-space: nowrap; }
+/* Requests by IP (row 123) */
+.requests .nowrap { white-space: nowrap; }
+.requests .wrap { overflow-wrap: anywhere; }
 .log-message { font-family: ui-monospace, monospace; font-size: .85rem; white-space: pre-wrap; word-break: break-word; }
 .attention { border: 2px solid var(--border-card); padding: .5rem 1rem; margin: 1rem 0; }
 .attention ul { margin: .25rem 0; padding-left: 1.2rem; }

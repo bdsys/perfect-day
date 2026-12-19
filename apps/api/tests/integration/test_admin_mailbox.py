@@ -255,7 +255,7 @@ async def test_open_message_shows_sender_and_account(admin_client, sync_engine):
     html, _ = await _mailbox(admin_client)
 
     for text in (
-        "Sam Example", "sam@example.com", "Plus", "Safari on iPhone · US · 203.0.113.7", IPHONE,
+        "Sam Example", "sam@example.com", "Plus", "Safari on iPhone · US · ", "203.0.113.7", IPHONE,
         "Account now", "disconnected since 2026-12-17", "Trips", "failed", "Could not check",
     ):  # fmt: skip
         assert text in html, text

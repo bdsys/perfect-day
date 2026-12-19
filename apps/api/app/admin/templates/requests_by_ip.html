@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Requests by IP{% endblock %}
+{% block content %}
+<h1>Requests by IP</h1>
+<p class="muted">What one address asked the site for, newest first, from the logs. Times are UTC. Everyone in one home, and sometimes many phones on one mobile network, share an address, so some of these may be someone else's. <a href="/logs">Logs</a> · <a href="/mailbox">Mailbox</a></p>
+{% if error == "ip" %}<p class="error" role="alert">That isn't an IP address. One looks like 203.0.113.7 or 2001:db8::1.</p>{% endif %}
+{% if error == "until" %}<p class="error" role="alert">Use a UTC time like 2026-12-19T14:05.</p>{% endif %}
+{% if error == "no_ip" %}<p class="error" role="alert">That message has no IP address: it was cleared, never recorded, or the message is gone.</p>{% endif %}
+<form method="post" action="/logs/requests" class="log-filter">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>IP address <input type="text" name="ip" value="{{ ip }}" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+  <label>For
+    <select name="hours">{% for h, words in periods.items() %}<option value="{{ h }}"{% if h == hours %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>
+  </label>
+  <label>Up to (UTC, empty for now) <input type="datetime-local" name="until"{% if until %} value="{{ until.strftime("%Y-%m-%dT%H:%M") }}"{% endif %}></label>
+  <button type="submit">Find</button>
+</form>
+{% if error == "not_collected" %}<p class="muted">Logs aren't collected here. On the NUC they are (LOGS_DATABASE_URL).</p>{% endif %}
+{% if error == "unreadable" %}<p class="problem">Can't read the logs right now: the logs database didn't answer.</p>{% endif %}
+{% if found is not none %}
+{% if more %}<p class="warning">Only the newest {{ limit }} are shown. Pick a shorter time for the rest.</p>{% endif %}
+{% if found %}
+<table class="requests">
+  <thead><tr><th>Time (UTC)</th><th>Status</th><th>Method</th><th>Path</th><th>Site</th></tr></thead>
+  <tbody>
+    {% for r in found %}
+    <tr>
+      <td class="nowrap">{{ r.time.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+      <td class="{{ "problem" if r.status >= 500 else "warning" if r.status >= 400 else "" }}">{{ r.status }}</td>
+      <td>{{ r.method }}</td>
+      <td class="wrap">{{ r.path }}</td>
+      <td class="wrap">{{ r.host }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>No requests from {{ ip }} in that time.</p>{% endif %}
+{% endif %}
+{% endblock %}

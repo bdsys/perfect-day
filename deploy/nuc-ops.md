@@ -595,27 +595,11 @@ cleared after `LOG_RETENTION_DAYS`, as the logs are. **Delete** asks first, then
 the message for good; copies stay in the nightly backups until those age out, about 3
 months.
 
-The Logs page can't search by IP. This lists the requests from that address in the hour
-before the message:
-
-```bash
-# on the NUC, in /opt/perfect-day: the sender's IP, then when they sent it (UTC)
-sudo docker compose --profile nuc exec -T postgres \
-  sh -c 'psql -U "$POSTGRES_USER" -d perfectday_logs -v ip="$1" -v sent="$2"' _ \
-  '203.0.113.7' '2026-12-19 14:05' <<'SQL'
-SELECT time, substring(data->>'message' from '"status":(\d+)') AS status,
-       substring(data->>'message' from '"method":"([^"]+)"') AS method,
-       substring(data->>'message' from '"uri":"([^"?]+)') AS path
-FROM log_lines
-WHERE data->>'service' = 'edge'
-  AND strpos(data->>'message', '"client_ip":"' || :'ip' || '"') > 0
-  AND time BETWEEN :'sent'::timestamp - interval '1 hour' AND :'sent'::timestamp
-ORDER BY time;
-SQL
-```
-
-Everyone in one home, and sometimes many phones on one mobile network, share an address,
-so some of the requests may be someone else's.
+**Requests by IP** (`/logs/requests`): press the IP on a message to see what that address
+asked the site for in the hour before it was sent: time, status, method, path and site. Or
+open it from the Logs page and type an address; it goes back up to 7 days from the time you
+pick. Everyone in one home, and sometimes many phones on one mobile network, share an
+address, so some of the requests may be someone else's.
 
 **If it refuses you (403):** check the allowed networks, which `40-update.sh` set from the
 NUC's own subnet on the first deploy with the panel:

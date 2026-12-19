@@ -13,7 +13,7 @@ Andrew, 2026-12-18: "I want the contact to contain the username and email of the
 
 ## Non-goals
 
-- A separate account page, support tickets, or searching the logs by account or IP.
+- A separate account page, support tickets, or searching the logs by account.
 - Recording IPs at sign-in, or for anything except a message.
 
 ## Anti-goals
@@ -62,6 +62,13 @@ Account facts are headed "Account now", so they aren't taken for how things were
 
 **IP retention:** a nightly job clears the IP from messages older than `LOG_RETENTION_DAYS` (90), the same setting as the logs it is matched against. Country and browser stay with the message. As with deleted messages, a cleared IP stays in the encrypted backups for up to about 3 more months.
 
+**Finding the sender's requests** (added by Andrew during the build, 2026-12-19: "you need that command for ip lookup to be a gui tool option in the admin web portal"; "or it can be in the log page. either way"):
+
+- A "Requests by IP" page in the admin panel, `/logs/requests`, opened from a message's IP or from the Logs page. From a message it shows that address's requests in the hour before it was sent; or type an address, how far back (1 hour to 7 days) and up to when.
+- It reads the edge's request lines already in the logs database: time, status, method, path and site, newest first, at most 500. No headers, and nothing after a path's `?`.
+- The address is never in the page's own web address, which would put it in the logs again: the link carries the message's id, and the form posts.
+- It says that people in one home or on one mobile network can share an address.
+
 **Deleting a message** *(details are my calls)*:
 
 - A Delete button on open and done messages opens a page that shows the message and asks to confirm. No typing and no password again, unlike deleting a diary: a message is not a family's diary.
@@ -88,6 +95,7 @@ All of it goes with the account when the account is deleted, as messages do toda
 - An account with Google disconnected and a failed scan shows both; one with no calendar connection says "not connected".
 - No name, no diaries, and a message from before the change all read clearly.
 - Opening the Mailbox doesn't run more queries per message as messages grow.
+- Pressing a message's IP lists that address's requests before it was sent, and nobody else's; a typed address works too, and a wrong one is refused.
 - Delete removes the row, after a confirm, from either list; the home count drops; without the form's CSRF token it is refused; the audit entry holds no text or email.
 - The nightly job clears a 91-day-old IP and leaves an 89-day-old one.
 - The API's own log line still holds only the message's id and length.
