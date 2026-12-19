@@ -1,0 +1,67 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import type { FeedEntry } from '@/lib/api'
+import { FeedCard } from '@/components/FeedCard'
+
+jest.mock('@/components/FeedPhotos', () => ({
+  FeedPhotos: ({ photoIds }: { photoIds: string[] }) => <p>{`photos ${photoIds.join()}`}</p>,
+}))
+
+const entry: FeedEntry = {
+  id: 'e1',
+  diary_id: 'd1',
+  diary_name: 'Nora’s Diary',
+  owner: { id: 'p1', name: 'Sam', avatar: { kind: 'initial' } },
+  entry_date: '2026-12-12',
+  entry_end_date: null,
+  title: 'Swings',
+  body_markdown: 'A morning at the park.',
+  photo_ids: ['a', 'b'],
+  published_at: '2026-12-13T10:00:00Z',
+}
+const card = (over: Partial<FeedEntry> = {}, isNew = false) =>
+  render(<FeedCard entry={{ ...entry, ...over }} isNew={isNew} />)
+
+it('shows whose day it was, the photos and the story', () => {
+  card()
+  expect(screen.getByRole('link', { name: 'Nora’s Diary' })).toHaveAttribute('href', '/diaries/d1')
+  expect(screen.getByText(/^Sam · .*12/)).toBeInTheDocument()
+  expect(screen.getByText('photos a,b')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Swings' })).toHaveAttribute('href', '/entries/e1')
+  expect(screen.getByText('A morning at the park.')).toBeInTheDocument()
+  expect(screen.queryByText('New')).toBeNull()
+})
+
+it('says New when it is', () => {
+  card({}, true)
+  expect(screen.getByText('New')).toBeInTheDocument()
+})
+
+it('an entry with no title, story or photos still shows', () => {
+  card({ title: null, body_markdown: null, photo_ids: [] })
+  expect(screen.getByRole('link', { name: '(no title yet)' })).toBeInTheDocument()
+  expect(screen.queryByText(/^photos/)).toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
+})
+
+const words = (n: number) => 'word '.repeat(Math.ceil(n / 5)).slice(0, n - 3) + 'end'
+
+it('a story of 320 characters is shown whole', () => {
+  card({ body_markdown: words(320) })
+  expect(screen.queryByRole('button', { name: 'Read more' })).toBeNull()
+  expect(screen.getByText(/end$/)).toBeInTheDocument()
+})
+
+it('a longer one stops, and Read more opens the rest', () => {
+  card({ body_markdown: words(321) })
+  expect(screen.queryByText(/end$/)).toBeNull()
+  expect(screen.getByText(/word…$/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Read more' }))
+  expect(screen.getByText(/end$/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Read more' })).toBeNull()
+})
+
+it('many short lines stop after six', () => {
+  card({ body_markdown: 'l1\nl2\nl3\nl4\nl5\nl6\nl7' })
+  expect(screen.getByText(/l6…$/)).toBeInTheDocument()
+  expect(screen.queryByText(/l7/)).toBeNull()
+})
