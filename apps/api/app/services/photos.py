@@ -259,6 +259,36 @@ def generate_thumbnail(image_bytes: bytes, mime: str) -> bytes:
         raise ValueError(f"undecodable image: {e}") from e
 
 
+SCREEN_LONGEST_EDGE: int = 1280
+SCREEN_QUALITY: int = 80
+
+
+def make_screen_jpeg(data: bytes) -> bytes:
+    """A phone-sized copy for the Feed (row 121): upright, at most 1280 px on its longest
+    edge, never enlarged, with no metadata but the colour profile, so it is safe to show to
+    anyone who may see the photo. Made on each view: nothing new is stored.
+
+    Raises ValueError if the bytes are not a readable image.
+    """
+    from PIL import Image, ImageOps
+
+    _refuse_huge(data)
+    try:
+        with _decode_slots, Image.open(BytesIO(data)) as img:
+            # A JPEG decodes at a reduced scale (never below this size), so a 12 MP phone
+            # photo costs the NUC a fraction of a full decode.
+            img.draft("RGB", (SCREEN_LONGEST_EDGE, SCREEN_LONGEST_EDGE))
+            icc = img.info.get("icc_profile")  # colour only: no location in it
+            upright = ImageOps.exif_transpose(img) or img
+            rgb = upright if upright.mode == "RGB" else upright.convert("RGB")
+            rgb.thumbnail((SCREEN_LONGEST_EDGE, SCREEN_LONGEST_EDGE), Image.Resampling.LANCZOS)
+            out = BytesIO()
+            rgb.save(out, format="JPEG", quality=SCREEN_QUALITY, icc_profile=icc, exif=b"")
+            return out.getvalue()
+    except Exception as e:
+        raise ValueError("unreadable_image") from e
+
+
 DISPLAY_QUALITY: int = 90
 _NEEDS_DISPLAY_COPY = frozenset({"image/heic", "image/heif"})
 

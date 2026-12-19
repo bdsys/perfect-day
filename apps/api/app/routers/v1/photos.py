@@ -27,7 +27,7 @@ from app.core.photo_crypto import (
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
 from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
 from app.services.photo_limits import ensure_photo_room
-from app.services.photos import MAX_BYTES, stream_object, strip_location
+from app.services.photos import MAX_BYTES, make_screen_jpeg, stream_object, strip_location
 from app.services.read_only import ensure_diary_writable
 
 logger = logging.getLogger(__name__)
@@ -191,10 +191,26 @@ async def _readable_photo(photo_id: uuid.UUID, user: User, db: AsyncSession) -> 
     return result.scalar_one_or_none()
 
 
+def _read_object(key: str, dek: bytes, purpose: bytes) -> bytes:
+    """One stored photo object, decrypted whole. Blocking: run it in an executor."""
+    s3_body = stream_object(key)
+
+    def exact_read(n: int) -> bytes:
+        buf = b""
+        while len(buf) < n:
+            chunk = s3_body.read(n - len(buf))
+            if not chunk:
+                break
+            buf += chunk
+        return buf
+
+    return b"".join(iter_decrypt_stream(exact_read, dek, purpose))
+
+
 @router.get("/photos/{photo_id}")
 async def get_photo(
     photo_id: uuid.UUID,
-    kind: Literal["full", "thumb", "original"] = "full",
+    kind: Literal["full", "thumb", "original", "screen"] = "full",
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
@@ -207,7 +223,7 @@ async def get_photo(
         key = photo.thumbnail_s3_key
         media_type = "image/jpeg"
         purpose = PURPOSE_THUMB
-    elif kind == "full" and photo.display_s3_key is not None:
+    elif kind in ("full", "screen") and photo.display_s3_key is not None:
         # JPEG copy of a HEIC photo; made without EXIF, so no location to strip.
         key = photo.display_s3_key
         media_type = "image/jpeg"
@@ -221,24 +237,21 @@ async def get_photo(
         raise HTTPException(status_code=409, detail="not_finalized")
     dek = unwrap_dek(photo.dek_ciphertext, photo.user_id)
 
+    if kind == "screen":
+        # Re-made small and without metadata, for the uploader too (row 121).
+        loop = asyncio.get_event_loop()
+        data = await loop.run_in_executor(None, _read_object, key, dek, purpose)
+        try:
+            data = await loop.run_in_executor(None, make_screen_jpeg, data)
+        except ValueError:
+            logger.warning("photo %s could not be made screen size", photo.id)
+            raise HTTPException(status_code=409, detail="unreadable_photo") from None
+        return Response(data, media_type="image/jpeg")
+
     if purpose == PURPOSE_FULL and photo.user_id != user.id:
         # Family sees the picture, not where it was taken (S-12).
-        def _read_all() -> bytes:
-            s3_body = stream_object(key)
-
-            def exact_read(n: int) -> bytes:
-                buf = b""
-                while len(buf) < n:
-                    chunk = s3_body.read(n - len(buf))
-                    if not chunk:
-                        break
-                    buf += chunk
-                return buf
-
-            return b"".join(iter_decrypt_stream(exact_read, dek, purpose))
-
         loop = asyncio.get_event_loop()
-        data = await loop.run_in_executor(None, _read_all)
+        data = await loop.run_in_executor(None, _read_object, key, dek, purpose)
         try:
             data = await loop.run_in_executor(
                 None, lambda: strip_location(data, photo.mime_type or "")
