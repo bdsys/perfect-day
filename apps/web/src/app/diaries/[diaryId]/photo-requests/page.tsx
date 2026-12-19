@@ -10,6 +10,7 @@ import { useAuth } from '@/lib/auth-context'
 import { dateInZone, formatListDate } from '@/lib/date'
 import { partyErrorMessage } from '@/lib/partyErrors'
 import { limitMessage, readOnlyBanner } from '@/lib/plan'
+import { ownerLabel } from '@/lib/ownerName'
 
 const LOAD_ERROR_COPY = { not_found: "This diary isn't available any more." }
 
@@ -147,7 +148,7 @@ export default function PhotoRequestsPage() {
               </button>
             </form>
             {needsName === 'editor' && (
-              <p role="status">{`Ask ${diary?.owner_name ?? 'the owner'} to make this link. Perfect Day will ask them for their name.`}</p>
+              <p role="status">{`Ask ${ownerLabel(diary?.owner_name)} to make this link. Perfect Day will ask them for their name.`}</p>
             )}
             {needsName === 'owner' && (
               <DisplayNameForm submitLabel="Save and make link" busy={busy} onSubmit={saveNameAndMake} />

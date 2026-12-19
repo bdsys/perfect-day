@@ -163,13 +163,13 @@ describe('WishListPage', () => {
   })
 
   it("tells an editor to ask the owner when the owner has no name", async () => {
-    setup(list(), diary({ role: 'editor', owner_name: 'Sam' }))
+    setup(list(), diary({ role: 'editor', owner_name: 'Someone' }))
     ;(api.wishLists.publish as jest.Mock).mockRejectedValue(
       new ApiError(409, 'display_name_required', 'display_name_required', { caller_is_owner: false }),
     )
     render(<WishListPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'Publish' }))
-    expect(await screen.findByText('Ask Sam to publish this list. Perfect Day will ask them for their name.')).toBeInTheDocument()
+    expect(await screen.findByText('Ask the owner to publish this list. Perfect Day will ask them for their name.')).toBeInTheDocument()
     expect(screen.queryByLabelText('Your name, as people with the link will see it')).not.toBeInTheDocument()
   })
 

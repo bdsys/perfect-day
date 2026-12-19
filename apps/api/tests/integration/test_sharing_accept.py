@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.models import DiaryPermission, Invitation, User
-from tests.integration.sharing_helpers import accept, invite, make_shared_diary, register
+from tests.integration.sharing_helpers import accept, invite, make_shared_diary, register, set_name
 
 
 async def _name_owner(db_session, email, name="Andrew"):
@@ -202,14 +202,15 @@ async def test_revoke_of_accepted_invite_404_keeps_member(client, db_session):
 
 
 @pytest.mark.asyncio
-async def test_unnamed_owner_is_masked_in_wrong_email_and_expired(client, db_session):
+async def test_unnamed_owner_is_left_out_of_wrong_email_and_expired(client, db_session):
     owner, did = await make_shared_diary(client, "sa30@example.com")
     created = await invite(client, owner, did, "guest30@example.com")
+    await set_name("sa30@example.com", None)  # invited before row 125 asked for a name
     other = await register(client, "other30@example.com")
     r = await accept(client, other, created["token"])
     assert r.status_code == 403
-    assert r.json()["detail"]["details"]["owner_name"] == "s•••@example.com"
-    assert "sa30@example.com" not in r.text
+    assert r.json()["detail"]["details"]["owner_name"] is None
+    assert "s•••" not in r.text and "sa30@example.com" not in r.text
     await db_session.execute(
         update(Invitation).values(expires_at=datetime.now(UTC) - timedelta(days=1))
     )
@@ -217,5 +218,5 @@ async def test_unnamed_owner_is_masked_in_wrong_email_and_expired(client, db_ses
     guest = await register(client, "guest30@example.com")
     r = await accept(client, guest, created["token"])
     assert r.status_code == 410
-    assert r.json()["detail"]["details"]["owner_name"] == "s•••@example.com"
-    assert "sa30@example.com" not in r.text
+    assert r.json()["detail"]["details"]["owner_name"] is None
+    assert "s•••" not in r.text and "sa30@example.com" not in r.text

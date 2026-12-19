@@ -78,3 +78,19 @@ describe('DeletionNotice', () => {
     confirm.mockRestore()
   })
 })
+
+it('reads well when nobody has a name (row 125)', () => {
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false)
+  const notice = { owner_name: 'Someone', deletes_on: '2026-11-29T12:00:00Z', becomes_yours: false, goes_to_name: 'Someone' }
+  const show = (over: object) => (
+    <DeletionNotice diaryId="d1" diaryName="Emma diary" notice={{ ...notice, ...over }} onDeclined={jest.fn()} />
+  )
+  const { container, rerender } = render(show({}))
+  expect(container).toHaveTextContent(
+    `The owner is deleting their account. Emma diary stays shared with you; someone else will look after it from ${DATE}.`,
+  )
+  rerender(show({ becomes_yours: true }))
+  expect(container).toHaveTextContent(`The owner is deleting their account. Emma diary becomes yours on ${DATE}.`)
+  fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
+  expect(confirm).toHaveBeenCalledWith(`Decline? Emma diary will be deleted with the owner's account on ${DATE}.`)
+})
