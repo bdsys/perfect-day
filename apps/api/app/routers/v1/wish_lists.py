@@ -221,14 +221,14 @@ async def add_item(
             .execution_options(populate_existing=True)
         )
     ).scalar_one()
-    out = item_out(item, caller_id=user.id, manager=True, owner=role == "owner")
+    out = item_out(item, caller_id=user.id, manager=True, owner=role is None)
     await db.commit()
     return out
 
 
 async def _manage_item(
     db: AsyncSession, item_id: uuid.UUID, user: User
-) -> tuple[WishListItem, str]:
+) -> tuple[WishListItem, str | None]:
     item = await load_item(db, item_id)
     _, _, role = await _manage_list(db, item.wish_list_id, user)
     return item, role
@@ -260,7 +260,7 @@ async def patch_item(
             .execution_options(populate_existing=True)
         )
     ).scalar_one()
-    out = item_out(item, caller_id=user.id, manager=True, owner=role == "owner")
+    out = item_out(item, caller_id=user.id, manager=True, owner=role is None)
     await db.commit()
     return out
 
@@ -365,7 +365,7 @@ async def claim(
         await load_item_full(db, item.id),
         caller_id=user.id,
         manager=role != "viewer",
-        owner=role == "owner",
+        owner=role is None,
     )
     await db.commit()
     return out
@@ -392,7 +392,7 @@ async def unclaim(
         await load_item_full(db, item.id),
         caller_id=user.id,
         manager=role != "viewer",
-        owner=role == "owner",
+        owner=role is None,
     )
     await db.commit()
     return out

@@ -138,6 +138,16 @@ async def test_gift_and_invitation_names_show_an_email_to_the_owner_only(client)
         f"/v1/wish-list-items/{item['id']}", json={"name": "Lego set"}, headers=editor
     )
     assert r.status_code == 200 and "on5-g@" not in r.text
+    r = await client.patch(
+        f"/v1/wish-list-items/{item['id']}", json={"many": True}, headers=owner
+    )
+    assert r.json()["claims"][0]["name"] == "on5-g@example.com"
+    claim = f"/v1/wish-list-items/{item['id']}/claim"
+    for headers, seen in ((owner, True), (editor, False)):
+        for send in (client.post, client.delete):
+            r = await send(claim, headers=headers)
+            assert r.status_code == 200, r.text
+            assert ("on5-g@example.com" in r.text) is seen
     r = await client.patch(f"/v1/parties/{party['id']}", json={"note": "Hi"}, headers=editor)
     assert r.status_code == 200 and "on5-g@" not in r.text
     await set_name("on5-g@example.com", "Auntie")

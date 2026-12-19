@@ -33,7 +33,7 @@ from app.models import (
     User,
 )
 from tests.integration.photo_helpers import jpeg_with_exif, upload_photo
-from tests.integration.sharing_helpers import accept, invite, register, set_tier
+from tests.integration.sharing_helpers import accept, invite, register, set_name, set_tier
 
 ACCOUNT = "/v1/auth/account"
 
@@ -80,6 +80,7 @@ async def _new_diary(client, headers, name: str = "Test Diary") -> str:
 async def _owner_with_diary(client, email: str, tier: str = "free", name: str = "Test Diary"):
     headers = await register(client, email)
     await set_tier(email, tier)
+    await set_name(email, "Sam")  # sharing needs the owner's name (row 125)
     return headers, await _new_diary(client, headers, name)
 
 

@@ -183,8 +183,9 @@ async def test_viewer_sees_wish_list_only_when_published(client):
 
 
 async def test_publish_needs_owner_display_name(client):
-    owner, did = await _owner(client, "pt5-o@example.com", tier="family", name="   ")
+    owner, did = await _owner(client, "pt5-o@example.com", tier="family")
     editor = await _member(client, owner, did, "pt5-e@example.com", "editor")
+    await _set_display_name("pt5-o@example.com", "   ")
     party = await _new_party(client, owner, did)
 
     r = await client.post(f"/v1/parties/{party['id']}/publish", headers=owner)
