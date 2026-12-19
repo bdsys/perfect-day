@@ -59,7 +59,15 @@ export const AI_SECTIONS: AiSection[] = [
   {
     question: 'Who can see your profile picture?',
     answer: [
-      'Starting in December 2026, people you share a diary with see your profile picture next to it. Nobody else can. Pictures are never sent to the AI.',
+      'Starting in December 2026, people you share a diary with see your profile picture next to it, and everyone in a diary sees it next to your comments there. Nobody else can. Pictures are never sent to the AI.',
+    ],
+  },
+  {
+    question: 'Who can see reactions and comments?',
+    answer: [
+      'Starting in December 2026, everyone in a diary can react to its entries and comment on them. Everyone in that diary sees who did, by name, and a comment shows your profile picture too. Nobody outside the diary sees any of it.',
+      'You can delete your own comments, and the diary’s owner can delete any. They are deleted with the entry, the diary or your account.',
+      'Reactions and comments are never sent to the AI or to any other company. Cloudflare carries them like the rest of the site’s traffic (see below).',
     ],
   },
   {
@@ -95,14 +103,14 @@ export const AI_SECTIONS: AiSection[] = [
       '- Your Google connection: encrypted before it is stored.',
       '- Backups: encrypted every night.',
       '- Connections between your device and Perfect Day are encrypted. Cloudflare carries that traffic and decrypts it on the way, as it does for every site it protects.',
-      'Entry text is stored in our database without extra encryption by the app.',
+      'Entry text and comments are stored in our database without extra encryption by the app.',
     ],
   },
   {
     question: 'Who can see a diary?',
     answer: [
       'Only you and the people you invite. Party guests see only the invitation you send them, and photos you send by link are seen by whoever has the link.',
-      'The people who run Perfect Day can read entry text, because it isn’t encrypted by the app. We look at it only to fix a problem.',
+      'The people who run Perfect Day can read entry text and comments, because they aren’t encrypted by the app. We look at them only to fix a problem.',
     ],
   },
   {
