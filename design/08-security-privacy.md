@@ -16,6 +16,7 @@ How to apply it:
 - A change is announced on the page before it ships, and the page's date moves.
 - A new third party receiving families' data (a new AI company, a print partner, any outside service), or a new kind of data sent to an existing one (photos to the AI, for example), ships with a way for families to turn it off, unless it is part of what they agreed to at sign-up. The sign-up agreement covers sending to our AI partners, as listed on the page, what drafts and rule suggestions need.
 - Making something more private needs no choice; it is still announced.
+- **One exception so far (Andrew, 2026-12-19, row 123):** the IP, country and browser kept with a message to the developers are told on the contact form, where it happens, and not on `/ai`. That page promises families to announce changes to what the AI is sent and to who receives it, and this is neither.
 - A lawyer reads the page and the sign-up agreement before the public launch: children's data has its own rules (US COPPA among them), which can require a parent's consent rather than a notice.
 
 ## Photo encryption at rest
@@ -278,9 +279,13 @@ A photo's GPS becomes a town name ("Everett, Washington (From a photo)") from an
 
 The weather lookup sends Open-Meteo the date and the entry's place as coordinates rounded to 2 decimals, about 1 km (`_coordinate` in `app/workers/open_meteo.py`, tracker row 114), so the exact spot a photo was taken never leaves Perfect Day. The cost: Open-Meteo adjusts temperature to the height of the point it is sent and some forecast models are 1 to 2 km fine, so on a hillside or at a grid edge the weather can differ slightly from the exact spot's (<https://open-meteo.com/en/docs>). Promise to families: only sends less; `/ai` says so.
 
-## Messages to the developers (row 111, 2026-12-15)
+## Messages to the developers (row 111, 2026-12-15; row 123, 2026-12-19)
 
-Signed-in families write to the developers from "Contact the developers" (`/contact`, linked from the footer when signed in and from the profile). A message and its callback email stay in Perfect Day's database (`developer_messages`), are read only in the admin panel's Mailbox (home network only), and are answered by email from pd@bdsys.net, outside Perfect Day. They are never sent to the AI, never shown to any user, and never logged: the API logs only the message's id and length. They are deleted with the account (ON DELETE CASCADE). At most 3 per account in any 24 hours. Marking one done is audited without its text. Promise to families: not touched (nothing new leaves Perfect Day).
+Signed-in families write to the developers from "Contact the developers" (`/contact`, linked from the footer when signed in and from the profile). A message and its callback email stay in Perfect Day's database (`developer_messages`), are read only in the admin panel's Mailbox (home network only), and are answered by email from pd@bdsys.net, outside Perfect Day. They are never sent to the AI, never shown to any user, and never logged: the API logs only the message's id and length. They are deleted with the account (ON DELETE CASCADE). At most 3 per account in any 24 hours. Marking one done is audited without its text.
+
+**Who wrote (row 123).** For troubleshooting without writing back, a message keeps the sender's IP address, country (Cloudflare's `CF-IPCountry`; no lookup service) and browser (`User-Agent`, first 300 characters). The Mailbox also looks up, when it opens, the sender's name, plan, Google Calendar connection, diary and entry counts, shares each way and each own diary's last scan; that is not stored with the message. All of it is seen only in the admin panel, and never sent to the AI, logged or audited. A nightly job (`app.workers.beat_tasks.clear_old_message_ips`) clears the IP after `LOG_RETENTION_DAYS` (90), as long as the server logs it is matched against. Andrew can delete a message for good from the Mailbox; the audit log keeps only that it happened and the message's id. Cleared IPs and deleted messages stay in the encrypted backups for up to about 3 more months (30 nightly and 3 monthly are kept).
+
+Promise to families: touched, though nothing leaves Perfect Day. The contact form says, above Send: "We'll see your account details, browser, country and IP address with this message, to help us fix problems."
 
 ## What goes to the AI
 

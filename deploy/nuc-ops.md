@@ -585,7 +585,14 @@ the Anthropic Console's bill now and then.
 the menu; the home page says "N new messages" while any are open). Each shows the
 account, when it was sent, the text and the callback email: click it to reply from
 pd@bdsys.net in your own email app, then press Done. Done messages move to a second list
-and are kept; they go only when the family's account is deleted.
+and are kept until you delete them or the family's account is deleted.
+
+An open message also shows the account as it is now (Google Calendar connection, entries,
+shares, each diary's last scan and its error), and every message shows the browser,
+country and IP it was sent from (row 123). To find the sender's requests in the logs,
+search for that IP around the time it was sent. The IP is cleared after
+`LOG_RETENTION_DAYS`, as the logs are. **Delete** asks first, then removes the message
+for good; copies stay in the nightly backups until those age out, about 3 months.
 
 **If it refuses you (403):** check the allowed networks, which `40-update.sh` set from the
 NUC's own subnet on the first deploy with the panel:

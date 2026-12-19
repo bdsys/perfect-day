@@ -77,6 +77,12 @@ def create_celery() -> Celery:
                 # A clock time, not an interval: frequent deploys restart beat.
                 "schedule": crontab(minute=30, hour=12),
             },
+            # Row 123: a message's IP goes when the server logs it is matched against do.
+            "clear-old-message-ips": {
+                "task": "app.workers.beat_tasks.clear_old_message_ips",
+                # A clock time, not an interval: frequent deploys restart beat.
+                "schedule": crontab(minute=40, hour=4),
+            },
             "sweep-guest-photos": {
                 "task": "app.workers.beat_tasks.sweep_guest_photos",
                 "schedule": timedelta(minutes=10),

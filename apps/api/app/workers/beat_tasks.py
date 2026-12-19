@@ -330,6 +330,25 @@ async def _clear_old_food_notes() -> None:
     log.info("clear_old_food_notes", count=cleared)
 
 
+@celery_app.task(name="app.workers.beat_tasks.clear_old_message_ips")
+def clear_old_message_ips() -> None:
+    run_sync(_clear_old_message_ips())
+
+
+async def _clear_old_message_ips() -> None:
+    from datetime import UTC, datetime
+
+    from app.core.config import get_settings
+    from app.services.developer_messages import clear_old_message_ips
+    from app.workers.log_retention import retention_days
+    from app.workers.utils import db_session
+
+    days = retention_days(get_settings().log_retention_days)
+    async with db_session() as db:
+        cleared = await clear_old_message_ips(db, datetime.now(UTC), days)
+    log.info("clear_old_message_ips", count=cleared, days=days)
+
+
 @celery_app.task(name="app.workers.beat_tasks.sweep_guest_photos")
 def sweep_guest_photos() -> None:
     run_sync(_sweep_guest_photos())
