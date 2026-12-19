@@ -32,10 +32,12 @@ PERIODS = {1: "1 hour", 6: "6 hours", 24: "1 day", 168: "7 days"}
 # The edge logs a request when it ends, so the message's own is a moment after it was saved.
 AFTER_MESSAGE = timedelta(minutes=1)
 
+# Only each request's own line: one Caddy can't pass on also gets an error line that holds it.
 _FIND = text(
     "SELECT time, data->>'message' FROM log_lines "
     "WHERE data->>'service' = 'edge' AND time > :start AND time <= :until "
-    "AND strpos(data->>'message', :ip) > 0 ORDER BY time DESC LIMIT :limit"
+    "AND strpos(data->>'message', :ip) > 0 AND strpos(data->>'message', :own) > 0 "
+    "ORDER BY time DESC LIMIT :limit"
 )
 
 
@@ -70,6 +72,7 @@ def requests_from(
         "start": end - timedelta(hours=hours),
         "until": end,
         "ip": f'"client_ip":"{ip}"',
+        "own": '"msg":"handled request"',
         "limit": LIMIT + 1,
     }
     with engine.connect() as conn:
@@ -144,7 +147,7 @@ def search(
     try:
         address = str(ipaddress.ip_address(ip.strip()))
     except ValueError:
-        return _show(request, admin, hours=period, error="ip")
+        return _show(request, admin, ip=ip.strip()[:64], hours=period, error="ip")
     end = None
     if until.strip():
         try:
@@ -154,4 +157,5 @@ def search(
             return _show(request, admin, ip=address, hours=period, error="until")
         if end.year < 2000:  # a slip of the keyboard; far enough back the sum has no date
             return _show(request, admin, ip=address, hours=period, error="until")
+        end = end.replace(second=59, microsecond=999999)  # the whole of the minute picked
     return _show(request, admin, ip=address, until=end, hours=period)

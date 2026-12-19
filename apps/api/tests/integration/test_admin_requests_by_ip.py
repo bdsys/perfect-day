@@ -31,10 +31,12 @@ def logs_url(db_url_sync, admin_client):
     drop_logs_db(db_url_sync, DB)
 
 
-def _request(url, path, ip=IP, ago=timedelta(minutes=5), status=200, service="edge") -> None:
+def _request(
+    url, path, ip=IP, ago=timedelta(minutes=5), status=200, service="edge", msg="handled request"
+) -> None:
     line = {
         "level": "info",
-        "msg": "handled request",
+        "msg": msg,
         "request": {
             "client_ip": ip,
             "method": "GET",
@@ -182,6 +184,10 @@ async def test_a_long_list_is_cut_and_says_so(admin_client, sync_engine, logs_ur
 
     assert "/v1/n0" in html and "/v1/n1" in html and "/v1/n2" not in html
     assert "Only the newest 2 are shown" in html
+    # The last one shown is the time to search up to for the rest.
+    assert (
+        f"{NOW - timedelta(minutes=2):%Y-%m-%d %H:%M}" in html.split("Only the newest 2")[1][:200]
+    )
 
 
 async def test_a_message_without_an_ip_or_gone(admin_client, sync_engine, logs_url):
@@ -223,3 +229,58 @@ async def test_the_logs_page_links_here(admin_client, sync_engine, logs_url):
     make_admin(sync_engine)
     await admin_sign_in(admin_client)
     assert f'href="{URL}"' in (await admin_client.get("/logs")).text
+
+
+async def test_a_request_that_failed_at_the_edge_is_listed_once(
+    admin_client, sync_engine, logs_url, monkeypatch
+):
+    """Caddy writes an error line and then the request's own line; both hold the request."""
+    monkeypatch.setattr("app.admin.requests_by_ip.LIMIT", 2)
+    make_admin(sync_engine)
+    for minutes, path in ((1, "/v1/down"), (2, "/v1/fine")):
+        _request(logs_url, path, ago=timedelta(minutes=minutes), status=502)
+        if path == "/v1/down":
+            refused = "dial tcp 172.18.0.5:8000: connect: connection refused"
+            _request(logs_url, path, ago=timedelta(minutes=minutes), status=502, msg=refused)
+    csrf = await admin_sign_in(admin_client)
+
+    html = (await _search(admin_client, csrf)).text
+
+    assert html.count("/v1/down") == 1
+    assert "/v1/fine" in html
+    assert "Only the newest" not in html  # the error line doesn't use up the limit
+
+
+async def test_up_to_takes_in_the_whole_minute(admin_client, sync_engine, logs_url):
+    make_admin(sync_engine)
+    minute = (NOW - timedelta(minutes=10)).replace(second=0, microsecond=0)
+    _request(logs_url, "/v1/in-that-minute", ago=NOW - minute - timedelta(seconds=30))
+    _request(logs_url, "/v1/the-next", ago=NOW - minute - timedelta(seconds=61))
+    csrf = await admin_sign_in(admin_client)
+
+    html = (await _search(admin_client, csrf, until=f"{minute:%Y-%m-%dT%H:%M}")).text
+
+    assert "/v1/in-that-minute" in html
+    assert "/v1/the-next" not in html
+    assert f'value="{minute:%Y-%m-%dT%H:%M}"' in html  # the form keeps what was picked
+
+
+async def test_nothing_found_says_why_that_can_be(admin_client, sync_engine, logs_url):
+    make_admin(sync_engine)
+    csrf = await admin_sign_in(admin_client)
+
+    html = (await _search(admin_client, csrf)).text
+
+    assert "No requests" in html
+    assert "changes address" in html
+
+
+async def test_a_mistyped_address_can_be_corrected(admin_client, sync_engine, logs_url):
+    make_admin(sync_engine)
+    csrf = await admin_sign_in(admin_client)
+
+    r = await _search(admin_client, csrf, ip="203.0.113.", hours="24")
+
+    assert r.status_code == 400
+    assert 'value="203.0.113."' in r.text
+    assert '<option value="24" selected>' in r.text

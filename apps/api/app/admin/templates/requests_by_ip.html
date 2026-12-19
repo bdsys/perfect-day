@@ -18,7 +18,7 @@
 {% if error == "not_collected" %}<p class="muted">Logs aren't collected here. On the NUC they are (LOGS_DATABASE_URL).</p>{% endif %}
 {% if error == "unreadable" %}<p class="problem">Can't read the logs right now: the logs database didn't answer.</p>{% endif %}
 {% if found is not none %}
-{% if more %}<p class="warning">Only the newest {{ limit }} are shown. Pick a shorter time for the rest.</p>{% endif %}
+{% if more and found %}<p class="warning">Only the newest {{ limit }} are shown. For earlier ones, set "Up to" to {{ found[-1].time.strftime("%Y-%m-%d %H:%M") }}.</p>{% endif %}
 {% if found %}
 <table class="requests">
   <thead><tr><th>Time (UTC)</th><th>Status</th><th>Method</th><th>Path</th><th>Site</th></tr></thead>
@@ -34,6 +34,6 @@
     {% endfor %}
   </tbody>
 </table>
-{% else %}<p>No requests from {{ ip }} in that time.</p>{% endif %}
+{% else %}<p>No requests from {{ ip }} in that time. A phone changes address when it moves between Wi-Fi and mobile data, so the person may have used the site from another one.</p>{% endif %}
 {% endif %}
 {% endblock %}
