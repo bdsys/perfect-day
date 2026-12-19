@@ -4,7 +4,7 @@
  * there before anything is drawn; a guest has their own choice, which is never sent.
  */
 
-import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
+import { test, expect, request as playwrightRequest, type Page, type Request } from '@playwright/test'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
@@ -44,6 +44,16 @@ async function recordThemeAtFirstPaint(page: Page) {
   })
 }
 const themeAtBody = (page: Page) => page.evaluate(() => (window as unknown as { themeAtBody?: string | null }).themeAtBody)
+
+/**
+ * Next.js loads the pages behind visible links ahead of time, at a moment of its own choosing
+ * (the footer's link to /ai, on every page): the page itself, then the scripts it needs.
+ */
+function isNextPreload(r: Request): boolean {
+  const url = new URL(r.url())
+  return r.method() === 'GET' && url.origin === new URL(r.frame().url()).origin
+    && (r.headers()['next-router-prefetch'] !== undefined || (url.pathname.startsWith('/_next/static/') && url.search === ''))
+}
 
 test.describe('Dark mode', () => {
   test('a signed-in choice: no reload, survives reload, sign-out and another browser', async ({ browser, page }) => {
@@ -121,7 +131,9 @@ test.describe('Dark mode', () => {
     await expect(group).toBeVisible()
 
     const sent: string[] = []
-    page.on('request', (r) => sent.push(`${r.method()} ${r.url()} ${r.postData() ?? ''}`))
+    page.on('request', (r) => {
+      if (!isNextPreload(r)) sent.push(`${r.method()} ${r.url()} ${r.postData() ?? ''}`)
+    })
     await group.getByLabel('Dark', { exact: true }).click()
     await expect(html(page)).toHaveAttribute('data-theme', 'dark')
     expect(await background(page)).toBe(DARK_BG)
