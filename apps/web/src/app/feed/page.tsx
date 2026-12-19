@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import { FeedCard } from '@/components/FeedCard'
 import { PeoplePictures } from '@/components/PersonAvatar'
-import { api, type FeedEntry, type FeedSummary } from '@/lib/api'
+import { api, type FeedEntry, type FeedPage as FeedPageOut, type FeedSummary } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
 
@@ -53,30 +53,41 @@ export default function FeedPage() {
   const [busy, setBusy] = useState(false)
   // The counter was cleared for what is on screen, so a count now means newer entries.
   const [cleared, setCleared] = useState(false)
+  const [newerFailed, setNewerFailed] = useState(false)
   const userId = user?.id
 
-  const loadFirst = useCallback(async () => {
+  /** Shows the first page and clears the counter for it. False when it can't be loaded. */
+  const showFirst = useCallback(async () => {
+    let page: FeedPageOut
     try {
-      const page = await api.feed.list()
-      setFeed({
-        entries: page.entries,
-        cursor: page.next_cursor,
-        newIds: page.new_entry_ids ?? [],
-        hasShared: page.has_shared_diaries,
-      })
-      setError(null)
-      setCleared(false)
-      try {
-        await api.feed.seen(page.as_of)
-        await refresh()
-        setCleared(true)
-      } catch {
-        // Only the counter stays up; the next visit clears it.
-      }
+      page = await api.feed.list()
     } catch {
-      setError('The Feed could not be loaded.')
+      return false
     }
+    setFeed({
+      entries: page.entries,
+      cursor: page.next_cursor,
+      newIds: page.new_entry_ids ?? [],
+      hasShared: page.has_shared_diaries,
+    })
+    setError(null)
+    setNewerFailed(false)
+    setCleared(false)
+    void api.feed.seen(page.as_of).then(refresh).then(
+      () => setCleared(true),
+      () => {}, // Only the counter stays up; the next visit clears it.
+    )
+    return true
   }, [refresh])
+
+  const loadFirst = useCallback(async () => {
+    if (!(await showFirst())) setError('The Feed could not be loaded.')
+  }, [showFirst])
+
+  async function showNewer() {
+    if (await showFirst()) window.scrollTo(0, 0) // they are at the top
+    else setNewerFailed(true)
+  }
 
   useEffect(() => {
     if (authLoading) return
@@ -126,14 +137,12 @@ export default function FeedPage() {
       <main className="container feed">
         <h1 className="visually-hidden">Feed</h1>
         {waiting > 0 && (
-          <button
-            type="button"
-            className="btn btn-primary feed-newer"
-            disabled={busy}
-            onClick={() => whileBusy(loadFirst)}
-          >
-            {`Show ${waiting} new ${waiting === 1 ? 'entry' : 'entries'}`}
-          </button>
+          <div className="feed-newer">
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => whileBusy(showNewer)}>
+              {`Show ${waiting} new ${waiting === 1 ? 'entry' : 'entries'}`}
+            </button>
+            {newerFailed && <p className="error-message" role="alert">They could not be loaded. Try again.</p>}
+          </div>
         )}
         {feed && (
           <PeoplePictures>

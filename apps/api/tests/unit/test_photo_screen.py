@@ -70,3 +70,32 @@ def test_waits_for_a_decode_slot(monkeypatch):
     monkeypatch.setattr(photos, "_decode_slots", Slot())
     make_screen_jpeg(_jpeg((60, 40)))
     assert Slot.used == 1
+
+
+def _with_comment(fmt: str) -> bytes:
+    """A photo whose software wrote a caption into the file itself, not into EXIF."""
+    from PIL import PngImagePlugin
+
+    out = BytesIO()
+    img = Image.new("RGB", (60, 40), (200, 100, 50))
+    if fmt == "PNG":
+        text = PngImagePlugin.PngInfo()
+        text.add_text("comment", "Nora at 12 Elm St")
+        img.save(out, fmt, pnginfo=text)
+    else:
+        img.save(out, fmt, comment=b"Nora at 12 Elm St")
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "GIF"])
+def test_no_copy_carries_the_files_own_comment(fmt):
+    from app.services.avatar import make_avatar_jpeg
+    from app.services.photos import generate_thumbnail, strip_location
+
+    data = _with_comment(fmt)
+    assert b"12 Elm St" in data
+    mime = f"image/{fmt.lower()}"
+    assert b"12 Elm St" not in make_screen_jpeg(data)
+    assert b"12 Elm St" not in strip_location(data, mime)
+    assert b"12 Elm St" not in generate_thumbnail(data, mime)
+    assert b"12 Elm St" not in make_avatar_jpeg(data)

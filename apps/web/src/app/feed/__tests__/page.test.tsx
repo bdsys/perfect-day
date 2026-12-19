@@ -33,6 +33,7 @@ const summary = (new_entries: number, own: { id: string; name: string }[] = []) 
 const cards = () => screen.queryAllByRole('article').map((c) => c.textContent)
 
 beforeEach(() => {
+  window.scrollTo = jest.fn()
   mockReplace.mockClear()
   mockAuth = { user: { id: 'u1' }, loading: false }
   mockFeed = { summary: summary(0), refresh: jest.fn().mockResolvedValue(null) }
@@ -89,6 +90,24 @@ it('entries that arrive while the page is open are one tap away', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Show 1 new entry' }))
   await waitFor(() => expect(cards()).toEqual(['e3 New', 'e2', 'e1']))
   expect(seen).toHaveBeenLastCalledWith('T2')
+  // They may have been far down the page, and the new one is at the top.
+  expect(window.scrollTo).toHaveBeenCalledWith(0, 0)
+})
+
+it('newer entries that fail to load say so next to the button', async () => {
+  const { rerender } = render(<FeedPage />)
+  await waitFor(() => expect(mockFeed.refresh).toHaveBeenCalled())
+  await act(async () => {})
+  mockFeed = { ...mockFeed, summary: summary(3) }
+  rerender(<FeedPage />)
+  list.mockRejectedValue(new Error('down'))
+  const button = screen.getByRole('button', { name: 'Show 3 new entries' })
+  fireEvent.click(button)
+  const alert = await screen.findByRole('alert')
+  expect(alert.parentElement).toBe(button.parentElement)
+  expect(alert.parentElement).not.toContainElement(screen.getAllByRole('article')[0])
+  expect(cards()).toEqual(['e2 New', 'e1'])
+  expect(window.scrollTo).not.toHaveBeenCalled()
 })
 
 it('says so when the Feed cannot be loaded, and tries again', async () => {

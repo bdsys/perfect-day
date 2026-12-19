@@ -165,8 +165,8 @@ async def mark_diary_seen(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    """The caller opened this diary. The page calls this before loading the entries, so one
-    published in between is shown, not lost. The owner has no row: nothing is stored."""
+    """The caller opened this diary. The page calls this once the diary has loaded, because
+    only then does it know it is someone else's. The owner has no row: nothing is stored."""
     await _get_diary_or_404(diary_id, user, db)
     await mark_seen(db, user.id, up_to=datetime.now(UTC), diary_id=diary_id)
 

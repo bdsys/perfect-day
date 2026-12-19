@@ -164,3 +164,23 @@ it('the back link is on its own line, outside the bar', () => {
   expect(back.closest('.app-header')).toBeNull()
   expect(back.closest('.app-header-backrow')).not.toBeNull()
 })
+
+it('tapping Feed while on the Feed loads it afresh, from the top', () => {
+  ;(navigateTo as jest.Mock).mockClear()
+  feed(3, '/feed')
+  render(<AppHeader />)
+  const notFollowed = !fireEvent.click(screen.getByRole('link', { name: 'Feed, 3 new' }))
+  expect(notFollowed).toBe(true)
+  expect(navigateTo).toHaveBeenCalledWith('/feed')
+})
+
+it('from another page, or into a new tab, Feed is an ordinary link', () => {
+  ;(navigateTo as jest.Mock).mockClear()
+  feed(3, '/diaries')
+  const { rerender } = render(<AppHeader />)
+  fireEvent.click(screen.getByRole('link', { name: 'Feed, 3 new' }))
+  feed(3, '/feed')
+  rerender(<AppHeader />)
+  fireEvent.click(screen.getByRole('link', { name: 'Feed, 3 new' }), { ctrlKey: true })
+  expect(navigateTo).not.toHaveBeenCalled()
+})

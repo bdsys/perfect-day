@@ -81,6 +81,12 @@ export default function AppHeader({ back }: Props) {
               className="app-header-link"
               aria-label={fresh > 0 ? `Feed, ${fresh} new` : undefined}
               aria-current={pathname === '/feed' ? 'page' : undefined}
+              onClick={(e) => {
+                // Already there, a link does nothing: load it afresh, from the top.
+                if (pathname !== '/feed' || e.ctrlKey || e.metaKey || e.shiftKey) return
+                e.preventDefault()
+                navigateTo('/feed')
+              }}
             >
               Feed{fresh > 0 && <span className="count-badge">{fresh > 9 ? '9+' : fresh}</span>}
             </Link>

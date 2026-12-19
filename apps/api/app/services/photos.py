@@ -197,6 +197,8 @@ def strip_location(data: bytes, mime: str) -> bytes:
             # A colour profile carries no location: keep it so wide-gamut photos stay vivid.
             icc = img.info.get("icc_profile")
             icc_kw = {"icc_profile": icc} if icc else {}
+            # A caption some programs write into the file itself; savers copy it too.
+            img.info.pop("comment", None)
             out = BytesIO()
             if fmt in ("JPEG", "MPO"):
                 # Keep only Orientation. Make, MakerNote, GPS and the IFD1 thumbnail can
@@ -253,7 +255,7 @@ def generate_thumbnail(image_bytes: bytes, mime: str) -> bytes:
                 Image.Resampling.LANCZOS,
             )
             out = BytesIO()
-            img.save(out, format="JPEG", quality=THUMBNAIL_QUALITY, optimize=True)
+            img.save(out, format="JPEG", quality=THUMBNAIL_QUALITY, optimize=True, comment=b"")
             return out.getvalue()
     except (UnidentifiedImageError, OSError) as e:
         raise ValueError(f"undecodable image: {e}") from e
@@ -283,7 +285,10 @@ def make_screen_jpeg(data: bytes) -> bytes:
             rgb = upright if upright.mode == "RGB" else upright.convert("RGB")
             rgb.thumbnail((SCREEN_LONGEST_EDGE, SCREEN_LONGEST_EDGE), Image.Resampling.LANCZOS)
             out = BytesIO()
-            rgb.save(out, format="JPEG", quality=SCREEN_QUALITY, icc_profile=icc, exif=b"")
+            # Pillow copies a file's own caption ("comment") unless it is given another.
+            rgb.save(
+                out, "JPEG", quality=SCREEN_QUALITY, icc_profile=icc, exif=b"", comment=b""
+            )
             return out.getvalue()
     except Exception as e:
         raise ValueError("unreadable_image") from e
@@ -313,7 +318,7 @@ def make_display_jpeg(data: bytes, mime: str) -> bytes | None:
             upright = ImageOps.exif_transpose(img) or img
             rgb = upright if upright.mode == "RGB" else upright.convert("RGB")
             out = BytesIO()
-            rgb.save(out, format="JPEG", quality=DISPLAY_QUALITY, icc_profile=icc)
+            rgb.save(out, format="JPEG", quality=DISPLAY_QUALITY, icc_profile=icc, comment=b"")
             return out.getvalue()
     except Exception as e:
         raise ValueError("unreadable_image") from e
