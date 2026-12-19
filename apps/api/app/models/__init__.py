@@ -1748,6 +1748,11 @@ class DeveloperMessage(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Row 123: as the request arrived; NULL when not known or sent before this was recorded.
+    # The IP is cleared after LOG_RETENTION_DAYS (app/services/developer_messages.py).
+    sender_ip: Mapped[str | None] = mapped_column(Text)
+    sender_country: Mapped[str | None] = mapped_column(Text)
+    sender_browser: Mapped[str | None] = mapped_column(Text)
 
     user: Mapped[User] = relationship()
 
