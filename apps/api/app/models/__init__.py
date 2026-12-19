@@ -32,6 +32,10 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 _sql_text = text
 
 
+# Row 122, in the order people pick from.
+REACTION_KINDS = ("like", "love", "laugh", "cry", "yay")
+
+
 class Base(DeclarativeBase):
     pass
 
@@ -108,6 +112,10 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     # Row 112: when the account agreed to the AI, and to which version of the terms.
     ai_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ai_agreement_version: Mapped[str | None] = mapped_column(Text)
+    # Row 122: the two notice settings, and when this person last opened the bell.
+    notify_comments: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    notify_reactions: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    bell_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # relationships
     social_identities: Mapped[list[SocialIdentity]] = relationship(
@@ -260,6 +268,8 @@ class Diary(TimestampMixin, SoftDeleteMixin, Base):
     )
     # set once the name rule has been made (or the diary already had rules); never made again
     name_rule_made_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Row 122: when the owner last opened the diary; what others said since is new on its card.
+    talk_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped[User] = relationship(back_populates="diaries", foreign_keys=[owner_user_id])
     entries: Mapped[list[Entry]] = relationship(
@@ -1278,6 +1288,56 @@ class EntryEditDiff(Base):
     )
 
     entry: Mapped[Entry] = relationship(back_populates="edit_diffs")
+
+
+class EntryReaction(Base):
+    """One person's reaction to an entry (row 122). `Entry` has no relationship to these or
+    to comments on purpose: nothing that loads an entry, the AI worker included, gets them."""
+
+    __tablename__ = "entry_reactions"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(5), nullable=False)
+    # When they first reacted: picking another kind keeps it, so it isn't news again.
+    reacted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN (" + ",".join(f"'{k}'" for k in REACTION_KINDS) + ")",
+            name="ck_entry_reactions_kind",
+        ),
+        Index("ix_entry_reactions_user_id", "user_id"),
+    )
+
+
+class EntryComment(Base):
+    """What someone in the diary wrote under an entry (row 122). Plain text, never edited."""
+
+    __tablename__ = "entry_comments"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entries.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_entry_comments_entry", "entry_id", "created_at", "id"),
+        Index("ix_entry_comments_user", "user_id", "entry_id"),
+    )
 
 
 # ---------------------------------------------------------------------------

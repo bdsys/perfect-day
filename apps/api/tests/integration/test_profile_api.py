@@ -145,3 +145,24 @@ async def test_patch_needs_active_account(client: AsyncClient, db_session: Async
     assert r.json()["error"]["message"] == "account_pending_deletion"
     me = await client.get(ME, headers=headers)
     assert me.json()["deletion_scheduled_for"] is not None
+
+
+async def test_notice_settings_are_on_and_change_separately(client: AsyncClient) -> None:
+    headers = await register_and_login(client, "profile-notices@example.com")
+    before = (await client.get(ME, headers=headers)).json()
+    assert (before["notify_comments"], before["notify_reactions"]) == (True, True)
+
+    r = await client.patch(ME, json={"notify_reactions": False}, headers=headers)
+    assert r.status_code == 200
+    assert r.json() == {**before, "notify_reactions": False}
+    r = await client.patch(
+        ME, json={"notify_comments": False, "notify_reactions": True}, headers=headers
+    )
+    assert r.json() == {**before, "notify_comments": False}
+    assert (await client.get(ME, headers=headers)).json() == {**before, "notify_comments": False}
+
+
+@pytest.mark.parametrize("field", ["notify_comments", "notify_reactions"])
+async def test_notice_settings_refuse_null(client: AsyncClient, field: str) -> None:
+    headers = await register_and_login(client, "profile-notices-null@example.com")
+    assert (await client.patch(ME, json={field: None}, headers=headers)).status_code == 422
