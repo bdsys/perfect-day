@@ -28,7 +28,8 @@ async function openSignedIn(browser: Browser, email: string, landsOn: RegExp) {
 }
 
 const bell = (page: Page) => page.getByRole('button', { name: /^Notices/ })
-const bellList = (page: Page) => page.getByRole('region', { name: 'Notices' })
+// Profile has a section called Notices too.
+const bellList = (page: Page) => page.getByRole('navigation').getByRole('region', { name: 'Notices' })
 
 test('family reacts and comments; the bell tells the right people', async ({ browser }) => {
   test.setTimeout(120_000)
@@ -149,14 +150,21 @@ test('family reacts and comments; the bell tells the right people', async ({ bro
   await expect(bellList(oPage).getByText(/reacted/)).toHaveCount(0)
   await expect(bell(oPage)).toHaveAccessibleName('Notices')
 
-  // 7. Nothing sticks out on a narrow phone, in light or dark, the open bell included.
+  // 7. With her only comment gone, Grandma hears no more of it, until she comments again.
+  await gPage.reload()
+  await bell(gPage).click()
+  await expect(bellList(gPage).getByText(/^Nothing new yet/)).toBeVisible()
+  await post(`/v1/entries/${entryId}/comments`, grandma, { body: 'So sweet.' })
+  await post(`/v1/entries/${entryId}/comments`, ana, { body: 'Every single time!' })
+
+  // 8. Nothing sticks out on a narrow phone, in light or dark, the open bell included.
   for (const theme of ['light', 'dark']) {
     const r = await ctx.patch(`${API}/v1/auth/me`, { headers: grandma, data: { theme } })
     if (!r.ok()) throw new Error(`Theme: ${r.status()} ${await r.text()}`)
     for (const url of ['/feed', `/entries/${entryId}`, '/profile']) {
       await gPage.goto(url)
       await expect(gPage.locator('html')).toHaveAttribute('data-theme', theme)
-      if (url === '/feed') await gPage.getByRole('button', { name: '💬 1 comment' }).click()
+      if (url === '/feed') await gPage.getByRole('button', { name: '💬 3 comments' }).click()
       if (url !== '/profile') await expect(gPage.getByText('She loves it!')).toBeVisible({ timeout: 10_000 })
       await bell(gPage).click()
       await expect(bellList(gPage).getByRole('link')).toHaveCount(1)
