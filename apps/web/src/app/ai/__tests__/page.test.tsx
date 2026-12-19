@@ -53,7 +53,7 @@ describe('What we do with AI (row 95)', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Who can see your profile picture?' })).toBeInTheDocument()
     expect(
       screen.getByText(
-        'Starting in December 2026, people you share a diary with see your profile picture next to it. Nobody else can. Pictures are never sent to the AI.',
+        'Starting in December 2026, people you share a diary with see your profile picture next to it, and everyone in a diary sees it next to your comments there. Nobody else can. Pictures are never sent to the AI.',
       ),
     ).toBeInTheDocument()
   })
@@ -72,6 +72,15 @@ describe('the page says what it can and cannot promise (review, 2026-12-16)', ()
     expect(text()).toContain('looks for names and places in a draft that aren’t in those facts')
     expect(text()).toContain('It can’t catch everything, so read each draft.')
     expect(text()).not.toContain('mentions something it can’t find')
+  })
+
+  it('says who sees reactions and comments, before they exist, and that the AI never gets them (row 122)', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { level: 2, name: 'Who can see reactions and comments?' })).toBeInTheDocument()
+    expect(screen.getByText(/everyone in a diary can react to its entries and comment on them/i)).toBeInTheDocument()
+    expect(screen.getByText(/never sent to the AI or to any other company/i)).toBeInTheDocument()
+    expect(screen.getByText(/can read entry text and comments/)).toBeInTheDocument()
+    expect(screen.getByText(/^Entry text and comments are stored/)).toBeInTheDocument()
   })
 
   it('the people who run Perfect Day can read entry text', () => {
