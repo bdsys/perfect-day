@@ -1,7 +1,8 @@
 """The Mailbox: families' messages to the developers (tracker row 111).
 
 Andrew reads them here and replies by email from pd@bdsys.net, outside Perfect Day.
-Marking one done is audited without its text.
+Marking one done is audited without its text. Each shows who wrote, and an open one how
+their account is now, so a problem can be looked into without writing back (row 123).
 """
 
 from __future__ import annotations
@@ -18,9 +19,13 @@ from sqlalchemy.orm import Session, joinedload
 from app.admin import audit
 from app.admin.db import get_sync_session
 from app.admin.guards import Admin, check_csrf, page, redirect, require_admin
+from app.admin.sender import browser_name, country_label, sender_accounts
 from app.models import DeveloperMessage
 
 router = APIRouter()
+
+# What templates/_message.html needs to show a message's sender.
+_SHOW = {"browser_name": browser_name, "country_label": country_label}
 
 
 def open_message_count(db: Session) -> int:
@@ -55,7 +60,14 @@ def mailbox_page(
     admin: Admin = Depends(require_admin),
     db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
-    ctx = {"open": _messages(db, done=False), "done": _messages(db, done=True), "mailto": mailto}
+    waiting = _messages(db, done=False)
+    ctx = {
+        "open": waiting,
+        "done": _messages(db, done=True),
+        "accounts": sender_accounts(db, {m.user_id for m in waiting}),
+        "mailto": mailto,
+        **_SHOW,
+    }
     return page(request, "mailbox.html", ctx, admin)
 
 

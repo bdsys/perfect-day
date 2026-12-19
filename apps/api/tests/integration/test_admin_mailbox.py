@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import AuditLog, DeveloperMessage, User
+from app.models import AuditLog, DeveloperMessage, Diary, OAuthToken, ScanRun, User
 from tests.integration.admin_helpers import admin_sign_in, make_admin
 
 NOW = datetime.now(UTC)
@@ -19,11 +19,13 @@ def _family(sync_engine, email: str, **kw) -> uuid.UUID:
     return make_admin(sync_engine, email=email, is_admin=False, **kw)
 
 
-def _message(sync_engine, user_id, body="Hello", email="me@example.org", ago=timedelta(0)):
+def _message(
+    sync_engine, user_id, body="Hello", email="me@example.org", ago=timedelta(0), **sender
+):
     with Session(sync_engine) as db:
         m = DeveloperMessage(
             id=uuid.uuid4(), user_id=user_id, callback_email=email, body=body,
-            created_at=NOW - ago,
+            created_at=NOW - ago, **sender,
         )  # fmt: skip
         db.add(m)
         db.commit()
@@ -191,3 +193,108 @@ async def test_message_line_breaks_are_kept(admin_client, sync_engine):
     css = (await admin_client.get("/static/admin.css")).text
     assert ".message-body" in css
     assert "white-space: pre-wrap" in css
+
+
+# --- Row 123: who wrote, and their account ---
+
+IPHONE = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
+)
+SENDER = {"sender_ip": "203.0.113.7", "sender_country": "US", "sender_browser": IPHONE}
+
+
+def _diary(sync_engine, owner, name="Trips") -> uuid.UUID:
+    with Session(sync_engine) as db:
+        d = Diary(id=uuid.uuid4(), owner_user_id=owner, name=name, slug="d", timezone="UTC")
+        db.add(d)
+        db.commit()
+        return d.id
+
+
+async def _mailbox(admin_client) -> tuple[str, str]:
+    """The page's open and done parts."""
+    await admin_sign_in(admin_client)
+    r = await admin_client.get("/mailbox")
+    assert r.status_code == 200, r.text
+    open_part, done_part = r.text.split("<h2>Done</h2>")
+    return open_part, done_part
+
+
+async def test_open_message_shows_sender_and_account(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(
+        sync_engine, "sam@example.com", display_name="Sam Example", subscription_tier="plus"
+    )
+    _message(sync_engine, fam, body="My events stopped", **SENDER)
+    trips = _diary(sync_engine, fam)
+    with Session(sync_engine) as db:
+        db.add(
+            OAuthToken(
+                id=uuid.uuid4(),
+                user_id=fam,
+                provider="google",
+                access_token_ciphertext=b"x",
+                scopes_granted=["calendar.readonly"],
+                revoked_at=datetime(2026, 12, 17, tzinfo=UTC),
+            )  # fmt: skip
+        )
+        db.add(
+            ScanRun(
+                id=uuid.uuid4(),
+                diary_id=trips,
+                triggered_by="beat",
+                started_at=NOW,
+                status="failed",
+                errors=[{"source": "rules", "message": "Could not check"}],
+            )  # fmt: skip
+        )
+        db.commit()
+
+    html, _ = await _mailbox(admin_client)
+
+    for text in (
+        "Sam Example", "sam@example.com", "Plus", "Safari on iPhone · US · 203.0.113.7", IPHONE,
+        "Account now", "disconnected since 2026-12-17", "Trips", "failed", "Could not check",
+    ):  # fmt: skip
+        assert text in html, text
+
+
+async def test_done_message_shows_no_account_details(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "old@example.com", display_name="Sam Example")
+    _message(sync_engine, fam, done_at=NOW, **SENDER)
+
+    _, done_part = await _mailbox(admin_client)
+
+    assert "Sam Example" in done_part
+    assert "203.0.113.7" in done_part
+    assert "Account now" not in done_part
+
+
+async def test_a_message_from_before_reads_clearly(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "before@example.com")
+    _message(sync_engine, fam)
+
+    html, _ = await _mailbox(admin_client)
+
+    for text in (
+        "no name", "IP not recorded", "country not recorded", "browser not recorded",
+        "never connected", "No diaries",
+    ):  # fmt: skip
+        assert text in html, text
+    assert "None" not in html
+
+
+async def test_browser_name_and_diary_names_are_escaped(admin_client, sync_engine):
+    make_admin(sync_engine)
+    bad = "<script>x</script>"
+    fam = _family(sync_engine, "bad@example.com", display_name=bad)
+    _message(sync_engine, fam, sender_browser=bad)
+    _diary(sync_engine, fam, name=bad)
+
+    html, _ = await _mailbox(admin_client)
+
+    assert "<script>x" not in html
+    assert html.count("&lt;script&gt;x&lt;/script&gt;") == 3  # each one is shown, escaped
