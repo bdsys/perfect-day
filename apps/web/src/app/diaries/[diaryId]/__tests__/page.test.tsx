@@ -906,12 +906,14 @@ describe('what is new in a shared diary (row 121)', () => {
     expect(api.diaries.entriesSeen).toHaveBeenCalledWith('diary-1')
   })
 
-  it('opening your own asks nothing', async () => {
+  it('opening your own clears what others said about it, and the Feed count stays as it is (row 122)', async () => {
     asRole('owner')
     render(<DiaryDetailPage />)
     await screen.findByText('Emma diary')
     await act(async () => {})
-    expect(api.diaries.entriesSeen).not.toHaveBeenCalled()
+    expect(api.diaries.entriesSeen).toHaveBeenCalledTimes(1)
+    expect(api.diaries.entriesSeen).toHaveBeenCalledWith('diary-1')
+    expect(mockRefreshCount).not.toHaveBeenCalled()
   })
 
   it('a count that cannot be cleared does not get in the way', async () => {

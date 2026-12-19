@@ -213,6 +213,9 @@ export interface UserProfile {
   deletion_scheduled_for: string | null
   // Row 112: when the account agreed to the AI; null until it has.
   ai_agreed_at: string | null
+  // Row 122: whether the bell and the Diaries page tell you about each.
+  notify_comments: boolean
+  notify_reactions: boolean
 }
 
 export type PhotoKind = 'full' | 'thumb' | 'screen'
@@ -378,6 +381,9 @@ export interface Diary {
   deletion_notice?: DeletionNotice | null
   /** Owner and editors only; null when no photo from a guest is waiting. */
   guest_photos?: GuestPhotosWaiting | null
+  /** Owner only (row 122): by others, since you last opened the diary. */
+  new_comments?: number | null
+  new_reactions?: number | null
 }
 
 /** Someone as the other people in a diary see them. */
@@ -444,8 +450,23 @@ export interface FeedPage {
   has_shared_diaries: boolean
 }
 
+/** One line of the bell (row 122). */
+export interface Notice {
+  kind: 'comment' | 'also_commented' | 'reactions'
+  entry_id: string
+  entry_title: string | null
+  diary_name: string
+  /** Newest first. */
+  names: string[]
+  reactions: ReactionKind[]
+  at: string
+  is_new: boolean
+}
+
 export interface FeedSummary {
   new_entries: number
+  /** The number on the bell. */
+  new_notices: number
   /** Where signing in lands. */
   home: '/feed' | '/diaries'
   own_diaries: { id: string; name: string }[]
@@ -924,6 +945,8 @@ export const api = {
       temperature_unit?: TemperatureUnit
       theme?: Theme
       avatar_icon?: AvatarIconName | null
+      notify_comments?: boolean
+      notify_reactions?: boolean
     }): Promise<UserProfile> {
       return apiFetch('/v1/auth/me', { method: 'PATCH', body: JSON.stringify(p) })
     },
@@ -1199,6 +1222,16 @@ export const api = {
     },
   },
 
+  bell: {
+    async list(): Promise<{ notices: Notice[]; as_of: string }> {
+      return apiFetch('/v1/bell')
+    },
+    /** `upTo`: the list's `as_of`; anything later stays new. */
+    async seen(upTo: string): Promise<void> {
+      return apiFetch('/v1/bell/seen', { method: 'POST', body: JSON.stringify({ up_to: upTo }) })
+    },
+  },
+
   talk: {
     /** `before`: the oldest comment already shown. */
     async get(entryId: string, before?: string): Promise<Talk> {
@@ -1226,7 +1259,7 @@ export const api = {
   },
 
   diaries: {
-    /** You opened this shared diary: its entries are no longer new to you. */
+    /** You opened this diary: its entries, or on your own what others said, are no longer new. */
     async entriesSeen(id: string): Promise<void> {
       return apiFetch(`/v1/diaries/${id}/entries/seen`, { method: 'POST' })
     },

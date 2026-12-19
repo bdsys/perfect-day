@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import Link from 'next/link'
 import Avatar from '@/components/Avatar'
+import { Bell } from '@/components/Bell'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
 import { navigateTo } from '@/lib/navigate'
@@ -15,8 +16,8 @@ interface Props {
 const DIARY_PAGES = /^\/(diaries|entries|rules)(\/|$)/
 
 /**
- * The one header on every signed-in page: brand, Feed with its unseen count, Diaries and
- * the account menu. A page's back link sits on its own line below: a phone has no room
+ * The one header on every signed-in page: brand, Feed with its unseen count, Diaries,
+ * the bell and the account menu. A page's back link sits on its own line below: a phone has no room
  * for both (row 121).
  */
 export default function AppHeader({ back }: Props) {
@@ -99,6 +100,7 @@ export default function AppHeader({ back }: Props) {
             </Link>
           </div>
         )}
+        {user && <Bell />}
         {user && (
           <div className="app-header-account" ref={wrapRef}>
             <button

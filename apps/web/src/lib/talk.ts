@@ -1,4 +1,4 @@
-import type { Reaction, ReactionKind, TalkCounts } from '@/lib/api'
+import type { Notice, Reaction, ReactionKind, TalkCounts } from '@/lib/api'
 
 /** "Talk" is an entry's reactions and comments together (row 122). */
 export const REACTIONS: { kind: ReactionKind; emoji: string; label: string }[] = [
@@ -38,6 +38,18 @@ export function countsLine({ reactions, comments }: TalkCounts): string {
   return [reactions > 0 && plural(reactions, 'reaction'), comments > 0 && plural(comments, 'comment')]
     .filter(Boolean)
     .join(' · ')
+}
+
+/** One line of the bell. Never what the comment says. */
+export function noticeText(n: Notice): string {
+  const title = n.entry_title?.trim()
+  const entry = title ? `'${title}'` : `an entry in ${n.diary_name}`
+  const more = n.names.length - 2
+  const who = more > 0 ? `${n.names[0]}, ${n.names[1]} and ${plural(more, 'other')}` : listNames(n.names)
+  if (n.kind === 'comment') return `${who} commented on ${entry}`
+  if (n.kind === 'also_commented') return `${who} also commented on ${entry}`
+  const emojis = REACTIONS.filter((r) => n.reactions.includes(r.kind)).map((r) => r.emoji)
+  return `${who} reacted ${emojis.join(' ')} to ${entry}`
 }
 
 /** "just now", "5 min ago", "2 h ago", then the weekday, then the date. */

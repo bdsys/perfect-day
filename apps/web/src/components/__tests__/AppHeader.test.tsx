@@ -5,6 +5,8 @@ import { navigateTo } from '@/lib/navigate'
 const logout = jest.fn().mockResolvedValue(undefined)
 let mockAuth: Record<string, unknown>
 
+jest.mock('@/components/Bell', () => ({ Bell: () => <span>the bell</span> }))
+
 let mockFeed: Record<string, unknown>
 
 jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
@@ -28,6 +30,15 @@ beforeEach(() => {
     avatarUrl: null,
     logout,
   }
+})
+
+it('has the bell for someone signed in only (row 122)', () => {
+  const { unmount } = render(<AppHeader />)
+  expect(screen.getByText('the bell')).toBeInTheDocument()
+  unmount()
+  mockAuth = { user: null, logout }
+  render(<AppHeader />)
+  expect(screen.queryByText('the bell')).toBeNull()
 })
 
 it('shows the back link and the brand', () => {

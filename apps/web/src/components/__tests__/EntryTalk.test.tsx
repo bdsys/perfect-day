@@ -270,3 +270,25 @@ it('on the entry’s own page it loads itself and is always open', async () => {
   expect(screen.getByRole('heading', { name: 'Comments' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /💬/ })).toBeNull()
 })
+
+it.each([
+  ['#comments', 1],
+  ['', 0],
+])('opened from a notice it scrolls to the comments once they are there: %s', async (hash, times) => {
+  const scroll = jest.fn()
+  Element.prototype.scrollIntoView = scroll
+  window.location.hash = hash
+  let answer: (t: Talk) => void = () => {}
+  talk.get.mockReturnValue(new Promise((ok) => (answer = ok)))
+  render(<section id="comments"><EntryTalk entryId="e1" alwaysOpen /></section>)
+  await act(async () => {})
+  expect(scroll).not.toHaveBeenCalled()
+  await act(async () => answer(loaded({ comments: [said('c1', 'Ana', 'Hi', true)] })))
+  expect(scroll).toHaveBeenCalledTimes(times)
+  // Not again when something changes later.
+  jest.spyOn(window, 'confirm').mockReturnValue(true)
+  talk.deleteComment.mockResolvedValue(undefined)
+  await act(async () => fireEvent.click(button('Delete')))
+  expect(scroll).toHaveBeenCalledTimes(times)
+  window.location.hash = ''
+})

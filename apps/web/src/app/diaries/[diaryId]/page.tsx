@@ -146,13 +146,14 @@ export default function DiaryDetailPage() {
       .finally(() => setLoading(false))
   }, [user, diaryId, statusFilter])
 
-  // Someone else's diary, now open: its entries are no longer new (row 121). Whose it is
-  // is known only once it has loaded. If this fails, only the count stays up.
-  const openedAsMember = diary !== null && diary.role !== 'owner'
+  // Now open: on someone else's diary its entries are no longer new (row 121), on your own
+  // what others said isn't (row 122). Whose it is is known only once it has loaded. Only
+  // the first is in the header's count. If this fails, only a count stays up.
+  const openedAs = diary === null ? null : diary.role === 'owner' ? 'owner' : 'member'
   useEffect(() => {
-    if (!openedAsMember) return
-    api.diaries.entriesSeen(diaryId).then(refreshCount).catch(() => {})
-  }, [openedAsMember, diaryId, refreshCount])
+    if (openedAs === null) return
+    api.diaries.entriesSeen(diaryId).then(() => (openedAs === 'member' ? refreshCount() : null)).catch(() => {})
+  }, [openedAs, diaryId, refreshCount])
 
   // The API returns one page at a time; a full page means there may be more.
   function showFirstPage(page: Entry[]) {

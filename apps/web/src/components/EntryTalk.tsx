@@ -78,6 +78,12 @@ export function EntryTalk({ entryId, start, alwaysOpen = false }: Props) {
     if (alwaysOpen) void Promise.resolve().then(load)
   }, [alwaysOpen, load])
 
+  // Opened from a notice: the comments arrive after the browser has already looked for #comments.
+  const ready = alwaysOpen && talk !== null
+  useEffect(() => {
+    if (ready && window.location.hash === '#comments') document.getElementById('comments')?.scrollIntoView()
+  }, [ready])
+
   function toggle() {
     if (!open) void load()
     setOpen(!open)

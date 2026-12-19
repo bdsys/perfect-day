@@ -1,5 +1,5 @@
-import type { Reaction } from '@/lib/api'
-import { countsLine, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
+import type { Notice, Reaction } from '@/lib/api'
+import { countsLine, noticeText, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
 
 const r = (kind: Reaction['kind'], name: string, mine = false): Reaction => ({ kind, name, mine })
 
@@ -40,4 +40,24 @@ it.each([
   [0, 1, '1 comment'],
 ])('counts for a list: %s and %s', (reactions, comments, line) => {
   expect(countsLine({ reactions, comments })).toBe(line)
+})
+
+describe('what a notice says', () => {
+  const notice = (over: Partial<Notice>): Notice => ({
+    kind: 'comment', entry_id: 'e1', entry_title: 'Swings at Maple Park', diary_name: "Nora's Diary",
+    names: ['Ana'], reactions: [], at: '2026-12-18T10:00:00Z', is_new: true, ...over,
+  })
+
+  it.each<[Partial<Notice>, string]>([
+    [{}, "Ana commented on 'Swings at Maple Park'"],
+    [{ kind: 'also_commented' }, "Ana also commented on 'Swings at Maple Park'"],
+    [{ entry_title: null }, "Ana commented on an entry in Nora's Diary"],
+    [{ entry_title: '  ' }, "Ana commented on an entry in Nora's Diary"],
+    [{ kind: 'reactions', reactions: ['love'] }, "Ana reacted ❤️ to 'Swings at Maple Park'"],
+    [{ kind: 'reactions', names: ['Joe', 'Leo'], reactions: ['love', 'laugh'] }, "Joe and Leo reacted ❤️ 😂 to 'Swings at Maple Park'"],
+    [{ kind: 'reactions', names: ['Joe', 'Leo', 'Ana'], reactions: ['yay'] }, "Joe, Leo and 1 other reacted 🎉 to 'Swings at Maple Park'"],
+    [{ kind: 'reactions', names: ['Joe', 'Leo', 'Ana', 'Mary'], reactions: ['yay'] }, "Joe, Leo and 2 others reacted 🎉 to 'Swings at Maple Park'"],
+  ])('%j', (over, words) => {
+    expect(noticeText(notice(over))).toBe(words)
+  })
 })

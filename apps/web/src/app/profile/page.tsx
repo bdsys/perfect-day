@@ -8,6 +8,7 @@ import Avatar from '@/components/Avatar'
 import ThemeChoice from '@/components/ThemeChoice'
 import {
   api, ApiError, setAccessToken, type AvatarChoice, type AvatarIconName, type HandoverOption, type Integration, type KeptAvatar, type TemperatureUnit,
+  type UserProfile,
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { AVATAR_ICONS, TONES } from '@/lib/avatarIcons'
@@ -24,6 +25,16 @@ function iconErrorMessage(e: unknown): string {
   if (e instanceof ApiError && e.status === 415) return "That file isn't a photo we can use."
   return ICON_ERROR
 }
+
+type Notices = Pick<UserProfile, 'notify_comments' | 'notify_reactions'>
+const NOTICES: { field: keyof Notices; label: string }[] = [
+  { field: 'notify_comments', label: 'Comments and replies' },
+  { field: 'notify_reactions', label: 'Reactions' },
+]
+const noticesOf = (user: UserProfile | null): Notices => ({
+  notify_comments: user?.notify_comments ?? true,
+  notify_reactions: user?.notify_reactions ?? true,
+})
 
 /** Plain-words list of the Google access granted; unknown scopes are not shown. */
 function accessSummary(g: Integration): string {
@@ -57,6 +68,7 @@ export default function ProfilePage() {
   const [planName, setPlanName] = useState('')
   const [avatar, setAvatar] = useState<AvatarChoice | undefined>(user?.avatar)
   const [unit, setUnit] = useState<TemperatureUnit>(user?.temperature_unit ?? 'F')
+  const [notices, setNotices] = useState(() => noticesOf(user))
   // A refreshed user (after a save, or signing in) resets the choices in this render.
   const [shownUser, setShownUser] = useState(user)
   if (user !== shownUser) {
@@ -64,6 +76,7 @@ export default function ProfilePage() {
     if (user) {
       setAvatar(user.avatar)
       setUnit(user.temperature_unit)
+      setNotices(noticesOf(user))
     }
   }
   const { theme } = useTheme()
@@ -76,6 +89,7 @@ export default function ProfilePage() {
   const goneReloaded = useRef<Set<string>>(new Set())
   const [iconError, setIconError] = useState('')
   const [unitError, setUnitError] = useState('')
+  const [noticesError, setNoticesError] = useState('')
   const [google, setGoogle] = useState<Integration | null>(null)
   const [googleLoaded, setGoogleLoaded] = useState(false)
   const [googleError, setGoogleError] = useState('')
@@ -198,6 +212,22 @@ export default function ProfilePage() {
       await loadKept()
     } catch (e) {
       setIconError(iconErrorMessage(e))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function saveNotices(field: keyof Notices, on: boolean) {
+    const before = notices
+    setNotices({ ...before, [field]: on })
+    setBusy('notices')
+    setNoticesError('')
+    try {
+      await api.auth.updateProfile({ [field]: on })
+      await refreshUser()
+    } catch {
+      setNotices(before)
+      setNoticesError("Couldn't save that. Try again.")
     } finally {
       setBusy(null)
     }
@@ -455,6 +485,25 @@ export default function ProfilePage() {
           </div>
           <p className="profile-helper">Weather on your entries and in new AI drafts.</p>
           {unitError && <p className="error-message" role="alert">{unitError}</p>}
+        </section>
+
+        <section className="card profile-section" aria-labelledby="notices-h">
+          <h2 id="notices-h">Notices</h2>
+          {NOTICES.map(({ field, label }) => (
+            <label key={field} className="switch-row">
+              <span>{label}</span>
+              <input
+                type="checkbox"
+                role="switch"
+                className="switch"
+                checked={notices[field]}
+                disabled={busy === 'notices'}
+                onChange={(e) => saveNotices(field, e.target.checked)}
+              />
+            </label>
+          ))}
+          <p className="profile-helper">Off means no notices. Comments and reactions still show on the entry.</p>
+          {noticesError && <p className="error-message" role="alert">{noticesError}</p>}
         </section>
 
         <section className="card profile-section" aria-labelledby="google-h">
