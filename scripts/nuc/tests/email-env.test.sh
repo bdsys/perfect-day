@@ -48,6 +48,8 @@ check "old sender replaced" test "$(val EMAIL_FROM)" = "${FROM}"
 check "web address from CORS_ORIGINS" test "$(val WEB_BASE_URL)" = "https://perfectday.andrewlass.com"
 check "API address from NEXT_PUBLIC_API_URL" test "$(val API_BASE_URL)" = "https://perfectday-api.andrewlass.com"
 check "SendGrid line gone" test "$(count SENDGRID_API_KEY)" -eq 0
+check "SendGrid comment gone" bash -c '! grep -q "SendGrid" "$1"' _ "${E}"
+check "email comment in its place" grep -qx '# Email (row 127): sent through Resend' "${E}"
 check "Resend key added, empty" test "$(count RESEND_API_KEY)" -eq 1 -a -z "$(val RESEND_API_KEY)"
 check "one line each" test "$(count EMAIL_FROM)$(count WEB_BASE_URL)$(count API_BASE_URL)" = "111"
 check "other settings kept" test "$(val MASTER_SECRET)" = "keep-me"

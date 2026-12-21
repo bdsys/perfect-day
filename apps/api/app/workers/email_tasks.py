@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 import structlog
 
 from app.workers.celery_app import celery_app
 from app.workers.utils import run_sync
+
+if TYPE_CHECKING:
+    from app.services.email.sender import Limit, Sender
 
 log = structlog.get_logger()
 
@@ -21,16 +25,35 @@ def send_email(outbox_id: str) -> None:
 
 
 async def _send_email(outbox_id: uuid.UUID) -> None:
-    from app.services.email.outbox import send_one
     from app.services.email.sender import get_sender
-    from app.workers.utils import db_session
 
     sender = get_sender()
     if sender is None:
         log.warning("email_not_sent", reason="no_resend_key", waiting=1)
         return
-    async with db_session() as db:
-        await send_one(db, outbox_id, sender, datetime.now(UTC))
+    await _send_or_note_crash(outbox_id, sender)
+
+
+async def _send_or_note_crash(outbox_id: uuid.UUID, sender: Sender) -> Limit | None:
+    """send_one in its own session. A crash outside the sender counts as a failed try
+    (note_crash), so a mail that keeps crashing backs off instead of being picked again
+    every minute. Returns the Resend limit hit, if any."""
+    from app.services.email.outbox import note_crash, send_one
+    from app.workers.utils import db_session
+
+    try:
+        async with db_session() as db:
+            return await send_one(db, outbox_id, sender, datetime.now(UTC))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("email_dispatch_failed", outbox_id=str(outbox_id), error=type(exc).__name__)
+        try:
+            async with db_session() as db:
+                await note_crash(db, outbox_id, exc, datetime.now(UTC))
+        except Exception as again:  # noqa: BLE001 - the database itself may be down
+            log.warning(
+                "email_crash_not_noted", outbox_id=str(outbox_id), error=type(again).__name__
+            )
+        return None
 
 
 @celery_app.task(name="app.workers.email_tasks.dispatch_email")
@@ -39,7 +62,7 @@ def dispatch_email() -> None:
 
 
 async def _dispatch_email() -> None:
-    from app.services.email.outbox import due_ids, send_one
+    from app.services.email.outbox import due_ids, hold_pending, limit_lifts_at
     from app.services.email.sender import get_sender
     from app.workers.utils import db_session
 
@@ -52,15 +75,21 @@ async def _dispatch_email() -> None:
         if ids:
             log.warning("email_not_sent", reason="no_resend_key", waiting=len(ids))
         return
+    tried = 0
     for outbox_id in ids:
         # One session per row: a failure on one mail leaves the others alone.
-        try:
+        tried += 1
+        limit = await _send_or_note_crash(outbox_id, sender)
+        if limit is None:
+            continue
+        # Resend refused for a limit: every other call now would be refused too.
+        log.warning("email_limit_hit", limit=limit, waiting=len(ids) - tried)
+        if limit != "rate":
             async with db_session() as db:
-                await send_one(db, outbox_id, sender, datetime.now(UTC))
-        except Exception as exc:  # noqa: BLE001
-            log.warning("email_dispatch_failed", outbox_id=str(outbox_id), error=type(exc).__name__)
+                await hold_pending(db, limit_lifts_at(limit, datetime.now(UTC)))
+        break
     if ids:
-        log.info("dispatch_email", count=len(ids))
+        log.info("dispatch_email", count=tried)
 
 
 @celery_app.task(name="app.workers.email_tasks.prune_email_outbox")

@@ -4,21 +4,30 @@ sends them. `enqueue` never commits, so a rolled-back request sends nothing.
 Status: pending, then sent or failed; a round-up whose person turned it off or asked to
 delete their account before it went is `skipped` (never sent, not counted as sent).
 
-`last_error` keeps a SendError code only, never body text.
+`last_error` keeps a SendError code only, never body text. Each send is counted in
+`email_daily_sends`, which outlives the rows, so the daily cap still counts mail to an
+account deleted since.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
 from app.core.config import get_settings
-from app.models import EmailOutbox, User
-from app.services.email.sender import OutgoingEmail, Sender, SendError, undeliverable
+from app.models import EmailDailySends, EmailOutbox, User
+from app.services.email.sender import (
+    Limit,
+    OutgoingEmail,
+    Sender,
+    SendError,
+    undeliverable,
+)
 from app.services.email.templates import Rendered
 
 BACKOFF = [1, 5, 30, 120]  # minutes after the 1st..4th failed attempt
@@ -27,6 +36,13 @@ ROUNDUP = "weekly_roundup"
 LINK_KINDS = frozenset({"confirm_email", "password_reset"})
 BODY_KEEP = timedelta(days=7)
 ROW_KEEP = timedelta(days=30)
+# A round-up whose 4 retries are used up on an error that may pass keeps trying every 2
+# hours for a day after it was queued, so a few hours' outage does not cost the week.
+ROUNDUP_RETRY = timedelta(hours=2)
+ROUNDUP_PATIENCE = timedelta(days=1)
+# Resend's per-second limit: wait what its retry-after says, within these bounds.
+RATE_WAIT_MIN = timedelta(seconds=1)
+RATE_WAIT_MAX = timedelta(seconds=60)
 
 
 def next_delay(attempts: int) -> timedelta | None:
@@ -64,17 +80,42 @@ def _utc_day_start(now: datetime) -> datetime:
 
 
 async def sent_today(db: AsyncSession, now: datetime) -> int:
-    start = _utc_day_start(now)
-    res = await db.execute(
-        select(func.count())
-        .select_from(EmailOutbox)
-        .where(
-            EmailOutbox.status == "sent",
-            EmailOutbox.sent_at >= start,
-            EmailOutbox.sent_at < start + timedelta(days=1),
+    """Emails sent so far in this UTC day (Resend's free-plan day, 00:00 to 24:00 UTC)."""
+    sent = await db.scalar(
+        select(EmailDailySends.sent).where(EmailDailySends.day == now.astimezone(UTC).date())
+    )
+    return int(sent or 0)
+
+
+async def _count_sent(db: AsyncSession, now: datetime) -> None:
+    day = now.astimezone(UTC).date()
+    await db.execute(
+        insert(EmailDailySends)
+        .values(day=day, sent=1)
+        .on_conflict_do_update(
+            index_elements=[EmailDailySends.day], set_={"sent": EmailDailySends.sent + 1}
         )
     )
-    return int(res.scalar_one())
+
+
+async def hold_pending(db: AsyncSession, until: datetime) -> None:
+    """Move every pending email due before *until* to *until*: Resend's daily or monthly
+    quota is spent, so asking again sooner only gets another 429."""
+    await db.execute(
+        update(EmailOutbox)
+        .where(EmailOutbox.status == "pending", EmailOutbox.next_attempt_at < until)
+        .values(next_attempt_at=until)
+    )
+    await db.commit()
+
+
+def limit_lifts_at(limit: Limit, now: datetime, retry_after: float | None = None) -> datetime:
+    """When to ask Resend again after a 429. The daily quota resets at midnight UTC; the
+    monthly one is tried again daily, since its reset date depends on the account."""
+    if limit == "rate":
+        wait = timedelta(seconds=retry_after or 0)
+        return now + min(max(wait, RATE_WAIT_MIN), RATE_WAIT_MAX)
+    return _utc_day_start(now) + timedelta(days=1)
 
 
 async def due_ids(db: AsyncSession, now: datetime, limit: int = 50) -> list[uuid.UUID]:
@@ -86,28 +127,33 @@ async def due_ids(db: AsyncSession, now: datetime, limit: int = 50) -> list[uuid
     )
     order = (EmailOutbox.next_attempt_at, EmailOutbox.created_at)
     account = (
-        await db.execute(base.where(EmailOutbox.kind != ROUNDUP).order_by(*order).limit(limit))
-    ).scalars().all()
+        (await db.execute(base.where(EmailOutbox.kind != ROUNDUP).order_by(*order).limit(limit)))
+        .scalars()
+        .all()
+    )
     ids = list(account)
     room = min(limit - len(ids), remaining)
     if room > 0:
         roundups = (
-            await db.execute(base.where(EmailOutbox.kind == ROUNDUP).order_by(*order).limit(room))
-        ).scalars().all()
+            (await db.execute(base.where(EmailOutbox.kind == ROUNDUP).order_by(*order).limit(room)))
+            .scalars()
+            .all()
+        )
         ids.extend(roundups)
     return ids
 
 
 async def _roundup_still_wanted(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> bool:
     user = await db.get(User, user_id, populate_existing=True)
-    return (
-        user is not None and user.notify_roundup and deletion_state(user, now) == "active"
-    )
+    return user is not None and user.notify_roundup and deletion_state(user, now) == "active"
 
 
-async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: datetime) -> None:
+async def send_one(
+    db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: datetime
+) -> Limit | None:
     """Send one row if it is still pending and due. Locks it so two workers never
-    send the same mail; commits the outcome."""
+    send the same mail; commits the outcome. Returns the Resend limit a 429 hit, if any,
+    so the caller stops calling Resend for now."""
     row = (
         await db.execute(
             select(EmailOutbox)
@@ -121,7 +167,7 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
     ).scalar_one_or_none()
     if row is None:
         await db.rollback()
-        return
+        return None
 
     # A round-up can wait hours or days (the cap, no key yet): if the person turned it
     # off or asked to delete their account meanwhile, it never goes.
@@ -130,7 +176,7 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
         row.text_body = None
         row.html_body = None
         await db.commit()
-        return
+        return None
 
     # Never hand Resend an address that cannot receive mail (the smoke test's sign-ups).
     # The log sender keeps them: dev and the browser tests read links from @example.com.
@@ -140,13 +186,13 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
         row.text_body = None
         row.html_body = None
         await db.commit()
-        return
+        return None
 
     # The cap holds here too, so a direct send_email call cannot skip it.
     if row.kind == ROUNDUP and await sent_today(db, now) >= get_settings().email_daily_cap:
         row.next_attempt_at = _utc_day_start(now) + timedelta(days=1)
         await db.commit()
-        return
+        return None
 
     msg = OutgoingEmail(
         to=row.to_address,
@@ -160,25 +206,69 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
         provider_id = await sender.send(msg)
     except SendError as exc:
         row.last_error = exc.code
-        if exc.retry_next_hour:
-            # Rate limited: not the mail's fault, so the attempt does not count.
-            row.next_attempt_at = now.replace(minute=0, second=0, microsecond=0) + timedelta(
-                hours=1
-            )
-        else:
-            row.attempts += 1
-            delay = next_delay(row.attempts) if exc.retryable else None
-            if delay is None:
-                row.status = "failed"
-                _drop_link(row)
-            else:
-                row.next_attempt_at = now + delay
+        if exc.limit is not None:
+            # Resend's limit, not the mail's fault: the attempt does not count.
+            row.next_attempt_at = limit_lifts_at(exc.limit, now, exc.retry_after)
+            await db.commit()
+            return exc.limit
+        _failed_attempt(row, exc.retryable, now)
+    except Exception as exc:  # noqa: BLE001 - an error the sender did not expect: back off
+        row.last_error = _crash_code(exc)
+        _failed_attempt(row, True, now)
     else:
         row.status = "sent"
         row.provider_id = provider_id
         row.sent_at = now
         row.last_error = None
         _drop_link(row)
+        await _count_sent(db, now)
+    await db.commit()
+    return None
+
+
+def _crash_code(exc: BaseException) -> str:
+    """What `last_error` keeps for an unexpected error: its type, never its message."""
+    return f"error:{type(exc).__name__}"[:80]
+
+
+def _failed_attempt(row: EmailOutbox, retryable: bool, now: datetime) -> None:
+    """Count a failed try: wait per BACKOFF, a round-up every 2 hours for a day after
+    that, then give up."""
+    row.attempts += 1
+    delay = next_delay(row.attempts) if retryable else None
+    if (
+        delay is None
+        and retryable
+        and row.kind == ROUNDUP
+        and now + ROUNDUP_RETRY <= row.created_at + ROUNDUP_PATIENCE
+    ):
+        delay = ROUNDUP_RETRY
+    if delay is None:
+        row.status = "failed"
+        _drop_link(row)
+    else:
+        row.next_attempt_at = now + delay
+
+
+async def note_crash(
+    db: AsyncSession, outbox_id: uuid.UUID, exc: BaseException, now: datetime
+) -> None:
+    """send_one crashed outside the sender (a database error, a bug): count a failed try
+    so the mail backs off instead of being picked again every minute. In its own
+    transaction; a row another worker holds, or no longer pending, is left alone."""
+    await db.rollback()
+    row = (
+        await db.execute(
+            select(EmailOutbox)
+            .where(EmailOutbox.id == outbox_id, EmailOutbox.status == "pending")
+            .with_for_update(skip_locked=True)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        await db.rollback()
+        return
+    row.last_error = _crash_code(exc)
+    _failed_attempt(row, True, now)
     await db.commit()
 
 
@@ -191,7 +281,8 @@ def _drop_link(row: EmailOutbox) -> None:
 
 
 async def prune(db: AsyncSession, now: datetime) -> None:
-    """Drop bodies of mail sent, or failed, over 7 days ago; drop rows over 30 days old."""
+    """Drop bodies of mail sent, or failed, over 7 days ago; drop rows, and day counts,
+    over 30 days old."""
     await db.execute(
         update(EmailOutbox)
         .where(
@@ -203,4 +294,7 @@ async def prune(db: AsyncSession, now: datetime) -> None:
         .values(text_body=None, html_body=None)
     )
     await db.execute(delete(EmailOutbox).where(EmailOutbox.created_at < now - ROW_KEEP))
+    await db.execute(
+        delete(EmailDailySends).where(EmailDailySends.day < (now.astimezone(UTC) - ROW_KEEP).date())
+    )
     await db.commit()
