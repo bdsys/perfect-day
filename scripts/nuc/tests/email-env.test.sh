@@ -54,6 +54,7 @@ check "other settings kept" test "$(val MASTER_SECRET)" = "keep-me"
 check "mode 640 kept" test "$(stat -c %a "${E}")" = "640"
 check "SendGrid value never printed" bash -c '! grep -q "$1" <<<"$2"' _ "${SG_FAKE}" "${OUT}"
 check "no secret printed" bash -c '! grep -q "keep-me" <<<"$1"' _ "${OUT}"
+check "no sender warning for Perfect Day's own" bash -c '! grep -q "WARNING" <<<"$1"' _ "${OUT}"
 
 echo "second_deploy_changes_nothing"
 sum="$(sha256sum "${E}")"; n_bak="$(ls "${E}".bak-* | wc -l)"
@@ -74,6 +75,22 @@ check "web address kept" test "$(val WEB_BASE_URL)" = "https://web.example.test"
 check "API address kept" test "$(val API_BASE_URL)" = "https://api.example.test"
 check "Resend key never overwritten" test "$(val RESEND_API_KEY)" = "${RE_FAKE}"
 check "Resend key never printed" bash -c '! grep -q "$1" <<<"$2"' _ "${RE_FAKE}" "${OUT}"
+check "warns: the sender is outside the verified domain" grep -q "WARNING: EMAIL_FROM is not an address at perfectday.andrewlass.com" <<<"${OUT}"
+
+echo "sender warning: forms of the address"
+for form in 'no-reply@perfectday.andrewlass.com' 'Perfect Day <No-Reply@PerfectDay.AndrewLass.com>'; do
+    setup
+    python3 "${HERE}/../lib/envfile.py" set "${E}" EMAIL_FROM "${form}" >/dev/null
+    RC=0; OUT="$(email_env_update "${E}" 2>&1)" || RC=$?
+    check "'${form}': no warning" bash -c '! grep -q "WARNING: EMAIL_FROM" <<<"$1"' _ "${OUT}"
+done
+for form in 'pd@other.example.test' 'X <a@perfectday.andrewlass.com.evil.test>' 'Perfect Day'; do
+    setup
+    python3 "${HERE}/../lib/envfile.py" set "${E}" EMAIL_FROM "${form}" >/dev/null
+    RC=0; OUT="$(email_env_update "${E}" 2>&1)" || RC=$?
+    check "'${form}': warns" grep -q "WARNING: EMAIL_FROM" <<<"${OUT}"
+    check "  ...and the deploy goes on" test "${RC}" -eq 0
+done
 
 echo "an install without EMAIL_FROM gets the default"
 setup

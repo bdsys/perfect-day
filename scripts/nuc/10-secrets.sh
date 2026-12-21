@@ -233,7 +233,7 @@ ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
 # Gemini (optional — used as LLM fallback when Anthropic fails)
 GEMINI_API_KEY=${GEMINI_API_KEY:-}
 
-# Email (row 127, Resend). Empty RESEND_API_KEY: nothing is sent (the app only logs).
+# Email (row 127, Resend). Empty RESEND_API_KEY: nothing is sent; emails wait in the outbox.
 # Set it with 15-update-config.sh --resend-key; deploy/nuc-ops.md § B-Email.
 # WEB_BASE_URL and API_BASE_URL are the addresses in emailed links.
 RESEND_API_KEY=${RESEND_API_KEY}

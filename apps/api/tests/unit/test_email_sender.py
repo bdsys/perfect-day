@@ -113,3 +113,28 @@ def test_get_sender_without_key_is_log_sender(monkeypatch):
         assert isinstance(get_sender(), ResendSender)
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("env", "key", "expected"),
+    [
+        ("production", "", None),  # R18: never the log sender in production
+        ("production", "k", ResendSender),
+        ("dev", "", LogSender),
+        ("test", "", LogSender),
+        ("staging", "", None),  # only dev and test may log instead of sending
+        ("staging", "k", ResendSender),
+    ],
+)
+def test_get_sender_by_env_and_key(monkeypatch, env, key, expected):
+    monkeypatch.setenv("ENV", env)
+    monkeypatch.setenv("RESEND_API_KEY", key)
+    get_settings.cache_clear()
+    try:
+        sender = get_sender()
+        if expected is None:
+            assert sender is None
+        else:
+            assert isinstance(sender, expected)
+    finally:
+        get_settings.cache_clear()

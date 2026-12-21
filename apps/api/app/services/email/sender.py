@@ -1,4 +1,4 @@
-"""Sending one email (row 127): Resend over httpx, or a log line when no key is set.
+"""Sending one email (row 127): Resend over httpx, or (dev and test, no key) a log line.
 
 Never logs or keeps a body: a SendError holds the HTTP status and Resend's error name only.
 """
@@ -100,8 +100,13 @@ class LogSender:
         return "log-" + msg.idempotency_key
 
 
-def get_sender() -> Sender:
+def get_sender() -> Sender | None:
+    """Resend when a key is set. Without one, the log sender in dev and test only; anywhere
+    else (production) there is no sender, and the outbox's rows wait as pending until a
+    key is set (ruling R18): the log sender would mark them sent and nobody would get them."""
     s = get_settings()
     if s.resend_api_key:
         return ResendSender(s.resend_api_key, s.resend_api_url)
-    return LogSender()
+    if s.env in ("dev", "test"):
+        return LogSender()
+    return None

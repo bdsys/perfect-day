@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import delete, func, select
 
+from app.core.config import get_settings
 from app.models import EmailOutbox, User
 from app.services.email.outbox import (
     due_ids,
@@ -296,3 +298,95 @@ async def test_log_sender_keeps_link_email_bodies(db_session, make_user, monkeyp
 def test_next_delay(attempts, minutes):
     expected = None if minutes is None else timedelta(minutes=minutes)
     assert next_delay(attempts) == expected
+
+
+@pytest.fixture
+def production_without_key(monkeypatch, db_session):
+    """The workers' tasks, in production with RESEND_API_KEY empty (ruling R18)."""
+
+    @asynccontextmanager
+    async def worker_session():
+        yield db_session
+        await db_session.commit()
+
+    monkeypatch.setattr("app.workers.utils.db_session", worker_session)
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("RESEND_API_KEY", "")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+async def _reloaded(db, row_id) -> EmailOutbox:
+    return await db.scalar(
+        select(EmailOutbox)
+        .where(EmailOutbox.id == row_id)
+        .execution_options(populate_existing=True)
+    )
+
+
+async def test_production_without_key_leaves_mail_pending(
+    db_session, make_user, production_without_key
+):
+    from app.workers.email_tasks import _dispatch_email, _send_email
+
+    u = await make_user()
+    # Due by the real clock: the tasks read datetime.now().
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    row = await _row(db_session, u, kind="password_reset", next_attempt_at=past)
+    row_id = row.id
+
+    await _dispatch_email()
+    await _send_email(row_id)
+
+    row = await _reloaded(db_session, row_id)
+    assert row.status == "pending"
+    assert row.attempts == 0
+    assert row.provider_id is None
+    assert row.sent_at is None
+    assert row.last_error is None
+    assert row.text_body == "Text"  # kept: it is sent once a key is set
+
+
+def _capture_log(monkeypatch) -> list[tuple[str, dict]]:
+    from app.workers import email_tasks
+
+    events: list[tuple[str, dict]] = []
+
+    class Capture:
+        def warning(self, event, **kw):
+            events.append((event, kw))
+
+        info = warning
+
+    monkeypatch.setattr(email_tasks, "log", Capture())
+    return events
+
+
+async def test_production_without_key_logs_the_reason_not_the_address(
+    db_session, make_user, production_without_key, monkeypatch
+):
+    from app.workers.email_tasks import _dispatch_email
+
+    events = _capture_log(monkeypatch)
+    u = await make_user()
+    await _row(db_session, u, next_attempt_at=datetime.now(UTC) - timedelta(minutes=1))
+
+    await _dispatch_email()
+
+    assert events == [("email_not_sent", {"reason": "no_resend_key", "waiting": 1})]
+    assert u.email not in repr(events)
+
+
+async def test_production_without_key_quiet_when_nothing_waits(
+    db_session, production_without_key, monkeypatch
+):
+    from app.workers.email_tasks import _dispatch_email
+
+    await db_session.execute(delete(EmailOutbox))
+    await db_session.commit()
+    events = _capture_log(monkeypatch)
+
+    await _dispatch_email()
+
+    assert events == []

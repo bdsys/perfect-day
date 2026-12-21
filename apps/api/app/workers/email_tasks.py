@@ -25,8 +25,12 @@ async def _send_email(outbox_id: uuid.UUID) -> None:
     from app.services.email.sender import get_sender
     from app.workers.utils import db_session
 
+    sender = get_sender()
+    if sender is None:
+        log.warning("email_not_sent", reason="no_resend_key", waiting=1)
+        return
     async with db_session() as db:
-        await send_one(db, outbox_id, get_sender(), datetime.now(UTC))
+        await send_one(db, outbox_id, sender, datetime.now(UTC))
 
 
 @celery_app.task(name="app.workers.email_tasks.dispatch_email")
@@ -42,6 +46,12 @@ async def _dispatch_email() -> None:
     sender = get_sender()
     async with db_session() as db:
         ids = await due_ids(db, datetime.now(UTC))
+    if sender is None:
+        # Production without RESEND_API_KEY (R18): the rows wait as pending, untouched,
+        # and go once a key is set and the worker restarted. Said only while mail waits.
+        if ids:
+            log.warning("email_not_sent", reason="no_resend_key", waiting=len(ids))
+        return
     for outbox_id in ids:
         # One session per row: a failure on one mail leaves the others alone.
         try:
