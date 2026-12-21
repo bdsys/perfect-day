@@ -152,5 +152,38 @@ describe('InvitePage', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Send the link' }))
       expect(await screen.findByRole('button', { name: 'Open diary' })).toBeInTheDocument()
     })
+
+    describe('right after sign-up: the link is already out (R23)', () => {
+      beforeEach(() => {
+        mockAuth = {
+          user: { id: 'u1', email: 'andrew@example.com', email_verified: false, confirm_pending: true },
+          loading: false,
+          logout: mockLogout,
+        }
+      })
+
+      it('says the link was sent, names the inviter, and offers to send it again', async () => {
+        mockPreview.mockRejectedValue(unconfirmed('Andrew'))
+        mockSendLink.mockResolvedValue(undefined)
+        render(<InvitePage />)
+        expect(await screen.findByText('We sent a link to a•••@example.com. Open it to see this diary.')).toBeInTheDocument()
+        expect(screen.getByText('Andrew invited you.')).toBeInTheDocument()
+        expect(screen.queryByText('Confirm your email to open this diary.')).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Send the link' })).not.toBeInTheDocument()
+        const again = screen.getByRole('button', { name: 'Send it again' })
+        expect(again).toHaveClass('btn-secondary')
+        fireEvent.click(again)
+        await waitFor(() => expect(mockSendLink).toHaveBeenCalledWith('/invite/tok'))
+      })
+
+      it('no link out (an account from before row 127): today\'s copy and button', async () => {
+        mockAuth = { ...mockAuth, user: { id: 'u1', email: 'andrew@example.com', email_verified: false, confirm_pending: false } }
+        mockPreview.mockRejectedValue(unconfirmed('Andrew'))
+        render(<InvitePage />)
+        expect(await screen.findByText('Confirm your email to open this diary.')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Send the link' })).toHaveClass('btn-primary')
+        expect(screen.queryByRole('button', { name: 'Send it again' })).not.toBeInTheDocument()
+      })
+    })
   })
 })

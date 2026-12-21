@@ -122,6 +122,7 @@ export default function InvitePage() {
   if (authLoading) return <div className="loading">Loading…</div>
 
   const next = encodeURIComponent(`/invite/${token}`)
+  const linkOut = user?.confirm_pending === true
 
   return (
     <div className="container" style={{ maxWidth: 400, paddingTop: '4rem' }}>
@@ -140,16 +141,21 @@ export default function InvitePage() {
           <>
             {outcome.code === 'invite_email_unconfirmed' ? (
               <>
-                <p>Confirm your email to open this diary.</p>
+                {/* R23: right after sign-up the link is already on its way. */}
+                <p>
+                  {linkOut
+                    ? `We sent a link to ${maskEmail(user.email)}. Open it to see this diary.`
+                    : 'Confirm your email to open this diary.'}
+                </p>
                 <p style={{ marginTop: '0.5rem' }}>{outcome.owner} invited you.</p>
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className={linkOut ? 'btn btn-secondary' : 'btn btn-primary'}
                   disabled={sending}
                   onClick={sendLink}
                   style={{ marginTop: '1rem' }}
                 >
-                  Send the link
+                  {linkOut ? 'Send it again' : 'Send the link'}
                 </button>
                 {linkNote && <p role="status" style={{ marginTop: '0.75rem' }}>{linkNote}</p>}
               </>

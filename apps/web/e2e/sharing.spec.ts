@@ -81,7 +81,7 @@ test.describe('Diary sharing', () => {
     await mom.waitForURL(/\/invite\//, { timeout: 10_000 })
     // An invite needs a confirmed email (row 127): the link in her sign-up email confirms
     // it and brings her back to the invite.
-    await expect(mom.getByText('Confirm your email to open this diary.')).toBeVisible({ timeout: 10_000 })
+    await expect(mom.getByText(/Open it to see this diary\./)).toBeVisible({ timeout: 10_000 })
     await mom.goto(await confirmLink(momEmail))
     await mom.waitForURL(inviteLink, { timeout: 10_000 })
     await mom.getByRole('button', { name: 'Open diary' }).click()

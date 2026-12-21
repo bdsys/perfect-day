@@ -100,12 +100,14 @@ test.describe('Email', () => {
     await mom.getByRole('checkbox').check() // the AI agreement, required (row 112)
     await mom.getByRole('button', { name: 'Create account' }).click()
 
-    // Back on the invite, it asks her to confirm, names who invited her, and hides the
-    // diary's name.
+    // Back on the invite, it says her sign-up link is on its way (R23), names who invited
+    // her, and hides the diary's name.
     await mom.waitForURL(`**/invite/${invite}`, { timeout: 10_000 })
-    await expect(mom.getByText('Confirm your email to open this diary.')).toBeVisible({ timeout: 10_000 })
+    await expect(mom.getByText(`We sent a link to ${masked(momEmail)}. Open it to see this diary.`)).toBeVisible({
+      timeout: 10_000,
+    })
     await expect(mom.getByText('Andrew invited you.')).toBeVisible()
-    await expect(mom.getByRole('button', { name: 'Send the link' })).toBeVisible()
+    await expect(mom.getByRole('button', { name: 'Send it again' })).toBeVisible()
     await expect(mom.getByText(diaryName)).toHaveCount(0)
     await expect(mom.getByRole('button', { name: 'Open diary' })).toHaveCount(0)
 
