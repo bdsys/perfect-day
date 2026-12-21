@@ -50,7 +50,7 @@ describe('sign-up asks for the AI agreement (row 112)', () => {
     const box = screen.getByRole('checkbox')
     expect(box).toBeRequired()
     const label = box.closest('label')!
-    expect(label).toHaveTextContent('We never send your photos')
+    expect(label).toHaveTextContent('We never send our AI partners your photos')
     const link = screen.getByRole('link', { name: 'What we do with AI' })
     expect(link).toHaveAttribute('href', '/ai')
     expect(label).toContainElement(link)

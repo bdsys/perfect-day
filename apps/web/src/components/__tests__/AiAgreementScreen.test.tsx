@@ -28,7 +28,7 @@ const button = () => screen.getByRole('button', { name: 'I agree' })
 describe('AiAgreementScreen (row 112)', () => {
   it('shows the agreement, linked to What we do with AI', () => {
     render(<AiAgreementScreen />)
-    expect(screen.getByText(/We never send your photos/)).toBeInTheDocument()
+    expect(screen.getByText(/We never send our AI partners your photos/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'What we do with AI' })).toHaveAttribute('href', '/ai')
   })
 

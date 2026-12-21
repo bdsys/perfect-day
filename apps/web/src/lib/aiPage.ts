@@ -67,7 +67,7 @@ export const AI_SECTIONS: AiSection[] = [
     answer: [
       'Starting in December 2026, everyone in a diary can react to its entries and comment on them. Everyone in that diary sees who did, by name, and a comment shows your profile picture too. Nobody outside the diary sees any of it.',
       'You can delete your own comments, and the diary’s owner can delete any. They are deleted with the entry, the diary or your account.',
-      'Reactions and comments are never sent to the AI or to any other company. Cloudflare carries them like the rest of the site’s traffic (see below).',
+      'Reactions and comments are never sent to the AI or to any other company. Cloudflare carries them like the rest of the site’s traffic (see below), and the weekly round-up email may say how many new comments there are, never what they say.',
     ],
   },
   {
@@ -84,6 +84,7 @@ export const AI_SECTIONS: AiSection[] = [
       'Not AI, but worth knowing:',
       '- Open-Meteo, a weather service: to look up the day’s weather we send it the date and the entry’s place as map coordinates, rounded to about 1 km, which can come from where a photo was taken. When you search for a place, or an event names one, we send it that place’s name to find it on the map.',
       '- Google: we read your calendar, and the photos you pick, from your Google account.',
+      '- Resend, which sends our email (see Who sends our email?).',
       '- Cloudflare carries the site’s traffic (see below).',
       'Town names for photo places are looked up on our own computer, from a public list.',
     ],
@@ -91,7 +92,7 @@ export const AI_SECTIONS: AiSection[] = [
   {
     question: 'Who sends our email?',
     answer: [
-      'Resend sends our emails, and Amazon SES delivers some of them for Resend. They receive your email address, the subject, a link, counts and the display name of the person who keeps a diary you follow. Never diary names, entries or photos. Resend keeps each email for 30 days, in the US. You can turn the weekly round-up off in Profile or from any round-up.',
+      'Resend sends our emails, and Amazon SES delivers some of them for Resend. They receive your email address, the subject, a link, counts and the display name of the person who keeps a diary you follow. Never diary names, entries or photos. Resend keeps each email for 30 days, in the US. You can turn the weekly round-up off in Profile or from any round-up. Confirm and reset emails are sent only when you ask for them.',
     ],
   },
   {
@@ -145,7 +146,7 @@ export const AI_SECTIONS: AiSection[] = [
  * The words "What we do with AI" at the end are the link to /ai.
  */
 export const AGREEMENT_TEXT =
-  'Perfect Day’s AI writes your draft entries and suggests rules. To do that, we send our AI partners your calendar events (titles, times, places, notes and the names of the people on them), the day’s weather, your diary’s name for your child, and any text you’ve written on an entry it drafts. We never send your photos, where they were taken, or anyone’s email address. Account emails, such as confirming your address or resetting your password, are sent through Resend. We may change partners and add features, and we tell you first on What we do with AI.'
+  'Perfect Day’s AI writes your draft entries and suggests rules. To do that, we send our AI partners your calendar events (titles, times, places, notes and the names of the people on them), the day’s weather, your diary’s name for your child, and any text you’ve written on an entry it drafts. We never send our AI partners your photos, where they were taken, or anyone’s email address. Account emails, such as confirming your address or resetting your password, are sent through Resend. We may change partners and add features, and we tell you first on What we do with AI.'
 
 export const AGREEMENT_LINK_TEXT = 'What we do with AI'
 
