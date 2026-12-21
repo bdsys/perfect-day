@@ -12,6 +12,7 @@
  */
 
 import { test, expect, request as playwrightRequest } from '@playwright/test'
+import { confirmEmail } from './email'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
@@ -49,6 +50,7 @@ test.describe('Invitations', () => {
       data: { ai_agreement: true, email: viewerEmail, password, display_name: viewerName },
     })
     if (!vreg.ok()) throw new Error(`Viewer register failed: ${vreg.status()} ${await vreg.text()}`)
+    await confirmEmail(viewerEmail) // an invite needs a confirmed email (row 127)
     const vheaders = { Authorization: `Bearer ${((await vreg.json()) as { access_token: string }).access_token}` }
     const acc = await ctx.post(`${API}/v1/invitations/${inviteToken}/accept`, { headers: vheaders })
     if (!acc.ok()) throw new Error(`Accept failed: ${acc.status()} ${await acc.text()}`)

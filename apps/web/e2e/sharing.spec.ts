@@ -8,6 +8,7 @@
  */
 
 import { test, expect, request as playwrightRequest } from '@playwright/test'
+import { confirmLink } from './email'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
@@ -78,6 +79,12 @@ test.describe('Diary sharing', () => {
     await mom.getByRole('button', { name: 'Create account' }).click()
     // Matches only because register honours next (URI-encoded /invite/<token>) and returns here.
     await mom.waitForURL(/\/invite\//, { timeout: 10_000 })
+    // An invite needs a confirmed email (row 127): she opens the link from her sign-up
+    // email, then the invite again.
+    await expect(mom.getByText('Confirm your email to open this diary.')).toBeVisible({ timeout: 10_000 })
+    await mom.goto(await confirmLink(momEmail))
+    await expect(mom.getByText('Email confirmed.')).toBeVisible({ timeout: 10_000 })
+    await mom.goto(inviteLink)
     await mom.getByRole('button', { name: 'Open diary' }).click()
     await mom.waitForURL(`**/diaries/${diaryId}`, { timeout: 10_000 })
 
