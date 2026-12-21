@@ -66,9 +66,13 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: list[str] = ["http://localhost:3000"]
 
-    # Email (SendGrid)
-    sendgrid_api_key: str = ""
-    email_from: str = "pd@bdsys.net"
+    # Email (row 127, Resend). Empty key means the log sender: nothing leaves the box.
+    resend_api_key: str = ""
+    resend_api_url: str = "https://api.resend.com/emails"
+    email_from: str = "Perfect Day <no-reply@perfectday.andrewlass.com>"
+    web_base_url: str = "http://localhost:3000"  # links in emails to the web app
+    api_base_url: str = "http://localhost:8000"  # one-click unsubscribe endpoint
+    email_daily_cap: int = 90  # Resend free plan allows 100 a day
 
     # Rate limiting
     rate_limit_default: str = "100/minute"

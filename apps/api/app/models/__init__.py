@@ -116,6 +116,9 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     notify_comments: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     notify_reactions: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     bell_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Row 127: the weekly round-up email, and when one was last queued for this person.
+    notify_roundup: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    roundup_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # relationships
     social_identities: Mapped[list[SocialIdentity]] = relationship(
@@ -1784,3 +1787,68 @@ class LogRule(Base):
         from app.services.log_rules import Rule
 
         return Rule(self.action, self.contains, self.service, tuple(self.severities))
+
+
+class EmailOutbox(Base):
+    """An email waiting to go, or gone (row 127). Request handlers only add rows here;
+    the `dispatch_email` beat task sends them. Holds the body so a retry sends the same
+    mail; `last_error` holds a code only, never body text.
+    """
+
+    __tablename__ = "email_outbox"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('confirm_email','password_reset','weekly_roundup')",
+            name="ck_email_outbox_kind",
+        ),
+        CheckConstraint("status IN ('pending','sent','failed')", name="ck_email_outbox_status"),
+        Index("ix_email_outbox_status_next", "status", "next_attempt_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    to_address: Mapped[str] = mapped_column(Text, nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    subject: Mapped[str] = mapped_column(Text, nullable=False)
+    text_body: Mapped[str | None] = mapped_column(Text)
+    html_body: Mapped[str | None] = mapped_column(Text)
+    headers: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    provider_id: Mapped[str | None] = mapped_column(Text)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class EmailToken(Base):
+    """A single-use link token for confirming an address or resetting a password (row 127).
+    Only the hash is stored.
+    """
+
+    __tablename__ = "email_tokens"
+    __table_args__ = (
+        CheckConstraint("purpose IN ('confirm','reset')", name="ck_email_tokens_purpose"),
+        Index("ix_email_tokens_user_purpose", "user_id", "purpose"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    purpose: Mapped[str] = mapped_column(Text, nullable=False)
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
