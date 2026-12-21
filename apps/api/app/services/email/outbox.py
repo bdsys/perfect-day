@@ -1,6 +1,9 @@
 """The email outbox (row 127): request handlers add rows, the `dispatch_email` beat task
 sends them. `enqueue` never commits, so a rolled-back request sends nothing.
 
+Status: pending, then sent or failed; a round-up whose person turned it off or asked to
+delete their account before it went is `skipped` (never sent, not counted as sent).
+
 `last_error` keeps a SendError code only, never body text.
 """
 
@@ -12,8 +15,9 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import deletion_state
 from app.core.config import get_settings
-from app.models import EmailOutbox
+from app.models import EmailOutbox, User
 from app.services.email.sender import OutgoingEmail, Sender, SendError
 from app.services.email.templates import Rendered
 
@@ -94,6 +98,13 @@ async def due_ids(db: AsyncSession, now: datetime, limit: int = 50) -> list[uuid
     return ids
 
 
+async def _roundup_still_wanted(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> bool:
+    user = await db.get(User, user_id, populate_existing=True)
+    return (
+        user is not None and user.notify_roundup and deletion_state(user, now) == "active"
+    )
+
+
 async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: datetime) -> None:
     """Send one row if it is still pending and due. Locks it so two workers never
     send the same mail; commits the outcome."""
@@ -110,6 +121,15 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
     ).scalar_one_or_none()
     if row is None:
         await db.rollback()
+        return
+
+    # A round-up can wait hours or days (the cap, no key yet): if the person turned it
+    # off or asked to delete their account meanwhile, it never goes.
+    if row.kind == ROUNDUP and not await _roundup_still_wanted(db, row.user_id, now):
+        row.status = "skipped"
+        row.text_body = None
+        row.html_body = None
+        await db.commit()
         return
 
     # The cap holds here too, so a direct send_email call cannot skip it.

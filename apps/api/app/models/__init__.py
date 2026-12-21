@@ -1801,7 +1801,9 @@ class EmailOutbox(Base):
             "kind IN ('confirm_email','password_reset','weekly_roundup')",
             name="ck_email_outbox_kind",
         ),
-        CheckConstraint("status IN ('pending','sent','failed')", name="ck_email_outbox_status"),
+        CheckConstraint(
+            "status IN ('pending','sent','failed','skipped')", name="ck_email_outbox_status"
+        ),
         Index("ix_email_outbox_status_next", "status", "next_attempt_at"),
     )
 

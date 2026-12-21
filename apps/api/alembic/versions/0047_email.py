@@ -66,7 +66,9 @@ def upgrade() -> None:
             "kind IN ('confirm_email','password_reset','weekly_roundup')",
             name="ck_email_outbox_kind",
         ),
-        sa.CheckConstraint("status IN ('pending','sent','failed')", name="ck_email_outbox_status"),
+        sa.CheckConstraint(
+            "status IN ('pending','sent','failed','skipped')", name="ck_email_outbox_status"
+        ),
     )
     op.create_index("ix_email_outbox_status_next", "email_outbox", ["status", "next_attempt_at"])
 

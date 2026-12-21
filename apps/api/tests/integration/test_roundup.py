@@ -416,3 +416,64 @@ async def test_unsubscribe_then_profile_on_again(client, db_session, monkeypatch
     assert r.status_code == 200
     rows = await _run(db_session, monkeypatch, NOW + timedelta(minutes=10))
     assert [r.user_id for r in rows] == [user.id]
+
+
+# ---------------------------------------------------------------------------
+# Re-checked at send (final review, item 1)
+# ---------------------------------------------------------------------------
+
+
+class _Sender:
+    def __init__(self) -> None:
+        self.calls: list = []
+
+    async def send(self, msg) -> str:
+        self.calls.append(msg)
+        return "prov-1"
+
+
+@pytest.mark.parametrize("change", ["unsubscribed", "pending", "blocked"])
+async def test_held_roundup_skipped_if_off_or_leaving(db_session, monkeypatch, change):
+    """A round-up queued, then held (cap, no key), is checked again when it goes."""
+    from app.services.email.outbox import send_one
+
+    owner = await _person(db_session, "Andrew")
+    diary = await make_diary(db_session, owner)
+    await _draft(db_session, diary, timedelta(days=1))
+    [row] = await _run(db_session, monkeypatch)
+    row_id = row.id
+    if change == "unsubscribed":
+        owner.notify_roundup = False
+    else:
+        owner.deleted_at = NOW
+        owner.hard_delete_after = NOW + timedelta(days=30) if change == "pending" else None
+    await db_session.commit()
+    sender = _Sender()
+
+    # Its next_attempt_at is the database's clock at queueing.
+    await send_one(db_session, row_id, sender, datetime.now(UTC) + timedelta(minutes=1))
+
+    assert sender.calls == []
+    row = await db_session.scalar(
+        select(EmailOutbox)
+        .where(EmailOutbox.id == row_id)
+        .execution_options(populate_existing=True)
+    )
+    assert (row.status, row.sent_at, row.provider_id) == ("skipped", None, None)
+    # Never sent, so nothing to keep.
+    assert (row.text_body, row.html_body) == (None, None)
+
+
+async def test_held_roundup_still_on_is_sent(db_session, monkeypatch):
+    from app.services.email.outbox import send_one
+
+    owner = await _person(db_session, "Andrew")
+    diary = await make_diary(db_session, owner)
+    await _draft(db_session, diary, timedelta(days=1))
+    [row] = await _run(db_session, monkeypatch)
+    row_id = row.id
+    sender = _Sender()
+
+    await send_one(db_session, row_id, sender, datetime.now(UTC) + timedelta(minutes=1))
+
+    assert len(sender.calls) == 1
