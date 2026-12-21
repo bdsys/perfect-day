@@ -2,7 +2,7 @@
 # scripts/nuc/15-update-config.sh — Update an existing NUC's config in place.
 #
 # Usage: sudo ./scripts/nuc/15-update-config.sh [--google-client <client.json>] [--ddns-credentials]
-#                                                [--llm-gateway]
+#                                                [--llm-gateway] [--resend-key]
 #
 # Sets the public hostnames in /etc/perfect-day/app.env, and, with --google-client,
 # the Google OAuth client from the JSON file Google Cloud lets you download for a
@@ -12,7 +12,10 @@
 # asks for the Cloudflare API token (hidden) and zone ID instead, and creates the
 # file if it is missing. With --llm-gateway it asks for the local AI gateway's URL and
 # key (hidden) and sets LLM_GATEWAY_URL and LLM_GATEWAY_KEY (row 28; runbook
-# deploy/nuc-ops.md § B-LocalAI).
+# deploy/nuc-ops.md § B-LocalAI). With --resend-key it asks for the Resend API key
+# (hidden; never on the command line) and sets RESEND_API_KEY (row 127; runbook
+# deploy/nuc-ops.md § B-Email). Every run also sets WEB_BASE_URL and API_BASE_URL, the
+# addresses in emailed links, from the hostnames.
 #
 # Never re-run 10-secrets.sh on a running NUC instead: it regenerates MASTER_SECRET,
 # and the photos and Google tokens already stored are encrypted with it.
@@ -36,11 +39,22 @@ fi
 GOOGLE_CLIENT=""
 DDNS_PROMPT=""
 GATEWAY_PROMPT=""
-USAGE="Usage: $0 [--google-client <client.json>] [--ddns-credentials] [--llm-gateway]"
+RESEND_PROMPT=""
+USAGE="Usage: $0 [--google-client <client.json>] [--ddns-credentials] [--llm-gateway] [--resend-key]"
+# Never echo what follows --resend-key: it may be the key itself.
+REFUSE_RESEND_ARG="ERROR: --resend-key takes no value; type the key at its hidden prompt. Nothing changed.
+  If you typed the key on the command line, it is in your shell history: remove that key
+  in Resend (API Keys) and make a new one."
 while [ $# -gt 0 ]; do
     case "$1" in
         --ddns-credentials) DDNS_PROMPT=1; shift ;;
         --llm-gateway) GATEWAY_PROMPT=1; shift ;;
+        --resend-key=*) echo "${REFUSE_RESEND_ARG}" >&2; exit 2 ;;
+        --resend-key)
+            RESEND_PROMPT=1; shift
+            if [ $# -gt 0 ] && [[ "$1" != --* ]]; then
+                echo "${REFUSE_RESEND_ARG}" >&2; exit 2
+            fi ;;
         --google-client)
             if [ $# -lt 2 ] || [ -z "$2" ]; then
                 echo "${USAGE}" >&2; exit 2
@@ -75,9 +89,17 @@ if [ -n "${GATEWAY_PROMPT}" ]; then
     GW_URL="${GW_URL:-http://litellm:4000/v1}"
 fi
 
+RESEND_KEY=""
+if [ -n "${RESEND_PROMPT}" ]; then
+    # Resend dashboard: API Keys -> Create API Key, "Sending access", domain
+    # perfectday.andrewlass.com (deploy/nuc-ops.md § B-Email).
+    read -r -s -p "Resend API key (hidden): " RESEND_KEY || true; echo >&2
+fi
+
 WEB_HOST="${WEB_HOST}" API_HOST="${API_HOST}" DDNS_SUBDOMAINS="${DDNS_SUBDOMAINS}" \
 STAMP="${STAMP}" CF_TOKEN="${CF_TOKEN}" CF_ZONE="${CF_ZONE}" DDNS_PROMPT="${DDNS_PROMPT}" \
 GATEWAY_PROMPT="${GATEWAY_PROMPT}" GW_URL="${GW_URL}" GW_KEY="${GW_KEY}" \
+RESEND_PROMPT="${RESEND_PROMPT}" RESEND_KEY="${RESEND_KEY}" \
 python3 -I - "${APP_ENV}" "${DDNS_CONFIG}" "${GOOGLE_CLIENT}" <<'PY'
 import json, os, re, shutil, sys
 
@@ -114,10 +136,22 @@ if gateway:
         sys.exit("ERROR: that is not a LiteLLM key (it starts with sk- and is at least "
                  "20 characters). Nothing changed.")
 
+resend = os.environ.get("RESEND_PROMPT") == "1"
+if resend:
+    resend_key = os.environ["RESEND_KEY"].strip()
+    # Resend's keys start re_ ("re_c1tpEyD8_NKFus…" in its API reference:
+    # https://resend.com/docs/api-reference/api-keys/create-api-key).
+    if not re.fullmatch(r"re_[A-Za-z0-9_-]{17,}", resend_key):
+        sys.exit("ERROR: that is not a Resend API key (it starts with re_ and is at least "
+                 "20 letters, digits, _ or -). Nothing changed.")
+
 values = {
     "CORS_ORIGINS": json.dumps([f"https://{web}"]),
     "GOOGLE_REDIRECT_URI": redirect,
     "NEXT_PUBLIC_API_URL": f"https://{api}",
+    # Row 127: the addresses in emailed links (confirm, reset, round-up, unsubscribe).
+    "WEB_BASE_URL": f"https://{web}",
+    "API_BASE_URL": f"https://{api}",
 }
 
 if google_client:
@@ -138,6 +172,9 @@ if google_client:
 if gateway:
     values["LLM_GATEWAY_URL"] = gw_url
     values["LLM_GATEWAY_KEY"] = gw_key
+
+if resend:
+    values["RESEND_API_KEY"] = resend_key
 
 
 def backup(path):

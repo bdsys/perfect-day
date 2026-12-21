@@ -7,6 +7,8 @@ Usage:
   envfile.py ensure <file> <KEY> hex32    add a generated value only if KEY is absent
   envfile.py ensure-value <file> <KEY> <VALUE>  add KEY=VALUE only if KEY is absent
   envfile.py unset <file> <KEY>           remove the live line (no-op if absent)
+  envfile.py set-if-equals <file> <KEY> <OLD> <NEW>  replace the value only if it is exactly OLD
+  envfile.py ensure-origin <file> <KEY> <FROM_KEY>   add KEY=<the https origin in FROM_KEY> if absent
 
 Every change writes through symlinks to the real file (on the NUC, ./.env and
 apps/api/.env are symlinks to /etc/perfect-day/app.env; replacing a symlink with
@@ -19,16 +21,24 @@ older install lacks; an existing value, perhaps changed by hand, is never replac
 for settings that are not secret (the storage address); scripts that read a
 secret with it keep the value in a variable and never echo it.
 
+`set-if-equals` moves a setting off an old default and leaves any other value alone
+(row 127: EMAIL_FROM from the old template's sender); it never prints either value.
+`ensure-origin` adds a URL setting worked out from another one: FROM_KEY holds a URL or
+a JSON list of them (CORS_ORIGINS), and the first https:// one's scheme and host are
+used. It exits 3 if FROM_KEY is absent, 4 if duplicated, 5 if it holds no https URL.
+
 Tracker row 41 (the Garage switch). Standard library only: runs on the NUC host.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import shutil
 import sys
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 GENERATORS = {"hex32": lambda: secrets.token_hex(32)}
 
@@ -141,6 +151,62 @@ def cmd_unset(path: str, key: str) -> int:
     return 0
 
 
+def cmd_set_if_equals(path: str, key: str, old: str, new: str) -> int:
+    lines = _read(path)
+    idx = _live_indexes(lines, key)
+    if not idx:
+        print(f"{key} was not set")
+        return 0
+    if len(idx) > 1:
+        print(f"{key} is set {len(idx)} times in {path}; nothing changed", file=sys.stderr)
+        return 4
+    if lines[idx[0]].split("=", 1)[1] != old:
+        print(f"{key} kept")
+        return 0
+    lines[idx[0]] = f"{key}={new}"
+    _write(path, lines)
+    print(f"{key} replaced")
+    return 0
+
+
+def _https_origin(value: str) -> str | None:
+    """The first https:// URL's scheme and host in a URL or a JSON list of URLs."""
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        parsed = value
+    candidates = parsed if isinstance(parsed, list) else [parsed]
+    for item in candidates:
+        if not isinstance(item, str):
+            continue
+        parts = urlsplit(item.strip())
+        if parts.scheme == "https" and parts.hostname and " " not in parts.netloc:
+            return f"https://{parts.netloc}"
+    return None
+
+
+def cmd_ensure_origin(path: str, key: str, from_key: str) -> int:
+    lines = _read(path)
+    if _live_indexes(lines, key):
+        print(f"{key} kept")
+        return 0
+    src = _live_indexes(lines, from_key)
+    if not src:
+        print(f"{from_key} is not set in {path}; {key} not added", file=sys.stderr)
+        return 3
+    if len(src) > 1:
+        print(f"{from_key} is set {len(src)} times in {path}; {key} not added", file=sys.stderr)
+        return 4
+    origin = _https_origin(lines[src[0]].split("=", 1)[1])
+    if origin is None:
+        print(f"{from_key} holds no https:// address; {key} not added", file=sys.stderr)
+        return 5
+    lines.append(f"{key}={origin}")
+    _write(path, lines)
+    print(f"{key} added from {from_key}")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     commands = {
         "get": (cmd_get, 2),
@@ -148,6 +214,8 @@ def main(argv: list[str]) -> int:
         "ensure": (cmd_ensure, 3),
         "ensure-value": (cmd_ensure_value, 3),
         "unset": (cmd_unset, 2),
+        "set-if-equals": (cmd_set_if_equals, 4),
+        "ensure-origin": (cmd_ensure_origin, 3),
     }
     if len(argv) < 2 or argv[1] not in commands or len(argv) - 2 != commands[argv[1]][1]:
         print(__doc__.split("\n\n")[1], file=sys.stderr)

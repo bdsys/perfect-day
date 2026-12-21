@@ -19,10 +19,10 @@ export PD_SECRETS_ALLOW_NONROOT=1 PD_ETC="${TOP}/etc" PD_LOG_DIR="${TOP}/log"
 mkdir -p "${PD_ETC}"
 ENV_FILE="${PD_ETC}/app.env"
 val() { sed -n "s/^$1=//p" "${ENV_FILE}"; }
-# Prompts, in order: Anthropic, Gemini, Google id, Google secret, SendGrid,
-# Cloudflare token, zone, FortiGate IP. Blank keeps the stored value.
-FRESH_ANSWERS=$'anthropic-key\n\ngoogle-id\ngoogle-secret\n\n\n\n\n'
-KEEP_ANSWERS=$'\n\n\n\n\n\n\n\n'
+# Prompts, in order: Anthropic, Gemini, Google id, Google secret, Cloudflare token,
+# zone, FortiGate IP. Blank keeps the stored value. (No SendGrid since row 127.)
+FRESH_ANSWERS=$'anthropic-key\n\ngoogle-id\ngoogle-secret\n\n\n\n'
+KEEP_ANSWERS=$'\n\n\n\n\n\n\n'
 
 echo "fresh_install"
 RC=0; OUT="$(bash "${SECRETS}" <<<"${FRESH_ANSWERS}" 2>&1)" || RC=$?
@@ -33,12 +33,33 @@ check "S3 secret long enough for Garage (>=16)" test "$(val S3_SECRET_KEY | wc -
 check "RPC secret never printed" bash -c '! grep -q "$1" <<<"$2"' _ "$(val GARAGE_RPC_SECRET)" "${OUT}"
 check "one S3_ENDPOINT_URL line" test "$(grep -c '^S3_ENDPOINT_URL=' "${ENV_FILE}")" -eq 1
 
+echo "email_settings (row 127)"
+check "no SendGrid setting" bash -c '! grep -q "SENDGRID" "$1"' _ "${ENV_FILE}"
+check "Resend key line, empty" bash -c 'grep -qx "RESEND_API_KEY=" "$1"' _ "${ENV_FILE}"
+check "sender is Perfect Day's" test "$(val EMAIL_FROM)" = "Perfect Day <no-reply@perfectday.andrewlass.com>"
+check "web base URL" test "$(val WEB_BASE_URL)" = "https://perfectday.andrewlass.com"
+check "API base URL" test "$(val API_BASE_URL)" = "https://perfectday-api.andrewlass.com"
+# The containers get app.env through compose's env_file: the unquoted sender, with its
+# space and angle brackets, must reach them whole. `docker compose config` needs no daemon.
+mkdir -p "${TOP}/compose"
+printf 'services:\n  t:\n    image: alpine\n    env_file: [%s]\n' "${ENV_FILE}" > "${TOP}/compose/docker-compose.yml"
+check "compose passes the sender whole" bash -c \
+    'docker compose --project-directory "$1" -f "$1/docker-compose.yml" config --format json 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin)[\"services\"][\"t\"][\"environment\"][\"EMAIL_FROM\"])" | grep -qx "Perfect Day <no-reply@perfectday.andrewlass.com>"' _ "${TOP}/compose"
+
 echo "no_minio_settings"
 check "fresh install writes no MINIO_ settings" bash -c '! grep -q "^MINIO_" "$1"' _ "${ENV_FILE}"
 check "S3 secret is generated, 48 hex" bash -c '[[ "$1" =~ ^[0-9a-f]{48}$ ]]' _ "$(val S3_SECRET_KEY)"
 S3SEC="$(val S3_SECRET_KEY)"
 RC=0; bash "${SECRETS}" <<<"${KEEP_ANSWERS}" >/dev/null 2>&1 || RC=$?
 check "a re-run keeps the S3 secret (Garage refuses a changed one)" test "$(val S3_SECRET_KEY)" = "${S3SEC}"
+
+echo "rerun_keeps_a_set_resend_key"
+RE_FAKE='re_fakeTestValue_0123456789abcdef'
+python3 "${HERE}/../lib/envfile.py" set "${ENV_FILE}" RESEND_API_KEY "${RE_FAKE}" >/dev/null
+RC=0; OUT="$(bash "${SECRETS}" <<<"${KEEP_ANSWERS}" 2>&1)" || RC=$?
+check "exits 0" test "${RC}" -eq 0
+check "Resend key kept" test "$(val RESEND_API_KEY)" = "${RE_FAKE}"
+check "Resend key never printed" bash -c '! grep -q "$1" <<<"$2"' _ "${RE_FAKE}" "${OUT}"
 
 echo "rerun_keeps_minio_address_and_rpc_secret"
 # An install from before the switch: its storage is still MinIO.

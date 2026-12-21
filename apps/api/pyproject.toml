@@ -43,8 +43,6 @@ dependencies = [
     "structlog>=24",
     "python-dateutil>=2.9",
     "pytz>=2024",
-    # Email
-    "sendgrid>=6.11",
     # Rate limiting
     "slowapi>=0.1.9",
     "limits>=3.13",
