@@ -239,8 +239,9 @@ def overdue_deletes(db: Session, now: datetime) -> list[OverdueRow]:
 
 
 def email_stats(db: Session, now: datetime) -> EmailStats:
-    """Sends today (UTC day, as outbox.sent_today counts them), failures in 24 h and the
-    newest 10 rows. The admin app is synchronous, so this repeats sent_today's query."""
+    """Sends today (UTC day, as outbox.sent_today counts them), failures in 24 h, mail
+    waiting (pending) and the oldest, and the newest 10 rows. The admin app is
+    synchronous, so this repeats sent_today's query."""
     day_start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     sent = db.scalar(
         select(func.count())
@@ -256,6 +257,11 @@ def email_stats(db: Session, now: datetime) -> EmailStats:
         .select_from(EmailOutbox)
         .where(EmailOutbox.status == "failed", EmailOutbox.created_at >= now - timedelta(hours=24))
     )
+    waiting, oldest = db.execute(
+        select(func.count(), func.min(EmailOutbox.created_at)).where(
+            EmailOutbox.status == "pending"
+        )
+    ).one()
     rows = db.execute(
         select(
             EmailOutbox.kind, EmailOutbox.to_address, EmailOutbox.status, EmailOutbox.sent_at,
@@ -267,6 +273,8 @@ def email_stats(db: Session, now: datetime) -> EmailStats:
     return EmailStats(
         sent_today=int(sent or 0),
         failed_24h=int(failed or 0),
+        waiting=int(waiting or 0),
+        oldest_waiting=oldest,
         recent=[
             (kind, mask_email(to), status, sent_at or created)
             for kind, to, status, sent_at, created in rows

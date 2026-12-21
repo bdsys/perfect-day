@@ -102,11 +102,14 @@ class PeopleStats:
 @dataclass(frozen=True)
 class EmailStats:
     """The outbox at a glance (row 127). `recent` is (kind, masked address, status, time):
-    never a subject, a body or a stored error."""
+    never a subject, a body or a stored error. `waiting`: pending rows, the oldest
+    queued at `oldest_waiting`."""
 
     sent_today: int
     failed_24h: int
     recent: list[tuple[str, str, str, datetime]]
+    waiting: int = 0
+    oldest_waiting: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -591,18 +594,26 @@ def people_card(stats: PeopleStats | None, overdue: list[OverdueRow] | None, now
 
 EMAIL_PLAN_DAILY_LIMIT = 100  # Resend's free plan
 EMAIL_DAILY_CAP = 90  # app.core.config email_daily_cap's default: round-ups wait from here
+# dispatch_email runs every minute: mail waiting longer means a stopped worker or beat, no
+# Resend key, or retries.
+EMAIL_WAIT_LIMIT = timedelta(minutes=10)
 
 
 def email_card(
     stats: EmailStats | None, now: datetime, cap: int = EMAIL_DAILY_CAP
 ) -> Card:
-    """Sends, failures and the daily cap (row 127)."""
+    """Sends, failures, mail waiting and the daily cap (row 127)."""
     title = "Email"
     if stats is None:
         return _unreadable(title, "the database", now)
+    waiting = "None"
+    if stats.waiting and stats.oldest_waiting is not None:
+        oldest = f"oldest queued {_ago(stats.oldest_waiting, now)}"
+        waiting = f"{stats.waiting}, {oldest}"
     lines = [
         ("Sent today", f"Sent today: {stats.sent_today} of {EMAIL_PLAN_DAILY_LIMIT}"),
         ("Failed, last 24 h", str(stats.failed_24h)),
+        ("Waiting", waiting),
     ]
     for kind, masked, status, when in stats.recent:
         lines.append((f"{kind} to {masked}", f"{status}, {_ago(when, now)}"))
@@ -614,6 +625,19 @@ def email_card(
                 "warning",
                 f"{_plural(stats.failed_24h, 'email', 'emails')} failed in the last 24 hours;"
                 " see the Email card",
+            )
+        )
+    if (
+        stats.waiting
+        and stats.oldest_waiting is not None
+        and now - stats.oldest_waiting > EMAIL_WAIT_LIMIT
+    ):
+        found.append(
+            Finding(
+                "email-waiting",
+                "warning",
+                f"{_plural(stats.waiting, 'email', 'emails')} waiting, the {oldest}: check"
+                " worker and beat on the Logs page, and that RESEND_API_KEY is set",
             )
         )
     if stats.sent_today >= cap:

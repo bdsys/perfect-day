@@ -400,5 +400,25 @@ def test_email_cap_warns_at_90() -> None:
     assert card.findings[0].text == "Round-ups are waiting until tomorrow"
 
 
+def test_email_card_waiting_line() -> None:
+    card = cards.email_card(EmailStats(7, 0, RECENT), NOW)
+    assert ("Waiting", "None") in card.lines
+    card = cards.email_card(EmailStats(7, 0, RECENT, 2, NOW - timedelta(minutes=3)), NOW)
+    assert ("Waiting", "2, oldest queued 3 min ago") in card.lines
+    assert card.state == "ok"
+
+
+def test_email_waiting_over_10_minutes_is_a_finding() -> None:
+    ten = cards.email_card(EmailStats(7, 0, [], 1, NOW - timedelta(minutes=10)), NOW)
+    assert ten.findings == []
+    card = cards.email_card(EmailStats(7, 0, [], 3, NOW - timedelta(minutes=11)), NOW)
+    assert card.state == "warning"
+    assert [f.code for f in card.findings] == ["email-waiting"]
+    assert card.findings[0].text == (
+        "3 emails waiting, the oldest queued 11 min ago: check worker and beat on the Logs"
+        " page, and that RESEND_API_KEY is set"
+    )
+
+
 def test_email_card_unreadable_when_database_is_down() -> None:
     assert cards.email_card(None, NOW).state == "problem"

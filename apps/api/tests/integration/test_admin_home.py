@@ -201,3 +201,38 @@ async def test_home_email_card_shows_a_failure_without_subject_or_address(
     assert "m•••@example.com" in r.text
     for secret in ("SECRET-SUBJECT", "SECRET-BODY", "mom@example.com", "http_500"):
         assert secret not in r.text
+
+
+async def test_home_email_card_counts_waiting_mail(admin_client, sync_engine):
+    from app.admin.sources import email_stats
+
+    uid = make_admin(sync_engine)
+    now = datetime.now(UTC)
+    with Session(sync_engine) as db:
+        db.add_all(
+            [
+                EmailOutbox(
+                    id=uuid.uuid4(), user_id=uid, to_address="a@example.com",
+                    kind="confirm_email", subject="s", status="pending",
+                    created_at=now - timedelta(minutes=age),
+                )
+                for age in (25, 2)
+            ]
+            + [
+                EmailOutbox(
+                    id=uuid.uuid4(), user_id=uid, to_address="b@example.com",
+                    kind=kind, subject="s", status=status, created_at=now - timedelta(hours=2),
+                )
+                for kind, status in (("weekly_roundup", "skipped"), ("password_reset", "sent"))
+            ]
+        )
+        db.commit()
+        stats = email_stats(db, now)
+    assert stats.waiting == 2
+    assert stats.oldest_waiting == now - timedelta(minutes=25)
+    assert stats.sent_today == 0  # the sent row has no sent_at; skipped is never counted
+
+    await admin_sign_in(admin_client)
+    r = await admin_client.get("/")
+    assert "2, oldest queued 25 min ago" in r.text
+    assert "2 emails waiting, the oldest queued 25 min ago" in r.text
