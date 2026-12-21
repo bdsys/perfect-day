@@ -154,6 +154,33 @@ async def test_daily_cap_holds_roundups_not_account_emails(db_session, make_user
     assert roundup.id not in await due_ids(db_session, NOW)
 
 
+async def test_send_one_holds_roundup_past_cap(db_session, make_user):
+    u = await make_user()
+    for _ in range(90):
+        await enqueue(db_session, user_id=u.id, to=u.email, kind="weekly_roundup", rendered=R)
+    await db_session.flush()
+    await db_session.execute(
+        EmailOutbox.__table__.update().values(
+            status="sent", sent_at=NOW - timedelta(hours=1), next_attempt_at=NOW
+        )
+    )
+    await db_session.commit()
+    roundup = await _row(db_session, u, kind="weekly_roundup", next_attempt_at=NOW)
+    confirm = await _row(db_session, u, next_attempt_at=NOW)
+    roundup_id, confirm_id = roundup.id, confirm.id
+    sender = FakeSender("prov-9")
+
+    await send_one(db_session, roundup_id, sender, NOW)
+    assert sender.calls == []
+    held = await db_session.get(EmailOutbox, roundup_id)
+    assert held.status == "pending"
+    assert held.attempts == 0
+    assert held.next_attempt_at == datetime(2026, 12, 21, 0, 0, tzinfo=UTC)
+
+    await send_one(db_session, confirm_id, sender, NOW)
+    assert len(sender.calls) == 1
+
+
 async def test_sent_yesterday_does_not_count_today(db_session, make_user):
     u = await make_user()
     await _row(db_session, u, status="sent", sent_at=datetime(2026, 12, 19, 23, 59, tzinfo=UTC))

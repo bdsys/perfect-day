@@ -110,6 +110,12 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
         await db.rollback()
         return
 
+    # The cap holds here too, so a direct send_email call cannot skip it.
+    if row.kind == ROUNDUP and await sent_today(db, now) >= get_settings().email_daily_cap:
+        row.next_attempt_at = _utc_day_start(now) + timedelta(days=1)
+        await db.commit()
+        return
+
     msg = OutgoingEmail(
         to=row.to_address,
         subject=row.subject,
