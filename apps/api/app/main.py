@@ -90,6 +90,7 @@ def create_app() -> FastAPI:
 
     app.include_router(auth.router, prefix="/v1")
     app.include_router(email.router, prefix="/v1")
+    app.include_router(email.password_router, prefix="/v1")
     app.include_router(email.unsubscribe_router, prefix="/v1")
     app.include_router(profile.router, prefix="/v1")
     app.include_router(diaries.router, prefix="/v1")

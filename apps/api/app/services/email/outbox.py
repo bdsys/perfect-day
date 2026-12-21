@@ -19,6 +19,8 @@ from app.services.email.templates import Rendered
 
 BACKOFF = [1, 5, 30, 120]  # minutes after the 1st..4th failed attempt
 ROUNDUP = "weekly_roundup"
+# Their bodies hold a single-use link that signs someone in: cleared once sent (R8, R13).
+LINK_KINDS = frozenset({"confirm_email", "password_reset"})
 BODY_KEEP = timedelta(days=7)
 ROW_KEEP = timedelta(days=30)
 
@@ -145,6 +147,10 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
         row.provider_id = provider_id
         row.sent_at = now
         row.last_error = None
+        # With the log sender (dev, CI, e2e) the dev mailbox reads links from the bodies.
+        if row.kind in LINK_KINDS and get_settings().resend_api_key:
+            row.text_body = None
+            row.html_body = None
     await db.commit()
 
 

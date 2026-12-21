@@ -8,6 +8,7 @@ from __future__ import annotations
 import secrets
 from datetime import datetime, timedelta
 from typing import Literal
+from urllib.parse import quote
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -70,10 +71,17 @@ async def consume_token(
     return user
 
 
-async def send_confirm(db: AsyncSession, user: User, now: datetime) -> None:
-    """Queue the confirm-your-email message with a fresh link."""
+async def send_confirm(
+    db: AsyncSession, user: User, now: datetime, next_path: str | None = None
+) -> None:
+    """Queue the confirm-your-email message with a fresh link.
+
+    *next_path* (already checked by the caller) is where the confirm page goes afterwards.
+    """
     raw = await issue_token(db, user, "confirm", now)
     link = f"{get_settings().web_base_url.rstrip('/')}/confirm/{raw}"
+    if next_path:
+        link += "?next=" + quote(next_path, safe="")
     await outbox.enqueue(
         db,
         user_id=user.id,

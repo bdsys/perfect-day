@@ -228,6 +228,68 @@ async def test_account_delete_removes_outbox_rows(db_session, make_user):
     assert count == 0
 
 
+def _with_resend_key(monkeypatch) -> None:
+    """Settings as production has them: a Resend key, so the real sender is in use."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_not_real")
+    get_settings.cache_clear()
+    assert get_settings().resend_api_key
+
+
+async def test_sent_link_emails_lose_bodies_with_resend_key(db_session, make_user, monkeypatch):
+    """Rulings R8/R13: a sent confirm or reset email's link must not sit in the table."""
+    _with_resend_key(monkeypatch)
+    u = await make_user()
+    confirm = await _row(db_session, u, kind="confirm_email", next_attempt_at=NOW)
+    reset = await _row(db_session, u, kind="password_reset", next_attempt_at=NOW)
+    roundup = await _row(db_session, u, kind="weekly_roundup", next_attempt_at=NOW)
+    ids = (confirm.id, reset.id, roundup.id)
+    sender = FakeSender()
+
+    for i in ids:
+        await send_one(db_session, i, sender, NOW)
+
+    assert [c.text for c in sender.calls] == ["Text"] * 3  # sent with the body
+    db_session.expire_all()
+    confirm_id, reset_id, roundup_id = ids
+    for i in (confirm_id, reset_id):
+        row = await db_session.get(EmailOutbox, i)
+        assert (row.status, row.text_body, row.html_body) == ("sent", None, None)
+    kept = await db_session.get(EmailOutbox, roundup_id)
+    assert (kept.text_body, kept.html_body) == ("Text", "<p>Html</p>")
+
+
+async def test_failed_link_email_keeps_body_for_retry(db_session, make_user, monkeypatch):
+    _with_resend_key(monkeypatch)
+    row = await _row(db_session, await make_user(), kind="password_reset", next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("503:x", retryable=True)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.text_body, row.html_body) == ("pending", "Text", "<p>Html</p>")
+
+
+async def test_log_sender_keeps_link_email_bodies(db_session, make_user, monkeypatch):
+    """Dev, CI and e2e (no key): the dev mailbox reads links from the bodies."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("RESEND_API_KEY", "")
+    get_settings.cache_clear()
+    u = await make_user()
+    confirm = await _row(db_session, u, kind="confirm_email", next_attempt_at=NOW)
+    reset = await _row(db_session, u, kind="password_reset", next_attempt_at=NOW)
+    ids = (confirm.id, reset.id)
+
+    for i in ids:
+        await send_one(db_session, i, FakeSender(), NOW)
+
+    db_session.expire_all()
+    for i in ids:
+        row = await db_session.get(EmailOutbox, i)
+        assert (row.status, row.text_body, row.html_body) == ("sent", "Text", "<p>Html</p>")
+
+
 @pytest.mark.parametrize(
     ("attempts", "minutes"), [(1, 1), (2, 5), (3, 30), (4, 120), (5, None), (0, None)]
 )

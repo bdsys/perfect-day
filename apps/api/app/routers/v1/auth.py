@@ -32,7 +32,6 @@ from app.middleware.rate_limit import auth_limiter
 from app.models import (
     Diary,
     DiaryPermission,
-    EmailToken,
     NotificationPreferences,
     OAuthToken,
     RefreshToken,
@@ -40,6 +39,7 @@ from app.models import (
     User,
 )
 from app.services import ai_catch_up
+from app.services.email.claim import claim_account
 from app.services.email.tokens import send_confirm
 from app.services.google_revoke import revoke_and_forget_google
 from app.services.plan_view import MyPlanOut, my_plan_out
@@ -59,6 +59,13 @@ _AUTH_RATE_LIMIT = get_settings().rate_limit_auth
 # ---------------------------------------------------------------------------
 
 
+def check_new_password(v: str) -> str:
+    """The rule for any password a person chooses: sign-up and reset."""
+    if len(v) < 8:
+        raise ValueError("password must be at least 8 characters")
+    return v
+
+
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
@@ -69,9 +76,7 @@ class RegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def password_min_length(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("password must be at least 8 characters")
-        return v
+        return check_new_password(v)
 
 
 class LoginRequest(BaseModel):
@@ -223,20 +228,8 @@ def _google_takes_over(user: User, google_email_verified: object) -> bool:
 
 async def _take_over_unconfirmed(db: AsyncSession, user: User, provider_user_id: str) -> None:
     """Give the account to the Google sign-in: no password, every session and link ended."""
-    now = datetime.now(tz=UTC)
     user.password_hash = None
-    user.email_verified_at = now
-    await db.execute(
-        update(RefreshToken)
-        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
-        .values(revoked_at=now)
-    )
-    # A reset or confirm link the password holder asked for must not work afterwards.
-    await db.execute(
-        update(EmailToken)
-        .where(EmailToken.user_id == user.id, EmailToken.used_at.is_(None))
-        .values(used_at=now)
-    )
+    await claim_account(db, user, datetime.now(tz=UTC))
     db.add(SocialIdentity(user_id=user.id, provider="google", provider_user_id=provider_user_id))
     await db.flush()
     log.info("google_took_over_unconfirmed_account", user_id=str(user.id))

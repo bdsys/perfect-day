@@ -7,6 +7,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select, text, update
 
@@ -187,3 +188,50 @@ async def test_issue_token_marks_older_used(client, db_session):
     rows = list((await db_session.execute(select(EmailToken))).scalars())
     assert sorted(r.used_at is None for r in rows) == [False, True]
 
+
+
+async def test_send_again_carries_invite_next(client, db_session):
+    """Ruling R14: the link brings an invitee back to the invite after confirming."""
+    headers = await _register(client, "conf10@example.com")
+    await db_session.execute(
+        update(EmailOutbox).values(created_at=datetime.now(tz=UTC) - timedelta(minutes=5))
+    )
+    await db_session.commit()
+
+    r = await client.post(SEND_URL, headers=headers, json={"next": "/invite/Ab_c-9"})
+
+    assert r.status_code == 202
+    rows = await _outbox(db_session, "conf10@example.com")
+    body = rows[-1].text_body or ""
+    assert re.search(r"/confirm/[A-Za-z0-9_-]+\?next=%2Finvite%2FAb_c-9\n", body), body
+    assert "?next=%2Finvite%2FAb_c-9" in (rows[-1].html_body or "")
+    token = _token_from(rows[-1])
+    assert (await client.post(CONFIRM_URL, json={"token": token})).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "https://evil.example/invite/abc",
+        "//evil.example/invite/abc",
+        "/invite/abc/../../diaries",
+        "/invite/abc?x=1",
+        "/invite/abc\n",
+        "/invite/",
+        "/diaries",
+    ],
+)
+async def test_send_again_ignores_other_next(client, db_session, bad):
+    headers = await _register(client, "conf11@example.com")
+    await db_session.execute(
+        update(EmailOutbox).values(created_at=datetime.now(tz=UTC) - timedelta(minutes=5))
+    )
+    await db_session.commit()
+
+    r = await client.post(SEND_URL, headers=headers, json={"next": bad})
+
+    assert r.status_code == 202
+    rows = await _outbox(db_session, "conf11@example.com")
+    assert len(rows) == 2
+    assert "next=" not in (rows[-1].text_body or "")
+    assert "next=" not in (rows[-1].html_body or "")
