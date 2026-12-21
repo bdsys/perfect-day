@@ -62,7 +62,7 @@ Andrew chose Grafana Cloud. A was laid out and recommended on 2026-12-21, and An
    - "Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are."
    - "Cloudflare also measures how fast pages load in your browser, without cookies, and never records the secret part of a private link."
 4. **Promise to families: touched, announced, no off switch.** After the rules in part 3 below, what leaves is the server's timings and the names of its pages, not a family's data. So it falls outside "a new third party receiving families' data", and needs no control to turn it off. It is still a change families are told about first. (Andrew, 2026-12-21: no off switch.)
-5. **Privacy inventory.** A new section in `design/08-security-privacy.md`, "Performance data (row 81)": what is sent, what never is, who can read it (Andrew; Claude through the read-only key), Grafana's 14-day retention, the Cloudflare rule. This one ships with part 1, because it is the record of what we promise.
+5. **Privacy inventory.** A new section in `design/08-security-privacy.md`, "Performance data (row 81)": what is sent, what never is, who can read it (Andrew; Claude through the read-only key), Grafana's retention (traces 14 days; metrics to be confirmed after the first week), the Cloudflare rule. This one ships with part 1, because it is the record of what we promise.
 
 ### Part 2: instrumentation and the collector
 
@@ -166,7 +166,7 @@ Measure on the NUC over 24 hours before and after (`free -m`, `docker stats`, sw
 **On the NUC, after deploying (Claude, through the connectors and `ssh-nuc`):**
 
 - Tempo has traces from api, web and worker. An API request shows its database, Redis and outbound spans in one trace, and a request that queues a task links to the task's trace.
-- In a real browser, open a `/s/` link, follow "Sign in", and confirm no request goes to `cloudflareinsights.com` (DevTools network tab).
+- In a real browser, open a `/s/` link, follow "Sign in", and confirm no request goes to `cloudflareinsights.com` (DevTools network tab). Then sign in from that page: the return to the `/s/` link is a full page load, and still no request carries `/s/`.
 - Prometheus has PostgreSQL, Redis, Garage, Caddy and host metrics.
 - Searching Tempo and Prometheus finds no attribute value matching an IP address, a UUID, `/p/`, `/s/`, `/invite/`, `?`, or a known calendar title (counted, never printed).
 - NUC memory and swap before and after; the collector stays under its limit.

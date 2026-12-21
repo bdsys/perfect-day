@@ -233,8 +233,8 @@ Design: `docs/superpowers/specs/2026-12-21-row-81-performance-monitoring-design.
   - HTTP status and duration.
   - Database calls: the database system, the operation and the table, and the query text with every value replaced by `?`. The text is dropped entirely when it can't be cleaned. Normalized SQL text (with no values) does leave the NUC.
   - Redis: the command name only.
-  - Outside calls: the host (Google, Open-Meteo, storage) and the status.
-  - Background jobs: the task name, the outcome and the duration.
+  - Outside calls: the host (Google, Open-Meteo, the AI providers, the email service, storage), the status and, for storage, the operation and region.
+  - Background jobs: the task name, the queue, the outcome and the duration.
   - Errors: the exception type only, never the message.
   - Host and container CPU, memory, disk and network numbers.
   - Server metrics from the database, Caddy and Garage.

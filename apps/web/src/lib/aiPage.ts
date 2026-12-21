@@ -9,7 +9,7 @@
  * apps/api/app/core/ai_agreement.py (a test checks).
  */
 
-export const AI_TERMS_VERSION = '2026-12-22'
+export const AI_TERMS_VERSION = '2026-12-21'
 
 export const AI_PAGE_TITLE = 'What we do with AI'
 
