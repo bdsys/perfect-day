@@ -9,7 +9,7 @@
  * apps/api/app/core/ai_agreement.py (a test checks).
  */
 
-export const AI_TERMS_VERSION = '2026-12-18'
+export const AI_TERMS_VERSION = '2026-12-20'
 
 export const AI_PAGE_TITLE = 'What we do with AI'
 
@@ -89,6 +89,12 @@ export const AI_SECTIONS: AiSection[] = [
     ],
   },
   {
+    question: 'Who sends our email?',
+    answer: [
+      'Resend sends our emails, and Amazon SES delivers some of them for Resend. They receive your email address, the subject, a link, counts and the display name of the person who keeps a diary you follow. Never diary names, entries or photos. Resend keeps each email for 30 days, in the US. You can turn the weekly round-up off in Profile or from any round-up.',
+    ],
+  },
+  {
     question: 'Does the AI make things up?',
     answer: [
       'It is told to use only the facts it is sent, and never to invent feelings, names or details.',
@@ -139,7 +145,7 @@ export const AI_SECTIONS: AiSection[] = [
  * The words "What we do with AI" at the end are the link to /ai.
  */
 export const AGREEMENT_TEXT =
-  'Perfect Day’s AI writes your draft entries and suggests rules. To do that, we send our AI partners your calendar events (titles, times, places, notes and the names of the people on them), the day’s weather, your diary’s name for your child, and any text you’ve written on an entry it drafts. We never send your photos, where they were taken, or anyone’s email address. We may change partners and add features, and we tell you first on What we do with AI.'
+  'Perfect Day’s AI writes your draft entries and suggests rules. To do that, we send our AI partners your calendar events (titles, times, places, notes and the names of the people on them), the day’s weather, your diary’s name for your child, and any text you’ve written on an entry it drafts. We never send your photos, where they were taken, or anyone’s email address. Account emails, such as confirming your address or resetting your password, are sent through Resend. We may change partners and add features, and we tell you first on What we do with AI.'
 
 export const AGREEMENT_LINK_TEXT = 'What we do with AI'
 
