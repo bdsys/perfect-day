@@ -68,7 +68,7 @@ Deferred. Stub the directory now: `apps/mobile/e2e/placeholder.test.ts`. Add one
 | Google Calendar / Photos API | `responses` library (HTTP mock) | `responses` or pure stubs |
 | Anthropic API | `vcrpy` cassette or custom HTTP mock | Inline stub |
 | LLM gateway (LiteLLM, row 28) | `httpx.MockTransport` handed to `GatewayProvider` / `run_check`; a fake chain via `provider_chain` | Fake providers |
-| SendGrid | `responses` library | Inline stub |
+| Resend (row 127) | A fake `Sender` in the outbox tests; `ResendSender` with an `httpx.MockTransport` client (`tests/unit/test_email_sender.py`) | Fake sender; dev and the browser tests use the log sender and read the dev mailbox |
 | Expo Push | `responses` library | Inline stub |
 | AES-GCM | **Never mocked** | Real `cryptography` library |
 | JWT signing | **Never mocked** | Real `PyJWT` (replaced `python-jose` 2026-12-06) |

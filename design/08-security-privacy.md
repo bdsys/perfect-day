@@ -98,6 +98,8 @@ In hybrid mode (NUC + CX21), the key hierarchy boundaries change. This section d
 
 Refresh token rotation: every `POST /v1/auth/refresh` issues a new token, invalidates the old one. Conflict detection: if a revoked token from a family is reused, entire family is revoked (all devices forced to re-login). Stored in `refresh_tokens` table (token_hash only, never plaintext).
 
+**Signing out everywhere takes effect at once (PR #221, 2026-12-21).** Each access token carries the account's `users.session_version` as `sv`, and every request checks it against the user row it already loads. A password reset, a Google sign-in that takes over an unconfirmed account, and `POST /v1/auth/logout-all` raise the version, so every access token issued before stops working at once instead of living out its 15 minutes. The device that made the change gets new tokens and stays signed in. A token with no `sv` counts as 0, so the release signed nobody out.
+
 Admin re-auth: `POST /v1/auth/reauth` verifies password, stores `reauth:{user_id}:{session_id}` in Redis with 15-min TTL. Destructive admin endpoints check for valid reauth key.
 
 ## Data deletion flow
@@ -170,7 +172,7 @@ Cross-diary photo check: the `photos` row and its stored objects are deleted onl
 
 - **Invite tokens.** Only the SHA-256 hash is stored (`invitations.token`). The raw token appears in exactly two responses: creating an invite and making a new link. It lives in the page's memory only, never in storage. A new link replaces the old token, so the old link stops working. An invite works once, for 7 days.
 - **Email binding.** An invite works only for a signed-in account whose email matches `invited_email`, case-insensitive. A wrong or signed-out visitor learns nothing about the diary: not its name, not its owner. The wrong-email page shows a masked address (`m•••@example.com`).
-- **Accepted gap: unverified email (Andrew).** Registration does not verify an email address, so someone who learns a link could register the invited address first. Andrew, 2026-11-20: "the risk seems low" (the link goes to one person and works once). Project 2 (email verification) closes it.
+- **Closed: unverified email (row 127, 2026-12-21).** Accepting an invite now needs a confirmed address, so someone who registers the invited address first can't accept the invite without reading that mailbox. Before, registration never checked the address (Andrew, 2026-11-20: "the risk seems low"). Signing in still works unconfirmed (Andrew, 2026-12-20).
 - **Link in the URL (decided: logged).** Invite links carry the raw token in the URL path (`/invite/{token}`), so it can appear in logs. Three places record it: the proxy's access log, uvicorn's own access log (`apps/api/Dockerfile` line 18 and `docker-compose.yml` line 94 run it with access logging on), and the API's error handler (`apps/api/app/core/errors.py`, which logs `request.url.path`). It is single-use, valid 7 days and bound to the invited email. It stays in these logs unredacted (Andrew, 2026-11-23: "it's OK to log").
 - **What people see.** Viewers see published entries and their photos only, with no AI badge. Coordinates go to the owner only. Removing a person, or a person leaving, ends access at once. While the owner's deletion is pending, other members see the chosen recipient's name (their email when the recipient has no display name) in the deletion notice.
 - **Profile pictures (row 121, 2026-12-18).** People you share a diary with see your picture next to it, loaded through the API with the viewer's own sign-in, never by a public address. Announced on the `/ai` page before it shipped. Previews and screen-size copies made since then also drop a caption written inside the photo file; previews stored earlier keep theirs.
@@ -311,6 +313,18 @@ Signed-in families write to the developers from "Contact the developers" (`/cont
 
 Promise to families: touched, though nothing leaves Perfect Day. The contact form says, above Send: "We'll see your account details, browser, country and IP address with this message, to help us fix problems."
 
+## Email (row 127, built 2026-12-21)
+
+How it works: [07-notifications.md](07-notifications.md) § Email. What it means for families' data:
+
+- **Who receives what.** Resend, and Amazon SES, which delivers some of its mail, receive the recipient's address, the subject and the body: a link, counts, and the display name of the person who keeps a diary they follow. Never a diary's name, an entry, a photo or a child's name. Resend keeps each email 30 days, in the US, with no setting to turn that off (<https://resend.com/security/gdpr.md>).
+- **Promise to families: touched.** Resend is a new third party, so `/ai` named it ("Who sends our email?") before the release, and the page's date moved to 2026-12-21. Confirm and reset emails go only when someone asks for them. The round-up can be turned off in Profile and from every round-up.
+- **Link tokens.** Confirm and reset links carry a random token; only its hash is stored (`email_tokens`). Single use; a confirm link lasts 7 days, a reset link 1 hour, and a new one voids the older unused ones. An email that holds such a link has its body cleared once it is sent or fails.
+- **Taking an account back.** A password reset, or a Google sign-in for an address held by an *unconfirmed* password account, ends every session of that account at once (refresh tokens revoked, session version raised, as described under the token table above), voids every unused link and confirms the address. A Google sign-in for a confirmed account, an admin account or a blocked one still gets `409 link_required`. Andrew, 2026-12-20: a takeover keeps the account's diary access; revisit if it ever becomes a problem (the place to change it is `app/services/email/claim.py`).
+- **No account lookup.** `POST /v1/auth/password/forgot` answers the same whether the address has a password account, a Google-only account or none.
+- **Unsubscribe links** carry the person's id and an HMAC of it (a key derived from `MASTER_SECRET`), so they work without signing in and can't be made for someone else. `GET` changes nothing; only `POST` turns the round-up off. The access log redacts the link's query.
+- **Kept here.** `email_outbox` keeps other bodies 7 days after sending and rows 30 days, and both go with the account. Test addresses (`example.com` and the like) are never sent.
+
 ## What goes to the AI
 
 **Pinned:** `apps/api/tests/unit/test_ai_input_is_pinned.py` fills every field an event, a diary, an entry and the weather can carry with a marker and lists exactly which reach the AI, for each draft mode and for rule suggestions. If that list changes, the public page (`/ai`, `apps/web/src/lib/aiPage.ts`) and the agreement change with it, before the change ships (§ Our promise to families). Nothing is sent for a diary whose owner has not agreed (row 112).
@@ -329,7 +343,7 @@ Promise to families: touched, though nothing leaves Perfect Day. The contact for
 | Consent for photo processing | ❌ Not built | Explicit consent UI; document lawful basis |
 | Children's data (COPPA/GDPR Art.8) | ℹ️ Parent-operator model; child is not a user | Legal review before public launch |
 | Privacy policy | ❌ Not written | Required before public launch |
-| DPAs with vendors | ❌ Not executed | Anthropic, Google, SendGrid, Expo each need a DPA for GDPR |
+| DPAs with vendors | ❌ Not executed | Anthropic, Google, Resend, Expo each need a DPA for GDPR |
 | Data residency | ℹ️ Single-host only for PoC | EU public launch needs EU data residency |
 | Breach notification | ❌ No runbook | 72-hour GDPR requirement; runbook + contact email needed |
 
@@ -337,6 +351,7 @@ Promise to families: touched, though nothing leaves Perfect Day. The contact for
 
 - `/auth/login`, `/auth/register`, `/auth/magic-link/request`: 10 req/min per IP.
 - Magic link: max 3 requests per email per 10 minutes.
+- Email (row 127): "Send again" for a confirm link, at most 1 a minute and 5 a day per account (the sign-up's email counts); password reset emails, at most 3 an hour per account. `/auth/email/*`, `/auth/password/*` and `/email/unsubscribe` share the auth limit per IP.
 - **"Per IP" means the visitor's address** (tracker row 71, 2026-11-23). Cloudflare puts it in `CF-Connecting-IP`; Caddy believes that header only from the FortiGate (`FORTIGATE_LAN_IP`, the NUC's default gateway) and passes exactly that address on in `X-Forwarded-For`; uvicorn believes `X-Forwarded-For` only from Docker's networks (`FORWARDED_ALLOW_IPS`). Until then every visitor shared one limit. It only holds while the FortiGate accepts nothing but Cloudflare's addresses (tracker row 40): a direct connection to the WAN IP could otherwise set `CF-Connecting-IP` itself.
 
 ## Magic link tokens
@@ -377,4 +392,4 @@ When a user's tier is downgraded (by the operator via admin, or by expiry of a p
 - No data is deleted on downgrade. The user can restore access by upgrading or by deleting diaries to get back under the limit.
 - This behaviour is communicated in the plan-change confirmation screen before the downgrade is applied.
 
-**Email delivery note (SendGrid free tier):** verify the current free-tier limit at account provisioning — historically 100 emails/day but terms change. If the limit is exhausted, consider Postmark (reliable deliverability) or AWS SES (~$0.10/1k emails). For a personal/family diary at PoC scale, 100/day is more than sufficient. Review annually.
+**Email delivery note (Resend free plan):** 100 emails a day and 3,000 a month (<https://resend.com/pricing.md>, checked 2026-12-20); the app holds round-ups past 90 a day. Terms change: review yearly. The move when it matters is Cloudflare Email Service or Amazon SES ([dns-and-email.md](dns-and-email.md) § Outbound mail provider).

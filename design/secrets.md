@@ -19,7 +19,7 @@ All secrets the application handles, where each is stored, who needs it at runti
 | `anthropic_api_key` | Anthropic API access | API process | sops YAML | KMS secret | Not present | On staff change or suspected leak |
 | `gemini_api_key` | Gemini API access (LLM fallback) | API process | sops YAML | KMS secret | Not present | On staff change or suspected leak |
 | `llm_gateway_key` | Optional, switched (row 28): the local LiteLLM gateway's master key (`LLM_GATEWAY_KEY`, with `LLM_GATEWAY_URL`). Set with `15-update-config.sh --llm-gateway` (hidden prompt); blanked for the admin container | API and worker | Not present | Not present | Not present | When llm-hub's master key changes |
-| `sendgrid_api_key` | Email delivery | API process | sops YAML | KMS secret | Not present | On staff change or suspected leak |
+| `resend_api_key` | Row 127: Resend sending-only key for `perfectday.andrewlass.com` (`RESEND_API_KEY`). Set with `15-update-config.sh --resend-key` (hidden prompt); `10-secrets.sh` keeps it but never asks. Empty: nothing is sent, emails wait | API and worker | `app.env` | KMS secret | Not present | On suspected leak (make the new key, set it, check a send, then delete the old one in Resend) |
 | `expo_push_access_token` | Expo Push Notification service | API process | sops YAML | KMS secret | Not present | On staff change or suspected leak |
 | `postgres_password` | Database access | API process, Celery worker, Alembic | sops YAML | KMS secret | Replica password only (separate credential, read-only access) | On staff change or suspected leak |
 | `redis_password` | Redis access | API process, Celery worker | sops YAML | KMS secret | sops YAML on CX21 (CX21 API proxies writes to NUC Redis over WG) | On staff change or suspected leak |
@@ -93,7 +93,7 @@ Each provider rotates differently:
 - **Facebook:** rotate every 90 days in Meta developer dashboard. Same brief window.
 - **Apple:** Apple private keys can't be rotated in place — revoke in Apple developer portal, download a new key, update the secret. Revocation invalidates all Sign In with Apple sessions; users must re-authenticate.
 
-### API keys (Anthropic, SendGrid, etc.)
+### API keys (Anthropic, Resend, etc.)
 
 1. Create a new key in the provider dashboard.
 2. Update the secret store.
@@ -130,7 +130,7 @@ Backups are encrypted at both the `age` layer and the app layer (photos + OAuth 
 2. Force-logout all users: delete all `refresh_tokens` rows (or mark `revoked_at = now()`).
 3. Users must re-login on next request.
 
-### Provider API key leaked (Anthropic, SendGrid, etc.)
+### Provider API key leaked (Anthropic, Resend, etc.)
 
 Rotate and revoke per the API keys procedure. Check provider logs for unauthorized usage. No user notification unless user data was exposed via the provider's API.
 

@@ -57,7 +57,7 @@ Phase 2 leftovers grouped by theme. Build after Phase 2 is stable.
 | 11 | **Apple Sign In + magic link** | Required before iOS App Store submission. |
 | 12 | **Facebook OAuth login** | Low priority; after Apple. |
 | 19 | **Diary sharing + invitations** | **Built** (PR #93, deployed 2026-11-23; Andrew's phone check passed): `diary_permissions`, `invitations`, accept flow, role-based visibility, per-plan people limits (Free 3, Plus 10, Family unlimited; editors Family only), invite by link (the owner sends it; no email yet), and the hand-over of a diary at account deletion. API: `design/03-api-surface.md` § Diary sharing; data: `design/02-data-model.md`; privacy: `design/08-security-privacy.md`. e2e: `apps/web/e2e/sharing.spec.ts`. |
-| 20 | **Notifications** | **Email first, through Resend (Andrew, 2026-12-20; tracker row 127, which lists the emails and supersedes SendGrid here).** Expo push + SendGrid, `notifications` table, dispatcher, quiet hours (20:00–07:00), coalescing, per-diary mute. Also, for invitations and wish lists (Andrew, 2026-11-23): invitations and reminders by email, invitation changes and cancellations, "the party changed / is cancelled" to guests who RSVP'd, and new RSVPs, claims and guest photos to the parent (`docs/superpowers/specs/2026-11-23-invitations-and-wish-lists-design.md`). |
+| 20 | **Notifications** | **Email first, through Resend (Andrew, 2026-12-20; tracker row 127, which lists the emails and supersedes SendGrid here). First release built and live 2026-12-21 (PRs #219, #221): confirm your email, password reset, the weekly round-up; `07-notifications.md` § Email.** Expo push + email, `notifications` table, dispatcher, quiet hours (20:00–07:00), coalescing, per-diary mute. Also, for invitations and wish lists (Andrew, 2026-11-23): invitations and reminders by email, invitation changes and cancellations, "the party changed / is cancelled" to guests who RSVP'd, and new RSVPs, claims and guest photos to the parent (`docs/superpowers/specs/2026-11-23-invitations-and-wish-lists-design.md`). |
 | 21 | **Admin panel** | Web UI for admin endpoints: user CRUD (create/delete/list, tier changes), diary CRUD, entry CRUD, impersonate, force delete, LLM usage stats, scan fleet view. CLI data tools (`scripts/admin.sh`) are available now for local dev use. |
 
 ---
@@ -74,7 +74,7 @@ See also [`COMPETITION.md`](../COMPETITION.md) for the full competitive-parity t
 |---|---|
 | NUC deployment (bootstrap → secrets → first deploy → DDNS → FortiGate TLS → Google prod redirect URI → backups → smoke test) | Step-by-step in [`deploy/nuc-ops.md`](../deploy/nuc-ops.md). |
 | Cloudflare DNS hand-off | Required before NUC deploy. |
-| Third-party prod accounts: Google Cloud OAuth project, SendGrid relay, Anthropic prod key | Required before NUC deploy. |
+| Third-party prod accounts: Google Cloud OAuth project, Resend (row 127, set up 2026-12-20; replaced the SendGrid plan), Anthropic prod key | Required before NUC deploy. |
 | CD wiring (`DEPLOY_ENABLED`, `GHCR_TOKEN`, deploy SSH key) | Push-to-deploy automation; see `.github/workflows/deploy.yml` and `deploy/nuc-ops.md` § "CD wiring". |
 
 ### Product features (gated on user signal or later phase)

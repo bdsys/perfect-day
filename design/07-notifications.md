@@ -2,7 +2,7 @@
 
 ## The bell (row 122, built 2026-12-18)
 
-The only notices the app shows today. The rest of this document is the plan for push and email.
+The app's in-app notices. Email is § Email below (row 127, built 2026-12-21). The rest of this document is the plan for push and for the other kinds.
 
 - **Who hears what:** a diary's owner, about every reaction and comment on its entries; someone who commented on another person's entry, about later comments there. Nobody about their own.
 - **Nothing is stored.** The list and its number are worked out on each read from `entry_comments`, `entry_reactions`, the reader's current access and `users.bell_seen_at`. A deleted comment, a reaction taken back, an unpublished entry or a removed person drops out by itself, also when the reader's own comment, the reason they were told, is deleted.
@@ -36,14 +36,25 @@ High-priority notifications bypass quiet hours. Normal notifications respect the
 - `DeviceNotRegistered` response → remove that token immediately.
 - 5xx → retry with backoff (3 attempts).
 
-### Email via SendGrid
+### Email (row 127, built 2026-12-21)
 
-- Provider-configurable in settings — swapping later is a config change, not code.
-- Templates: Jinja2, code-based for PoC. Plaintext + HTML multipart.
-- Draft-ready email: subject "A new diary draft is ready for [Diary Name]", brief title preview, "Review draft" CTA only — no full body text in email (privacy + engagement reasons).
-- Every email includes unsubscribe link per channel + per kind (CAN-SPAM compliance).
-- Bounce/complaint webhooks from SendGrid: hard bounce → disable email for that user after 3 hard bounces in 30 days.
-- Free tier: 100 emails/day — sufficient for PoC scale.
+Three emails so far, sent through Resend (Andrew, 2026-12-20: "I'm only choosing resend because it's free. We will absolutely move to cloudflare or ses when it matters."). Design: `docs/superpowers/specs/2026-12-20-email-design.md`. Build rulings and the findings left for later: PR #219, then #221. DNS and the provider: [`dns-and-email.md`](dns-and-email.md). Privacy: [`08-security-privacy.md`](08-security-privacy.md) § Email.
+
+| Email | Subject | Sent when |
+|---|---|---|
+| Confirm your email | "Confirm your email for Perfect Day" | A password sign-up, or "Send again" (at most 1 a minute and 5 a day, the sign-up's included). The link lasts 7 days. |
+| Password reset | "Reset your Perfect Day password"; for an account that signs in only with Google, "Signing in to Perfect Day" with a sign-in link | `POST /v1/auth/password/forgot`, at most 3 an hour per account. Nothing for an address with no account; the page looks the same in all three cases. The link lasts 1 hour. |
+| Weekly round-up | "This week on Perfect Day" | Sunday 09:00–11:59 in the person's time zone, only when something is new for them. |
+
+- **What confirming gates:** accepting a diary invite, nothing else (Andrew, 2026-12-20: "before acceping the invite I agree"). An unconfirmed account signs in and uses its own diaries. Google sign-ins count as confirmed.
+- **The outbox.** A request only adds a row to `email_outbox`, inside its own transaction, so a request that rolls back sends nothing. The beat task `dispatch_email` (every 60 s) sends what is due; `send_email.delay` sends sooner. Each send passes the row's id to Resend as its `Idempotency-Key`. Status: `pending`, then `sent`, `failed` or `skipped`. A failure retries after 1, 5, 30 and 120 minutes, then is `failed`. A 429 waits for the next hour and does not count as an attempt. `last_error` holds a code, never body text.
+- **Daily cap.** Resend's free plan allows 100 a day (<https://resend.com/pricing.md>). Once `EMAIL_DAILY_CAP` (90) have gone in the UTC day, round-ups wait for the next day. Confirm and reset emails still go.
+- **What is kept.** A confirm or reset email's body holds a link that signs someone in, so it is cleared as soon as the email is sent or fails. Other bodies are dropped 7 days after sending, and rows after 30 days (`prune_email_outbox`, daily at 05:10 UTC). Rows go with the account.
+- **Test addresses are never sent (PR #221).** An address at a domain reserved for testing (RFC 2606 and RFC 6761: names ending `.test`, `.example`, `.invalid` or `.localhost`, and `example.com`, `example.net` and `example.org` with their subdomains) is marked `skipped`, `last_error` `reserved_domain`, and never handed to Resend. The deploy's smoke test signs up at `@example.com`. Only the real sender skips them: dev and the browser tests use the log sender, whose dev mailbox reads links from `@example.com` sign-ups.
+- **The round-up.** One email per person, covering every diary they keep or follow. A link and counts only, never a diary's name: a diary is named by its keeper ("From Andrew", "Your diary"), because a diary's name is often the child's. Keepers (owners and editors) count drafts made that week and still waiting, and other people's comments. Family (viewers) count published entries they haven't seen and those entries' photos (the Feed's rule, row 121), so someone who keeps up in the app gets none. Time zone: the browser's, saved at sign-in; else the first diary's; else America/Los_Angeles. The window is three hours, not one, so a beat restart on a Sunday morning makes the email late instead of costing the week. Never sent to accounts pending deletion or blocked, or to the admin account.
+- **Turning the round-up off.** Profile → Notices, or one click from the email. The `List-Unsubscribe` and `List-Unsubscribe-Post` headers (RFC 8058) point at `POST /v1/email/unsubscribe`, which needs no sign-in. Opened in a browser (`GET`), the same address changes nothing and redirects to a page with the button, so a link scanner can't turn it off. Confirm and reset emails go only when someone asks for them, so they have no switch.
+- **Admin panel.** The home page's Email card shows sent today (of 100), failures in the last 24 hours and the newest 10 sends (kind, masked address, status, time; never the body). Under Needs attention: failed sends, mail waiting longer than it should (`email-waiting`, a stopped worker or beat), and round-ups held by the cap (`email-cap`).
+- **Not built yet:** bounce handling (Resend stops sending to an address that hard-bounced), the "odd sign-in" alert, and every kind in the table at the top. They are planned on the same outbox.
 
 ### In-app feed (all users)
 
@@ -145,7 +156,7 @@ When owner calls `POST /v1/entries/{id}/publish`:
 |---|---|
 | `DeviceNotRegistered` from Expo | Remove token from `expo_push_tokens`. |
 | Expo 5xx | Retry backoff (3 attempts). Set `channel_push_status='failed'`. |
-| SendGrid hard bounce | Increment bounce counter. After 3 hard bounces in 30 days, set `email_enabled=false` and notify via push. |
+| Email hard bounce | Not built. Resend stops sending to an address that hard-bounced. Plan: after 3 hard bounces in 30 days, set `email_enabled=false` and notify via push. |
 | User has no push tokens AND email disabled | In-app feed only. |
 | All channels fail | Notification still in `notifications` table; visible on next app open. |
 

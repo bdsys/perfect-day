@@ -40,6 +40,9 @@ users ──┬──< social_identities
 - `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed)*
 - `notify_comments`, `notify_reactions` boolean NOT NULL DEFAULT true  *(row 122, migration 0045: whether the bell and the Diaries page tell this person about comments, and about reactions)*
 - `bell_seen_at` timestamptz NULL  *(row 122: when they last opened the bell. It only moves forward.)*
+- `notify_roundup` boolean NOT NULL DEFAULT true  *(row 127, migration 0047: the weekly round-up email; off from Profile or one click in the email)*
+- `roundup_sent_at` timestamptz NULL  *(row 127: when the last round-up was queued; the next waits at least 6 days)*
+- `session_version` integer NOT NULL DEFAULT 0  *(PR #221, migration 0048: stamped into access tokens as `sv` and checked on every request; a password reset, a Google takeover of an unconfirmed account and logout-all raise it, ending every access token at once)*
 - `avatar_icon` text NULL  *(a preset icon name, check `ck_users_avatar_icon`)*
 - `avatar_s3_key` text NULL, `avatar_dek_ciphertext` bytea NULL  *(the picture in use; never with an icon, `ck_users_avatar_exclusive`. Since row 94 a pointer to a `user_avatars` row; kept as columns so the release before row 94 runs on the same schema)*
 
@@ -349,7 +352,7 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `expo_push_tokens` text[] NOT NULL DEFAULT `'{}'`  *(multi-device)*
 - `quiet_hours_start` time NOT NULL DEFAULT `'20:00'`  *(in user's timezone)*
 - `quiet_hours_end` time NOT NULL DEFAULT `'07:00'`
-- `timezone` text NULL  *(inferred from browser/device at signup)*
+- `timezone` text NULL  *(an IANA name; the web app saves the browser's at sign-in, row 127. The round-up's Sunday 09:00 is read in it; else the first diary's zone, else America/Los_Angeles)*
 - `kinds_disabled` text[] NOT NULL DEFAULT `'{}'`  *(per-kind opt-out)*
 - `email_digest_only` boolean NOT NULL DEFAULT false  *(batch to daily 09:00 when true)*
 
@@ -376,6 +379,34 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `consumed_at` timestamptz NULL  *(single-use)*
 - `created_at` timestamptz NOT NULL DEFAULT now()
 - INDEX on (`email`, `expires_at`) for rate limiting
+
+### `email_outbox`
+*(row 127, migration 0047)* An email waiting to go, or gone. Request handlers only add rows; the `dispatch_email` beat task sends them.
+- `id` UUID PK  *(also Resend's `Idempotency-Key`)*
+- `user_id` UUID FK → users ON DELETE CASCADE
+- `to_address` text NOT NULL
+- `kind` text NOT NULL  *(`confirm_email | password_reset | weekly_roundup`, check `ck_email_outbox_kind`)*
+- `subject` text NOT NULL
+- `text_body`, `html_body` text NULL  *(cleared once a confirm or reset email is sent or fails; other bodies after 7 days)*
+- `headers` jsonb NOT NULL DEFAULT `'{}'`  *(the round-up's `List-Unsubscribe` pair)*
+- `status` text NOT NULL DEFAULT `'pending'`  *(`pending | sent | failed | skipped`, check `ck_email_outbox_status`)*
+- `attempts` int NOT NULL DEFAULT 0
+- `next_attempt_at` timestamptz NOT NULL DEFAULT now()  *(index `ix_email_outbox_status_next` with `status`)*
+- `provider_id` text NULL  *(Resend's id for the email)*
+- `last_error` text NULL  *(a code only, e.g. `reserved_domain`; never body text)*
+- `created_at` timestamptz NOT NULL DEFAULT now()
+- `sent_at` timestamptz NULL
+- Rows are deleted 30 days after creation (`prune_email_outbox`, daily).
+
+### `email_tokens`
+*(row 127, migration 0047)* Single-use link tokens for confirming an address or resetting a password.
+- `id` UUID PK
+- `user_id` UUID FK → users ON DELETE CASCADE  *(index `ix_email_tokens_user_purpose` with `purpose`)*
+- `purpose` text NOT NULL  *(`confirm | reset`, check `ck_email_tokens_purpose`)*
+- `token_hash` text UNIQUE NOT NULL  *(the raw token is only in the emailed link)*
+- `expires_at` timestamptz NOT NULL  *(confirm 7 days, reset 1 hour)*
+- `used_at` timestamptz NULL  *(also set when a newer token, a reset or a takeover voids it)*
+- `created_at` timestamptz NOT NULL DEFAULT now()
 
 ### `refresh_tokens`
 - `id` UUID PK

@@ -1,6 +1,6 @@
 # Email, first release: confirm your email, password reset, weekly round-up
 
-Tracker row 127 (Phase 3 item 20 in `design/09-poc-scope.md`; "Project 2" of `docs/superpowers/specs/2026-11-20-diary-sharing-design.md`). Decided with Andrew on 2026-12-20. Status: design, not built.
+Tracker row 127 (Phase 3 item 20 in `design/09-poc-scope.md`; "Project 2" of `docs/superpowers/specs/2026-11-20-diary-sharing-design.md`). Decided with Andrew on 2026-12-20. Status: **built and live 2026-12-21** (PR #219; follow-up PR #221). Where the build differs from this design, the line says so; how it works now is in `design/07-notifications.md` § Email.
 
 ## Why
 
@@ -43,7 +43,7 @@ Perfect Day sends no email today. That leaves three holes, and closes off a four
 | Confirm before accepting an invite, not before signing in | "okay before acceping the invite I agree" |
 | Round-up holds a link and counts only | "That looks good for now" |
 | Round-up goes to everyone on Perfect Day | "everyone on pd can get the round-up" |
-| Round-up: only when something is new, one per person, on by default, one-click off, Sunday 09:00 their time | "no that looks fine" |
+| Round-up: only when something is new, one per person, on by default, one-click off, Sunday 09:00 their time | "no that looks fine" (built as Sunday 09:00–11:59, ruling R22 in PR #219; Andrew, 2026-12-21: "round up is fine") |
 | No diary names in email: a diary is named by its keeper ("From Andrew", "Your diary"), because a diary's name is often the child's | "I like your pick. Let's keep children's privacy intact here." |
 | Family's round-up counts only entries they haven't seen yet | "I like your pick." |
 | Claude's calls listed below under "Calls Claude made" | "I like all of your calls." |
@@ -83,18 +83,18 @@ Provider calls: plain HTTPS with `httpx`, already used for Google and Open-Meteo
 - "Send it again": at most once a minute and 5 a day per account; a new link replaces the old one.
 - **Invites**: an account whose email isn't confirmed opens an invite and sees "Confirm your email to open this diary" with a send button. After confirming, the confirm page sends them back to the invite. The screen shows the inviter's name, as the wrong-email screen does today (`owner_name`, `sharing.py`), and hides the diary's name until they confirm. The check is on the server, in `_resolve_invitation`, after the email match.
 - **Accounts that exist today without a confirmed email** keep working as before. They are asked to confirm only when they open an invite or reset their password (a reset confirms the email too).
-- **A Google sign-in whose address an unconfirmed password account holds** (today `link_required`): Google has proved the address, so the person gets that account. Its password is removed, every session is signed out (refresh tokens revoked), `email_verified_at` is set, and they're signed in. A *confirmed* password account keeps today's behaviour. Claude's call (2026-12-20), shown to Andrew.
+- **A Google sign-in whose address an unconfirmed password account holds** (today `link_required`): Google has proved the address, so the person gets that account. Its password is removed, every session is signed out (refresh tokens revoked; since PR #221 access tokens too, at once, through `users.session_version`), `email_verified_at` is set, and they're signed in. A *confirmed* password account keeps today's behaviour. Claude's call (2026-12-20), shown to Andrew.
 
 ### Password reset
 
 - "Forgot password?" on the sign-in page: enter an email, always see "If there's an account for that address, we've sent a link. It works for an hour."
-- For a password account: a `password_reset` email with `{WEB_BASE_URL}/reset/{token}`: hashed, single use, 1 hour. Setting a new password (same rules as sign-up) revokes every session, sets `email_verified_at`, and signs this browser in.
+- For a password account: a `password_reset` email with `{WEB_BASE_URL}/reset/{token}`: hashed, single use, 1 hour. Setting a new password (same rules as sign-up) revokes every session (access tokens too, at once, since PR #221), sets `email_verified_at`, and signs this browser in.
 - For a Google-only account: an email saying "This account signs in with Google" and a link to sign in. Nothing at all for an address with no account. The page looks the same in all three cases.
 - At most 3 reset emails an hour per address, and the existing auth rate limit per visitor.
 
 ### Weekly round-up
 
-- Beat runs hourly; on Sundays it picks people whose local time is 09:00 to 09:59 and who haven't had this week's round-up. Their time zone: the browser's, saved on sign-in into `notification_preferences.timezone` (the column exists, nothing fills it today); if missing, the time zone of their first diary; else America/Los_Angeles.
+- Beat runs hourly; on Sundays it picks people whose local time is 09:00 to 11:59 (built wider than the 09:00 to 09:59 designed, so a beat restart on a Sunday morning makes the email late instead of costing the week; ruling R22) and who haven't had this week's round-up. Their time zone: the browser's, saved on sign-in into `notification_preferences.timezone` (the column exists, nothing fills it today); if missing, the time zone of their first diary; else America/Los_Angeles.
 - One email per person, covering every diary they keep or follow. What counts (Andrew, 2026-12-20):
   - **Keeper (owner or editor) of a diary**: drafts made in the last 7 days that are still drafts; comments in the last 7 days by other people on that diary's entries. Their own publishing and their own comments never count.
   - **Family (viewer) of a diary**: published entries they haven't seen yet (after `diary_permissions.entries_seen_at`, the Feed's rule from row 121), and those entries' photos. Someone who keeps up in the app gets no round-up that week.
@@ -119,7 +119,7 @@ This touches it: Resend is a new company receiving families' email addresses, an
 
 ### Admin panel
 
-A card "Email" on the home page: sent today (of 100), failed in 24 h, the last 20 sends (kind, masked address, status, time; never the body). A failed send appears under Needs attention.
+A card "Email" on the home page: sent today (of 100), failed in 24 h, the last 10 sends (built as 10, not the 20 designed; ruling R17) (kind, masked address, status, time; never the body). A failed send appears under Needs attention.
 
 ## What a person sees
 
@@ -127,7 +127,7 @@ A card "Email" on the home page: sent today (of 100), failed in 24 h, the last 2
 Sign up (password) → Diaries, with "Confirm your email: we sent a link to a•••@gmail.com"
 Invite while unconfirmed → "Confirm your email to open this diary" [Send the link]
 Sign-in page → "Forgot password?" → "If there's an account…" → email → new password
-Sunday 9:00 → "This week on Perfect Day" (only if something is new)
+Sunday 9:00–11:59 → "This week on Perfect Day" (only if something is new)
 ```
 
 ## Calls Claude made (Andrew: "I like all of your calls")
@@ -135,7 +135,7 @@ Sunday 9:00 → "This week on Perfect Day" (only if something is new)
 - The outbox table and worker (approach C), plain `httpx` to Resend, no SDK, no webhook.
 - Existing unconfirmed accounts keep working; asked only at an invite or a reset.
 - A Google sign-in takes over an unconfirmed password account with the same address.
-- Round-up on Sunday 09:00 local time; time zone from the browser, then the first diary, then America/Los_Angeles.
+- Round-up on Sunday 09:00 local time (built as 09:00–11:59, R22); time zone from the browser, then the first diary, then America/Los_Angeles.
 - Keeper drafts count only those made that week; own actions never count; comments mean other people's on the keeper's diaries.
 - The confirm-to-open screen shows the inviter's name, not the diary's.
 - Left out of resets and round-ups: accounts pending deletion or blocked, and the admin panel's own login (it isn't a Perfect Day account). Confirm and reset tokens are deleted with the account.

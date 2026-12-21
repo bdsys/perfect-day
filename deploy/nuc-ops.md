@@ -191,7 +191,7 @@ After teardown you **must** have your four API keys ready:
 - `ANTHROPIC_API_KEY`
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
-- `SENDGRID_API_KEY`
+- `RESEND_API_KEY`: `10-secrets.sh` doesn't ask for it, so set it after the deploy with `sudo ./scripts/nuc/15-update-config.sh --resend-key` (hidden prompt; [B-Email](#b-email)). Until then nothing is sent and emails wait.
 
 ```bash
 # 2. Re-clone + re-provision secrets (will re-prompt for all four API keys + FORTIGATE_LAN_IP):
@@ -803,13 +803,13 @@ Then on the site, signed out, use **Forgot password** with your own (non-admin) 
 
 ### Revoke the old SendGrid key
 
-`perfect-day-poc`, made in the old § A4: in SendGrid, **Settings → API Keys**, delete it. The app never used it, but copies of `app.env` from before this release (the `app.env.bak-*` files and the nightly backups of `/etc/perfect-day/`) still hold it; revoking it makes those copies harmless.
+Done 2026-12-21 (Andrew). `perfect-day-poc`, made in the old § A4: in SendGrid, **Settings → API Keys**, delete it. The app never used it, but copies of `app.env` from before this release (the `app.env.bak-*` files and the nightly backups of `/etc/perfect-day/`) still hold it; revoking it makes those copies harmless.
 
 ### What the Email card says
 
 - **Sent today: N of 100**: emails sent since 00:00 UTC; Resend's free plan allows 100 a day. From 90 the round-ups wait until the next day ("Round-ups are waiting until tomorrow"); confirm and reset emails still go.
 - **Failed, last 24 h**: emails that gave up (after 1 min, 5 min, 30 min and 2 h retries, or at once for an error a retry can't fix). Any failure turns the card to warning. A wrong or removed key fails every email at once with `401` or `403`: make a new key and set it (below).
-- The newest 10 emails: kind, the address masked, status (`pending`, `sent`, `failed`) and when. Never a subject or a body. Emails that stay `pending` for more than a minute or two: no key (see the worker log line above) or Resend's rate limit (they wait for the next hour).
+- The newest 10 emails: kind, the address masked, status (`pending`, `sent`, `failed`, `skipped`) and when. `skipped` is a round-up its person turned off, or an account asked to be deleted, before it went, or an address at a test domain such as `example.com` (`reserved_domain`: the deploy's smoke test signs up there, PR #221); none of these is sent. Never a subject or a body. Emails that stay `pending` for more than a minute or two: no key (see the worker log line above) or Resend's rate limit (they wait for the next hour).
 
 ### Change or remove the key
 
