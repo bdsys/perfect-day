@@ -32,6 +32,7 @@ from app.middleware.rate_limit import auth_limiter
 from app.models import (
     Diary,
     DiaryPermission,
+    EmailToken,
     NotificationPreferences,
     OAuthToken,
     RefreshToken,
@@ -205,6 +206,42 @@ async def login(
 # ---------------------------------------------------------------------------
 
 
+def _google_takes_over(user: User, google_email_verified: object) -> bool:
+    """Google proved the address and the password account never did (rows 98, 127).
+
+    A confirmed account, an admin (the admin panel only, row 62) and a blocked account
+    keep today's `link_required`.
+    """
+    return (
+        google_email_verified is True
+        and user.email_verified_at is None
+        and user.password_hash is not None
+        and not user.is_admin
+        and deletion_state(user) != "blocked"
+    )
+
+
+async def _take_over_unconfirmed(db: AsyncSession, user: User, provider_user_id: str) -> None:
+    """Give the account to the Google sign-in: no password, every session and link ended."""
+    now = datetime.now(tz=UTC)
+    user.password_hash = None
+    user.email_verified_at = now
+    await db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    # A reset or confirm link the password holder asked for must not work afterwards.
+    await db.execute(
+        update(EmailToken)
+        .where(EmailToken.user_id == user.id, EmailToken.used_at.is_(None))
+        .values(used_at=now)
+    )
+    db.add(SocialIdentity(user_id=user.id, provider="google", provider_user_id=provider_user_id))
+    await db.flush()
+    log.info("google_took_over_unconfirmed_account", user_id=str(user.id))
+
+
 @router.post("/social/google", response_model=TokenResponse)
 async def social_google(
     body: GoogleLoginRequest,
@@ -253,9 +290,14 @@ async def social_google(
         existing_result = await db.execute(select(User).where(User.email == email))
         existing_user = existing_result.scalar_one_or_none()
         if existing_user is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="link_required",
+            if not _google_takes_over(existing_user, email_verified):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="link_required",
+                )
+            await _take_over_unconfirmed(db, existing_user, provider_user_id)
+            return await _issue_tokens(
+                existing_user, response, db, device_hint=request.headers.get("User-Agent", "")[:200]
             )
 
     # New user

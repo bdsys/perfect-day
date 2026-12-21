@@ -307,13 +307,14 @@ class TestHardDeleteClaimer:
         from app.models import User, WishListClaim
         from app.workers.hard_delete import hard_delete_user
         from tests.fixtures.factories import mark_due_for_hard_delete
-        from tests.integration.sharing_helpers import accept, invite, set_name
+        from tests.integration.sharing_helpers import accept, confirm_email, invite, set_name
 
         otok, _ = await _register(client, "hdcl-o@example.com")
         await set_name("hdcl-o@example.com", "Sam")
         owner = {"Authorization": f"Bearer {otok}"}
         vtok, _ = await _register(client, "hdcl-v@example.com")
         viewer = {"Authorization": f"Bearer {vtok}"}
+        await confirm_email("hdcl-v@example.com")
         diary = (
             await client.post("/v1/diaries", json={"name": "D", "timezone": "UTC"}, headers=owner)
         ).json()
