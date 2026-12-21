@@ -48,7 +48,7 @@ async function signIn(browser: Browser, email: string, pass = password): Promise
 const masked = (email: string) => `${email[0]}•••@${email.split('@')[1]}`
 
 test.describe('Email', () => {
-  test('sign up, the reminder, the confirm link, no reminder', async ({ page }) => {
+  test('sign up, the reminder, the confirm link, no reminder', async ({ page, browser }) => {
     const email = `e2e-confirm-${Date.now()}@example.com`
 
     await page.goto('/register')
@@ -73,9 +73,16 @@ test.describe('Email', () => {
     await expect(page.getByText('No diaries yet. Create your first one above.')).toBeVisible({ timeout: 10_000 })
     await expect(reminder).toHaveCount(0)
 
-    // Single use: the same link again says so.
+    // Opened again by the same person, already confirmed: still a success, not an error.
     await page.goto(link)
-    await expect(page.getByText('This link has already been used or has expired.')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('Email confirmed.')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('This link has already been used or has expired.')).toHaveCount(0)
+
+    // Single use: signed out, the same link again says so.
+    const other = await (await browser.newContext()).newPage()
+    await other.goto(link)
+    await expect(other.getByText('This link has already been used or has expired.')).toBeVisible({ timeout: 10_000 })
+    await other.context().close()
   })
 
   test('signing up from an invite: confirm first, and the link comes back to it', async ({ browser }) => {
