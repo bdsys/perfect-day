@@ -159,3 +159,25 @@ async def test_google_never_takes_over_an_admin_account(client, db_session):
     user = await _user(db_session, email)
     assert user.password_hash is not None
     assert (await db_session.execute(select(SocialIdentity))).scalars().all() == []
+
+
+async def test_google_never_takes_over_a_blocked_account(client, db_session):
+    """R10: an account the admin blocked (deleted_at, no deadline) keeps link_required,
+    so a Google sign-in cannot bring it back."""
+    email = "take5@example.com"
+    await _register(client, email)
+    await db_session.execute(
+        update(User)
+        .where(User.email == email)
+        .values(deleted_at=datetime.now(tz=UTC), hard_delete_after=None)
+    )
+    await db_session.commit()
+    client.cookies.clear()
+    r = await _google(client, {"sub": "g-take5", "email": email, "email_verified": True})
+    assert r.status_code == 409
+    assert r.json()["error"]["message"] == "link_required"
+    user = await _user(db_session, email)
+    assert user.password_hash is not None
+    assert user.email_verified_at is None
+    assert user.deleted_at is not None
+    assert (await db_session.execute(select(SocialIdentity))).scalars().all() == []
