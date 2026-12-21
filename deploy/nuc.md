@@ -101,9 +101,9 @@ Commands: [`nuc-ops.md` § B7](nuc-ops.md#b7--backups).
 
 The NUC is on a residential IP. Major mailbox providers (Gmail, Outlook) reject or junk transactional email from residential IPs.
 
-**All outbound email must go through SendGrid (or Postmark/SES) as an SMTP relay.** Configure FastAPI to use SendGrid's SMTP endpoint with an API key — never send directly from the NUC's IP.
+**All outbound email goes through Resend's HTTPS API** (row 127), never directly from the NUC's IP. The NUC only makes outbound HTTPS calls to `api.resend.com`; no mail port is opened in either direction.
 
-SPF, DKIM, and DMARC records for `andrewlass.com` are required before any email lands reliably. See [`design/dns-and-email.md`](../design/dns-and-email.md) for the full DNS plan.
+The SPF, DKIM and DMARC records for `perfectday.andrewlass.com` and `andrewlass.com` are in place (DMARC `reject`). See [`design/dns-and-email.md`](../design/dns-and-email.md) for the full DNS plan.
 
 ## Photo serving caveat
 

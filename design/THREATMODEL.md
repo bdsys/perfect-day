@@ -37,7 +37,7 @@ For each threat: actors, vectors, mitigations in place, residual risk, and re-ev
 - Apple Private Relay rotates the email address; naive email matching creates orphan accounts or merges wrong accounts.
 
 **Mitigations in place** (see `03-api-surface.md` § Account linking rules and `05-google-oauth-integrations.md`):
-- No email-based auto-linking. Social login with a known email returns `409 link_required`.
+- No email-based auto-linking, with one exception (row 127, 2026-12-21): a Google sign-in takes over a password account whose address was never confirmed, because Google has proved the address and the password account never did. The takeover removes the password and ends every session at once. A confirmed, admin or blocked account still gets `409 link_required`. Otherwise, social login with a known email returns `409 link_required`.
 - Merging requires ownership verification (existing-credentials login or email click-through) before `POST /v1/auth/social/{provider}/link` executes.
 - Apple identities keyed by `sub` (not email). `relay_email` stored separately, never used as a lookup key.
 
@@ -60,7 +60,7 @@ For each threat: actors, vectors, mitigations in place, residual risk, and re-ev
 - Token family revocation: a revoked token that is replayed (outside the 30-second grace window) revokes the entire family, forcing re-login on all devices.
 - All transport over TLS.
 
-**Residual risk:** session theft within the 15-minute access-token TTL. Accepted. An attacker who steals a live access token can act as the user for up to 15 minutes.
+**Residual risk:** session theft within the 15-minute access-token TTL. Accepted. An attacker who steals a live access token can act as the user for up to 15 minutes, unless the owner resets the password or signs out everywhere: since PR #221 (2026-12-21) those end every access token at once (`users.session_version`).
 
 **XSS note:** M26 (XSS on `body_markdown`) must be resolved before launch. An unresolved XSS could exfiltrate the access token from memory, bypassing the HttpOnly cookie protection.
 

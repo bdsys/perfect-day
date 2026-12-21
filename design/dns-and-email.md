@@ -37,78 +37,58 @@ Certificate expiry is a page-level alert in `design/observability.md`. Renewal f
 
 ## Email deliverability (SPF, DKIM, DMARC)
 
-All transactional email originates from SendGrid. The residential NUC IP cannot reliably send email directly — outbound port 25 is typically blocked and residential IPs are on RBLs.
+Perfect Day's email is sent by Resend (row 127; Andrew chose it on 2026-12-20), never from the NUC. A residential IP can't deliver mail reliably: outbound port 25 is usually blocked, and such addresses are on blocklists. Resend hands the mail to Amazon SES, and is moving domains onto its own sending engine, Resend Forge (<https://resend.com/docs/resend-forge.md>).
 
-### SPF
+The sending domain is `perfectday.andrewlass.com`, the name people know. Resend's records sit under it, at `send.` and `resend._domainkey.`, so they don't clash with the site's own proxied record. All are **DNS only** in Cloudflare (<https://resend.com/docs/add-a-domain.md>). Andrew added them by hand on 2026-12-20; they were checked against Resend's values the same day and again on 2026-12-21 at 1.1.1.1:
 
-```
-andrewlass.com.  TXT  "v=spf1 include:sendgrid.net ~all"
-```
+| Name | Type | Value | What it does |
+|---|---|---|---|
+| `send.perfectday.andrewlass.com` | MX | `10 feedback-smtp.us-east-1.amazonses.com` | Bounces come back here (the envelope sender) |
+| `send.perfectday.andrewlass.com` | TXT | `v=spf1 include:amazonses.com ~all` | SPF for the envelope sender |
+| `resend._domainkey.perfectday.andrewlass.com` | TXT | `p=MIGfMA0…` (Resend's public key) | DKIM, selector `resend` |
+| `rsend.perfectday.andrewlass.com` | CNAME | `send.forge.rmta.net` | Resend Forge's bounce address, used once the domain moves there (no way back after) |
+| `_dmarc.andrewlass.com` | TXT | `v=DMARC1; p=reject;` | DMARC for the whole domain |
 
-Start with `~all` (soft-fail) for a 30-day observation window. Move to `-all` (hard-fail) only after confirming all legitimate outbound mail sources are captured. A hard-fail that blocks your own mail is worse than a soft-fail.
+**DMARC is `reject` for all of `andrewlass.com`** (Andrew changed it from `p=none` on 2026-12-20). Subdomains inherit it. Perfect Day's mail passes because the DKIM signature is for `perfectday.andrewlass.com` and SPF passes for `send.perfectday.andrewlass.com`; both align with the From address under relaxed alignment. Checked on a real confirm email on 2026-12-21, in Gmail's headers: `dkim=pass` (`@perfectday.andrewlass.com`, `s=resend`), `spf=pass`, `dmarc=pass (p=REJECT)`. Anything else that ever sends as `andrewlass.com` or one of its subdomains (a mailbox, a NAS or router alert) must be signed first or it will be refused. The record has no `rua`, so no aggregate reports arrive.
 
-### DKIM
-
-SendGrid generates DKIM keys per sending domain. The setup wizard produces two CNAME records to publish. Record the exact values once the SendGrid account is provisioned (they change per account).
-
-```
-# Placeholder — replace with actual SendGrid CNAME values at provisioning:
-em1234.andrewlass.com.         CNAME  em1234.andrewlass.com.sendgrid.net.
-s1._domainkey.andrewlass.com.  CNAME  s1.domainkey.u1234567.wl012.sendgrid.net.
-```
-
-### DMARC
-
-Roll out in phases:
-
-| Phase | Record | When |
-|---|---|---|
-| 1 — Observe | `v=DMARC1; p=none; rua=mailto:dmarc-reports@bdsys.net` | Days 0–30 |
-| 2 — Quarantine | `v=DMARC1; p=quarantine; pct=100; rua=mailto:dmarc-reports@bdsys.net` | After SPF+DKIM alignment confirmed |
-| 3 — Reject | `v=DMARC1; p=reject; pct=100; rua=mailto:dmarc-reports@bdsys.net` | Production target |
-
-`dmarc-reports@bdsys.net` routes to the operator's inbox via existing MX. Review the weekly aggregate reports before moving to `p=quarantine`.
-
-### Reverse DNS / PTR
-
-Not required. SendGrid sends on their own IPs; PTR records are on their infrastructure.
+No PTR record is needed: Resend and Amazon SES send from their own addresses.
 
 ## Outbound mail provider
 
-**Primary:** SendGrid.
+**Resend, free plan:** 3,000 emails a month and 100 a day (<https://resend.com/pricing.md>). The app holds round-ups once 90 have gone in a day (`07-notifications.md` § Email). Resend keeps every email's address and content for 30 days, in the US, with no setting to turn that off (<https://resend.com/security/gdpr.md>), so the emails carry a link and counts only. Open and click tracking are off.
 
-**Free-tier limit (verify at provisioning):** approximately 100 emails/day on the free tier — check current terms at sign-up. For a personal/family diary with a handful of users, 100/day is sufficient during PoC. If the limit becomes a problem:
-- **Fallback:** Postmark (free tier: 100 emails/mo on developer plan; higher limits on paid). Postmark has better deliverability reputation than SendGrid on some RBLs.
-- **Alternative:** AWS SES ($0.10/1000 emails, no free tier limit after the first 62k/mo from EC2). Cheapest at scale but adds AWS dependency.
+The provider sits behind one small interface, `apps/api/app/services/email/sender.py` (plain `httpx`, no SDK), so moving to Cloudflare Email Service or Amazon SES later is a small change. Andrew, 2026-12-20: "We will absolutely move to cloudflare or ses when it matters."
 
-SendGrid API key is in `design/secrets.md` inventory.
+**The key** is a sending-only key for this domain, made by Andrew in Resend ("PD NUC"). It is `RESEND_API_KEY` in the NUC's `app.env`, set only through the hidden prompt of `sudo ./scripts/nuc/15-update-config.sh --resend-key` ([`secrets.md`](secrets.md); runbook [`deploy/nuc-ops.md`](../deploy/nuc-ops.md) § B-Email). Without a key (dev, CI, the browser tests) the app uses a log sender, and the dev mailbox shows what would have gone.
+
+SendGrid was the earlier plan; the app never sent through it, its free plan ended in 2025 (<https://www.twilio.com/en-us/changelog/sendgrid-free-plan>), and its key was revoked on 2026-12-21.
 
 ## Inbound mail
 
-Out of scope for PoC. Inbound routing is not configured.
+Perfect Day receives no mail. Resend's receiving was skipped (Andrew, 2026-12-20): the Google Workspace mailbox `pd@bdsys.net` already covers it.
 
 | Address | Routes to |
 |---|---|
-| `support@bdsys.net` | Operator's personal inbox (existing MX) |
-| `dmarc-reports@bdsys.net` | Operator's personal inbox (existing MX) |
-| `pd@bdsys.net` | Send-only (no MX record needed for sending via SendGrid) |
+| `no-reply@perfectday.andrewlass.com` | Nothing: it only sends |
+| `pd@bdsys.net` | Andrew's Google Workspace mailbox. Answers to messages to the developers go from here, outside Perfect Day. |
 
 ## Sender identity
 
 | Field | Value |
 |---|---|
-| From | `Perfect Day <pd@bdsys.net>` |
-| Reply-To | `support@bdsys.net` |
-| Sending domain | `andrewlass.com` (verified single sender in SendGrid) |
+| From | `Perfect Day <no-reply@perfectday.andrewlass.com>` (`EMAIL_FROM`; Resend refuses an address outside `perfectday.andrewlass.com`) |
+| Reply-To | None |
+| Sending domain | `perfectday.andrewlass.com`, verified in Resend, region us-east-1 |
 
 ## Email templates
 
-All transactional emails use SendGrid Dynamic Templates. Template IDs are stored in app config (not secrets — they're non-sensitive identifiers).
+Templates are code, not the provider's: `apps/api/app/services/email/templates.py` renders each email's subject, plain text and a small HTML body with inline styles and no outside images. What is sent today: `07-notifications.md` § Email (confirm your email, password reset, weekly round-up).
+
+Planned, not built:
 
 | Template | Trigger | Content |
 |---|---|---|
 | Magic link | `POST /v1/auth/magic-link/request` | One-time sign-in link (15-min TTL) |
-| Password reset | `POST /v1/auth/password/forgot` | Reset token link |
 | Account deletion grace | Account marked for deletion | "Your account will be deleted in 7 days" + restore link |
 | Account deletion restore window closing | Day 6 of 7-day grace | "Last chance to restore" |
 | Diary deletion grace | Diary marked for deletion | "Your diary will be deleted in 30 days" + restore link |
@@ -119,9 +99,9 @@ All transactional emails use SendGrid Dynamic Templates. Template IDs are stored
 
 ## Deliverability monitoring
 
-- **During PoC:** weekly manual review of the SendGrid dashboard (bounces, spam reports, delivery rate).
+- **Now:** the admin panel's Email card (sends, failures, mail waiting) and Resend's dashboard on Andrew's account. A failed send shows under Needs attention.
 - **Post-launch:** alert in `design/observability.md` on bounce rate > 5% and on spam complaint rate > 0.1%.
-- **DMARC aggregate reports:** review weekly during the `p=none` observation window.
+- **DMARC reports:** none: the record has no `rua`. Add one before sending anything else as `andrewlass.com`.
 
 ## Dynamic DNS (Comcast residential IP)
 

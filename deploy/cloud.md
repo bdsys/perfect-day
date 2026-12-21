@@ -47,7 +47,7 @@ When filling in this doc, cover each of the following topics:
 | Object storage | Self-hosted Garage | S3 / Cloudflare R2 / Backblaze B2 — `boto3` client is config-only change |
 | Backup strategy | age-encrypted pg_dump → external bucket | Provider PITR + cross-region object replication |
 | Celery concurrency | Capped at 2 (NUC RAM constraint) | Scale to match workload |
-| Email deliverability | Residential IP → must use SendGrid relay | Datacenter IP → SendGrid relay still recommended but deliverability is better |
+| Email deliverability | Residential IP → sends through Resend's API (row 127) | Same: Resend, or Amazon SES / Cloudflare Email Service when it matters |
 | `master_secret` storage | sops YAML on host | KMS-backed secret. **Production deployments must use KMS-backed KEK.** |
 | Observability | Grafana Cloud free tier (no change needed) | No change needed |
 | Deploy CI step | SSH into NUC + docker compose up | `flyctl deploy` / `railway up` / `docker service update` / etc. |
