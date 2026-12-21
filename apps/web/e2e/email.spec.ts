@@ -1,0 +1,237 @@
+/**
+ * E2E: the first email release (row 127). Links are read from the dev mailbox, as the
+ * person would read them in their inbox:
+ * - sign-up asks to confirm the email; the confirm link makes the reminder go away;
+ * - an unconfirmed account can't open an invite until it confirms, and the emailed link
+ *   brings it back to the invite;
+ * - "Forgot password" mails a reset link; the new password signs in, the old one doesn't,
+ *   and the other browser is signed out;
+ * - the Sunday round-up is built for a keeper and a viewer, names no diary, and its
+ *   unsubscribe link turns the Profile switch off.
+ */
+
+import { test, expect, request as playwrightRequest, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+import { confirmEmail, confirmLink, linkIn, newestMail, queueRoundup, sql } from './email'
+
+const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+const password = 'Password1!'
+
+type Headers = { Authorization: string }
+
+async function post(ctx: APIRequestContext, url: string, headers: Headers | Record<string, never>, data?: unknown) {
+  const r = await ctx.post(`${API}${url}`, { headers, data })
+  if (!r.ok()) throw new Error(`POST ${url}: ${r.status()} ${await r.text()}`)
+  return (r.status() === 204 ? {} : await r.json()) as Record<string, string>
+}
+
+async function register(ctx: APIRequestContext, email: string, display_name?: string): Promise<Headers> {
+  const { access_token } = await post(ctx, '/v1/auth/register', {}, { ai_agreement: true, email, password, display_name })
+  return { Authorization: `Bearer ${access_token}` }
+}
+
+async function userId(ctx: APIRequestContext, headers: Headers): Promise<string> {
+  const r = await ctx.get(`${API}/v1/auth/me`, { headers })
+  if (!r.ok()) throw new Error(`GET /v1/auth/me: ${r.status()} ${await r.text()}`)
+  return ((await r.json()) as { id: string }).id
+}
+
+async function signIn(browser: Browser, email: string, pass = password, next?: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage()
+  await page.goto(next ? `/login?next=${encodeURIComponent(next)}` : '/login')
+  await page.fill('#email', email)
+  await page.fill('#password', pass)
+  await page.click('button[type=submit]')
+  return page
+}
+
+/** 'mom@example.com' as the app shows it: 'm•••@example.com'. */
+const masked = (email: string) => `${email[0]}•••@${email.split('@')[1]}`
+
+test.describe('Email', () => {
+  test('sign up, the reminder, the confirm link, no reminder', async ({ page }) => {
+    const email = `e2e-confirm-${Date.now()}@example.com`
+
+    await page.goto('/register')
+    await page.fill('#email', email)
+    await page.fill('#password', password)
+    await page.getByRole('checkbox').check() // the AI agreement, required (row 112)
+    await page.getByRole('button', { name: 'Create account' }).click()
+    await page.waitForURL((url) => !url.pathname.startsWith('/register'), { timeout: 10_000 })
+
+    await page.goto('/diaries')
+    const reminder = page.getByText(`Confirm your email: we sent a link to ${masked(email)}.`)
+    await expect(reminder).toBeVisible({ timeout: 10_000 })
+
+    // The link in the email, opened in the same browser.
+    const link = await confirmLink(email)
+    expect(link).toMatch(/^http:\/\/localhost:3000\/confirm\/[A-Za-z0-9_-]+$/)
+    await page.goto(link)
+    await expect(page.getByText('Email confirmed.')).toBeVisible({ timeout: 10_000 })
+
+    await page.goto('/diaries')
+    // Signed in and loaded (the list needs the account), with no reminder.
+    await expect(page.getByText('No diaries yet. Create your first one above.')).toBeVisible({ timeout: 10_000 })
+    await expect(reminder).toHaveCount(0)
+
+    // Single use: the same link again says so.
+    await page.goto(link)
+    await expect(page.getByText('This link has already been used or has expired.')).toBeVisible({ timeout: 10_000 })
+  })
+
+  test('an unconfirmed account confirms from the invite and comes back to it', async ({ browser }) => {
+    const stamp = Date.now()
+    const ownerEmail = `e2e-mail-owner-${stamp}@example.com`
+    const momEmail = `e2e-mail-mom-${stamp}@example.com`
+    const diaryName = `Family Diary ${stamp}`
+
+    const ctx = await playwrightRequest.newContext()
+    const owner = await register(ctx, ownerEmail, 'Andrew')
+    const { id: diaryId } = await post(ctx, '/v1/diaries', owner, { name: diaryName, timezone: 'UTC' })
+    const { token: invite } = await post(ctx, `/v1/diaries/${diaryId}/invitations`, owner, { email: momEmail, role: 'viewer' })
+    await register(ctx, momEmail)
+    await ctx.dispose()
+    // Mom signed up a while ago: "Send the link" allows one email a minute, and the
+    // sign-up email counts.
+    sql(`UPDATE email_outbox SET created_at = created_at - interval '2 minutes' WHERE to_address = '${momEmail}'`)
+
+    // The invite asks her to confirm, names who invited her, and hides the diary's name.
+    const mom = await signIn(browser, momEmail, password, `/invite/${invite}`)
+    await mom.waitForURL(`**/invite/${invite}`, { timeout: 10_000 })
+    await expect(mom.getByText('Confirm your email to open this diary.')).toBeVisible({ timeout: 10_000 })
+    await expect(mom.getByText('Andrew invited you.')).toBeVisible()
+    await expect(mom.getByText(diaryName)).toHaveCount(0)
+    await expect(mom.getByRole('button', { name: 'Open diary' })).toHaveCount(0)
+
+    await mom.getByRole('button', { name: 'Send the link' }).click()
+    await expect(mom.getByText(`We sent a link to ${masked(momEmail)}.`)).toBeVisible({ timeout: 10_000 })
+
+    // The emailed link confirms and brings her back to the invite, which now opens.
+    const link = await confirmLink(momEmail)
+    expect(link).toContain(`?next=${encodeURIComponent(`/invite/${invite}`)}`)
+    await mom.goto(link)
+    await mom.waitForURL(`**/invite/${invite}`, { timeout: 10_000 })
+    await mom.getByRole('button', { name: 'Open diary' }).click()
+    await mom.waitForURL(`**/diaries/${diaryId}`, { timeout: 10_000 })
+    await mom.context().close()
+  })
+
+  test('forgot password: the reset link sets a new one and signs the other browser out', async ({ browser }) => {
+    const email = `e2e-reset-${Date.now()}@example.com`
+    const newPassword = 'Another-pass-2'
+    const ctx = await playwrightRequest.newContext()
+    const headers = await register(ctx, email)
+    await post(ctx, '/v1/diaries', headers, { name: 'Family Diary', timezone: 'UTC' })
+    await ctx.dispose()
+
+    // Signed in on another device, not yet confirmed.
+    const old = await signIn(browser, email)
+    await old.waitForURL(/\/diaries/, { timeout: 10_000 })
+    await expect(old.getByText(`Confirm your email: we sent a link to ${masked(email)}.`)).toBeVisible({ timeout: 10_000 })
+
+    const page = await (await browser.newContext()).newPage()
+    await page.goto('/login')
+    await page.getByRole('link', { name: 'Forgot password?' }).click()
+    await page.waitForURL('**/forgot')
+    await page.fill('#email', email)
+    await page.getByRole('button', { name: 'Send the link' }).click()
+    await expect(page.getByText("If there's an account for that address, we've sent a link. It works for an hour.")).toBeVisible({
+      timeout: 10_000,
+    })
+
+    const link = linkIn(await newestMail(email, 'password_reset'), '/reset/')
+    expect(link).toMatch(/^http:\/\/localhost:3000\/reset\/[A-Za-z0-9_-]+$/)
+    await page.goto(link)
+    await page.fill('#password', newPassword)
+    await page.getByRole('button', { name: 'Save password' }).click()
+    // Signed in, and the reset confirmed the email.
+    await page.waitForURL(/\/diaries/, { timeout: 10_000 })
+    await expect(page.getByText('Family Diary').first()).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('Confirm your email:')).toHaveCount(0)
+
+    // The link is used up.
+    await page.goto(link)
+    await page.fill('#password', 'Third-pass-3')
+    await page.getByRole('button', { name: 'Save password' }).click()
+    await expect(page.getByText('This link has already been used or has expired.')).toBeVisible({ timeout: 10_000 })
+    await page.context().close()
+
+    // The new password signs in; the old one doesn't.
+    const fresh = await signIn(browser, email, newPassword)
+    await fresh.waitForURL(/\/diaries/, { timeout: 10_000 })
+    await fresh.context().close()
+    const stale = await signIn(browser, email, password)
+    await expect(stale.locator('.error-message')).toBeVisible({ timeout: 10_000 })
+    expect(new URL(stale.url()).pathname).toBe('/login')
+    await stale.context().close()
+
+    // The other browser's next page load finds its session ended.
+    await old.reload()
+    await old.waitForURL(/\/login/, { timeout: 10_000 })
+    await old.context().close()
+  })
+
+  test('the round-up for a keeper and a viewer; its unsubscribe link turns the switch off', async ({ browser }) => {
+    test.setTimeout(90_000)
+    const stamp = Date.now()
+    const ownerEmail = `e2e-roundup-owner-${stamp}@example.com`
+    const gmaEmail = `e2e-roundup-gma-${stamp}@example.com`
+    const diaryName = `Emma's diary ${stamp}`
+    const title = `Emma's first swim ${stamp}`
+    const body = 'We swam at the lake by the old mill.'
+    const comment = `So proud ${stamp}`
+
+    // Grandma follows the owner's diary; the owner publishes, Grandma comments.
+    const ctx = await playwrightRequest.newContext()
+    const owner = await register(ctx, ownerEmail, 'Andrew')
+    const gma = await register(ctx, gmaEmail, 'Grandma Jo')
+    const ownerId = await userId(ctx, owner)
+    const gmaId = await userId(ctx, gma)
+    const { id: diaryId } = await post(ctx, '/v1/diaries', owner, { name: diaryName, timezone: 'UTC' })
+    const { token: invite } = await post(ctx, `/v1/diaries/${diaryId}/invitations`, owner, { email: gmaEmail, role: 'viewer' })
+    await confirmEmail(gmaEmail)
+    await post(ctx, `/v1/invitations/${invite}/accept`, gma)
+    const { id: entryId } = await post(ctx, `/v1/diaries/${diaryId}/entries`, owner, {
+      entry_date: '2026-05-16', title, body_markdown: body,
+    })
+    await post(ctx, `/v1/entries/${entryId}/publish`, owner)
+    await post(ctx, `/v1/entries/${entryId}/comments`, gma, { body: comment })
+    await ctx.dispose()
+
+    // Sunday 09:00 comes for both.
+    expect(queueRoundup(ownerId)).toBe(true)
+    expect(queueRoundup(gmaId)).toBe(true)
+
+    const forOwner = await newestMail(ownerEmail, 'weekly_roundup')
+    const forGma = await newestMail(gmaEmail, 'weekly_roundup')
+    expect(forOwner.subject).toBe('This week on Perfect Day')
+    expect(forOwner.text_body).toContain('Your diary: 1 new comment.')
+    expect(forGma.text_body).toContain('From Andrew: 1 new entry.')
+    // Counts and the keeper's name only: never the diary, the entry or the comment.
+    for (const mail of [forOwner, forGma]) {
+      for (const secret of ['Emma', title, body, comment, 'lake']) {
+        expect(mail.subject).not.toContain(secret)
+        expect(mail.text_body).not.toContain(secret)
+      }
+    }
+
+    // Grandma's switch is on, the email's link turns it off.
+    const unsubscribe = linkIn(forGma, '/unsubscribe')
+    expect(unsubscribe).toMatch(/^http:\/\/localhost:3000\/unsubscribe\?u=[0-9a-f-]+&t=[A-Za-z0-9_-]+$/)
+    const page = await signIn(browser, gmaEmail)
+    await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15_000 })
+    await page.goto('/profile')
+    const roundupSwitch = page.getByRole('switch', { name: 'Weekly round-up' })
+    await expect(roundupSwitch).toBeChecked({ timeout: 10_000 })
+
+    await page.goto(unsubscribe)
+    await expect(page.getByText('Stop the weekly round-up email?')).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('button', { name: 'Turn off the weekly round-up' }).click()
+    await expect(page.getByText("You won't get the weekly round-up any more. You can turn it back on in Profile.")).toBeVisible({
+      timeout: 10_000,
+    })
+
+    await page.goto('/profile')
+    await expect(roundupSwitch).not.toBeChecked({ timeout: 10_000 })
+    await page.context().close()
+  })
+})
