@@ -43,7 +43,7 @@ from app.services import ai_catch_up
 from app.services.email.tokens import send_confirm
 from app.services.google_revoke import revoke_and_forget_google
 from app.services.plan_view import MyPlanOut, my_plan_out
-from app.services.profile import UserProfile, user_profile
+from app.services.profile import UserProfile, build_profile
 from app.services.sharing import person_name
 
 log = structlog.get_logger()
@@ -466,8 +466,11 @@ async def logout_all(
 
 
 @router.get("/me", response_model=UserProfile)
-async def me(user: User = Depends(get_current_user_within_grace)) -> UserProfile:
-    return user_profile(user)
+async def me(
+    user: User = Depends(get_current_user_within_grace),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> UserProfile:
+    return await build_profile(db, user)
 
 
 @router.post("/ai-agreement", response_model=UserProfile)
@@ -495,7 +498,7 @@ async def agree_to_ai(
             log.info("ai_agreement_catch_up", user_id=str(user.id), queued=queued)
         except Exception:
             log.exception("ai_agreement_catch_up_failed", user_id=str(user.id))
-    return user_profile(user)
+    return await build_profile(db, user)
 
 
 @router.get("/me/plan", response_model=MyPlanOut)

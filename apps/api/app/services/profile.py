@@ -8,8 +8,10 @@ from typing import Literal, cast
 
 from fastapi import HTTPException
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import User
+from app.models import NotificationPreferences, User
 
 
 class AvatarPhoto(BaseModel):
@@ -46,6 +48,9 @@ class UserProfile(BaseModel):
     # Row 122: whether the bell and the Diaries page tell them about each.
     notify_comments: bool = True
     notify_reactions: bool = True
+    # Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in (None until set).
+    notify_roundup: bool = True
+    time_zone: str | None = None
 
 
 def _avatar(user: User) -> AvatarPhoto | AvatarIcon | AvatarInitial:
@@ -84,7 +89,7 @@ def member_out(user: User) -> PersonOut:
     return PersonOut(id=user.id, name=member_name(user), avatar=_avatar(user))
 
 
-def user_profile(user: User) -> UserProfile:
+def user_profile(user: User, time_zone: str | None = None) -> UserProfile:
     """Build the profile. Callers reach this through the grace dependency, which has
     already refused blocked accounts, so a set `deleted_at` here means pending."""
     return UserProfile(
@@ -102,4 +107,19 @@ def user_profile(user: User) -> UserProfile:
         ai_agreed_at=user.ai_agreed_at,
         notify_comments=user.notify_comments,
         notify_reactions=user.notify_reactions,
+        notify_roundup=user.notify_roundup,
+        time_zone=time_zone,
     )
+
+
+async def build_profile(db: AsyncSession, user: User) -> UserProfile:
+    """`user_profile` plus the time zone, which lives in `notification_preferences` (a row a
+    person may not have yet)."""
+    zone = (
+        await db.execute(
+            select(NotificationPreferences.timezone).where(
+                NotificationPreferences.user_id == user.id
+            )
+        )
+    ).scalar_one_or_none()
+    return user_profile(user, zone)
