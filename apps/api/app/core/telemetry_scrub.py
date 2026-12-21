@@ -1,0 +1,165 @@
+"""Row 81: what performance telemetry may carry out of the house.
+
+An ALLOWLIST: every span and metric attribute not named below is dropped, so a new
+instrumentation attribute can never leak by default. Span names lose ids and link
+tokens, SQL loses its literals, and exceptions keep their type only (never message,
+stack or status text), because those can hold a diary's words or a person's address.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import Event, ReadableSpan
+from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+from opentelemetry.trace import Link
+from opentelemetry.trace.status import Status
+
+_HTTP = frozenset(
+    {
+        "http.method",
+        "http.request.method",
+        "http.status_code",
+        "http.response.status_code",
+        "http.route",
+    }
+)
+_DATABASE = frozenset(
+    {
+        "db.system",
+        "db.name",
+        "db.operation",
+        "db.operation.name",
+        "db.sql.table",
+        "db.collection.name",
+        "db.statement",
+        "db.query.text",
+    }
+)
+_OTHER = frozenset(
+    {
+        "server.address",
+        "server.port",
+        "net.peer.name",
+        "rpc.system",
+        "rpc.service",
+        "rpc.method",
+        "aws.region",
+        "celery.action",
+        "celery.state",
+        "celery.task_name",
+        "messaging.system",
+        "messaging.operation",
+        "messaging.destination",
+        "messaging.destination.name",
+        "error.type",
+        "exception.type",
+    }
+)
+
+ALLOWED_SPAN_ATTRIBUTES: frozenset[str] = _HTTP | _DATABASE | _OTHER
+ALLOWED_METRIC_ATTRIBUTES: frozenset[str] = _HTTP | _DATABASE
+
+_STATEMENT_KEYS = frozenset({"db.statement", "db.query.text"})
+_RESOURCE_KEYS = frozenset({"service.name", "service.version", "deployment.environment"})
+_RESOURCE_PREFIXES = ("telemetry.sdk.",)
+
+_MAX_SQL = 2000
+_STRING_LITERAL = re.compile(r"'(?:[^']|'')*'")
+_NUMBER = re.compile(r"(?<![\w.$])-?\d+(?:\.\d+)?(?![\w.])")
+_IN_LIST = re.compile(r"\bIN\s*\(\s*\?(?:\s*,\s*\?)*\s*\)", re.IGNORECASE)
+
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_TOKEN_PATH = re.compile(r"(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\s?]+")
+
+
+def normalize_sql(statement: str) -> str:
+    """Literals and IN lists become `?`; the result is capped at 2,000 characters."""
+    out = _STRING_LITERAL.sub("?", statement)
+    out = _NUMBER.sub("?", out)
+    out = _IN_LIST.sub("IN (?)", out)
+    return out[:_MAX_SQL]
+
+
+def scrub_span_name(name: str) -> str:
+    """No query string, no UUIDs, no link tokens."""
+    name = name.split("?", 1)[0]
+    name = _UUID.sub("{id}", name)
+    return _TOKEN_PATH.sub(r"\1{token}", name)
+
+
+def scrub_attributes(attrs: Mapping[str, Any]) -> dict[str, Any]:
+    redis = attrs.get("db.system") == "redis"
+    out: dict[str, Any] = {}
+    for key, value in attrs.items():
+        if key not in ALLOWED_SPAN_ATTRIBUTES:
+            continue
+        if key in _STATEMENT_KEYS and isinstance(value, str):
+            # A Redis command's arguments are keys (rate-limit keys hold IP addresses).
+            if not redis:
+                value = normalize_sql(value)
+            else:
+                words = value.split(None, 1)
+                value = words[0] if words else ""
+        out[key] = value
+    return out
+
+
+def _scrub_resource(resource: Resource) -> Resource:
+    kept = {
+        k: v
+        for k, v in resource.attributes.items()
+        if k in _RESOURCE_KEYS or k.startswith(_RESOURCE_PREFIXES)
+    }
+    return Resource(kept, resource.schema_url)
+
+
+def _scrub_events(events: Sequence[Event]) -> list[Event]:
+    return [
+        Event(e.name, {"exception.type": e.attributes["exception.type"]}, e.timestamp)
+        if e.attributes and "exception.type" in e.attributes
+        else Event(e.name, {}, e.timestamp)
+        for e in events
+        if e.name == "exception"
+    ]
+
+
+def _scrub_links(links: Sequence[Link]) -> list[Link]:
+    return [Link(link.context) for link in links]
+
+
+def _scrub_span(span: ReadableSpan) -> ReadableSpan:
+    status = span.status
+    return ReadableSpan(
+        name=scrub_span_name(span.name),
+        context=span.context,
+        parent=span.parent,
+        resource=_scrub_resource(span.resource),
+        attributes=scrub_attributes(span.attributes or {}),
+        events=_scrub_events(span.events),
+        links=_scrub_links(span.links),
+        kind=span.kind,
+        status=Status(status.status_code),
+        start_time=span.start_time,
+        end_time=span.end_time,
+        instrumentation_scope=span.instrumentation_scope,
+    )
+
+
+class ScrubbingSpanExporter(SpanExporter):
+    """Wraps the real exporter; it only ever sees scrubbed copies."""
+
+    def __init__(self, inner: SpanExporter) -> None:
+        self._inner = inner
+
+    def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+        return self._inner.export([_scrub_span(s) for s in spans])
+
+    def shutdown(self) -> None:
+        self._inner.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return self._inner.force_flush(timeout_millis)

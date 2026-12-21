@@ -52,6 +52,16 @@ dependencies = [
     "Pillow>=10.4",
     "pillow-heif>=0.18",
     "piexif>=1.1.3",
+    # Performance monitoring (row 81): one matching release set, scrubbed before export
+    "opentelemetry-sdk>=1.30",
+    "opentelemetry-exporter-otlp-proto-http>=1.30",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-sqlalchemy",
+    "opentelemetry-instrumentation-redis",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-instrumentation-botocore",
+    "opentelemetry-instrumentation-celery",
+    "opentelemetry-instrumentation-system-metrics",
 ]
 
 [project.optional-dependencies]
