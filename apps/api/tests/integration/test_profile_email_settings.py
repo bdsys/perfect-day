@@ -57,3 +57,80 @@ async def test_notify_roundup_defaults_on_and_patches_off(client: AsyncClient) -
     assert (await client.get(ME, headers=headers)).json()["notify_roundup"] is False
     r = await client.patch(ME, json={"notify_roundup": None}, headers=headers)
     assert r.status_code == 422
+
+
+# R23: the Confirm-your-email reminder shows only when a link was actually sent.
+
+
+async def _uid(db: AsyncSession, email: str):
+    return (await db.execute(select(User.id).where(User.email == email))).scalar_one()
+
+
+async def test_confirm_pending_after_sign_up(client: AsyncClient) -> None:
+    """Sign-up sends the link: a live, unused confirm token."""
+    headers = await register_and_login(client, "pending-live@example.com")
+    me = (await client.get(ME, headers=headers)).json()
+    assert (me["email_verified"], me["confirm_pending"]) == (False, True)
+
+
+async def test_confirm_pending_false_without_a_token(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """An account from before row 127: unconfirmed, never sent a link."""
+    from app.models import EmailToken
+
+    headers = await register_and_login(client, "pending-none@example.com")
+    await db_session.execute(delete(EmailToken))
+    await db_session.commit()
+    me = (await client.get(ME, headers=headers)).json()
+    assert (me["email_verified"], me["confirm_pending"]) == (False, False)
+
+
+async def test_confirm_pending_false_once_used_or_expired(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import update
+
+    from app.models import EmailToken
+
+    headers = await register_and_login(client, "pending-old@example.com")
+    uid = await _uid(db_session, "pending-old@example.com")
+    now = datetime.now(UTC)
+    mine = EmailToken.user_id == uid
+
+    await db_session.execute(
+        update(EmailToken).where(mine).values(expires_at=now - timedelta(seconds=1))
+    )
+    await db_session.commit()
+    assert (await client.get(ME, headers=headers)).json()["confirm_pending"] is False
+
+    await db_session.execute(
+        update(EmailToken).where(mine).values(expires_at=now + timedelta(days=1), used_at=now)
+    )
+    await db_session.commit()
+    assert (await client.get(ME, headers=headers)).json()["confirm_pending"] is False
+
+    # A reset token is not a confirm link.
+    await db_session.execute(update(EmailToken).where(mine).values(used_at=None, purpose="reset"))
+    await db_session.commit()
+    assert (await client.get(ME, headers=headers)).json()["confirm_pending"] is False
+
+
+async def test_confirm_pending_false_once_confirmed(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    from datetime import UTC, datetime
+
+    from sqlalchemy import update
+
+    headers = await register_and_login(client, "pending-done@example.com")
+    await db_session.execute(
+        update(User)
+        .where(User.email == "pending-done@example.com")
+        .values(email_verified_at=datetime.now(UTC))
+    )
+    await db_session.commit()
+    me = (await client.get(ME, headers=headers)).json()
+    assert (me["email_verified"], me["confirm_pending"]) == (True, False)

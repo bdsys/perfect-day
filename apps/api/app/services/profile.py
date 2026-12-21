@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal, cast
 
 from fastapi import HTTPException
@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import NotificationPreferences, User
+from app.models import EmailToken, NotificationPreferences, User
 
 
 class AvatarPhoto(BaseModel):
@@ -51,6 +51,9 @@ class UserProfile(BaseModel):
     # Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in (None until set).
     notify_roundup: bool = True
     time_zone: str | None = None
+    # R23: unconfirmed and a confirm link is out (unused, unexpired), so "we sent a link"
+    # is true. Accounts from before row 127 were never sent one.
+    confirm_pending: bool = False
 
 
 def _avatar(user: User) -> AvatarPhoto | AvatarIcon | AvatarInitial:
@@ -89,7 +92,9 @@ def member_out(user: User) -> PersonOut:
     return PersonOut(id=user.id, name=member_name(user), avatar=_avatar(user))
 
 
-def user_profile(user: User, time_zone: str | None = None) -> UserProfile:
+def user_profile(
+    user: User, time_zone: str | None = None, confirm_pending: bool = False
+) -> UserProfile:
     """Build the profile. Callers reach this through the grace dependency, which has
     already refused blocked accounts, so a set `deleted_at` here means pending."""
     return UserProfile(
@@ -109,12 +114,13 @@ def user_profile(user: User, time_zone: str | None = None) -> UserProfile:
         notify_reactions=user.notify_reactions,
         notify_roundup=user.notify_roundup,
         time_zone=time_zone,
+        confirm_pending=confirm_pending,
     )
 
 
 async def build_profile(db: AsyncSession, user: User) -> UserProfile:
     """`user_profile` plus the time zone, which lives in `notification_preferences` (a row a
-    person may not have yet)."""
+    person may not have yet), and whether a confirm link is out."""
     zone = (
         await db.execute(
             select(NotificationPreferences.timezone).where(
@@ -122,4 +128,18 @@ async def build_profile(db: AsyncSession, user: User) -> UserProfile:
             )
         )
     ).scalar_one_or_none()
-    return user_profile(user, zone)
+    pending = False
+    if user.email_verified_at is None:
+        pending = bool(
+            await db.scalar(
+                select(EmailToken.id)
+                .where(
+                    EmailToken.user_id == user.id,
+                    EmailToken.purpose == "confirm",
+                    EmailToken.used_at.is_(None),
+                    EmailToken.expires_at > datetime.now(UTC),
+                )
+                .limit(1)
+            )
+        )
+    return user_profile(user, zone, pending)
