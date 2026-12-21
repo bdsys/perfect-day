@@ -119,6 +119,9 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     # Row 127: the weekly round-up email, and when one was last queued for this person.
     notify_roundup: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     roundup_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Stamped into every access token as "sv". A password reset, a Google claim and
+    # "Sign out of all devices" raise it, so access tokens from before stop at once.
+    session_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
     # relationships
     social_identities: Mapped[list[SocialIdentity]] = relationship(

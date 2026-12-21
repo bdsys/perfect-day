@@ -40,16 +40,22 @@ def needs_rehash(hashed: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def create_access_token(user_id: uuid.UUID, is_admin: bool = False) -> str:
+def create_access_token(
+    user_id: uuid.UUID, is_admin: bool = False, session_version: int | None = None
+) -> str:
+    """An access token. Pass the user's `session_version`: a token without one counts as
+    version 0, as tokens issued before versions existed do (`app.core.auth`)."""
     settings = get_settings()
     now = datetime.now(tz=UTC)
-    payload = {
+    payload: dict[str, object] = {
         "sub": str(user_id),
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
         "type": "access",
         "admin": is_admin,
     }
+    if session_version is not None:
+        payload["sv"] = session_version
     return jwt.encode(payload, settings.secret_key, algorithm=settings.jwt_algorithm)
 
 
