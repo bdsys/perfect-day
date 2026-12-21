@@ -35,6 +35,7 @@ class UserProfile(BaseModel):
     subscription_tier: str
     is_admin: bool
     email_verified_at: datetime | None
+    email_verified: bool
     temperature_unit: Literal["F", "C"]
     theme: Theme
     avatar: AvatarPhoto | AvatarIcon | AvatarInitial
@@ -93,6 +94,7 @@ def user_profile(user: User) -> UserProfile:
         subscription_tier=user.subscription_tier,
         is_admin=user.is_admin,
         email_verified_at=user.email_verified_at,
+        email_verified=user.email_verified_at is not None,
         temperature_unit="C" if user.temperature_unit == "C" else "F",
         theme=cast(Theme, user.theme),
         avatar=_avatar(user),

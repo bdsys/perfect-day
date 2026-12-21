@@ -1,0 +1,83 @@
+"""Single-use link tokens for confirming an address or resetting a password (row 127).
+
+Only `hash_token(raw)` is stored. The raw token lives in the emailed link alone.
+"""
+
+from __future__ import annotations
+
+import secrets
+from datetime import datetime, timedelta
+from typing import Literal
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.security import hash_token
+from app.models import EmailToken, User
+from app.services.email import outbox, templates
+
+Purpose = Literal["confirm", "reset"]
+
+LIFETIME: dict[str, timedelta] = {
+    "confirm": timedelta(days=7),
+    "reset": timedelta(hours=1),
+}
+
+
+async def issue_token(db: AsyncSession, user: User, purpose: Purpose, now: datetime) -> str:
+    """A new token for *user*. Their older unused tokens of this purpose stop working."""
+    await db.execute(
+        update(EmailToken)
+        .where(
+            EmailToken.user_id == user.id,
+            EmailToken.purpose == purpose,
+            EmailToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    raw = secrets.token_urlsafe(32)
+    db.add(
+        EmailToken(
+            user_id=user.id,
+            purpose=purpose,
+            token_hash=hash_token(raw),
+            expires_at=now + LIFETIME[purpose],
+        )
+    )
+    await db.flush()
+    return raw
+
+
+async def consume_token(
+    db: AsyncSession, raw: str, purpose: Purpose, now: datetime
+) -> User | None:
+    """Use up *raw* and return its user; None if unknown, wrong purpose, used or expired.
+
+    The row is locked, so two requests with the same token cannot both succeed.
+    """
+    row = (
+        await db.execute(
+            select(EmailToken)
+            .where(EmailToken.token_hash == hash_token(raw), EmailToken.purpose == purpose)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if row is None or row.used_at is not None or row.expires_at <= now:
+        return None
+    row.used_at = now
+    user = (await db.execute(select(User).where(User.id == row.user_id))).scalar_one_or_none()
+    return user
+
+
+async def send_confirm(db: AsyncSession, user: User, now: datetime) -> None:
+    """Queue the confirm-your-email message with a fresh link."""
+    raw = await issue_token(db, user, "confirm", now)
+    link = f"{get_settings().web_base_url.rstrip('/')}/confirm/{raw}"
+    await outbox.enqueue(
+        db,
+        user_id=user.id,
+        to=user.email,
+        kind="confirm_email",
+        rendered=templates.confirm_email(link),
+    )

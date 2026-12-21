@@ -39,6 +39,7 @@ from app.models import (
     User,
 )
 from app.services import ai_catch_up
+from app.services.email.tokens import send_confirm
 from app.services.google_revoke import revoke_and_forget_google
 from app.services.plan_view import MyPlanOut, my_plan_out
 from app.services.profile import UserProfile, user_profile
@@ -157,6 +158,7 @@ async def register(
 
     # Create default notification preferences
     db.add(NotificationPreferences(user_id=user.id))
+    await send_confirm(db, user, datetime.now(tz=UTC))
 
     return await _issue_tokens(
         user, response, db, device_hint=request.headers.get("User-Agent", "")[:200]

@@ -67,6 +67,7 @@ def create_app() -> FastAPI:
         calendar_events,
         developer_messages,
         diaries,
+        email,
         entries,
         feed,
         geocode,
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(auth.router, prefix="/v1")
+    app.include_router(email.router, prefix="/v1")
     app.include_router(profile.router, prefix="/v1")
     app.include_router(diaries.router, prefix="/v1")
     app.include_router(sharing.router, prefix="/v1")
