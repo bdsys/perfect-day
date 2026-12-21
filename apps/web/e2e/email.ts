@@ -62,32 +62,30 @@ export async function confirmEmail(email: string): Promise<void> {
   }
 }
 
-/** Run SQL against the test database. */
-export function sql(statement: string): void {
-  execFileSync(
-    'docker',
-    ['compose', '-f', 'docker-compose.yml', '-f', 'docker-compose.test.yml', 'exec', '-T',
-      'postgres', 'psql', '-U', 'perfectday', '-d', 'perfectday_test', '-v', 'ON_ERROR_STOP=1',
-      '-c', statement],
-    { cwd: REPO_ROOT, stdio: 'pipe' },
-  )
-}
-
 /**
  * Queue this week's round-up for one person now, as the Sunday beat task would at their
  * 09:00 (the beat only picks who is due; `queue_roundup` builds and queues it). Returns
  * whether one was queued.
+ *
+ * The test stack's own beat may have queued one already (Sunday 09:05 UTC is 09:05 in a
+ * UTC diary's zone): `roundup_sent_at` is cleared in the same transaction first, so this
+ * always queues a fresh one with everything set up so far, and it is the newest in the
+ * mailbox. The cleared row stays locked until the commit, so the beat can't slip in.
  */
 export function queueRoundup(userId: string): boolean {
   if (!/^[0-9a-f-]{36}$/.test(userId)) throw new Error(`Not a user id: ${userId}`)
   const code = [
     'import asyncio, uuid',
     'from datetime import UTC, datetime',
+    'from sqlalchemy import update',
+    'from app.models import User',
     'from app.services.email.roundup import queue_roundup',
     'from app.workers.utils import db_session',
     'async def main():',
+    `    uid = uuid.UUID("${userId}")`,
     '    async with db_session() as db:',
-    `        print(await queue_roundup(db, uuid.UUID("${userId}"), datetime.now(tz=UTC)))`,
+    '        await db.execute(update(User).where(User.id == uid).values(roundup_sent_at=None))',
+    '        print(await queue_roundup(db, uid, datetime.now(tz=UTC)))',
     'asyncio.run(main())',
   ].join('\n')
   const out = execFileSync(

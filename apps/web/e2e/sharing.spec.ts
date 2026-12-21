@@ -79,12 +79,11 @@ test.describe('Diary sharing', () => {
     await mom.getByRole('button', { name: 'Create account' }).click()
     // Matches only because register honours next (URI-encoded /invite/<token>) and returns here.
     await mom.waitForURL(/\/invite\//, { timeout: 10_000 })
-    // An invite needs a confirmed email (row 127): she opens the link from her sign-up
-    // email, then the invite again.
+    // An invite needs a confirmed email (row 127): the link in her sign-up email confirms
+    // it and brings her back to the invite.
     await expect(mom.getByText('Confirm your email to open this diary.')).toBeVisible({ timeout: 10_000 })
     await mom.goto(await confirmLink(momEmail))
-    await expect(mom.getByText('Email confirmed.')).toBeVisible({ timeout: 10_000 })
-    await mom.goto(inviteLink)
+    await mom.waitForURL(inviteLink, { timeout: 10_000 })
     await mom.getByRole('button', { name: 'Open diary' }).click()
     await mom.waitForURL(`**/diaries/${diaryId}`, { timeout: 10_000 })
 

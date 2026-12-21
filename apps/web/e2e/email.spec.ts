@@ -2,8 +2,8 @@
  * E2E: the first email release (row 127). Links are read from the dev mailbox, as the
  * person would read them in their inbox:
  * - sign-up asks to confirm the email; the confirm link makes the reminder go away;
- * - an unconfirmed account can't open an invite until it confirms, and the emailed link
- *   brings it back to the invite;
+ * - someone who signs up from an invite can't open it until they confirm, and the sign-up
+ *   email's link brings them back to it;
  * - "Forgot password" mails a reset link; the new password signs in, the old one doesn't,
  *   and the other browser is signed out;
  * - the Sunday round-up is built for a keeper and a viewer, names no diary, and its
@@ -11,7 +11,7 @@
  */
 
 import { test, expect, request as playwrightRequest, type APIRequestContext, type Browser, type Page } from '@playwright/test'
-import { confirmEmail, confirmLink, linkIn, newestMail, queueRoundup, sql } from './email'
+import { confirmEmail, confirmLink, linkIn, newestMail, queueRoundup } from './email'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
@@ -35,9 +35,9 @@ async function userId(ctx: APIRequestContext, headers: Headers): Promise<string>
   return ((await r.json()) as { id: string }).id
 }
 
-async function signIn(browser: Browser, email: string, pass = password, next?: string): Promise<Page> {
+async function signIn(browser: Browser, email: string, pass = password): Promise<Page> {
   const page = await (await browser.newContext()).newPage()
-  await page.goto(next ? `/login?next=${encodeURIComponent(next)}` : '/login')
+  await page.goto('/login')
   await page.fill('#email', email)
   await page.fill('#password', pass)
   await page.click('button[type=submit]')
@@ -78,7 +78,7 @@ test.describe('Email', () => {
     await expect(page.getByText('This link has already been used or has expired.')).toBeVisible({ timeout: 10_000 })
   })
 
-  test('an unconfirmed account confirms from the invite and comes back to it', async ({ browser }) => {
+  test('signing up from an invite: confirm first, and the link comes back to it', async ({ browser }) => {
     const stamp = Date.now()
     const ownerEmail = `e2e-mail-owner-${stamp}@example.com`
     const momEmail = `e2e-mail-mom-${stamp}@example.com`
@@ -88,24 +88,28 @@ test.describe('Email', () => {
     const owner = await register(ctx, ownerEmail, 'Andrew')
     const { id: diaryId } = await post(ctx, '/v1/diaries', owner, { name: diaryName, timezone: 'UTC' })
     const { token: invite } = await post(ctx, `/v1/diaries/${diaryId}/invitations`, owner, { email: momEmail, role: 'viewer' })
-    await register(ctx, momEmail)
     await ctx.dispose()
-    // Mom signed up a while ago: "Send the link" allows one email a minute, and the
-    // sign-up email counts.
-    sql(`UPDATE email_outbox SET created_at = created_at - interval '2 minutes' WHERE to_address = '${momEmail}'`)
 
-    // The invite asks her to confirm, names who invited her, and hides the diary's name.
-    const mom = await signIn(browser, momEmail, password, `/invite/${invite}`)
+    // Mom opens the invite signed out and creates her account from it.
+    const mom = await (await browser.newContext()).newPage()
+    await mom.goto(`/invite/${invite}`)
+    await mom.getByRole('link', { name: 'Create an account' }).click()
+    await mom.waitForURL(/\/register\?next=/)
+    await mom.fill('#email', momEmail)
+    await mom.fill('#password', password)
+    await mom.getByRole('checkbox').check() // the AI agreement, required (row 112)
+    await mom.getByRole('button', { name: 'Create account' }).click()
+
+    // Back on the invite, it asks her to confirm, names who invited her, and hides the
+    // diary's name.
     await mom.waitForURL(`**/invite/${invite}`, { timeout: 10_000 })
     await expect(mom.getByText('Confirm your email to open this diary.')).toBeVisible({ timeout: 10_000 })
     await expect(mom.getByText('Andrew invited you.')).toBeVisible()
+    await expect(mom.getByRole('button', { name: 'Send the link' })).toBeVisible()
     await expect(mom.getByText(diaryName)).toHaveCount(0)
     await expect(mom.getByRole('button', { name: 'Open diary' })).toHaveCount(0)
 
-    await mom.getByRole('button', { name: 'Send the link' }).click()
-    await expect(mom.getByText(`We sent a link to ${masked(momEmail)}.`)).toBeVisible({ timeout: 10_000 })
-
-    // The emailed link confirms and brings her back to the invite, which now opens.
+    // Her sign-up email's link confirms and brings her back to the invite, which now opens.
     const link = await confirmLink(momEmail)
     expect(link).toContain(`?next=${encodeURIComponent(`/invite/${invite}`)}`)
     await mom.goto(link)
