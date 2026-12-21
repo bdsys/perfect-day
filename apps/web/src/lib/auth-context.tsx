@@ -18,6 +18,8 @@ interface AuthState {
   register: (email: string, password: string, displayName?: string) => Promise<void>
   logout: () => Promise<void>
   loginWithGoogle: (idToken: string) => Promise<void>
+  /** Row 127: set a new password from the emailed link, signed in afterwards. */
+  resetPassword: (token: string, password: string) => Promise<void>
   refreshUser: () => Promise<void>
   restore: () => Promise<void>
 }
@@ -31,6 +33,7 @@ const AuthContext = createContext<AuthState>({
   register: async () => {},
   logout: async () => {},
   loginWithGoogle: async () => {},
+  resetPassword: async () => {},
   refreshUser: async () => {},
   restore: async () => {},
 })
@@ -50,6 +53,14 @@ function needsAgreement(pathname: string | null): boolean {
   return !OPEN_PREFIXES_WITHOUT_AGREEMENT.some((p) => pathname.startsWith(p))
 }
 
+function browserZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null
+  } catch {
+    return null
+  }
+}
+
 /**
  * `footer` is drawn after the page, and after the restore screen too, inside this provider
  * so it can tell who is signed in (row 111's "Contact the developers").
@@ -60,6 +71,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
   const [signalled, setSignalled] = useState(false)
   const urlRef = useRef<string | null>(null)
+  const zoneSentFor = useRef<string | null>(null)
 
   const replaceAvatarUrl = useCallback((next: string | null) => {
     if (urlRef.current && urlRef.current !== next) URL.revokeObjectURL(urlRef.current)
@@ -93,6 +105,14 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
       }
       setUser(me)
       replaceAvatarUrl(url)
+      // Row 127: the round-up's Sunday 09:00 is read in the browser's zone; tell the server once.
+      const zone = browserZone()
+      if (me && zone && me.time_zone !== zone && zoneSentFor.current !== me.id) {
+        zoneSentFor.current = me.id
+        api.auth.updateProfile({ time_zone: zone }).catch(() => {
+          zoneSentFor.current = null
+        })
+      }
     },
     [replaceAvatarUrl],
   )
@@ -160,6 +180,15 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
     [afterLogin],
   )
 
+  const resetPassword = useCallback(
+    async (token: string, password: string) => {
+      const tokens = await api.auth.resetPassword(token, password)
+      setAccessToken(tokens.access_token)
+      await afterLogin()
+    },
+    [afterLogin],
+  )
+
   const restore = useCallback(async () => {
     await api.auth.restoreAccount()
     setSignalled(false)
@@ -183,6 +212,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
         register,
         logout,
         loginWithGoogle,
+        resetPassword,
         refreshUser,
         restore,
       }}

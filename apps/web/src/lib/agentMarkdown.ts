@@ -126,6 +126,17 @@ browser: this page is a form, with nothing else on it.
 `
 }
 
+function forgot(): string {
+  return `${frontmatter('Forgot password · Perfect Day')}# Forgot password
+
+Ask for an emailed link to choose a new password. This happens in a browser: this page is a
+form, with nothing else on it.
+
+- [Sign in](/login).
+- [What is Perfect Day?](/)
+`
+}
+
 function register(): string {
   return `${frontmatter('Create account · Perfect Day')}# Create account
 
@@ -192,12 +203,16 @@ const ROUTES: Route[] = [
   { pattern: '/', kind: 'public', title: 'Perfect Day', render: home },
   { pattern: '/login', kind: 'public', title: 'Sign in', render: login },
   { pattern: '/register', kind: 'public', title: 'Create account', render: register },
+  { pattern: '/forgot', kind: 'public', title: 'Forgot password', render: forgot },
   { pattern: '/plans', kind: 'public', title: 'Plans', render: plans },
   { pattern: '/ai', kind: 'public', title: AI_PAGE_TITLE, render: aiPage },
 
   { pattern: '/p/:token', kind: 'private-link', title: 'Private link' },
   { pattern: '/s/:token', kind: 'private-link', title: 'Private link' },
   { pattern: '/invite/:token', kind: 'private-link', title: 'Private link' },
+  { pattern: '/confirm/:token', kind: 'private-link', title: 'Private link' },
+  { pattern: '/reset/:token', kind: 'private-link', title: 'Private link' },
+  { pattern: '/unsubscribe', kind: 'private-link', title: 'Private link' },
 
   { pattern: '/diaries', kind: 'signed-in', title: 'Your diaries' },
   { pattern: '/diaries/new', kind: 'signed-in', title: 'New diary' },

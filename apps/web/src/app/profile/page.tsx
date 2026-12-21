@@ -27,14 +27,16 @@ function iconErrorMessage(e: unknown): string {
   return ICON_ERROR
 }
 
-type Notices = Pick<UserProfile, 'notify_comments' | 'notify_reactions'>
+type Notices = Pick<UserProfile, 'notify_comments' | 'notify_reactions' | 'notify_roundup'>
 const NOTICES: { field: keyof Notices; label: string }[] = [
   { field: 'notify_comments', label: 'Comments and replies' },
   { field: 'notify_reactions', label: 'Reactions' },
+  { field: 'notify_roundup', label: 'Weekly round-up' },
 ]
 const noticesOf = (user: UserProfile | null): Notices => ({
   notify_comments: user?.notify_comments ?? true,
   notify_reactions: user?.notify_reactions ?? true,
+  notify_roundup: user?.notify_roundup ?? true,
 })
 
 /** Plain-words list of the Google access granted; unknown scopes are not shown. */

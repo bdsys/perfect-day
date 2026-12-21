@@ -2,11 +2,11 @@ import React, { useLayoutEffect } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { AuthProvider, useAuth } from "../auth-context";
 import { getTheme, setTheme } from "../theme";
-import { api, refreshAccessToken, setPendingDeletionHandler } from "@/lib/api";
+import { api, refreshAccessToken, setAccessToken, setPendingDeletionHandler } from "@/lib/api";
 
 jest.mock("@/lib/api", () => ({
   api: {
-    auth: { me: jest.fn(), avatar: jest.fn(), restoreAccount: jest.fn() },
+    auth: { me: jest.fn(), avatar: jest.fn(), restoreAccount: jest.fn(), updateProfile: jest.fn(), resetPassword: jest.fn() },
   },
   setAccessToken: jest.fn(),
   refreshAccessToken: jest.fn(),
@@ -37,7 +37,9 @@ jest.mock("next/navigation", () => ({ usePathname: () => mockPathname }));
 const me = api.auth.me as jest.Mock;
 const avatar = api.auth.avatar as jest.Mock;
 const restoreAccount = api.auth.restoreAccount as jest.Mock;
+const updateProfile = api.auth.updateProfile as jest.Mock;
 
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const profile = (over: Record<string, unknown> = {}) => ({
   id: "u1",
   email: "a@b.c",
@@ -49,6 +51,7 @@ const profile = (over: Record<string, unknown> = {}) => ({
   avatar: { kind: "initial" },
   deletion_scheduled_for: null,
   ai_agreed_at: "2026-12-16T09:00:00Z",
+  time_zone: ZONE,
   ...over,
 });
 
@@ -76,6 +79,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   n = 0;
   mockPathname = "/diaries";
+  updateProfile.mockResolvedValue({});
   (refreshAccessToken as jest.Mock).mockResolvedValue(true);
   URL.createObjectURL = jest.fn(() => `blob:${++n}`);
   URL.revokeObjectURL = jest.fn();
@@ -361,5 +365,48 @@ describe("row 112: the AI agreement", () => {
     await waitFor(() => expect(ctx.pendingDeletion).toBe(true));
     expect(screen.queryByTestId("agreement-screen")).toBeNull();
     expect(screen.queryByTestId("page")).toBeNull();
+  });
+});
+
+describe("browser time zone (row 127)", () => {
+  it("saves the zone once when the account's differs", async () => {
+    me.mockResolvedValue(profile({ time_zone: "Pacific/Auckland" === ZONE ? "Asia/Tokyo" : "Pacific/Auckland" }));
+    mount();
+    await waitFor(() => expect(updateProfile).toHaveBeenCalledWith({ time_zone: ZONE }));
+    await act(async () => {
+      await ctx.refreshUser();
+    });
+    expect(updateProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when the account already has it", async () => {
+    me.mockResolvedValue(profile());
+    mount();
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(updateProfile).not.toHaveBeenCalled();
+  });
+
+  it("a failed save does not break the page", async () => {
+    me.mockResolvedValue(profile({ time_zone: null }));
+    updateProfile.mockRejectedValue(new Error("down"));
+    mount();
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(ctx.user).not.toBeNull();
+  });
+});
+
+describe("resetPassword", () => {
+  it("stores the session like sign-in and loads the user", async () => {
+    (refreshAccessToken as jest.Mock).mockResolvedValue(false);
+    (api.auth.resetPassword as jest.Mock).mockResolvedValue({ access_token: "tok" });
+    me.mockResolvedValue(profile());
+    mount();
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    await act(async () => {
+      await ctx.resetPassword("raw", "newpassword1");
+    });
+    expect(api.auth.resetPassword).toHaveBeenCalledWith("raw", "newpassword1");
+    expect(setAccessToken).toHaveBeenCalledWith("tok");
+    expect(ctx.user?.id).toBe("u1");
   });
 });

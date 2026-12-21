@@ -79,4 +79,9 @@ describe('LoginPage return path', () => {
     render(<LoginPage />)
     expect(screen.getByRole('link', { name: 'Register' })).toHaveAttribute('href', '/register?next=%2Finvite%2Ftok')
   })
+
+  it('links to Forgot password', () => {
+    render(<LoginPage />)
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot')
+  })
 })

@@ -5,8 +5,11 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { api, ApiError, type InvitePreview } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
+import { maskEmail } from '@/components/ConfirmEmailReminder'
 
-type Outcome = { kind: 'preview'; preview: InvitePreview } | { kind: 'error'; message: string; code?: string }
+type Outcome =
+  | { kind: 'preview'; preview: InvitePreview }
+  | { kind: 'error'; message: string; code?: string; owner?: string }
 
 function detail(err: ApiError, key: string, fallback: string): string {
   const v = err.details?.[key]
@@ -20,6 +23,7 @@ function errorMessage(err: unknown): string {
       const owner = detail(err, 'owner_name', 'the person who sent it')
       return `This invite is for ${masked}. Sign in with that address, or ask ${owner} for a new link.`
     }
+    if (err.code === 'invite_email_unconfirmed') return 'Confirm your email to open this diary.'
     if (err.code === 'invite_expired') {
       return `This invite has expired. Ask ${detail(err, 'owner_name', 'the person who sent it')} for a new link.`
     }
@@ -38,6 +42,9 @@ export default function InvitePage() {
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [accepting, setAccepting] = useState(false)
   const [acceptError, setAcceptError] = useState('')
+  const [reload, setReload] = useState(0)
+  const [linkNote, setLinkNote] = useState('')
+  const [sending, setSending] = useState(false)
 
   const signedIn = !authLoading && !!user
 
@@ -55,12 +62,19 @@ export default function InvitePage() {
         setOutcome({ kind: 'preview', preview })
       })
       .catch((err: unknown) => {
-        if (!cancelled) setOutcome({ kind: 'error', message: errorMessage(err), code: err instanceof ApiError ? err.code : undefined })
+        if (!cancelled) {
+          setOutcome({
+            kind: 'error',
+            message: errorMessage(err),
+            code: err instanceof ApiError ? err.code : undefined,
+            owner: err instanceof ApiError ? detail(err, 'owner_name', 'Someone') : undefined,
+          })
+        }
       })
     return () => {
       cancelled = true
     }
-  }, [signedIn, token, router])
+  }, [signedIn, token, router, reload])
 
   async function handleAccept() {
     setAcceptError('')
@@ -71,6 +85,28 @@ export default function InvitePage() {
     } catch (err: unknown) {
       setAcceptError(errorMessage(err))
       setAccepting(false)
+    }
+  }
+
+  // Row 127: the invite needs a confirmed address; the emailed link brings them back here.
+  async function sendLink() {
+    setLinkNote('')
+    setSending(true)
+    try {
+      await api.auth.sendConfirmEmail(`/invite/${token}`)
+      setLinkNote(`We sent a link to ${maskEmail(user?.email ?? '')}.`)
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 409) {
+        // Confirmed in another tab since: look again.
+        setOutcome(null)
+        setReload((n) => n + 1)
+      } else if (err instanceof ApiError && err.status === 429) {
+        setLinkNote('Try again in a little while.')
+      } else {
+        setLinkNote("Couldn't send it just now. Try again.")
+      }
+    } finally {
+      setSending(false)
     }
   }
 
@@ -102,7 +138,24 @@ export default function InvitePage() {
           <div className="loading">Loading…</div>
         ) : outcome.kind === 'error' ? (
           <>
-            <p className="error-message">{outcome.message}</p>
+            {outcome.code === 'invite_email_unconfirmed' ? (
+              <>
+                <p>Confirm your email to open this diary.</p>
+                <p style={{ marginTop: '0.5rem' }}>{outcome.owner} invited you.</p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={sending}
+                  onClick={sendLink}
+                  style={{ marginTop: '1rem' }}
+                >
+                  Send the link
+                </button>
+                {linkNote && <p role="status" style={{ marginTop: '0.75rem' }}>{linkNote}</p>}
+              </>
+            ) : (
+              <p className="error-message">{outcome.message}</p>
+            )}
             {outcome.code === 'invite_wrong_email' && (
               <button type="button" className="btn btn-secondary" onClick={switchAccount} style={{ marginTop: '1rem' }}>
                 Sign out and use another account

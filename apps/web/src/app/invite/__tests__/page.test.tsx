@@ -14,14 +14,15 @@ let mockAuth: { user: unknown; loading: boolean; logout?: () => Promise<void> }
 jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
 const mockPreview = jest.fn()
 const mockAccept = jest.fn()
+const mockSendLink = jest.fn()
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
-  return { ...actual, api: { sharing: { preview: (...a: unknown[]) => mockPreview(...a), accept: (...a: unknown[]) => mockAccept(...a) } } }
+  return { ...actual, api: { auth: { sendConfirmEmail: (...a: unknown[]) => mockSendLink(...a) }, sharing: { preview: (...a: unknown[]) => mockPreview(...a), accept: (...a: unknown[]) => mockAccept(...a) } } }
 })
 
 beforeEach(() => {
   jest.clearAllMocks()
-  mockAuth = { user: { id: 'u1' }, loading: false, logout: mockLogout }
+  mockAuth = { user: { id: 'u1', email: 'andrew@example.com' }, loading: false, logout: mockLogout }
   mockLogout.mockResolvedValue(undefined)
 })
 
@@ -113,5 +114,43 @@ describe('InvitePage', () => {
     mockPreview.mockResolvedValue({ ...pending, status })
     render(<InvitePage />)
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/diaries/d1'))
+  })
+
+  describe('unconfirmed email (row 127)', () => {
+    const unconfirmed = (owner: string | null) =>
+      new ApiError(403, 'x', 'invite_email_unconfirmed', { owner_name: owner })
+
+    it('asks for the confirm, names the inviter, and sends the link back to this invite', async () => {
+      mockPreview.mockRejectedValue(unconfirmed('Andrew'))
+      mockSendLink.mockResolvedValue(undefined)
+      render(<InvitePage />)
+      expect(await screen.findByText('Confirm your email to open this diary.')).toBeInTheDocument()
+      expect(screen.getByText('Andrew invited you.')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Send the link' }))
+      await waitFor(() => expect(mockSendLink).toHaveBeenCalledWith('/invite/tok'))
+      expect(await screen.findByText('We sent a link to a•••@example.com.')).toBeInTheDocument()
+    })
+
+    it('an inviter without a name is "Someone"', async () => {
+      mockPreview.mockRejectedValue(unconfirmed(null))
+      render(<InvitePage />)
+      expect(await screen.findByText('Someone invited you.')).toBeInTheDocument()
+    })
+
+    it('says to try later when sending is limited', async () => {
+      mockPreview.mockRejectedValue(unconfirmed('Andrew'))
+      mockSendLink.mockRejectedValue(new ApiError(429, 'x'))
+      render(<InvitePage />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Send the link' }))
+      expect(await screen.findByText('Try again in a little while.')).toBeInTheDocument()
+    })
+
+    it('already confirmed elsewhere: looks at the invite again', async () => {
+      mockPreview.mockRejectedValueOnce(unconfirmed('Andrew')).mockResolvedValue(pending)
+      mockSendLink.mockRejectedValue(new ApiError(409, 'x', 'already_confirmed'))
+      render(<InvitePage />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Send the link' }))
+      expect(await screen.findByRole('button', { name: 'Open diary' })).toBeInTheDocument()
+    })
   })
 })

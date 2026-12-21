@@ -112,6 +112,9 @@ function LoginForm() {
               autoComplete="current-password"
             />
           </div>
+          <p style={{ fontSize: '0.875rem', marginBottom: '0.5rem' }}>
+            <Link href="/forgot">Forgot password?</Link>
+          </p>
           {error && <p className="error-message">{error}</p>}
           <button
             type="submit"
