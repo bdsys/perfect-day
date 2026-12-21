@@ -11,6 +11,8 @@ class Settings(BaseSettings):
 
     # App
     env: str = "dev"
+    # Opt-in for the dev mailbox route (browser tests); only the e2e compose sets it.
+    dev_mailbox: bool = False
     secret_key: str  # JWT signing secret (HS256)
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15

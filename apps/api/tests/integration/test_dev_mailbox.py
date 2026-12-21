@@ -6,11 +6,20 @@ import os
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from app.models import EmailOutbox
 
 URL = "/v1/dev/mailbox"
+
+
+@pytest_asyncio.fixture
+async def mailbox_client(client):
+    """The shared client's database wiring, with the mailbox opted in."""
+    app = _build_app(ENV="test", DEV_MAILBOX="1")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        yield ac
 
 
 async def _add(db_session, user, to, subject, age_min, body="body"):
@@ -27,7 +36,8 @@ async def _add(db_session, user, to, subject, age_min, body="body"):
     await db_session.commit()
 
 
-async def test_mailbox_lists_latest_for_address(client, db_session, make_user):
+async def test_mailbox_lists_latest_for_address(db_session, make_user, mailbox_client):
+    client = mailbox_client
     user = await make_user()
     other = await make_user()
     for i in range(12):
@@ -48,26 +58,38 @@ async def test_mailbox_lists_latest_for_address(client, db_session, make_user):
     assert r.json() == []
 
 
-async def test_mailbox_absent_in_production(client):
+def _build_app(**env):
+    """A fresh app built under the given environment; settings cache cleared either side."""
     from app.core.config import get_settings
     from app.main import create_app
 
-    for extra in ({}, {"RESEND_API_KEY": "re_test_key"}):
-        with patch.dict(os.environ, {"ENV": "production", **extra}):
-            get_settings.cache_clear()
-            app = create_app()
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            assert (await ac.get(URL, params={"to": "a@example.com"})).status_code == 404
     get_settings.cache_clear()
+    try:
+        with patch.dict(os.environ, env):
+            if env.get("DEV_MAILBOX") is None:
+                os.environ.pop("DEV_MAILBOX", None)
+            get_settings.cache_clear()
+            return create_app()
+    finally:
+        get_settings.cache_clear()
+
+
+async def _status(app) -> int:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        return (await ac.get(URL, params={"to": "a@example.com"})).status_code
+
+
+async def test_mailbox_absent_in_production(client):
+    for extra in ({}, {"RESEND_API_KEY": "re_test_key"}):
+        app = _build_app(ENV="production", DEV_MAILBOX="1", **extra)
+        assert await _status(app) == 404
 
 
 async def test_mailbox_absent_with_resend_key_in_dev(client):
-    from app.core.config import get_settings
-    from app.main import create_app
+    app = _build_app(ENV="test", DEV_MAILBOX="1", RESEND_API_KEY="re_test_key")
+    assert await _status(app) == 404
 
-    with patch.dict(os.environ, {"ENV": "test", "RESEND_API_KEY": "re_test_key"}):
-        get_settings.cache_clear()
-        app = create_app()
-    get_settings.cache_clear()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        assert (await ac.get(URL, params={"to": "a@example.com"})).status_code == 404
+
+async def test_mailbox_absent_without_opt_in(client):
+    app = _build_app(ENV="dev")
+    assert await _status(app) == 404

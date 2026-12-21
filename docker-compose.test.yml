@@ -23,6 +23,7 @@ services:
       - "8000:8000"
     environment:
       ENV: test
+      DEV_MAILBOX: "1"
       DATABASE_URL: postgresql+asyncpg://perfectday:perfectday@postgres:5432/perfectday_test
       DATABASE_URL_SYNC: postgresql://perfectday:perfectday@postgres:5432/perfectday_test
       REDIS_URL: redis://redis:6379/0
