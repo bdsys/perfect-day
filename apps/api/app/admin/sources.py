@@ -267,10 +267,7 @@ def email_stats(db: Session, now: datetime) -> EmailStats:
     ).one()
     rows = db.execute(
         select(
-            EmailOutbox.kind,
-            EmailOutbox.to_address,
-            EmailOutbox.status,
-            EmailOutbox.sent_at,
+            EmailOutbox.kind, EmailOutbox.to_address, EmailOutbox.status, EmailOutbox.sent_at,
             EmailOutbox.created_at,
         )
         .order_by(EmailOutbox.created_at.desc())

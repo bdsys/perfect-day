@@ -41,6 +41,8 @@ async def mailbox(
         )
     ).all()
     return [
-        MailboxItem(kind=r.kind, subject=r.subject, text_body=r.text_body, created_at=r.created_at)
+        MailboxItem(
+            kind=r.kind, subject=r.subject, text_body=r.text_body, created_at=r.created_at
+        )
         for r in rows
     ]

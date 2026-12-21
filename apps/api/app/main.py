@@ -118,7 +118,11 @@ def create_app() -> FastAPI:
 
     # Dev mailbox for browser tests: only when DEV_MAILBOX is set, with the log sender
     # (no Resend key), and never in production, whatever the key.
-    if settings.dev_mailbox and settings.env in ("dev", "test") and not settings.resend_api_key:
+    if (
+        settings.dev_mailbox
+        and settings.env in ("dev", "test")
+        and not settings.resend_api_key
+    ):
         from app.routers.v1 import dev_mailbox
 
         app.include_router(dev_mailbox.router, prefix="/v1")

@@ -104,7 +104,9 @@ def _sending_hour(local: datetime) -> bool:
 
 def _sending_hour_somewhere(now: datetime) -> bool:
     """Whether it is Sunday 09:00-11:59 in any time zone (UTC-12 to UTC+14, quarter hours)."""
-    return any(_sending_hour(now + timedelta(minutes=m)) for m in range(-12 * 60, 14 * 60 + 1, 15))
+    return any(
+        _sending_hour(now + timedelta(minutes=m)) for m in range(-12 * 60, 14 * 60 + 1, 15)
+    )
 
 
 def _still_due(user: User, now: datetime) -> bool:
@@ -318,9 +320,9 @@ async def lines_for(db: AsyncSession, user: User, now: datetime) -> list[Roundup
 
 
 def _unsubscribe_key() -> bytes:
-    return HKDF(algorithm=SHA256(), length=32, salt=None, info=b"email-unsubscribe").derive(
-        bytes.fromhex(get_settings().master_secret)
-    )
+    return HKDF(
+        algorithm=SHA256(), length=32, salt=None, info=b"email-unsubscribe"
+    ).derive(bytes.fromhex(get_settings().master_secret))
 
 
 def unsubscribe_token(user_id: uuid.UUID) -> str:

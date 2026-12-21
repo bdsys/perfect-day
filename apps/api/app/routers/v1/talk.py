@@ -68,7 +68,9 @@ async def _comment_or(
     db: AsyncSession, entry_id: uuid.UUID, comment_id: uuid.UUID, error: HTTPException
 ) -> EntryComment:
     comment = await db.scalar(
-        select(EntryComment).where(EntryComment.id == comment_id, EntryComment.entry_id == entry_id)
+        select(EntryComment).where(
+            EntryComment.id == comment_id, EntryComment.entry_id == entry_id
+        )
     )
     if comment is None:
         raise error

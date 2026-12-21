@@ -186,7 +186,9 @@ async def _get_rule_or_404(
 ) -> tuple[AutoCreationRule, Diary]:
     """Load a rule the caller owns. Rules are the diary owner's alone (S-14):
     anyone else with access to the diary gets 403."""
-    result = await db.execute(select(AutoCreationRule).where(AutoCreationRule.id == rule_id))
+    result = await db.execute(
+        select(AutoCreationRule).where(AutoCreationRule.id == rule_id)
+    )
     rule = result.scalar_one_or_none()
     if rule is None:
         raise HTTPException(status_code=404, detail="not_found")
@@ -483,7 +485,9 @@ async def apply_rule(
 
         apply_rule_backfill.delay(str(rule.id), body.days)
     except Exception:
-        log.exception("Failed to queue apply_rule_backfill for rule %s", rule.id)
+        log.exception(
+            "Failed to queue apply_rule_backfill for rule %s", rule.id
+        )
 
     return {"queued": True}
 

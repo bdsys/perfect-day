@@ -135,7 +135,9 @@ async def note_gateway_failure(
         elif reason == "not_laptop":
             write = _write_status if write_status is None else write_status
             now = datetime.now(UTC).isoformat()
-            await write(LLM_GATEWAY_CHECK, {"checked_at": now, "ok": False, "reason": "not_laptop"})
+            await write(
+                LLM_GATEWAY_CHECK, {"checked_at": now, "ok": False, "reason": "not_laptop"}
+            )
             # And the switch goes off until a person turns it on again: the 10-minute
             # check cannot see a LiteLLM fallback, so it would otherwise clear this and
             # the next laptop failure could reach that model again (final review I-3).

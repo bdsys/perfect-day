@@ -3,7 +3,6 @@
 Used by the upload endpoint and (later) the Google Photos import worker, so it
 takes no request objects and never commits: the caller owns the transaction.
 """
-
 from __future__ import annotations
 
 import asyncio

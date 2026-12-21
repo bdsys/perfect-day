@@ -127,25 +127,23 @@ async def due_ids(db: AsyncSession, now: datetime, limit: int = 50) -> list[uuid
     )
     order = (EmailOutbox.next_attempt_at, EmailOutbox.created_at)
     account = (
-        (await db.execute(base.where(EmailOutbox.kind != ROUNDUP).order_by(*order).limit(limit)))
-        .scalars()
-        .all()
-    )
+        await db.execute(base.where(EmailOutbox.kind != ROUNDUP).order_by(*order).limit(limit))
+    ).scalars().all()
     ids = list(account)
     room = min(limit - len(ids), remaining)
     if room > 0:
         roundups = (
-            (await db.execute(base.where(EmailOutbox.kind == ROUNDUP).order_by(*order).limit(room)))
-            .scalars()
-            .all()
-        )
+            await db.execute(base.where(EmailOutbox.kind == ROUNDUP).order_by(*order).limit(room))
+        ).scalars().all()
         ids.extend(roundups)
     return ids
 
 
 async def _roundup_still_wanted(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> bool:
     user = await db.get(User, user_id, populate_existing=True)
-    return user is not None and user.notify_roundup and deletion_state(user, now) == "active"
+    return (
+        user is not None and user.notify_roundup and deletion_state(user, now) == "active"
+    )
 
 
 async def send_one(
