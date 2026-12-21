@@ -128,12 +128,12 @@ describe('email, before it ships (row 127)', () => {
   })
 
   it('names Grafana and page-speed measuring under who else gets anything', () => {
-    const section = AI_SECTIONS.find((s) => s.question === 'Who else gets anything?')
-    const text = section!.answer.join('\n')
-    expect(text).toContain(
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { level: 2, name: 'Who else gets anything?' })).toBeInTheDocument()
+    expect(text()).toContain(
       'Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are.',
     )
-    expect(text).toContain(
+    expect(text()).toContain(
       'Cloudflare also measures how fast pages load in your browser, without cookies, and never records the secret part of a private link.',
     )
   })

@@ -397,13 +397,14 @@ It keeps `(sent_total, changed_at)` in Redis key `admin:telemetry:sent` and upda
 ### Task C2: verify in production (Claude)
 
 - [ ] **Step 1:** Run the Task B8 Step 3 checks against production data. Also confirm a worker task trace (Review Focus 5), and that one API request shows database, Redis and outbound spans in one trace.
-- [ ] **Step 2:** In a real browser, open a `/s/` link and follow "Sign in". DevTools shows no request to `cloudflareinsights.com`.
+- [ ] **Step 2:** In a real browser, open a `/s/` link and follow "Sign in". DevTools shows no request to `cloudflareinsights.com`. Then, signed out, open a `/s/` link, use "Sign in" (it opens `/login?next=/s/...`) and sign in. In DevTools Network, no request to `cloudflareinsights.com` carries `/s/`, and the page loaded after sign-in has no beacon script.
 - [ ] **Step 3:** Stop `telemetry`. The site still works, and the admin card says "isn't answering" within a minute. Start it again.
 - [ ] **Step 4:** After 24 h, compare memory against the budget. Apply the cut order if needed; if it still doesn't fit, stop and tell Andrew.
 - [ ] **Step 5:** Update tracker row 81 and the memory note.
 
 ### Task C3: one week later
 
+- [ ] **Check (Web Analytics):** In the Web Analytics data (GraphQL `rum*` datasets, through the Cloudflare connector), recorded paths never contain `?` and, after the deploy day, never start with a secret prefix (`/p/`, `/s/`, `/invite/`, `/confirm/`, `/reset/`).
 - [ ] **Step 1:** Query `grafanacloud-usage` for the week's traces bytes and active series. Compare with the free plan (50 GB a month for traces, 14 days); look up the metrics limit then. Lower `otel_traces_sample_ratio` or histogram buckets if over half.
 - [ ] **Step 2:** PR 3, docs only (no local tests):
   - `design/observability.md`: what's built; Sentry and Better Stack stay planned;

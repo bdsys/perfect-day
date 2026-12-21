@@ -1,4 +1,7 @@
-import { safeNext } from '../nextPath'
+import { SECRET_PATH, goNext, safeNext } from '../nextPath'
+import { navigateTo, replaceLocation } from '../navigate'
+
+jest.mock('../navigate', () => ({ navigateTo: jest.fn(), replaceLocation: jest.fn() }))
 
 describe('safeNext', () => {
   it.each(['/invite/abc', '/invite/abc?x=1#y'])('keeps %p', (raw) => {
@@ -26,5 +29,36 @@ describe('safeNext', () => {
     '',
   ])('falls back for %p', (raw) => {
     expect(safeNext(raw)).toBe('/')
+  })
+})
+
+describe('SECRET_PATH (row 81)', () => {
+  it.each(['/p/x', '/s/x', '/invite/x', '/confirm/x', '/reset/x', '/s/abc?x=1'])('matches %p', (p) => {
+    expect(SECRET_PATH.test(p)).toBe(true)
+  })
+  it.each(['/shared', '/settings', '/photos', '/unsubscribe', '/', '/diaries', '/p', '/sx/abc'])('does not match %p', (p) => {
+    expect(SECRET_PATH.test(p)).toBe(false)
+  })
+})
+
+describe('goNext (row 81)', () => {
+  const router = { push: jest.fn(), replace: jest.fn() }
+  beforeEach(() => jest.clearAllMocks())
+
+  it('uses a full page load for a secret page', () => {
+    goNext('/s/abc', router)
+    goNext('/invite/abc', router, true)
+    expect(navigateTo).toHaveBeenCalledWith('/s/abc')
+    expect(replaceLocation).toHaveBeenCalledWith('/invite/abc')
+    expect(router.push).not.toHaveBeenCalled()
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  it('uses the router otherwise', () => {
+    goNext('/diaries', router)
+    goNext('/photos', router, true)
+    expect(router.push).toHaveBeenCalledWith('/diaries')
+    expect(router.replace).toHaveBeenCalledWith('/photos')
+    expect(navigateTo).not.toHaveBeenCalled()
   })
 })

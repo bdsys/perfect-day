@@ -361,7 +361,7 @@ curl -s -A "$UA" -H "Accept: text/html" https://perfectday.andrewlass.com/login 
 
 `/unsubscribe` stays measured: its secret is in the query string, and Web Analytics records no query strings.
 
-A new page with a secret in its path must be added in both places: this rule's expression, and `headers()` in `apps/web/next.config.js`. Privacy record: `design/08-security-privacy.md` § Performance data.
+The edge rule only works on a fresh page load. After sign-in the app reaches these pages by a full page load (`SECRET_PATH` in `apps/web/src/lib/nextPath.ts`), so the beacon already running on `/login` never reports them. A new page with a secret in its path must be added in three places: this rule's expression, `SECRET_PATH`, and `headers()` in `apps/web/next.config.js`. Privacy record: `design/08-security-privacy.md` § Performance data.
 
 ## robots.txt and sitemap.xml
 
