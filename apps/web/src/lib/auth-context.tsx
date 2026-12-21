@@ -44,8 +44,12 @@ const AuthContext = createContext<AuthState>({
  * /profile (Delete account) and /contact let someone who would rather not agree leave or
  * ask first; neither sends anything to the AI.
  */
-const OPEN_WITHOUT_AGREEMENT = ['/', '/ai', '/plans', '/login', '/register', '/profile', '/contact']
-const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/']
+// Row 127: the pages an email's link opens (/forgot, /unsubscribe, /confirm/, /reset/)
+// work for anyone, agreed or not: none sends anything to the AI.
+const OPEN_WITHOUT_AGREEMENT = [
+  '/', '/ai', '/plans', '/login', '/register', '/profile', '/contact', '/forgot', '/unsubscribe',
+]
+const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/', '/confirm/', '/reset/']
 
 function needsAgreement(pathname: string | null): boolean {
   if (pathname === null) return true
