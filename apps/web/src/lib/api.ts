@@ -207,6 +207,8 @@ export interface UserProfile {
   subscription_tier: string
   is_admin: boolean
   email_verified_at: string | null
+  // Row 127: false only for a password account that has not opened its confirm link.
+  email_verified: boolean
   temperature_unit: TemperatureUnit
   theme: Theme
   avatar: AvatarChoice
@@ -216,6 +218,12 @@ export interface UserProfile {
   // Row 122: whether the bell and the Diaries page tell you about each.
   notify_comments: boolean
   notify_reactions: boolean
+  // Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in.
+  notify_roundup: boolean
+  time_zone: string | null
+  // R23: unconfirmed, and a confirm link is out (unused, unexpired). Accounts from
+  // before row 127 were never sent one.
+  confirm_pending: boolean
 }
 
 export type PhotoKind = 'full' | 'thumb' | 'screen'
@@ -914,11 +922,12 @@ export type PartyFields = {
 
 export const api = {
   auth: {
-    async register(email: string, password: string, displayName?: string): Promise<TokenPair> {
+    /** *next*: the invite signed up from, so the confirm email's link returns there (row 127). */
+    async register(email: string, password: string, displayName?: string, next?: string): Promise<TokenPair> {
       return apiFetch('/v1/auth/register', {
         method: 'POST',
         // Row 112: the sign-up form can't be sent without its agreement box ticked.
-        body: JSON.stringify({ email, password, display_name: displayName, ai_agreement: true }),
+        body: JSON.stringify({ email, password, display_name: displayName, ai_agreement: true, next }),
       })
     },
     async login(email: string, password: string): Promise<TokenPair> {
@@ -947,6 +956,8 @@ export const api = {
       avatar_icon?: AvatarIconName | null
       notify_comments?: boolean
       notify_reactions?: boolean
+      notify_roundup?: boolean
+      time_zone?: string
     }): Promise<UserProfile> {
       return apiFetch('/v1/auth/me', { method: 'PATCH', body: JSON.stringify(p) })
     },
@@ -997,6 +1008,32 @@ export const api = {
     },
     async myPlan(): Promise<MyPlan> {
       return apiFetch('/v1/auth/me/plan')
+    },
+    /** Row 127: the emailed confirm link; works signed out. */
+    async confirmEmail(token: string): Promise<{ email_verified: boolean }> {
+      return apiFetch('/v1/auth/email/confirm', { method: 'POST', body: JSON.stringify({ token }) }, false)
+    },
+    /** Send the confirm link again; `next` (an /invite/ path) brings an invitee back. */
+    async sendConfirmEmail(next?: string): Promise<void> {
+      await apiFetch('/v1/auth/email/confirm/send', {
+        method: 'POST',
+        body: JSON.stringify(next ? { next } : {}),
+      })
+    },
+    async forgotPassword(email: string): Promise<void> {
+      await apiFetch('/v1/auth/password/forgot', { method: 'POST', body: JSON.stringify({ email }) }, false)
+    },
+    /** Sets the new password and signs this browser in, like login. */
+    async resetPassword(token: string, password: string): Promise<TokenPair> {
+      return apiFetch('/v1/auth/password/reset', { method: 'POST', body: JSON.stringify({ token, password }) }, false)
+    },
+    /** The round-up's unsubscribe link; no sign-in. */
+    async unsubscribeRoundup(userId: string, token: string): Promise<void> {
+      await apiFetch(
+        `/v1/email/unsubscribe?u=${encodeURIComponent(userId)}&t=${encodeURIComponent(token)}`,
+        { method: 'POST' },
+        false,
+      )
     },
   },
 

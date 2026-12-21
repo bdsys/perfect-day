@@ -380,7 +380,7 @@ async def _resolve_invitation(
     """Apply the invite rules in order; return (invitation, diary, status, role to show).
 
     Raises the 404/403/410 invite errors. Nothing about the diary leaves here for a
-    caller whose email does not match.
+    caller whose email does not match or is not confirmed.
     """
     query = select(Invitation).where(Invitation.token == hash_token(token))
     inv = (await db.execute(query)).scalar_one_or_none()
@@ -424,6 +424,10 @@ async def _resolve_invitation(
             "invite_wrong_email",
             {"masked_email": mask_email(inv.invited_email), "owner_name": owner_label},
         )
+    # A password sign-up never proved the address (row 98): it must be confirmed first.
+    # After the email match, so a wrong-email visitor learns nothing more; no diary name.
+    if user.email_verified_at is None:
+        raise _invite_error(403, "invite_email_unconfirmed", {"owner_name": owner_label})
     if inv.expires_at <= datetime.now(UTC):
         raise _invite_error(410, "invite_expired", {"owner_name": owner_label})
     return inv, diary, "pending", inv.role

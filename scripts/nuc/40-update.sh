@@ -46,6 +46,9 @@ source "$(dirname "$(readlink -f "$0")")/lib/keep-logs.sh"
 source "$(dirname "$(readlink -f "$0")")/lib/compose-files.sh"
 # shellcheck source=lib/logs-db.sh
 source "$(dirname "$(readlink -f "$0")")/lib/logs-db.sh"
+# Email settings (row 127): the old sender, the links' addresses, the Resend key.
+# shellcheck source=lib/email-env.sh
+source "$(dirname "$(readlink -f "$0")")/lib/email-env.sh"
 if ! deploy_lock_take; then
     echo "ERROR: a backup has held the lock for 30 minutes; not deploying." >&2
     exit 1
@@ -135,6 +138,9 @@ if [ -f "${ENV_FILE}" ]; then
         python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" "${key}" hex32
     done
     python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" LOG_RETENTION_DAYS 90
+    # Row 127: Perfect Day's sender, the email links' addresses, an empty Resend key
+    # (nothing is sent until one is set: deploy/nuc-ops.md § B-Email), no SendGrid.
+    email_env_update "${ENV_FILE}"
     # From here on, every compose call (and the boot service) loads the production
     # override, docker-compose.nuc.yml: our containers log to Fluent Bit.
     compose_files_follow_checkout "${ENV_FILE}"

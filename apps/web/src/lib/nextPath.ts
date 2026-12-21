@@ -3,6 +3,9 @@ const BASE = 'http://x.invalid'
 /** Picks the Feed or the diaries, by who is signed in (app/page.tsx). */
 export const HOME = '/'
 
+/** An invite: the only place a confirm email may send someone back to (row 127). */
+export const INVITE_PATH = /^\/invite\/[A-Za-z0-9_-]+$/
+
 /** Where to go after sign-in: the `next` value only if it stays on this site. */
 export function safeNext(raw: string | null): string {
   if (!raw || !raw.startsWith('/')) return HOME

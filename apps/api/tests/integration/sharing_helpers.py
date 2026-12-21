@@ -13,7 +13,25 @@ async def register(client, email: str) -> dict:
         "/v1/auth/register", json={"ai_agreement": True, "email": email, "password": PASSWORD}
     )
     assert r.status_code in (200, 201), r.text
+    # Accepting an invite needs a confirmed email (rows 98, 127).
+    await confirm_email(email)
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+async def confirm_email(email: str) -> None:
+    """Mark the account's email confirmed, as the confirm link does."""
+    from datetime import UTC, datetime
+
+    from app.core.database import get_session_factory
+    from app.models import User
+
+    async with get_session_factory()() as session:
+        await session.execute(
+            update(User)
+            .where(User.email == email.strip().lower())
+            .values(email_verified_at=datetime.now(UTC))
+        )
+        await session.commit()
 
 
 async def set_tier(email: str, tier: str) -> None:

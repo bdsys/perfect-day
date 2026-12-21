@@ -121,7 +121,9 @@ ANTHROPIC_API_KEY=$(prompt_secret ANTHROPIC_API_KEY "ANTHROPIC_API_KEY")
 GEMINI_API_KEY=$(prompt_optional GEMINI_API_KEY "GEMINI_API_KEY (LLM fallback)")
 GOOGLE_CLIENT_ID=$(prompt_secret GOOGLE_CLIENT_ID "GOOGLE_CLIENT_ID")
 GOOGLE_CLIENT_SECRET=$(prompt_secret GOOGLE_CLIENT_SECRET "GOOGLE_CLIENT_SECRET")
-SENDGRID_API_KEY=$(prompt_optional SENDGRID_API_KEY "SENDGRID_API_KEY (email notifications)")
+# The Resend key (row 127) is not asked for here: set it with
+# 15-update-config.sh --resend-key (deploy/nuc-ops.md § B-Email). A re-run keeps it.
+RESEND_API_KEY="$(existing_value RESEND_API_KEY)"
 
 echo ""
 echo "--- Cloudflare DDNS (optional) ---"
@@ -231,9 +233,13 @@ ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
 # Gemini (optional — used as LLM fallback when Anthropic fails)
 GEMINI_API_KEY=${GEMINI_API_KEY:-}
 
-# SendGrid (optional — email notifications)
-SENDGRID_API_KEY=${SENDGRID_API_KEY:-}
-EMAIL_FROM=pd@bdsys.net
+# Email (row 127, Resend). Empty RESEND_API_KEY: nothing is sent; emails wait in the outbox.
+# Set it with 15-update-config.sh --resend-key; deploy/nuc-ops.md § B-Email.
+# WEB_BASE_URL and API_BASE_URL are the addresses in emailed links.
+RESEND_API_KEY=${RESEND_API_KEY}
+EMAIL_FROM=Perfect Day <no-reply@perfectday.andrewlass.com>
+WEB_BASE_URL=https://perfectday.andrewlass.com
+API_BASE_URL=https://perfectday-api.andrewlass.com
 
 # Rate limiting
 RATE_LIMIT_DEFAULT=100/minute

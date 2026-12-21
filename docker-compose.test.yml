@@ -1,3 +1,9 @@
+# Links in emails (row 127) point where the Playwright browser goes: the web app and the
+# API as published below. The dev mailbox reads them back.
+x-email-links: &email-links
+  WEB_BASE_URL: http://localhost:3000
+  API_BASE_URL: http://localhost:8000
+
 services:
   # Override volumes to ephemeral for test isolation
   postgres:
@@ -23,6 +29,7 @@ services:
       - "8000:8000"
     environment:
       ENV: test
+      DEV_MAILBOX: "1"
       DATABASE_URL: postgresql+asyncpg://perfectday:perfectday@postgres:5432/perfectday_test
       DATABASE_URL_SYNC: postgresql://perfectday:perfectday@postgres:5432/perfectday_test
       REDIS_URL: redis://redis:6379/0
@@ -30,6 +37,7 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       PYTHONHASHSEED: "42"
       RATE_LIMIT_AUTH: "1000/minute"
+      <<: *email-links
 
   worker:
     environment:
@@ -39,6 +47,7 @@ services:
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       PYTHONHASHSEED: "42"
+      <<: *email-links
 
   beat:
     environment:
@@ -48,6 +57,7 @@ services:
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       PYTHONHASHSEED: "42"
+      <<: *email-links
 
   # The admin panel (row 62) starts with the stack; no test drives it here. The empty
   # deploy/dev-status folder stands in for the NUC's status folder, so nothing under

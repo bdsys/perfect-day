@@ -9,6 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
+import { confirmEmail } from './email'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
@@ -43,6 +44,7 @@ test('the Feed: family lands on it, the count clears, removal empties it', async
   }
   const owner = await register(ownerEmail, 'Sam')
   const mom = await register(momEmail, 'Grandma Jo')
+  await confirmEmail(momEmail) // an invite needs a confirmed email (row 127)
   const { id: diaryId } = await post('/v1/diaries', owner, { name: 'Family Diary', timezone: 'UTC' })
   const { token: invite } = await post(`/v1/diaries/${diaryId}/invitations`, owner, { email: momEmail, role: 'viewer' })
   await post(`/v1/invitations/${invite}/accept`, mom)

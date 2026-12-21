@@ -67,6 +67,7 @@ def create_app() -> FastAPI:
         calendar_events,
         developer_messages,
         diaries,
+        email,
         entries,
         feed,
         geocode,
@@ -88,6 +89,9 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(auth.router, prefix="/v1")
+    app.include_router(email.router, prefix="/v1")
+    app.include_router(email.password_router, prefix="/v1")
+    app.include_router(email.unsubscribe_router, prefix="/v1")
     app.include_router(profile.router, prefix="/v1")
     app.include_router(diaries.router, prefix="/v1")
     app.include_router(sharing.router, prefix="/v1")
@@ -111,6 +115,17 @@ def create_app() -> FastAPI:
     app.include_router(photo_imports.router, prefix="/v1")
     app.include_router(geocode.router, prefix="/v1")
     app.include_router(developer_messages.router, prefix="/v1")
+
+    # Dev mailbox for browser tests: only when DEV_MAILBOX is set, with the log sender
+    # (no Resend key), and never in production, whatever the key.
+    if (
+        settings.dev_mailbox
+        and settings.env in ("dev", "test")
+        and not settings.resend_api_key
+    ):
+        from app.routers.v1 import dev_mailbox
+
+        app.include_router(dev_mailbox.router, prefix="/v1")
 
     return app
 

@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/auth-context'
 import { AgreementText } from '@/components/AiText'
 import GoogleSignInButton from '@/components/GoogleSignInButton'
 import { authErrorMessage } from '@/lib/authErrors'
-import { HOME, safeNext } from '@/lib/nextPath'
+import { HOME, INVITE_PATH, safeNext } from '@/lib/nextPath'
 
 export default function RegisterPage() {
   return (
@@ -42,7 +42,8 @@ function RegisterForm() {
     setError('')
     setLoading(true)
     try {
-      await register(email, password, displayName || undefined)
+      // From an invite, the confirm email brings them back to it (row 127).
+      await register(email, password, displayName || undefined, INVITE_PATH.test(next) ? next : undefined)
       router.push(next)
     } catch (err: unknown) {
       setError(authErrorMessage(err, 'Registration failed'))

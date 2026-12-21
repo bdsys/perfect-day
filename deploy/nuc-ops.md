@@ -19,6 +19,7 @@ This document is the **runbook** — step-by-step commands you run to take actio
 | Nightly backup failing, restore, or drill | [B7 — Backups](#b7--backups) |
 | Photo storage (Garage), and how it moved from MinIO | [B-Storage](#b-storage--photo-storage-garage-and-how-it-moved) |
 | Local AI gateway (laptop first, then Claude): set up, switch, remove | [B-LocalAI](#b-localai--the-local-ai-gateway-row-28) |
+| Email (Resend): set or change the key, check it sends | [B-Email](#b-email--sending-email-through-resend-row-127) |
 | Validate prod after deploy | [B8 — Validate production deployment](#b8--validate-production-deployment) |
 
 ---
@@ -38,8 +39,7 @@ A3 (Google Cloud project + OAuth creds)
   └─ B2 (secrets on NUC — needs GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET)
        └─ B6 (add prod redirect URI)
 
-A4 (SendGrid API key)
-  └─ B2 (secrets on NUC — needs SENDGRID_API_KEY)
+A4 (Resend sending-only key) — not asked at B2; set it before the first deploy that sends email (B-Email)
 
 A5 (Anthropic API key)
   └─ B2 (secrets on NUC — needs ANTHROPIC_API_KEY)
@@ -101,28 +101,11 @@ Cloudflare becomes the authoritative DNS for `andrewlass.com`. GoDaddy stays as 
 
 Follow [`docs/local-dev.md` § Google Cloud](../docs/local-dev.md#google-cloud--project-strategy). One project (today `perfect-day-dev-514922`, in Andrew's Google account since 2026-11-16) has two Web clients: `Perfect Day local` and `Perfect Day NUC`. Enable the **Google Calendar API** and the **Google Photos Picker API**, add the scopes and your test users, then download each client's JSON from **Google Auth platform → Clients**. The NUC client's file is what [B-Config](#b-config--change-an-existing-nucs-config) reads. Keep both files in your password manager, not in Downloads. **Production is moving to a Google project of its own** (row 35, decided 2026-12-14): [`google-production-project.md`](google-production-project.md). Until that is done, this paragraph describes production.
 
-### A4 — SendGrid: create account and get API key
+### A4 — Resend: email (row 127)
 
-SendGrid is needed because residential IPs are blocked by most mail servers. It handles email delivery for magic links, password resets, etc. Phase 1 only needs it for the NUC deployment (not local dev).
+Perfect Day sends email (confirm your email, password reset, the weekly round-up) through Resend, from `no-reply@perfectday.andrewlass.com`. The account and the domain `perfectday.andrewlass.com` were set up on 2026-12-20 (verified; tracker row 127). Make the app's key and set it **before** the first deploy of this release: [B-Email § First deploy of this release](#first-deploy-of-this-release-row-127). Without a key the app sends nothing; in production the emails wait as pending until a key is set.
 
-1. Create a free account at [sendgrid.com](https://sendgrid.com). Free tier allows 100 emails/day, which is plenty for PoC.
-2. Verify your email address when prompted.
-3. Complete the required sender identity setup:
-   - **Settings** → **Sender Authentication**
-   - Choose **Single Sender Verification** (easiest for PoC)
-   - From Name = `Perfect Day`, From Email = `pd@bdsys.net`, Reply To = your email
-   - **Create** → check your email → click the verification link
-4. Get an API key:
-   - **Settings** → **API Keys** → **Create API Key**
-   - Key name: `perfect-day-poc`
-   - Permission: **Restricted Access** → enable **Mail Send** → Full Access
-   - **Create & View**
-   - **Copy the key immediately** — it is only shown once. Save to password manager.
-5. (Optional but recommended) Domain authentication for better deliverability:
-   - **Settings** → **Sender Authentication** → **Authenticate Your Domain**
-   - Domain: `andrewlass.com`, Link branding: off
-   - SendGrid will give you DNS records to add in Cloudflare DNS (CNAME records for `s1._domainkey.andrewlass.com` etc.)
-   - Add them in Cloudflare, then click **Verify** in SendGrid
+SendGrid is no longer used: the app never sent through it, and `40-update.sh` removes `SENDGRID_API_KEY` from `app.env`. Revoke the old key in SendGrid ([B-Email § Revoke the old SendGrid key](#revoke-the-old-sendgrid-key)).
 
 ### A5 — Anthropic: get API key
 
@@ -169,11 +152,10 @@ The script will prompt for:
 - `ANTHROPIC_API_KEY` — from [A5](#a5--anthropic-get-api-key)
 - `GOOGLE_CLIENT_ID` — from [A3](#a3--google-cloud-create-a-project-and-oauth-credentials)
 - `GOOGLE_CLIENT_SECRET` — from [A3](#a3--google-cloud-create-a-project-and-oauth-credentials)
-- `SENDGRID_API_KEY` — from [A4](#a4--sendgrid-create-account-and-get-api-key)
 - `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID` — from [A2](#a2--cloudflare-create-app-dns-records-and-ddns-token) (optional, for DDNS sidecar)
 - `FORTIGATE_LAN_IP` — the FortiGate's own address on the NUC's LAN: the address Cloudflare's traffic arrives from, which is the NUC's default gateway (`ip route show default`). Not the NUC's address. The Caddy edge trusts `CF-Connecting-IP` only from this address, and passes the visitor's address to the API, whose rate limits key on it (tracker row 71). A wrong value makes every visitor look like the FortiGate, so one person can use up everyone's login attempts; `render-caddyfile.sh` warns at each deploy if it isn't the default gateway. Change it with `sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env FORTIGATE_LAN_IP <address>`, then deploy. It must follow the NUC whenever it moves to another network or port (2026-12-15: from Wi-Fi to the Ethernet port, on another FortiGate network). Keep only one link up on the NUC: with two links on two networks, replies to home devices leave by the link that is directly on their network, not the one the request came in on, and never arrive (the admin panel hung until Wi-Fi was turned off). Leave empty for local dev (falls back to RFC1918 `private_ranges`).
 
-Auto-generates all crypto keys. Output: `/etc/perfect-day/app.env` (mode 640, `root:docker`).
+Auto-generates all crypto keys. Output: `/etc/perfect-day/app.env` (mode 640, `root:docker`). The Resend key is not asked for: `RESEND_API_KEY` starts empty (nothing is sent) and is set with [B-Email](#b-email--sending-email-through-resend-row-127).
 
 > **⚠️ Back up `/etc/perfect-day/app.env` to your password manager immediately after this step.** If the disk dies without a backup, all encrypted OAuth tokens become permanently unreadable.
 
@@ -437,7 +419,7 @@ sudo ./scripts/nuc/40-update.sh      # the web build bakes in the API URL and cl
 ```
 
 The script:
-1. Sets `CORS_ORIGINS`, `GOOGLE_REDIRECT_URI` and `NEXT_PUBLIC_API_URL` to the current hostnames.
+1. Sets `CORS_ORIGINS`, `GOOGLE_REDIRECT_URI`, `NEXT_PUBLIC_API_URL`, `WEB_BASE_URL` and `API_BASE_URL` (the addresses in emailed links, row 127) to the current hostnames. With `--resend-key` it also asks for the Resend key: [B-Email](#b-email--sending-email-through-resend-row-127).
 2. With `--google-client`, sets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` from the file. It refuses a file whose redirect URI or JavaScript origin is not the NUC's, and changes nothing.
 3. Rewrites `cloudflare-ddns.config.json` with the three current names and `proxied: true`, keeping the API token and zone ID (and dropping stray control characters). It refuses to keep a value that is not a real Cloudflare token (40 characters) or zone ID (32 hex characters). On 2026-11-16 the NUC's file held only placeholders (`x`), so the updater had never run.
    - **To enter the token and zone ID**, run it interactively: `sudo ./scripts/nuc/15-update-config.sh --ddns-credentials`. It asks for the token (hidden) and the zone ID, checks both, and creates the file if it is missing. The token is the `Zone.DNS:Edit` token for `andrewlass.com` ([`deploy/cloudflare.md`](cloudflare.md) § 2.1); the zone ID is on the zone's Overview page.
@@ -457,6 +439,8 @@ The admin panel's Site card shows "Town list: N towns, loaded … ago". It turns
 **After a Google client change,** every user's Calendar and Photos connection belongs to the old client, so each user reconnects Google once. The move to the production project is one such change: [`google-production-project.md`](google-production-project.md).
 
 ## B-Update — routine update
+
+**Row 127 (email through Resend):** set the Resend key **before** the first deploy of this release, or every email waits as pending until it is set: [B-Email § First deploy of this release](#first-deploy-of-this-release-row-127).
 
 **Rows 95 and 112 (the AI agreement, migration 0039):** after this deploy every existing account sees the agreement once at its next visit, and **drafting and rule suggestions for a diary wait until its owner agrees**. Scans still run and entries are still made, without text; the worker logs `generate_draft_skipped_no_ai_agreement` for each. When the owner agrees, those entries are drafted (up to 50, newest first, `app/services/ai_catch_up.py`; the API logs `ai_agreement_catch_up` with the count). The owner's monthly drafts still apply.
 
@@ -768,6 +752,70 @@ docker logs perfect-day-worker-1 --since 1h 2>&1 | grep -E 'llm_gateway_(fell_th
 ### Remove it
 
 Turn it off on the card. To take the settings out too, remove both with `sudo python3 scripts/nuc/lib/envfile.py unset /etc/perfect-day/app.env LLM_GATEWAY_URL` (and the same for `LLM_GATEWAY_KEY`), then `sudo ./scripts/nuc/40-update.sh`: with no URL it removes the timer, and the recreated `api` and `worker` are no longer on `llm-hub-clients`. Nothing in `llm-hub` needs changing, in any order; `99-teardown.sh` removes the timer too.
+
+## B-Email — sending email through Resend (row 127)
+
+Perfect Day sends three kinds of email: confirm your email (new accounts), password reset, and the weekly round-up (Sunday morning, a link and counts only). They go through Resend's API from `Perfect Day <no-reply@perfectday.andrewlass.com>`. Design: `docs/superpowers/specs/2026-12-20-email-design.md`.
+
+### First deploy of this release (row 127)
+
+Set the key **before** the deploy, so the first deploy already sends and the NUC builds the images once:
+
+1. **Make the key** in Resend: [Make a sending-only key](#make-a-sending-only-key) below.
+2. **Get the new scripts** (the deploy would pull them too, but `--resend-key` must exist first):
+   ```bash
+   sudo sh -c 'umask 022; cd /opt/perfect-day && git checkout -q main && git pull --ff-only'
+   ```
+   (`umask 022` inside the command: the API image copies this checkout and runs as uid 10001, § B-Update.)
+3. **Give the key to the NUC**, at the hidden prompt:
+   ```bash
+   cd /opt/perfect-day && sudo ./scripts/nuc/15-update-config.sh --resend-key
+   # Resend API key (hidden):
+   ```
+4. **Deploy:** `sudo ./scripts/nuc/40-update.sh`. It also moves `EMAIL_FROM` off `pd@bdsys.net`, adds `WEB_BASE_URL` and `API_BASE_URL`, and removes `SENDGRID_API_KEY` (below).
+
+Then [check it sends](#check-it-sends) and [revoke the old SendGrid key](#revoke-the-old-sendgrid-key).
+
+**If the deploy already ran without the key:** nothing was lost. In production, with `RESEND_API_KEY` empty the worker sends nothing and leaves every email **pending** in the outbox (worker log: `email_not_sent reason=no_resend_key waiting=N`; the Email card lists them as `pending`). Set the key (steps 1 and 3) and restart the app containers, with no build: `cd /opt/perfect-day && sudo docker compose --profile nuc up -d --no-deps --force-recreate api worker beat`. Within a minute the waiting emails go. Reset links last one hour, so a reset email that waited longer arrives with a link that has expired: tell anyone who asked for one in that window to use **Forgot password** again. Confirm links last 7 days.
+
+### Without a key
+
+**With `RESEND_API_KEY` empty, nothing is sent.** In production (`ENV=production`) the worker leaves the emails pending until a key is set, as above (ruling R18). Only dev and test (`ENV=dev` or `test`: local, CI, the browser tests) use the log sender, which writes each email to the worker's log (`email_logged`, the address masked) and marks it sent without sending it. To see which case you are in, check the key's length ([Check it sends](#check-it-sends)) or the worker log:
+```bash
+docker logs perfect-day-worker-1 --since 1h 2>&1 | grep email_not_sent   # lines here: no key, emails waiting
+```
+
+**What a deploy sets up.** `40-update.sh` (through `scripts/nuc/lib/email-env.sh`) brings `app.env` up to date at every deploy, printing setting names, never values: `EMAIL_FROM` moves off the old template's `pd@bdsys.net` (any other value is kept, with a warning if its address is not at `perfectday.andrewlass.com`, which Resend would refuse); `WEB_BASE_URL` and `API_BASE_URL` are added from `CORS_ORIGINS` and `NEXT_PUBLIC_API_URL` if missing; `SENDGRID_API_KEY` is removed; `RESEND_API_KEY` is added empty if missing and never overwritten.
+
+### Make a sending-only key
+
+In Resend (Andrew's account): **API Keys → Create API Key**. Name `perfect-day-nuc`; permission **Sending access** (the API calls it `sending_access`: "Can only send emails"); domain `perfectday.andrewlass.com`, so the key can send only as that domain. Resend shows the key once ("You cannot view or edit an API key value after it has been created"): <https://resend.com/docs/dashboard/api-keys/introduction>, <https://resend.com/docs/api-reference/api-keys/create-api-key>. Copy it straight into the `--resend-key` prompt (and the password manager if you want a copy); never into a chat, a file in the repo or a command line.
+
+`15-update-config.sh --resend-key` refuses anything that does not look like a Resend key (`re_…`), and refuses a key given on the command line (`--resend-key re_…`) without echoing it: that key is now in your shell history, so remove it in Resend and make another. It also sets `WEB_BASE_URL` and `API_BASE_URL` from the hostnames, copies `app.env` to `app.env.bak-<timestamp>` first, and never prints the key.
+
+### Check it sends
+
+The key is set (prints the length only):
+```bash
+sudo python3 /opt/perfect-day/scripts/nuc/lib/envfile.py get /etc/perfect-day/app.env RESEND_API_KEY | tr -d '\n' | wc -c   # 0 = empty: nothing is sent
+```
+Then on the site, signed out, use **Forgot password** with your own (non-admin) account's address. Within about a minute the email arrives (a reset link, or for an account that signs in with Google, "This account signs in with Google"; either proves sending; Gmail's **Show original** says SPF and DKIM `PASS`), and the admin panel's **Email** card (`http://<NUC address>:8081`) shows `password_reset to a•••@…` as `sent`, with **Sent today** one higher. Resend's dashboard (**Emails**) lists it too.
+
+### Revoke the old SendGrid key
+
+`perfect-day-poc`, made in the old § A4: in SendGrid, **Settings → API Keys**, delete it. The app never used it, but copies of `app.env` from before this release (the `app.env.bak-*` files and the nightly backups of `/etc/perfect-day/`) still hold it; revoking it makes those copies harmless.
+
+### What the Email card says
+
+- **Sent today: N of 100**: emails sent since 00:00 UTC; Resend's free plan allows 100 a day. From 90 the round-ups wait until the next day ("Round-ups are waiting until tomorrow"); confirm and reset emails still go.
+- **Failed, last 24 h**: emails that gave up (after 1 min, 5 min, 30 min and 2 h retries, or at once for an error a retry can't fix). Any failure turns the card to warning. A wrong or removed key fails every email at once with `401` or `403`: make a new key and set it (below).
+- The newest 10 emails: kind, the address masked, status (`pending`, `sent`, `failed`) and when. Never a subject or a body. Emails that stay `pending` for more than a minute or two: no key (see the worker log line above) or Resend's rate limit (they wait for the next hour).
+
+### Change or remove the key
+
+A new key: [make one](#make-a-sending-only-key), run `sudo ./scripts/nuc/15-update-config.sh --resend-key`, restart the app containers (`cd /opt/perfect-day && sudo docker compose --profile nuc up -d --no-deps --force-recreate api worker beat`; they read `app.env` only at start), [check it sends](#check-it-sends), then remove the old key in Resend (**More options → Remove API key**). To stop sending: `sudo python3 /opt/perfect-day/scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env RESEND_API_KEY ''` and restart the same way; emails then wait as pending, and go when a key is set again.
+
+Tests: `bash scripts/nuc/tests/resend-key.test.sh`, `bash scripts/nuc/tests/email-env.test.sh` (both in `make test-scripts`); the production guard: `apps/api/tests/integration/test_email_outbox.py`.
 
 ## B-Watchdog — the NUC restarts itself after a hang
 

@@ -15,9 +15,11 @@ interface AuthState {
   /** True when the account is within its deletion grace period */
   pendingDeletion: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (email: string, password: string, displayName?: string) => Promise<void>
+  register: (email: string, password: string, displayName?: string, next?: string) => Promise<void>
   logout: () => Promise<void>
   loginWithGoogle: (idToken: string) => Promise<void>
+  /** Row 127: set a new password from the emailed link, signed in afterwards. */
+  resetPassword: (token: string, password: string) => Promise<void>
   refreshUser: () => Promise<void>
   restore: () => Promise<void>
 }
@@ -31,6 +33,7 @@ const AuthContext = createContext<AuthState>({
   register: async () => {},
   logout: async () => {},
   loginWithGoogle: async () => {},
+  resetPassword: async () => {},
   refreshUser: async () => {},
   restore: async () => {},
 })
@@ -41,13 +44,25 @@ const AuthContext = createContext<AuthState>({
  * /profile (Delete account) and /contact let someone who would rather not agree leave or
  * ask first; neither sends anything to the AI.
  */
-const OPEN_WITHOUT_AGREEMENT = ['/', '/ai', '/plans', '/login', '/register', '/profile', '/contact']
-const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/']
+// Row 127: the pages an email's link opens (/forgot, /unsubscribe, /confirm/, /reset/)
+// work for anyone, agreed or not: none sends anything to the AI.
+const OPEN_WITHOUT_AGREEMENT = [
+  '/', '/ai', '/plans', '/login', '/register', '/profile', '/contact', '/forgot', '/unsubscribe',
+]
+const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/', '/confirm/', '/reset/']
 
 function needsAgreement(pathname: string | null): boolean {
   if (pathname === null) return true
   if (OPEN_WITHOUT_AGREEMENT.includes(pathname)) return false
   return !OPEN_PREFIXES_WITHOUT_AGREEMENT.some((p) => pathname.startsWith(p))
+}
+
+function browserZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -60,6 +75,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
   const [signalled, setSignalled] = useState(false)
   const urlRef = useRef<string | null>(null)
+  const zoneSentFor = useRef<string | null>(null)
 
   const replaceAvatarUrl = useCallback((next: string | null) => {
     if (urlRef.current && urlRef.current !== next) URL.revokeObjectURL(urlRef.current)
@@ -93,6 +109,14 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
       }
       setUser(me)
       replaceAvatarUrl(url)
+      // Row 127: the round-up's Sunday 09:00 is read in the browser's zone; tell the server once.
+      const zone = browserZone()
+      if (me && zone && me.time_zone !== zone && zoneSentFor.current !== me.id) {
+        zoneSentFor.current = me.id
+        api.auth.updateProfile({ time_zone: zone }).catch(() => {
+          zoneSentFor.current = null
+        })
+      }
     },
     [replaceAvatarUrl],
   )
@@ -135,8 +159,8 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   )
 
   const register = useCallback(
-    async (email: string, password: string, displayName?: string) => {
-      const tokens = await api.auth.register(email, password, displayName)
+    async (email: string, password: string, displayName?: string, next?: string) => {
+      const tokens = await api.auth.register(email, password, displayName, next)
       setAccessToken(tokens.access_token)
       await afterLogin()
     },
@@ -154,6 +178,15 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   const loginWithGoogle = useCallback(
     async (idToken: string) => {
       const tokens = await api.auth.socialGoogle(idToken)
+      setAccessToken(tokens.access_token)
+      await afterLogin()
+    },
+    [afterLogin],
+  )
+
+  const resetPassword = useCallback(
+    async (token: string, password: string) => {
+      const tokens = await api.auth.resetPassword(token, password)
       setAccessToken(tokens.access_token)
       await afterLogin()
     },
@@ -183,6 +216,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
         register,
         logout,
         loginWithGoogle,
+        resetPassword,
         refreshUser,
         restore,
       }}

@@ -7,6 +7,7 @@
  */
 
 import { test, expect, request as playwrightRequest, type Browser, type Page } from '@playwright/test'
+import { confirmEmail } from './email'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const password = 'Password1!'
@@ -54,6 +55,9 @@ test('family reacts and comments; the bell tells the right people', async ({ bro
   const owner = await register(emails.owner, 'Sam')
   const grandma = await register(emails.grandma)
   const ana = await register(emails.ana, 'Ana')
+  // An invite needs a confirmed email (row 127).
+  await confirmEmail(emails.grandma)
+  await confirmEmail(emails.ana)
   const { id: diaryId } = await post('/v1/diaries', owner, { name: 'Family Diary', timezone: 'UTC' })
   for (const [email, headers] of [[emails.grandma, grandma], [emails.ana, ana]] as const) {
     const { token } = await post(`/v1/diaries/${diaryId}/invitations`, owner, { email, role: 'viewer' })

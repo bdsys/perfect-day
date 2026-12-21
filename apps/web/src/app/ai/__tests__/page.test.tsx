@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import AiPage from '../page'
-import { AI_SECTIONS, AI_TERMS_VERSION, formatTermsDate } from '@/lib/aiPage'
+import { AGREEMENT_TEXT, AI_SECTIONS, AI_TERMS_VERSION, formatTermsDate } from '@/lib/aiPage'
 
 jest.mock('@/components/AppHeader', () => ({
   __esModule: true,
@@ -79,6 +79,9 @@ describe('the page says what it can and cannot promise (review, 2026-12-16)', ()
     expect(screen.getByRole('heading', { level: 2, name: 'Who can see reactions and comments?' })).toBeInTheDocument()
     expect(screen.getByText(/everyone in a diary can react to its entries and comment on them/i)).toBeInTheDocument()
     expect(screen.getByText(/never sent to the AI or to any other company/i)).toBeInTheDocument()
+    expect(text()).toContain('the weekly round-up email may say how many new comments there are, never what they say.')
+    expect(text()).toContain('Resend, which sends our email (see Who sends our email?).')
+    expect(text()).toContain('Confirm and reset emails are sent only when you ask for them.')
     expect(screen.getByText(/can read entry text and comments/)).toBeInTheDocument()
     expect(screen.getByText(/^Entry text and comments are stored/)).toBeInTheDocument()
   })
@@ -109,6 +112,29 @@ describe('the page says what it can and cannot promise (review, 2026-12-16)', ()
   it('says email addresses are never sent, even typed into an event', () => {
     render(<AiPage />)
     expect(text()).toContain('anyone’s email address, even one typed into an event')
+  })
+})
+
+describe('email, before it ships (row 127)', () => {
+  const text = () => document.body.textContent!.replace(/\s+/g, ' ')
+
+  it('names Resend and Amazon SES, what they receive and how long they keep it', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { level: 2, name: 'Who sends our email?' })).toBeInTheDocument()
+    expect(text()).toContain('Resend sends our emails, and Amazon SES delivers some of them for Resend.')
+    expect(text()).toContain('Never diary names, entries or photos.')
+    expect(text()).toContain('Resend keeps each email for 30 days, in the US.')
+    expect(text()).toContain('You can turn the weekly round-up off in Profile or from any round-up.')
+  })
+
+  it('the sign-up agreement says account emails go through Resend', () => {
+    expect(AGREEMENT_TEXT).toContain(
+      'Account emails, such as confirming your address or resetting your password, are sent through Resend.',
+    )
+  })
+
+  it('the terms version is the release date', () => {
+    expect(AI_TERMS_VERSION).toBe('2026-12-21')
   })
 })
 

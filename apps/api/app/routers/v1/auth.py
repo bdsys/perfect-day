@@ -39,9 +39,11 @@ from app.models import (
     User,
 )
 from app.services import ai_catch_up
+from app.services.email.claim import claim_account
+from app.services.email.tokens import invite_next, send_confirm
 from app.services.google_revoke import revoke_and_forget_google
 from app.services.plan_view import MyPlanOut, my_plan_out
-from app.services.profile import UserProfile, user_profile
+from app.services.profile import UserProfile, build_profile
 from app.services.sharing import person_name
 
 log = structlog.get_logger()
@@ -57,19 +59,27 @@ _AUTH_RATE_LIMIT = get_settings().rate_limit_auth
 # ---------------------------------------------------------------------------
 
 
+def check_new_password(v: str) -> str:
+    """The rule for any password a person chooses: sign-up and reset."""
+    if len(v) < 8:
+        raise ValueError("password must be at least 8 characters")
+    return v
+
+
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
     display_name: str | None = None
+    # Signing up from an invite: the confirm email's link returns there (R19). Anything
+    # but an invite path is ignored, as at /auth/email/confirm/send.
+    next: str | None = None
     # Row 112: email sign-up requires the agreement to the AI; anything but true is 422.
     ai_agreement: Literal[True]
 
     @field_validator("password")
     @classmethod
     def password_min_length(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("password must be at least 8 characters")
-        return v
+        return check_new_password(v)
 
 
 class LoginRequest(BaseModel):
@@ -157,6 +167,7 @@ async def register(
 
     # Create default notification preferences
     db.add(NotificationPreferences(user_id=user.id))
+    await send_confirm(db, user, datetime.now(tz=UTC), next_path=invite_next(body.next))
 
     return await _issue_tokens(
         user, response, db, device_hint=request.headers.get("User-Agent", "")[:200]
@@ -201,6 +212,30 @@ async def login(
 # ---------------------------------------------------------------------------
 # Google social login
 # ---------------------------------------------------------------------------
+
+
+def _google_takes_over(user: User, google_email_verified: object) -> bool:
+    """Google proved the address and the password account never did (rows 98, 127).
+
+    A confirmed account, an admin (the admin panel only, row 62) and a blocked account
+    keep today's `link_required`.
+    """
+    return (
+        google_email_verified is True
+        and user.email_verified_at is None
+        and user.password_hash is not None
+        and not user.is_admin
+        and deletion_state(user) != "blocked"
+    )
+
+
+async def _take_over_unconfirmed(db: AsyncSession, user: User, provider_user_id: str) -> None:
+    """Give the account to the Google sign-in: no password, every session and link ended."""
+    user.password_hash = None
+    await claim_account(db, user, datetime.now(tz=UTC))
+    db.add(SocialIdentity(user_id=user.id, provider="google", provider_user_id=provider_user_id))
+    await db.flush()
+    log.info("google_took_over_unconfirmed_account", user_id=str(user.id))
 
 
 @router.post("/social/google", response_model=TokenResponse)
@@ -251,9 +286,14 @@ async def social_google(
         existing_result = await db.execute(select(User).where(User.email == email))
         existing_user = existing_result.scalar_one_or_none()
         if existing_user is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="link_required",
+            if not _google_takes_over(existing_user, email_verified):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="link_required",
+                )
+            await _take_over_unconfirmed(db, existing_user, provider_user_id)
+            return await _issue_tokens(
+                existing_user, response, db, device_hint=request.headers.get("User-Agent", "")[:200]
             )
 
     # New user
@@ -422,8 +462,11 @@ async def logout_all(
 
 
 @router.get("/me", response_model=UserProfile)
-async def me(user: User = Depends(get_current_user_within_grace)) -> UserProfile:
-    return user_profile(user)
+async def me(
+    user: User = Depends(get_current_user_within_grace),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> UserProfile:
+    return await build_profile(db, user)
 
 
 @router.post("/ai-agreement", response_model=UserProfile)
@@ -451,7 +494,7 @@ async def agree_to_ai(
             log.info("ai_agreement_catch_up", user_id=str(user.id), queued=queued)
         except Exception:
             log.exception("ai_agreement_catch_up_failed", user_id=str(user.id))
-    return user_profile(user)
+    return await build_profile(db, user)
 
 
 @router.get("/me/plan", response_model=MyPlanOut)

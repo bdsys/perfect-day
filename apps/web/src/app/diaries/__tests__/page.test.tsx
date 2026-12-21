@@ -16,9 +16,10 @@ jest.mock('@/lib/api', () => {
   }
 })
 
+let mockAuthUser: Record<string, unknown> = { id: 'u1', email: 'a@b.com' }
 jest.mock('@/lib/auth-context', () => ({
   useAuth: () => ({
-    user: { id: 'u1', email: 'a@b.com' },
+    user: mockAuthUser,
     loading: false,
     logout: jest.fn(),
   }),
@@ -41,6 +42,10 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {})
 })
 beforeEach(() => { (api.diaries.list as jest.Mock).mockResolvedValue([]) })
+beforeEach(() => {
+  mockAuthUser = { id: 'u1', email: 'a@b.com' }
+  sessionStorage.clear()
+})
 afterEach(() => {
   (console.error as jest.Mock).mockRestore()
 })
@@ -245,5 +250,20 @@ describe('what others said on your diaries (row 122)', () => {
     render(<DiariesPage />)
     const card = await screen.findByRole('link', { name: /Leo’s Diary/ })
     expect(within(card).queryAllByText(/comment|reaction/).map((t) => t.textContent)).toEqual(tags)
+  })
+})
+
+describe('DiariesPage: confirm your email (row 127, R23)', () => {
+  it('asks only when a confirm link was actually sent', async () => {
+    mockAuthUser = { id: 'u1', email: 'andrew@example.com', email_verified: false, confirm_pending: true }
+    render(<DiariesPage />)
+    expect(await screen.findByText(/Confirm your email: we sent a link to a•••@example\.com\./)).toBeInTheDocument()
+  })
+
+  it('says nothing to an account from before row 127 that was never sent one', async () => {
+    mockAuthUser = { id: 'u1', email: 'andrew@example.com', email_verified: false, confirm_pending: false }
+    render(<DiariesPage />)
+    await screen.findByRole('link', { name: /new diary/i })
+    expect(screen.queryByText(/Confirm your email/)).not.toBeInTheDocument()
   })
 })

@@ -91,3 +91,10 @@ class TestAnthropicModelSetting:
         from app.core.config import Settings
 
         assert Settings(_env_file=None).anthropic_model == "claude-sonnet-5-5"
+
+
+def test_no_sendgrid_setting():
+    from app.core.config import Settings
+
+    assert "sendgrid_api_key" not in Settings.model_fields
+    assert "resend_api_key" in Settings.model_fields

@@ -1,0 +1,453 @@
+"""The email outbox and its sending worker (row 127). A fake Sender stands in for Resend."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import delete, func, select
+
+from app.core.config import get_settings
+from app.models import EmailOutbox, User
+from app.services.email.outbox import (
+    due_ids,
+    enqueue,
+    next_delay,
+    prune,
+    send_one,
+    sent_today,
+)
+from app.services.email.sender import OutgoingEmail, SendError
+from app.services.email.templates import Rendered
+
+NOW = datetime(2026, 12, 20, 15, 30, tzinfo=UTC)
+R = Rendered(subject="Subject", text="Text", html="<p>Html</p>")
+
+
+class FakeSender:
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+        self.calls: list[OutgoingEmail] = []
+
+    async def send(self, msg: OutgoingEmail) -> str:
+        self.calls.append(msg)
+        outcome = self.outcomes.pop(0) if self.outcomes else "prov-1"
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
+async def _row(db, user, kind="confirm_email", **cols) -> EmailOutbox:
+    row = await enqueue(db, user_id=user.id, to=user.email, kind=kind, rendered=R)
+    for k, v in cols.items():
+        setattr(row, k, v)
+    await db.commit()
+    return row
+
+
+async def test_send_marks_sent_with_provider_id(db_session, make_user):
+    u = await make_user()
+    row = await _row(db_session, u, next_attempt_at=NOW)
+    sender = FakeSender("prov-42")
+
+    await send_one(db_session, row.id, sender, NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.provider_id, row.sent_at) == ("sent", "prov-42", NOW)
+    assert sender.calls[0].to == u.email
+    assert sender.calls[0].text == "Text"
+
+
+async def test_retryable_error_backs_off(db_session, make_user):
+    row = await _row(db_session, await make_user(), next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("503:x", retryable=True)), NOW)
+
+    await db_session.refresh(row)
+    assert row.status == "pending"
+    assert row.attempts == 1
+    assert row.next_attempt_at == NOW + timedelta(minutes=1)
+    assert row.last_error == "503:x"
+
+
+async def test_fifth_failure_marks_failed(db_session, make_user):
+    row = await _row(db_session, await make_user(), next_attempt_at=NOW, attempts=4)
+
+    await send_one(db_session, row.id, FakeSender(SendError("503:x", retryable=True)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.attempts, row.last_error) == ("failed", 5, "503:x")
+
+
+async def test_permanent_error_marks_failed(db_session, make_user):
+    row = await _row(db_session, await make_user(), next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("422:bad", retryable=False)), NOW)
+
+    await db_session.refresh(row)
+    assert row.status == "failed"
+
+
+async def test_rate_limit_waits_for_next_hour_without_counting(db_session, make_user):
+    row = await _row(db_session, await make_user(), next_attempt_at=NOW)
+    err = SendError("429:rate", retryable=True, retry_next_hour=True)
+
+    await send_one(db_session, row.id, FakeSender(err), NOW)
+
+    await db_session.refresh(row)
+    assert row.status == "pending"
+    assert row.attempts == 0
+    assert row.next_attempt_at == datetime(2026, 12, 20, 16, 0, tzinfo=UTC)
+
+
+async def test_retry_reuses_idempotency_key(db_session, make_user):
+    row = await _row(db_session, await make_user(), next_attempt_at=NOW)
+    sender = FakeSender(SendError("network", retryable=True), "prov-1")
+
+    await send_one(db_session, row.id, sender, NOW)
+    await send_one(db_session, row.id, sender, NOW + timedelta(minutes=2))
+
+    assert len(sender.calls) == 2
+    assert sender.calls[0].idempotency_key == sender.calls[1].idempotency_key == str(row.id)
+
+
+async def test_not_due_or_not_pending_is_skipped(db_session, make_user):
+    u = await make_user()
+    later = await _row(db_session, u, next_attempt_at=NOW + timedelta(minutes=5))
+    done = await _row(db_session, u, next_attempt_at=NOW, status="sent")
+    later_id, done_id = later.id, done.id
+    sender = FakeSender()
+
+    await send_one(db_session, later_id, sender, NOW)
+    await send_one(db_session, done_id, sender, NOW)
+
+    assert sender.calls == []
+
+
+async def test_account_emails_before_roundups(db_session, make_user):
+    u = await make_user()
+    roundup = await _row(
+        db_session, u, kind="weekly_roundup", next_attempt_at=NOW - timedelta(hours=2)
+    )
+    reset = await _row(db_session, u, kind="password_reset", next_attempt_at=NOW - timedelta(1))
+    confirm = await _row(db_session, u, next_attempt_at=NOW - timedelta(minutes=1))
+    await _row(db_session, u, next_attempt_at=NOW + timedelta(hours=1))  # not due
+
+    assert await due_ids(db_session, NOW) == [reset.id, confirm.id, roundup.id]
+
+
+async def test_daily_cap_holds_roundups_not_account_emails(db_session, make_user):
+    u = await make_user()
+    for _ in range(91):
+        await enqueue(db_session, user_id=u.id, to=u.email, kind="weekly_roundup", rendered=R)
+    await db_session.flush()
+    await db_session.execute(
+        EmailOutbox.__table__.update().values(
+            status="sent", sent_at=NOW - timedelta(hours=1), next_attempt_at=NOW
+        )
+    )
+    await db_session.commit()
+    assert await sent_today(db_session, NOW) == 91
+    roundup = await _row(db_session, u, kind="weekly_roundup", next_attempt_at=NOW)
+    confirm = await _row(db_session, u, next_attempt_at=NOW)
+
+    assert await due_ids(db_session, NOW) == [confirm.id]
+    assert roundup.id not in await due_ids(db_session, NOW)
+
+
+async def test_send_one_holds_roundup_past_cap(db_session, make_user):
+    u = await make_user()
+    for _ in range(90):
+        await enqueue(db_session, user_id=u.id, to=u.email, kind="weekly_roundup", rendered=R)
+    await db_session.flush()
+    await db_session.execute(
+        EmailOutbox.__table__.update().values(
+            status="sent", sent_at=NOW - timedelta(hours=1), next_attempt_at=NOW
+        )
+    )
+    await db_session.commit()
+    roundup = await _row(db_session, u, kind="weekly_roundup", next_attempt_at=NOW)
+    confirm = await _row(db_session, u, next_attempt_at=NOW)
+    roundup_id, confirm_id = roundup.id, confirm.id
+    sender = FakeSender("prov-9")
+
+    await send_one(db_session, roundup_id, sender, NOW)
+    assert sender.calls == []
+    held = await db_session.get(EmailOutbox, roundup_id)
+    assert held.status == "pending"
+    assert held.attempts == 0
+    assert held.next_attempt_at == datetime(2026, 12, 21, 0, 0, tzinfo=UTC)
+
+    await send_one(db_session, confirm_id, sender, NOW)
+    assert len(sender.calls) == 1
+
+
+async def test_sent_yesterday_does_not_count_today(db_session, make_user):
+    u = await make_user()
+    await _row(db_session, u, status="sent", sent_at=datetime(2026, 12, 19, 23, 59, tzinfo=UTC))
+
+    assert await sent_today(db_session, NOW) == 0
+
+
+async def test_rolled_back_transaction_sends_nothing(db_session, make_user):
+    u = await make_user()
+    await enqueue(db_session, user_id=u.id, to=u.email, kind="confirm_email", rendered=R)
+    await db_session.rollback()
+
+    assert await due_ids(db_session, datetime.now(UTC) + timedelta(minutes=1)) == []
+    count = (await db_session.execute(select(func.count()).select_from(EmailOutbox))).scalar_one()
+    assert count == 0
+
+
+async def test_prune_clears_bodies_after_7_days_and_rows_after_30(db_session, make_user):
+    u = await make_user()
+    old_sent = await _row(db_session, u, status="sent", sent_at=NOW - timedelta(days=8))
+    new_sent = await _row(db_session, u, status="sent", sent_at=NOW - timedelta(days=6))
+    pending = await _row(db_session, u, created_at=NOW - timedelta(days=3))
+    ancient = await _row(db_session, u, status="failed", created_at=NOW - timedelta(days=31))
+    ids = (old_sent.id, new_sent.id, pending.id, ancient.id)
+
+    await prune(db_session, NOW)
+
+    db_session.expire_all()
+    old_id, new_id, pending_id, ancient_id = ids
+    assert (await db_session.get(EmailOutbox, old_id)).text_body is None
+    assert (await db_session.get(EmailOutbox, old_id)).html_body is None
+    assert (await db_session.get(EmailOutbox, new_id)).text_body == "Text"
+    assert (await db_session.get(EmailOutbox, pending_id)).text_body == "Text"
+    assert await db_session.get(EmailOutbox, ancient_id) is None
+
+
+async def test_account_delete_removes_outbox_rows(db_session, make_user):
+    u = await make_user()
+    await _row(db_session, u)
+
+    await db_session.execute(delete(User).where(User.id == u.id))
+    await db_session.commit()
+
+    count = (await db_session.execute(select(func.count()).select_from(EmailOutbox))).scalar_one()
+    assert count == 0
+
+
+def _with_resend_key(monkeypatch) -> None:
+    """Settings as production has them: a Resend key, so the real sender is in use."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_test_not_real")
+    get_settings.cache_clear()
+    assert get_settings().resend_api_key
+
+
+async def test_sent_link_emails_lose_bodies_with_resend_key(db_session, make_user, monkeypatch):
+    """Rulings R8/R13: a sent confirm or reset email's link must not sit in the table."""
+    _with_resend_key(monkeypatch)
+    u = await make_user()
+    confirm = await _row(db_session, u, kind="confirm_email", next_attempt_at=NOW)
+    reset = await _row(db_session, u, kind="password_reset", next_attempt_at=NOW)
+    roundup = await _row(db_session, u, kind="weekly_roundup", next_attempt_at=NOW)
+    ids = (confirm.id, reset.id, roundup.id)
+    sender = FakeSender()
+
+    for i in ids:
+        await send_one(db_session, i, sender, NOW)
+
+    assert [c.text for c in sender.calls] == ["Text"] * 3  # sent with the body
+    db_session.expire_all()
+    confirm_id, reset_id, roundup_id = ids
+    for i in (confirm_id, reset_id):
+        row = await db_session.get(EmailOutbox, i)
+        assert (row.status, row.text_body, row.html_body) == ("sent", None, None)
+    kept = await db_session.get(EmailOutbox, roundup_id)
+    assert (kept.text_body, kept.html_body) == ("Text", "<p>Html</p>")
+
+
+async def test_failed_link_email_keeps_body_for_retry(db_session, make_user, monkeypatch):
+    _with_resend_key(monkeypatch)
+    row = await _row(db_session, await make_user(), kind="password_reset", next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("503:x", retryable=True)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.text_body, row.html_body) == ("pending", "Text", "<p>Html</p>")
+
+
+async def test_log_sender_keeps_link_email_bodies(db_session, make_user, monkeypatch):
+    """Dev, CI and e2e (no key): the dev mailbox reads links from the bodies."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("RESEND_API_KEY", "")
+    get_settings.cache_clear()
+    u = await make_user()
+    confirm = await _row(db_session, u, kind="confirm_email", next_attempt_at=NOW)
+    reset = await _row(db_session, u, kind="password_reset", next_attempt_at=NOW)
+    ids = (confirm.id, reset.id)
+
+    for i in ids:
+        await send_one(db_session, i, FakeSender(), NOW)
+
+    db_session.expire_all()
+    for i in ids:
+        row = await db_session.get(EmailOutbox, i)
+        assert (row.status, row.text_body, row.html_body) == ("sent", "Text", "<p>Html</p>")
+
+
+@pytest.mark.parametrize(
+    ("attempts", "minutes"), [(1, 1), (2, 5), (3, 30), (4, 120), (5, None), (0, None)]
+)
+def test_next_delay(attempts, minutes):
+    expected = None if minutes is None else timedelta(minutes=minutes)
+    assert next_delay(attempts) == expected
+
+
+@pytest.fixture
+def production_without_key(monkeypatch, db_session):
+    """The workers' tasks, in production with RESEND_API_KEY empty (ruling R18)."""
+
+    @asynccontextmanager
+    async def worker_session():
+        yield db_session
+        await db_session.commit()
+
+    monkeypatch.setattr("app.workers.utils.db_session", worker_session)
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("RESEND_API_KEY", "")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+async def _reloaded(db, row_id) -> EmailOutbox:
+    return await db.scalar(
+        select(EmailOutbox)
+        .where(EmailOutbox.id == row_id)
+        .execution_options(populate_existing=True)
+    )
+
+
+async def test_production_without_key_leaves_mail_pending(
+    db_session, make_user, production_without_key
+):
+    from app.workers.email_tasks import _dispatch_email, _send_email
+
+    u = await make_user()
+    # Due by the real clock: the tasks read datetime.now().
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    row = await _row(db_session, u, kind="password_reset", next_attempt_at=past)
+    row_id = row.id
+
+    await _dispatch_email()
+    await _send_email(row_id)
+
+    row = await _reloaded(db_session, row_id)
+    assert row.status == "pending"
+    assert row.attempts == 0
+    assert row.provider_id is None
+    assert row.sent_at is None
+    assert row.last_error is None
+    assert row.text_body == "Text"  # kept: it is sent once a key is set
+
+
+def _capture_log(monkeypatch) -> list[tuple[str, dict]]:
+    from app.workers import email_tasks
+
+    events: list[tuple[str, dict]] = []
+
+    class Capture:
+        def warning(self, event, **kw):
+            events.append((event, kw))
+
+        info = warning
+
+    monkeypatch.setattr(email_tasks, "log", Capture())
+    return events
+
+
+async def test_production_without_key_logs_the_reason_not_the_address(
+    db_session, make_user, production_without_key, monkeypatch
+):
+    from app.workers.email_tasks import _dispatch_email
+
+    events = _capture_log(monkeypatch)
+    u = await make_user()
+    await _row(db_session, u, next_attempt_at=datetime.now(UTC) - timedelta(minutes=1))
+
+    await _dispatch_email()
+
+    assert events == [("email_not_sent", {"reason": "no_resend_key", "waiting": 1})]
+    assert u.email not in repr(events)
+
+
+async def test_production_without_key_quiet_when_nothing_waits(
+    db_session, production_without_key, monkeypatch
+):
+    from app.workers.email_tasks import _dispatch_email
+
+    await db_session.execute(delete(EmailOutbox))
+    await db_session.commit()
+    events = _capture_log(monkeypatch)
+
+    await _dispatch_email()
+
+    assert events == []
+
+
+# Final review, item 9: a link email that failed keeps no link either.
+
+
+@pytest.mark.parametrize("kind", ["confirm_email", "password_reset"])
+async def test_failed_link_email_loses_bodies_with_resend_key(
+    db_session, make_user, monkeypatch, kind
+):
+    _with_resend_key(monkeypatch)
+    row = await _row(db_session, await make_user(), kind=kind, next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("422:bad", retryable=False)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.text_body, row.html_body) == ("failed", None, None)
+
+
+async def test_failed_roundup_keeps_body(db_session, make_user, monkeypatch):
+    _with_resend_key(monkeypatch)
+    row = await _row(db_session, await make_user(), kind="weekly_roundup", next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("422:bad", retryable=False)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.text_body) == ("failed", "Text")
+
+
+async def test_log_sender_keeps_failed_link_email_bodies(db_session, make_user, monkeypatch):
+    monkeypatch.setenv("RESEND_API_KEY", "")
+    get_settings.cache_clear()
+    row = await _row(db_session, await make_user(), kind="password_reset", next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("422:bad", retryable=False)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.text_body) == ("failed", "Text")
+
+
+async def test_prune_clears_failed_bodies(db_session, make_user):
+    """Failed mail loses its bodies after 7 days, as sent mail does; the link kinds
+    already lost theirs when they failed, if a Resend key is set."""
+    u = await make_user()
+    old_link = await _row(db_session, u, status="failed", created_at=NOW - timedelta(days=8))
+    new_link = await _row(db_session, u, status="failed", created_at=NOW - timedelta(days=6))
+    old_roundup = await _row(
+        db_session, u, kind="weekly_roundup", status="failed", created_at=NOW - timedelta(days=8)
+    )
+    pending = await _row(db_session, u, created_at=NOW - timedelta(days=8))
+    ids = (old_link.id, new_link.id, old_roundup.id, pending.id)
+
+    await prune(db_session, NOW)
+
+    db_session.expire_all()
+    bodies = [((r := await db_session.get(EmailOutbox, i)).text_body, r.html_body) for i in ids]
+    assert bodies == [
+        (None, None),
+        ("Text", "<p>Html</p>"),
+        (None, None),
+        ("Text", "<p>Html</p>"),
+    ]

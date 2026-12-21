@@ -585,3 +585,16 @@ describe('Notices (row 122)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save that. Try again.")
   })
 })
+
+describe('Weekly round-up switch (row 127)', () => {
+  const roundup = () => screen.getByRole('switch', { name: 'Weekly round-up' })
+
+  it('shows what is saved and saves only its own', async () => {
+    mockUser = { ...mockUser, notify_roundup: true }
+    await renderPage()
+    expect(roundup()).toBeChecked()
+    await act(async () => { fireEvent.click(roundup()) })
+    expect(a.auth.updateProfile.mock.calls).toEqual([[{ notify_roundup: false }]])
+    expect(roundup()).not.toBeChecked()
+  })
+})

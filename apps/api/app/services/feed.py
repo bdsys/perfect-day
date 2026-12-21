@@ -50,6 +50,13 @@ def _new_entries(stmt: Select, user_id: uuid.UUID, now: datetime) -> Select:
     )
 
 
+def new_entries(stmt: Select, user_id: uuid.UUID, now: datetime) -> Select:
+    """The Feed's rule for what is new to a person, for others that count with it (the
+    weekly round-up, row 127). Joins Diary and DiaryPermission, so callers may narrow
+    further on either."""
+    return _new_entries(stmt, user_id, now)
+
+
 async def new_entry_ids(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> list[uuid.UUID]:
     """The entries that are new to the person, newest first."""
     stmt = _new_entries(select(Entry.id), user_id, now)

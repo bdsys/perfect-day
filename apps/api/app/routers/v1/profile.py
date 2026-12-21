@@ -11,18 +11,20 @@ import asyncio
 import uuid
 from datetime import UTC, datetime
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, field_validator
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.middleware.rate_limit import AVATAR_UPLOAD_LIMIT, limiter
-from app.models import AVATAR_ICONS, User, UserAvatar
+from app.models import AVATAR_ICONS, NotificationPreferences, User, UserAvatar
 from app.routers.v1.photos import read_capped_body
 from app.services.avatar import (
     AVATAR_KEEP_LIMIT,
@@ -35,7 +37,7 @@ from app.services.avatar import (
 )
 from app.services.photo_ingest import UnsupportedPhoto
 from app.services.photos import delete_object
-from app.services.profile import Theme, UserProfile, user_profile
+from app.services.profile import Theme, UserProfile, build_profile
 
 router = APIRouter(prefix="/auth", tags=["profile"])
 
@@ -52,6 +54,9 @@ class ProfilePatch(BaseModel):
     # Row 122: notices about comments and replies, and about reactions.
     notify_comments: bool | None = None
     notify_reactions: bool | None = None
+    # Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in (IANA name).
+    notify_roundup: bool | None = None
+    time_zone: str | None = None
 
     @field_validator("avatar_icon")
     @classmethod
@@ -74,11 +79,22 @@ class ProfilePatch(BaseModel):
             raise ValueError("theme cannot be null")
         return v
 
-    @field_validator("notify_comments", "notify_reactions", mode="before")
+    @field_validator("notify_comments", "notify_reactions", "notify_roundup", mode="before")
     @classmethod
     def _notices_not_null(cls, v: object) -> object:
         if v is None:
             raise ValueError("a notice setting cannot be null")
+        return v
+
+    @field_validator("time_zone")
+    @classmethod
+    def _known_zone(cls, v: str | None) -> str:
+        try:
+            if not v:
+                raise ValueError
+            ZoneInfo(v)
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            raise ValueError("unknown time zone") from None
         return v
 
     @field_validator("display_name")
@@ -246,8 +262,20 @@ async def patch_me(
         user.notify_comments = body.notify_comments
     if body.notify_reactions is not None:
         user.notify_reactions = body.notify_reactions
+    if body.notify_roundup is not None:
+        user.notify_roundup = body.notify_roundup
+    if body.time_zone is not None:
+        # The preferences row may not exist yet: create it, or update it, in one statement.
+        await db.execute(
+            pg_insert(NotificationPreferences)
+            .values(user_id=user.id, timezone=body.time_zone)
+            .on_conflict_do_update(
+                index_elements=[NotificationPreferences.user_id],
+                set_={"timezone": body.time_zone},
+            )
+        )
     await db.commit()
-    return user_profile(user)
+    return await build_profile(db, user)
 
 
 def _limit_reached() -> HTTPException:
@@ -296,7 +324,7 @@ async def put_avatar(
     except Exception:
         await loop.run_in_executor(None, delete_avatar_object, key)  # no orphan
         raise
-    return user_profile(user)
+    return await build_profile(db, user)
 
 
 async def _jpeg(user: User, s3_key: str, wrapped: bytes) -> bytes | None:
@@ -348,7 +376,7 @@ async def delete_avatar(
     user.avatar_dek_ciphertext = None
     user.avatar_icon = None
     await db.commit()
-    return user_profile(user)
+    return await build_profile(db, user)
 
 
 @router.get("/me/avatars", response_model=list[KeptAvatarOut])
@@ -400,7 +428,7 @@ async def use_avatar(
     user.avatar_s3_key = row.s3_key
     user.avatar_dek_ciphertext = row.dek_ciphertext
     await db.commit()
-    return user_profile(user)
+    return await build_profile(db, user)
 
 
 @router.delete("/me/avatars/{avatar_id}", response_model=UserProfile)
@@ -426,4 +454,4 @@ async def delete_kept_avatar(
         user.avatar_dek_ciphertext = None
     await db.delete(row)
     await db.commit()
-    return user_profile(user)
+    return await build_profile(db, user)

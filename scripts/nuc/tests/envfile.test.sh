@@ -105,6 +105,74 @@ check "ensure-value keeps existing value" grep -qx 'MASTER_SECRET=abc123' "${REA
 check "  ...says kept" test "${OUT}" = "MASTER_SECRET kept"
 check "  ...one live line" test "$(grep -c '^MASTER_SECRET=' "${REAL}")" -eq 1
 
+echo "set_if_equals (row 127)"
+setup
+echo 'EMAIL_FROM=pd@bdsys.net' >> "${REAL}"
+before_other="$(grep -v '^EMAIL_FROM=' "${REAL}")"
+OUT="$(ef set-if-equals "${LINK}" EMAIL_FROM pd@bdsys.net 'Perfect Day <no-reply@example.test>')"
+check "replaces the old value" grep -qx 'EMAIL_FROM=Perfect Day <no-reply@example.test>' "${REAL}"
+check "  ...one live line" test "$(grep -c '^EMAIL_FROM=' "${REAL}")" -eq 1
+check "  ...other lines byte-identical" test "$(grep -v '^EMAIL_FROM=' "${REAL}")" = "${before_other}"
+check "  ...link kept" test -L "${LINK}"
+check "  ...mode 600 kept" test "$(stat -c %a "${REAL}")" = "600"
+check "  ...a backup exists" bash -c 'ls "$1".bak-* >/dev/null 2>&1' _ "${REAL}"
+check "  ...says replaced, without values" test "${OUT}" = "EMAIL_FROM replaced"
+sum="$(sha256sum "${REAL}")"; n_bak="$(ls "${REAL}".bak-* | wc -l)"
+OUT="$(ef set-if-equals "${LINK}" EMAIL_FROM pd@bdsys.net 'Perfect Day <no-reply@example.test>')"
+check "a second run changes nothing" test "$(sha256sum "${REAL}")" = "${sum}"
+check "  ...and makes no backup" test "$(ls "${REAL}".bak-* | wc -l)" -eq "${n_bak}"
+check "  ...says kept" test "${OUT}" = "EMAIL_FROM kept"
+ef set "${REAL}" EMAIL_FROM 'Someone Else <x@example.test>' >/dev/null
+ef set-if-equals "${REAL}" EMAIL_FROM pd@bdsys.net 'Perfect Day <no-reply@example.test>' >/dev/null
+check "another value is left alone" grep -qx 'EMAIL_FROM=Someone Else <x@example.test>' "${REAL}"
+ef set "${REAL}" EMAIL_FROM 'pd@bdsys.net.other' >/dev/null
+ef set-if-equals "${REAL}" EMAIL_FROM pd@bdsys.net new >/dev/null
+check "only an exact match is replaced" grep -qx 'EMAIL_FROM=pd@bdsys.net.other' "${REAL}"
+setup
+sum="$(sha256sum "${REAL}")"
+OUT="$(ef set-if-equals "${REAL}" EMAIL_FROM pd@bdsys.net new)"
+check "absent: file unchanged" test "$(sha256sum "${REAL}")" = "${sum}"
+check "  ...says not set" test "${OUT}" = "EMAIL_FROM was not set"
+printf '%s\n' 'EMAIL_FROM=pd@bdsys.net' 'EMAIL_FROM=pd@bdsys.net' >> "${REAL}"
+sum="$(sha256sum "${REAL}")"
+RC=0; ef set-if-equals "${REAL}" EMAIL_FROM pd@bdsys.net new 2>/dev/null || RC=$?
+check "duplicated: exits 4" test "${RC}" -eq 4
+check "  ...file unchanged" test "$(sha256sum "${REAL}")" = "${sum}"
+
+echo "ensure_origin (row 127)"
+setup
+printf '%s\n' 'CORS_ORIGINS=["https://web.example.test"]' \
+    'NEXT_PUBLIC_API_URL=https://api.example.test' >> "${REAL}"
+OUT="$(ef ensure-origin "${LINK}" WEB_BASE_URL CORS_ORIGINS)"
+check "origin from a JSON list" grep -qx 'WEB_BASE_URL=https://web.example.test' "${REAL}"
+check "  ...says added from where" test "${OUT}" = "WEB_BASE_URL added from CORS_ORIGINS"
+check "  ...link kept" test -L "${LINK}"
+check "  ...mode 600 kept" test "$(stat -c %a "${REAL}")" = "600"
+ef ensure-origin "${LINK}" API_BASE_URL NEXT_PUBLIC_API_URL >/dev/null
+check "origin from a plain URL" grep -qx 'API_BASE_URL=https://api.example.test' "${REAL}"
+ef set "${REAL}" WEB_BASE_URL https://by-hand.example.test >/dev/null
+sum="$(sha256sum "${REAL}")"
+OUT="$(ef ensure-origin "${REAL}" WEB_BASE_URL CORS_ORIGINS)"
+check "an existing value is kept" test "$(sha256sum "${REAL}")" = "${sum}"
+check "  ...says kept" test "${OUT}" = "WEB_BASE_URL kept"
+setup
+printf '%s\n' 'CORS_ORIGINS=["http://localhost:3000", "https://web.example.test/"]' \
+    'NEXT_PUBLIC_API_URL=https://api.example.test/v1/' >> "${REAL}"
+ef ensure-origin "${REAL}" WEB_BASE_URL CORS_ORIGINS >/dev/null
+check "the first https origin, without the slash" grep -qx 'WEB_BASE_URL=https://web.example.test' "${REAL}"
+ef ensure-origin "${REAL}" API_BASE_URL NEXT_PUBLIC_API_URL >/dev/null
+check "scheme and host only" grep -qx 'API_BASE_URL=https://api.example.test' "${REAL}"
+setup
+printf '%s\n' 'CORS_ORIGINS=["http://localhost:3000"]' 'BAD=not a url' >> "${REAL}"
+sum="$(sha256sum "${REAL}")"
+RC=0; ef ensure-origin "${REAL}" WEB_BASE_URL CORS_ORIGINS 2>/dev/null || RC=$?
+check "no https origin: exits 5" test "${RC}" -eq 5
+RC=0; ef ensure-origin "${REAL}" WEB_BASE_URL BAD 2>/dev/null || RC=$?
+check "not a URL: exits 5" test "${RC}" -eq 5
+RC=0; ef ensure-origin "${REAL}" WEB_BASE_URL NOPE 2>/dev/null || RC=$?
+check "source absent: exits 3" test "${RC}" -eq 3
+check "  ...file unchanged throughout" test "$(sha256sum "${REAL}")" = "${sum}"
+
 echo "missing_file"
 RC=0; ef get "${TOP}/none.env" X >/dev/null 2>&1 || RC=$?
 check "exits 2" test "${RC}" -eq 2
