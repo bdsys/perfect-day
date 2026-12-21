@@ -49,3 +49,27 @@ def test_caddy_gives_up_on_an_idle_web_connection_before_next_does() -> None:
     found = re.findall(r"KEEP_ALIVE_TIMEOUT\W+(\d+)", _settings_text())
     limits = [int(n) / 1000 for n in found] or [NODE_KEEP_ALIVE_SECONDS]
     assert _caddy_keepalive("web:3000") <= min(limits) - MARGIN_SECONDS
+
+
+def _caddy_redactions() -> list[list[tuple[str, str]]]:
+    """The (pattern, replacement) pairs of each `request>uri multi_regexp` block, in order."""
+    blocks = re.findall(r"request>uri multi_regexp \{\n(.*?)\n\t+\}", TEMPLATE.read_text(), re.S)
+    return [re.findall(r"regexp (\S+) (\S+)", b) for b in blocks]
+
+
+def _apply_caddy(rules: list[tuple[str, str]], uri: str) -> str:
+    for pattern, replacement in rules:
+        uri = re.sub(pattern, re.sub(r"\$\{(\d)\}", r"\\\1", replacement), uri)
+    return uri
+
+
+def test_caddy_logs_no_link_secrets_in_either_access_log_block() -> None:
+    blocks = _caddy_redactions()
+    assert len(blocks) == 2 and blocks[0] == blocks[1]
+    for rules in blocks:
+        assert _apply_caddy(rules, "/confirm/abc") == "/confirm/[redacted]"
+        assert _apply_caddy(rules, "/reset/abc?x=1") == "/reset/[redacted]?x=1"
+        assert _apply_caddy(rules, "/unsubscribe?u=1&t=2") == "/unsubscribe?[redacted]"
+        api_uri = _apply_caddy(rules, "/v1/email/unsubscribe?u=1&t=2")
+        assert api_uri == "/v1/email/unsubscribe?[redacted]"
+        assert _apply_caddy(rules, "/p/abc") == "/p/[redacted]"

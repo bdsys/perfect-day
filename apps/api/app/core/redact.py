@@ -9,10 +9,13 @@ from typing import Any
 # Anyone holding the token can use it for months, so it must never reach a log.
 # Diary-invite tokens (/v1/invitations/{token}) are single-use and stay logged.
 _PUBLIC_TOKEN = re.compile(r"^(/v1/public/)[^/?]+(?:\?.*)?")
+# Row 127: the unsubscribe link's signature never expires, and it rides in the query.
+_UNSUBSCRIBE = re.compile(r"^(/v1/email/unsubscribe)\?.*")
 
 
 def redact_path(path: str) -> str:
-    return _PUBLIC_TOKEN.sub(lambda m: m.group(1) + "[redacted]", path, count=1)
+    path = _PUBLIC_TOKEN.sub(lambda m: m.group(1) + "[redacted]", path, count=1)
+    return _UNSUBSCRIBE.sub(lambda m: m.group(1) + "?[redacted]", path, count=1)
 
 
 class PublicTokenAccessFilter(logging.Filter):

@@ -24,6 +24,11 @@ def test_redact_query_after_token_goes_too():
     assert redact_path("/v1/public/SECRET?x=1") == "/v1/public/[redacted]"
 
 
+def test_redact_unsubscribe_query():
+    assert redact_path("/v1/email/unsubscribe?u=1&t=SECRET") == "/v1/email/unsubscribe?[redacted]"
+    assert redact_path("/v1/email/other?x=1") == "/v1/email/other?x=1"
+
+
 def test_redact_leaves_invites_and_others():
     assert redact_path("/v1/invitations/tok") == "/v1/invitations/tok"
     assert redact_path("/v1/diaries/1") == "/v1/diaries/1"
