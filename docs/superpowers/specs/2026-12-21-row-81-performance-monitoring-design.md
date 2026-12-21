@@ -60,7 +60,7 @@ Andrew chose Grafana Cloud. A was laid out and recommended on 2026-12-21, and An
 2. **Record the Cloudflare rule** in `deploy/cloudflare.md`: what it does, why, how to check it (curl with a browser user agent, look for `data-cf-beacon`), and that the Free plan has no Web Analytics rules.
 3. **Announce on `/ai`** (`apps/web/src/lib/aiPage.ts`, "Who else gets anything?"), and move the page's date (`AI_TERMS_VERSION`, kept equal in `apps/api/app/core/ai_agreement.py`). Proposed text:
    - "Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are."
-   - "Cloudflare also measures how fast pages load in your browser, without cookies, and never on private-link pages."
+   - "Cloudflare also measures how fast pages load in your browser, without cookies, and never records the secret part of a private link."
 4. **Promise to families: touched, announced, no off switch.** After the rules in part 3 below, what leaves is the server's timings and the names of its pages, not a family's data. So it falls outside "a new third party receiving families' data", and needs no control to turn it off. It is still a change families are told about first. (Andrew, 2026-12-21: no off switch.)
 5. **Privacy inventory.** A new section in `design/08-security-privacy.md`, "Performance data (row 81)": what is sent, what never is, who can read it (Andrew; Claude through the read-only key), Grafana's 14-day retention, the Cloudflare rule. This one ships with part 1, because it is the record of what we promise.
 

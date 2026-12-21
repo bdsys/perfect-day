@@ -134,7 +134,7 @@ describe('email, before it ships (row 127)', () => {
       'Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are.',
     )
     expect(text).toContain(
-      'Cloudflare also measures how fast pages load in your browser, without cookies, and never on private-link pages.',
+      'Cloudflare also measures how fast pages load in your browser, without cookies, and never records the secret part of a private link.',
     )
   })
 

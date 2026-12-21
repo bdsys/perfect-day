@@ -35,7 +35,7 @@
   - If it still doesn't fit, stop and ask Andrew.
 - **`/ai` text** for "Who else gets anything?", copied verbatim from the spec:
   - "Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are."
-  - "Cloudflare also measures how fast pages load in your browser, without cookies, and never on private-link pages."
+  - "Cloudflare also measures how fast pages load in your browser, without cookies, and never records the secret part of a private link."
 - `AI_TERMS_VERSION` (web `apps/web/src/lib/aiPage.ts`, API `apps/api/app/core/ai_agreement.py`) moves to the day PR 1 deploys, equal in both.
 - **Before each merge:** `make test-all`, then the dev-stack check (`make up`, `make migrate`, `make down`, `make up`, `make test-smoke`, `make down`), never at the same time.
 
