@@ -39,6 +39,13 @@ def deletion_state(user: User, now: datetime | None = None) -> DeletionState:
     return "blocked"
 
 
+def end_sessions(user: User) -> None:
+    """Refuse every access token handed out so far: raise the session version they carry.
+    Callers also revoke the refresh tokens; tokens issued after this, in the same request,
+    carry the new version."""
+    user.session_version += 1
+
+
 def account_unavailable() -> HTTPException:
     return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="account_unavailable")
 
@@ -65,6 +72,10 @@ async def _user_from_token(
     user = result.scalar_one_or_none()
 
     if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized")
+    # Signed out everywhere (a reset, a Google claim, "Sign out of all devices") since
+    # this token was handed out. A token from before versions existed counts as 0.
+    if payload.get("sv", 0) != user.session_version:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized")
     return user
 

@@ -136,9 +136,19 @@ test.describe('Email', () => {
     await post(ctx, '/v1/diaries', headers, { name: 'Family Diary', timezone: 'UTC' })
     await ctx.dispose()
 
-    // Signed in on another device, not yet confirmed.
-    const old = await signIn(browser, email)
+    // Signed in on another device, not yet confirmed. Keep the pass (access token) its
+    // sign-in handed out: the reset must stop it at once, not when it expires 15 minutes on.
+    const old = await (await browser.newContext()).newPage()
+    const oldLogin = old.waitForResponse((r) => r.url().endsWith('/v1/auth/login') && r.request().method() === 'POST')
+    await old.goto('/login')
+    await old.fill('#email', email)
+    await old.fill('#password', password)
+    await old.click('button[type=submit]')
+    const oldToken: string = (await (await oldLogin).json()).access_token
     await old.waitForURL(/\/diaries/, { timeout: 10_000 })
+    const api = await playwrightRequest.newContext()
+    const me = () => api.get(`${API}/v1/auth/me`, { headers: { Authorization: `Bearer ${oldToken}` } })
+    expect((await me()).status()).toBe(200)
     await expect(old.getByText(`Confirm your email: we sent a link to ${masked(email)}.`)).toBeVisible({ timeout: 10_000 })
 
     const page = await (await browser.newContext()).newPage()
@@ -177,7 +187,10 @@ test.describe('Email', () => {
     expect(new URL(stale.url()).pathname).toBe('/login')
     await stale.context().close()
 
-    // The other browser's next page load finds its session ended.
+    // The other browser's pass stopped working the moment the password changed...
+    expect((await me()).status()).toBe(401)
+    await api.dispose()
+    // ...and its next page load finds its session ended.
     await old.reload()
     await old.waitForURL(/\/login/, { timeout: 10_000 })
     await old.context().close()

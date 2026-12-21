@@ -16,6 +16,7 @@ from app.core.ai_agreement import AI_TERMS_VERSION
 from app.core.auth import (
     account_unavailable,
     deletion_state,
+    end_sessions,
     get_current_user,
     get_current_user_within_grace,
 )
@@ -108,7 +109,7 @@ async def _issue_tokens(
     device_hint: str | None = None,
 ) -> TokenResponse:
     settings = get_settings()
-    access = create_access_token(user.id, is_admin=user.is_admin)
+    access = create_access_token(user.id, is_admin=user.is_admin, session_version=user.session_version)
     raw, token_hash = generate_refresh_token()
     family_id = uuid.uuid4()
 
@@ -383,7 +384,7 @@ async def refresh(
                     )
                 if deletion_state(user) == "blocked":
                     raise account_unavailable()
-                access = create_access_token(user.id, is_admin=user.is_admin)
+                access = create_access_token(user.id, is_admin=user.is_admin, session_version=user.session_version)
                 return TokenResponse(access_token=access)
 
         # Outside grace window — revoke entire family (theft signal)
@@ -407,7 +408,7 @@ async def refresh(
     if user is None or deletion_state(user) == "blocked":
         raise account_unavailable()
 
-    access = create_access_token(user.id, is_admin=user.is_admin)
+    access = create_access_token(user.id, is_admin=user.is_admin, session_version=user.session_version)
     raw, new_hash = generate_refresh_token()
     new_rt = RefreshToken(
         user_id=user.id,
@@ -453,6 +454,7 @@ async def logout_all(
         .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
         .values(revoked_at=datetime.now(tz=UTC))
     )
+    end_sessions(user)
     response.delete_cookie(REFRESH_COOKIE, path="/v1/auth")
 
 

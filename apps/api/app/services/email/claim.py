@@ -11,11 +11,13 @@ from datetime import datetime
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import end_sessions
 from app.models import EmailToken, RefreshToken, User
 
 
 async def claim_account(db: AsyncSession, user: User, now: datetime) -> None:
-    """Sign every session out, void every unused confirm or reset link, confirm the address.
+    """Sign every session out (refresh tokens and, through the session version, access
+    tokens), void every unused confirm or reset link, confirm the address.
 
     The caller sets the new way in (a password, a Google identity) and issues new tokens.
     """
@@ -30,5 +32,6 @@ async def claim_account(db: AsyncSession, user: User, now: datetime) -> None:
         .where(EmailToken.user_id == user.id, EmailToken.used_at.is_(None))
         .values(used_at=now)
     )
+    end_sessions(user)
     if user.email_verified_at is None:
         user.email_verified_at = now
