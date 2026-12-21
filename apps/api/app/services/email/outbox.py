@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
@@ -160,6 +160,7 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
             delay = next_delay(row.attempts) if exc.retryable else None
             if delay is None:
                 row.status = "failed"
+                _drop_link(row)
             else:
                 row.next_attempt_at = now + delay
     else:
@@ -167,18 +168,28 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
         row.provider_id = provider_id
         row.sent_at = now
         row.last_error = None
-        # With the log sender (dev, CI, e2e) the dev mailbox reads links from the bodies.
-        if row.kind in LINK_KINDS and get_settings().resend_api_key:
-            row.text_body = None
-            row.html_body = None
+        _drop_link(row)
     await db.commit()
 
 
+def _drop_link(row: EmailOutbox) -> None:
+    """Clear a link email's bodies once it is done with, sent or failed (R8, R13). With
+    the log sender (dev, CI, e2e) the dev mailbox reads links from the bodies."""
+    if row.kind in LINK_KINDS and get_settings().resend_api_key:
+        row.text_body = None
+        row.html_body = None
+
+
 async def prune(db: AsyncSession, now: datetime) -> None:
-    """Drop bodies of mail sent over 7 days ago; drop rows over 30 days old."""
+    """Drop bodies of mail sent, or failed, over 7 days ago; drop rows over 30 days old."""
     await db.execute(
         update(EmailOutbox)
-        .where(EmailOutbox.status == "sent", EmailOutbox.sent_at < now - BODY_KEEP)
+        .where(
+            or_(
+                and_(EmailOutbox.status == "sent", EmailOutbox.sent_at < now - BODY_KEEP),
+                and_(EmailOutbox.status == "failed", EmailOutbox.created_at < now - BODY_KEEP),
+            )
+        )
         .values(text_body=None, html_body=None)
     )
     await db.execute(delete(EmailOutbox).where(EmailOutbox.created_at < now - ROW_KEEP))

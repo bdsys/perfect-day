@@ -390,3 +390,64 @@ async def test_production_without_key_quiet_when_nothing_waits(
     await _dispatch_email()
 
     assert events == []
+
+
+# Final review, item 9: a link email that failed keeps no link either.
+
+
+@pytest.mark.parametrize("kind", ["confirm_email", "password_reset"])
+async def test_failed_link_email_loses_bodies_with_resend_key(
+    db_session, make_user, monkeypatch, kind
+):
+    _with_resend_key(monkeypatch)
+    row = await _row(db_session, await make_user(), kind=kind, next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("422:bad", retryable=False)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.text_body, row.html_body) == ("failed", None, None)
+
+
+async def test_failed_roundup_keeps_body(db_session, make_user, monkeypatch):
+    _with_resend_key(monkeypatch)
+    row = await _row(db_session, await make_user(), kind="weekly_roundup", next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("422:bad", retryable=False)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.text_body) == ("failed", "Text")
+
+
+async def test_log_sender_keeps_failed_link_email_bodies(db_session, make_user, monkeypatch):
+    monkeypatch.setenv("RESEND_API_KEY", "")
+    get_settings.cache_clear()
+    row = await _row(db_session, await make_user(), kind="password_reset", next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("422:bad", retryable=False)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.text_body) == ("failed", "Text")
+
+
+async def test_prune_clears_failed_bodies(db_session, make_user):
+    """Failed mail loses its bodies after 7 days, as sent mail does; the link kinds
+    already lost theirs when they failed, if a Resend key is set."""
+    u = await make_user()
+    old_link = await _row(db_session, u, status="failed", created_at=NOW - timedelta(days=8))
+    new_link = await _row(db_session, u, status="failed", created_at=NOW - timedelta(days=6))
+    old_roundup = await _row(
+        db_session, u, kind="weekly_roundup", status="failed", created_at=NOW - timedelta(days=8)
+    )
+    pending = await _row(db_session, u, created_at=NOW - timedelta(days=8))
+    ids = (old_link.id, new_link.id, old_roundup.id, pending.id)
+
+    await prune(db_session, NOW)
+
+    db_session.expire_all()
+    bodies = [((r := await db_session.get(EmailOutbox, i)).text_body, r.html_body) for i in ids]
+    assert bodies == [
+        (None, None),
+        ("Text", "<p>Html</p>"),
+        (None, None),
+        ("Text", "<p>Html</p>"),
+    ]
