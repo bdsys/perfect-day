@@ -115,6 +115,13 @@ def create_celery() -> Celery:
                 "task": "app.workers.email_tasks.dispatch_email",
                 "schedule": 60,
             },
+            # Row 127: queue the weekly round-up for people whose local time is
+            # Sunday 09:xx. Every hour, so every time zone gets its turn.
+            "send-roundups": {
+                "task": "app.workers.email_tasks.send_roundups",
+                # A clock time, not an interval: frequent deploys restart beat.
+                "schedule": crontab(minute=5),
+            },
             "prune-email-outbox": {
                 "task": "app.workers.email_tasks.prune_email_outbox",
                 # A clock time, not an interval: frequent deploys restart beat.

@@ -64,3 +64,29 @@ async def _prune() -> None:
 
     async with db_session() as db:
         await prune(db, datetime.now(UTC))
+
+
+@celery_app.task(name="app.workers.email_tasks.send_roundups")
+def send_roundups() -> None:
+    run_sync(_send_roundups())
+
+
+async def _send_roundups(now: datetime | None = None) -> None:
+    """Queue the weekly round-up for everyone whose Sunday 09:00 hour it is. Only
+    enqueues (and marks it sent); `dispatch_email` sends within a minute."""
+    from app.services.email.roundup import due_user_ids, queue_roundup
+    from app.workers.utils import db_session
+
+    now = now or datetime.now(UTC)
+    async with db_session() as db:
+        ids = await due_user_ids(db, now)
+    queued = 0
+    for user_id in ids:
+        # One transaction per person: one bad account leaves the others alone.
+        try:
+            async with db_session() as db:
+                queued += await queue_roundup(db, user_id, now)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("roundup_failed", user_id=str(user_id), error=type(exc).__name__)
+    if ids:
+        log.info("send_roundups", due=len(ids), queued=queued)
