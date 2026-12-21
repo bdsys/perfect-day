@@ -13,7 +13,7 @@ All planning deliverables for the PoC. These are authoritative — use them as t
 | [04-llm-integration.md](04-llm-integration.md) | Prompt structure, voice derivation, anti-hallucination, failure handling |
 | [05-google-oauth-integrations.md](05-google-oauth-integrations.md) | Auth providers, Calendar/Photos grant flow, partial-grant handling |
 | [06-scan-worker.md](06-scan-worker.md) | Celery beat schedule, scan loop, grouping algorithm, backfill, rate limits |
-| [07-notifications.md](07-notifications.md) | Notification kinds, channels (Expo push + SendGrid), coalescing, quiet hours |
+| [07-notifications.md](07-notifications.md) | Notification kinds, the bell, email through Resend (row 127), the push plan, coalescing, quiet hours |
 | [08-security-privacy.md](08-security-privacy.md) | Photo encryption, JWT lifecycle, deletion flows, GDPR posture |
 | [09-poc-scope.md](09-poc-scope.md) | Phase 1 / 2 / 3 build order; resource estimates in `deploy/nuc.md` |
 | [10-open-questions.md](10-open-questions.md) | All OQ-1 through OQ-11 resolved decisions |
@@ -25,7 +25,7 @@ All planning deliverables for the PoC. These are authoritative — use them as t
 |---|---|
 | [time-and-tz.md](time-and-tz.md) | Authoritative timezone rules, DST handling, worker date conventions |
 | [secrets.md](secrets.md) | Secret inventory, storage backends, rotation procedures, compromise response |
-| [dns-and-email.md](dns-and-email.md) | DNS topology, SPF/DKIM/DMARC setup, SendGrid sender identity |
+| [dns-and-email.md](dns-and-email.md) | DNS topology, Resend's SPF/DKIM records, DMARC reject, sender identity |
 | [observability.md](observability.md) | Logs (built: Fluent Bit and the logs database on the NUC) and the planned errors/metrics/alerts stack (Sentry + Grafana Cloud + Better Stack) |
 | [testing.md](testing.md) | Test pyramid, mocking policy, fixtures, coverage targets, CI integration |
 | [ci-cd.md](ci-cd.md) | GitHub Actions pipelines, image registry, NUC deploy procedure |
