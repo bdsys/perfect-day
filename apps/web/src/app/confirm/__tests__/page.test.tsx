@@ -10,7 +10,10 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(mockSearch),
 }))
 const mockRefresh = jest.fn()
-jest.mock('@/lib/auth-context', () => ({ useAuth: () => ({ refreshUser: mockRefresh }) }))
+let mockUser: Record<string, unknown> | null = null
+jest.mock('@/lib/auth-context', () => ({
+  useAuth: () => ({ user: mockUser, loading: false, refreshUser: mockRefresh }),
+}))
 const mockConfirm = jest.fn()
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
@@ -20,6 +23,7 @@ jest.mock('@/lib/api', () => {
 beforeEach(() => {
   jest.clearAllMocks()
   mockSearch = ''
+  mockUser = null
   mockRefresh.mockResolvedValue(undefined)
 })
 
@@ -58,5 +62,45 @@ describe('ConfirmPage', () => {
     render(<ConfirmPage />)
     expect(await screen.findByText('This link has already been used or has expired.')).toBeInTheDocument()
     expect(mockReplace).not.toHaveBeenCalled()
+    expect(mockRefresh).not.toHaveBeenCalled() // signed out: nobody to look at
+  })
+
+  describe('a used link, signed in (final review 3)', () => {
+    const unconfirmed = { id: 'u1', email: 'a@b.com', email_verified: false }
+
+    it('already confirmed (the link opened twice, or in another tab): a success, back to the invite', async () => {
+      mockSearch = 'next=/invite/abc_-1'
+      mockUser = unconfirmed
+      mockRefresh.mockImplementation(async () => {
+        mockUser = { ...unconfirmed, email_verified: true }
+      })
+      mockConfirm.mockRejectedValue(new ApiError(400, 'token_invalid', 'token_invalid'))
+      render(<ConfirmPage />)
+      expect(await screen.findByText('Email confirmed.')).toBeInTheDocument()
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/invite/abc_-1'))
+      expect(screen.queryByText(/already been used/)).not.toBeInTheDocument()
+    })
+
+    it('already confirmed, no invite: says so and offers Continue home', async () => {
+      mockUser = unconfirmed
+      mockRefresh.mockImplementation(async () => {
+        mockUser = { ...unconfirmed, email_verified: true }
+      })
+      mockConfirm.mockRejectedValue(new ApiError(400, 'token_invalid', 'token_invalid'))
+      render(<ConfirmPage />)
+      expect(await screen.findByText('Email confirmed.')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/')
+      expect(mockReplace).not.toHaveBeenCalled()
+    })
+
+    it('still unconfirmed: the link really is used or expired', async () => {
+      mockUser = unconfirmed
+      mockConfirm.mockRejectedValue(new ApiError(400, 'token_invalid', 'token_invalid'))
+      render(<ConfirmPage />)
+      expect(await screen.findByText('This link has already been used or has expired.')).toBeInTheDocument()
+      expect(mockRefresh).toHaveBeenCalledTimes(1)
+      expect(mockReplace).not.toHaveBeenCalled()
+    })
   })
 })
