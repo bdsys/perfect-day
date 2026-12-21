@@ -48,6 +48,7 @@ Perfect Day sends no email today. That leaves three holes, and closes off a four
 | Family's round-up counts only entries they haven't seen yet | "I like your pick." |
 | Claude's calls listed below under "Calls Claude made" | "I like all of your calls." |
 | DMARC `reject` on the whole of `andrewlass.com` | Andrew set it, 2026-12-20 |
+| Claiming an account that was never confirmed (Google sign-in or a reset link) keeps everyone's access to its diaries. Known risk, accepted: a stranger who registers someone's address before they do, starts a diary and invites themselves, keeps reading that diary after the real owner claims the account. Revisit if it ever happens; the fix goes in `claim_account` (`apps/api/app/services/email/claim.py`): remove other members, cancel pending invites, disconnect Google. | "No, don't remove access. Log this decision so we can revisit it if it ever becomes a problem." |
 
 Already set up (row 127): Resend account, domain `perfectday.andrewlass.com` verified (us-east-1), open and click tracking off, a test from `no-reply@perfectday.andrewlass.com` reached Andrew's Gmail inbox with SPF, DKIM and DMARC all passing.
 
