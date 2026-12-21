@@ -221,6 +221,9 @@ export interface UserProfile {
   // Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in.
   notify_roundup: boolean
   time_zone: string | null
+  // R23: unconfirmed, and a confirm link is out (unused, unexpired). Accounts from
+  // before row 127 were never sent one.
+  confirm_pending: boolean
 }
 
 export type PhotoKind = 'full' | 'thumb' | 'screen'

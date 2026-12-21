@@ -24,7 +24,8 @@ function wasDismissed(): boolean {
 
 /**
  * Row 127: a password account that has not opened its confirm link is asked once per
- * visit. Google accounts and confirmed ones never see it.
+ * visit. Google accounts and confirmed ones never see it, nor (R23) an account that was
+ * never sent a link: those from before row 127 are asked only at an invite or a reset.
  */
 export default function ConfirmEmailReminder() {
   const { user } = useAuth()
@@ -32,7 +33,7 @@ export default function ConfirmEmailReminder() {
   const [note, setNote] = useState('')
   const [sending, setSending] = useState(false)
 
-  if (!user || user.email_verified !== false || hidden) return null
+  if (!user || user.email_verified !== false || !user.confirm_pending || hidden) return null
 
   async function send() {
     setSending(true)

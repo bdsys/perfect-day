@@ -9,7 +9,7 @@ jest.mock('@/lib/api', () => ({ api: { auth: { sendConfirmEmail: (...a: unknown[
 beforeEach(() => {
   jest.clearAllMocks()
   sessionStorage.clear()
-  mockUser = { id: 'u1', email: 'andrew@example.com', email_verified: false }
+  mockUser = { id: 'u1', email: 'andrew@example.com', email_verified: false, confirm_pending: true }
   mockSend.mockResolvedValue(undefined)
 })
 
@@ -24,6 +24,12 @@ describe('ConfirmEmailReminder', () => {
 
   it('is absent for confirmed and Google accounts', () => {
     mockUser = { id: 'u1', email: 'a@b.com', email_verified: true }
+    const { container } = render(<ConfirmEmailReminder />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('is absent when no link was sent (R23): an account from before row 127', () => {
+    mockUser = { id: 'u1', email: 'a@b.com', email_verified: false, confirm_pending: false }
     const { container } = render(<ConfirmEmailReminder />)
     expect(container).toBeEmptyDOMElement()
   })
