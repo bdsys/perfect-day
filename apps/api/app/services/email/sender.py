@@ -39,13 +39,33 @@ class SendError(Exception):
         self.retry_next_hour = retry_next_hour
 
 
+# Names that can never receive mail (RFC 2606, RFC 6761). The deploy's smoke test signs up
+# smoke+<n>@example.com, and a sign-up sends a confirm email: mail to these only bounces,
+# uses the day's sending allowance and hurts how mail services treat the domain.
+RESERVED_TLDS = frozenset({"test", "example", "invalid", "localhost"})
+RESERVED_DOMAINS = frozenset({"example.com", "example.net", "example.org"})
+
+
+def undeliverable(address: str) -> bool:
+    """True when the address's domain is reserved for tests and examples."""
+    domain = address.rpartition("@")[2].strip().rstrip(".").lower()
+    if domain.rpartition(".")[2] in RESERVED_TLDS:
+        return True
+    return any(domain == d or domain.endswith("." + d) for d in RESERVED_DOMAINS)
+
+
 class Sender(Protocol):
+    # True when send() really delivers mail (Resend); the log sender only logs.
+    delivers: bool
+
     async def send(self, msg: OutgoingEmail) -> str:
         """Send `msg`; return the provider's id for it."""
         ...
 
 
 class ResendSender:
+    delivers = True
+
     def __init__(self, api_key: str, url: str, client: httpx.AsyncClient | None = None) -> None:
         self._api_key = api_key
         self._url = url
@@ -94,6 +114,8 @@ class ResendSender:
 
 class LogSender:
     """Used when RESEND_API_KEY is empty (local, tests): logs, sends nothing."""
+
+    delivers = False
 
     async def send(self, msg: OutgoingEmail) -> str:
         log.info("email_logged", to=mask_email(msg.to), subject=msg.subject)

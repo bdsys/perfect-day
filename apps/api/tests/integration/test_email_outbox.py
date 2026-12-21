@@ -451,3 +451,79 @@ async def test_prune_clears_failed_bodies(db_session, make_user):
         (None, None),
         ("Text", "<p>Html</p>"),
     ]
+
+
+# ---------------------------------------------------------------------------
+# Addresses that can never receive mail (RFC 2606, RFC 6761): the deploy's smoke test
+# signs up smoke+<n>@example.com, and every sign-up now sends a confirm email.
+# ---------------------------------------------------------------------------
+
+
+class DeliveringSender(FakeSender):
+    """Stands in for Resend: it really delivers, so it must never get these addresses."""
+
+    delivers = True
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "smoke+1797873739@example.com",
+        "a@EXAMPLE.COM",
+        "a@mail.example.com",
+        "a@example.net",
+        "a@example.org",
+        "a@host.test",
+        "a@host.invalid",
+        "a@localhost",
+        "a@host.localhost",
+        "a@host.example",
+    ],
+)
+async def test_reserved_test_domains_are_skipped_not_sent(db_session, make_user, address):
+    row = await _row(db_session, await make_user(email=address), next_attempt_at=NOW)
+    sender = DeliveringSender()
+
+    await send_one(db_session, row.id, sender, NOW)
+
+    await db_session.refresh(row)
+    assert sender.calls == []
+    assert (row.status, row.last_error, row.text_body, row.html_body) == (
+        "skipped",
+        "reserved_domain",
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "address", ["a@gmail.com", "a@myexample.com", "a@example.com.au", "a@testing.org"]
+)
+async def test_real_domains_still_send(db_session, make_user, address):
+    row = await _row(db_session, await make_user(email=address), next_attempt_at=NOW)
+    sender = DeliveringSender()
+
+    await send_one(db_session, row.id, sender, NOW)
+
+    await db_session.refresh(row)
+    assert row.status == "sent"
+    assert [c.to for c in sender.calls] == [address]
+
+
+async def test_log_sender_keeps_reserved_domains_for_the_dev_mailbox(db_session, make_user):
+    """Dev, CI and the browser tests sign up @example.com people and read their links."""
+    from app.services.email.sender import LogSender
+
+    assert getattr(LogSender, "delivers", None) is False
+    row = await _row(db_session, await make_user(email="e2e@example.com"), next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, LogSender(), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.text_body) == ("sent", "Text")
+
+
+def test_resend_sender_delivers():
+    from app.services.email.sender import ResendSender
+
+    assert ResendSender.delivers is True

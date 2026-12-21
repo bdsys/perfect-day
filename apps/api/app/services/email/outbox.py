@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import deletion_state
 from app.core.config import get_settings
 from app.models import EmailOutbox, User
-from app.services.email.sender import OutgoingEmail, Sender, SendError
+from app.services.email.sender import OutgoingEmail, Sender, SendError, undeliverable
 from app.services.email.templates import Rendered
 
 BACKOFF = [1, 5, 30, 120]  # minutes after the 1st..4th failed attempt
@@ -127,6 +127,16 @@ async def send_one(db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: 
     # off or asked to delete their account meanwhile, it never goes.
     if row.kind == ROUNDUP and not await _roundup_still_wanted(db, row.user_id, now):
         row.status = "skipped"
+        row.text_body = None
+        row.html_body = None
+        await db.commit()
+        return
+
+    # Never hand Resend an address that cannot receive mail (the smoke test's sign-ups).
+    # The log sender keeps them: dev and the browser tests read links from @example.com.
+    if getattr(sender, "delivers", False) and undeliverable(row.to_address):
+        row.status = "skipped"
+        row.last_error = "reserved_domain"
         row.text_body = None
         row.html_body = None
         await db.commit()
