@@ -115,6 +115,13 @@ def create_app() -> FastAPI:
     app.include_router(geocode.router, prefix="/v1")
     app.include_router(developer_messages.router, prefix="/v1")
 
+    # Dev mailbox for browser tests: only with the log sender (no Resend key), and never
+    # in production, whatever the key.
+    if settings.env in ("dev", "test") and not settings.resend_api_key:
+        from app.routers.v1 import dev_mailbox
+
+        app.include_router(dev_mailbox.router, prefix="/v1")
+
     return app
 
 
