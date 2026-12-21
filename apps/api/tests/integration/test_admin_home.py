@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.models import AdminStatus, AuditLog
+from app.models import AdminStatus, AuditLog, EmailOutbox
 from tests.integration.admin_helpers import admin_sign_in, make_admin
 
-CARD_TITLES = ["Backups", "Storage", "Site", "Scans and AI", "Local AI (gateway)", "People"]
+CARD_TITLES = [
+    "Backups",
+    "Storage",
+    "Site",
+    "Scans and AI",
+    "Local AI (gateway)",
+    "People",
+    "Email",
+]
 
 
 def _status_dir(admin_client):
@@ -161,3 +170,34 @@ async def test_gateway_switch_needs_csrf(admin_client, sync_engine, monkeypatch)
     assert r.status_code == 403
     with Session(sync_engine) as db:
         assert db.get(AdminStatus, "llm_gateway") is None
+
+
+async def test_home_email_card_shows_a_failure_without_subject_or_address(
+    admin_client, sync_engine
+):
+    uid = make_admin(sync_engine)
+    now = datetime.now(UTC)
+    with Session(sync_engine) as db:
+        db.add_all(
+            [
+                EmailOutbox(
+                    id=uuid.uuid4(), user_id=uid, to_address="mom@example.com",
+                    kind="weekly_roundup", subject="SECRET-SUBJECT", text_body="SECRET-BODY",
+                    status="failed", attempts=5, last_error="http_500", created_at=now,
+                ),
+                EmailOutbox(
+                    id=uuid.uuid4(), user_id=uid, to_address="dad@example.com",
+                    kind="confirm_email", subject="SECRET-SUBJECT", text_body="SECRET-BODY",
+                    status="sent", attempts=1, sent_at=now, created_at=now,
+                ),
+            ]
+        )
+        db.commit()
+    await admin_sign_in(admin_client)
+    r = await admin_client.get("/")
+    assert r.status_code == 200
+    assert "Sent today: 1 of 100" in r.text
+    assert "1 email failed in the last 24 hours; see the Email card" in r.text
+    assert "m•••@example.com" in r.text
+    for secret in ("SECRET-SUBJECT", "SECRET-BODY", "mom@example.com", "http_500"):
+        assert secret not in r.text

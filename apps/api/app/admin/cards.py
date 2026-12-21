@@ -100,6 +100,16 @@ class PeopleStats:
 
 
 @dataclass(frozen=True)
+class EmailStats:
+    """The outbox at a glance (row 127). `recent` is (kind, masked address, status, time):
+    never a subject, a body or a stored error."""
+
+    sent_today: int
+    failed_24h: int
+    recent: list[tuple[str, str, str, datetime]]
+
+
+@dataclass(frozen=True)
 class OverdueRow:
     kind: Literal["user", "diary"]
     id: uuid.UUID
@@ -575,6 +585,40 @@ def people_card(stats: PeopleStats | None, overdue: list[OverdueRow] | None, now
                 f"{_plural(len(overdue), 'delete is', 'deletes are')} over 2 h overdue: the hourly"
                 " delete job isn't keeping up. Check worker and beat on the Logs page.",
             )
+        )
+    return _card(title, now, lines, found)
+
+
+EMAIL_PLAN_DAILY_LIMIT = 100  # Resend's free plan
+EMAIL_DAILY_CAP = 90  # app.core.config email_daily_cap's default: round-ups wait from here
+
+
+def email_card(
+    stats: EmailStats | None, now: datetime, cap: int = EMAIL_DAILY_CAP
+) -> Card:
+    """Sends, failures and the daily cap (row 127)."""
+    title = "Email"
+    if stats is None:
+        return _unreadable(title, "the database", now)
+    lines = [
+        ("Sent today", f"Sent today: {stats.sent_today} of {EMAIL_PLAN_DAILY_LIMIT}"),
+        ("Failed, last 24 h", str(stats.failed_24h)),
+    ]
+    for kind, masked, status, when in stats.recent:
+        lines.append((f"{kind} to {masked}", f"{status}, {_ago(when, now)}"))
+    found = []
+    if stats.failed_24h:
+        found.append(
+            Finding(
+                "email-failed",
+                "warning",
+                f"{_plural(stats.failed_24h, 'email', 'emails')} failed in the last 24 hours;"
+                " see the Email card",
+            )
+        )
+    if stats.sent_today >= cap:
+        found.append(
+            Finding("email-cap", "warning", "Round-ups are waiting until tomorrow")
         )
     return _card(title, now, lines, found)
 

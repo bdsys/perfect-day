@@ -20,12 +20,14 @@ from app.admin import status_store
 from app.admin.ai_costs import month_cost
 from app.admin.cards import (
     Card,
+    EmailStats,
     GarageInfo,
     OverdueRow,
     PeopleStats,
     PlaceListInfo,
     ScanAiStats,
     backups_card,
+    email_card,
     llm_gateway_card,
     people_card,
     read_status_file,
@@ -35,7 +37,8 @@ from app.admin.cards import (
 )
 from app.admin.config import AdminSettings
 from app.core.config import get_settings
-from app.models import Diary, LLMGeneration, OAuthToken, PlaceListStatus, ScanRun, User
+from app.models import Diary, EmailOutbox, LLMGeneration, OAuthToken, PlaceListStatus, ScanRun, User
+from app.services.sharing import mask_email
 
 log = structlog.get_logger()
 
@@ -235,6 +238,42 @@ def overdue_deletes(db: Session, now: datetime) -> list[OverdueRow]:
 # ---------------------------------------------------------------------------
 
 
+def email_stats(db: Session, now: datetime) -> EmailStats:
+    """Sends today (UTC day, as outbox.sent_today counts them), failures in 24 h and the
+    newest 10 rows. The admin app is synchronous, so this repeats sent_today's query."""
+    day_start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    sent = db.scalar(
+        select(func.count())
+        .select_from(EmailOutbox)
+        .where(
+            EmailOutbox.status == "sent",
+            EmailOutbox.sent_at >= day_start,
+            EmailOutbox.sent_at < day_start + timedelta(days=1),
+        )
+    )
+    failed = db.scalar(
+        select(func.count())
+        .select_from(EmailOutbox)
+        .where(EmailOutbox.status == "failed", EmailOutbox.created_at >= now - timedelta(hours=24))
+    )
+    rows = db.execute(
+        select(
+            EmailOutbox.kind, EmailOutbox.to_address, EmailOutbox.status, EmailOutbox.sent_at,
+            EmailOutbox.created_at,
+        )
+        .order_by(EmailOutbox.created_at.desc())
+        .limit(10)
+    ).all()
+    return EmailStats(
+        sent_today=int(sent or 0),
+        failed_24h=int(failed or 0),
+        recent=[
+            (kind, mask_email(to), status, sent_at or created)
+            for kind, to, status, sent_at, created in rows
+        ],
+    )
+
+
 def place_list_info(db: Session) -> PlaceListInfo:
     """The offline town list's status row (row 89)."""
     row = db.get(PlaceListStatus, 1)
@@ -253,7 +292,8 @@ def _safe(fn, *args):
 
 
 def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datetime) -> list[Card]:
-    """Backups, Storage, Site, Scans and AI, Local AI, People. One bad source spoils only its card.
+    """Backups, Storage, Site, Scans and AI, Local AI, People, Email. One bad source spoils
+    only its card.
 
     The database reads stay in this thread (a Session is not thread-safe); only the
     network probes run side by side, so the page waits for the slowest, not their sum.
@@ -282,6 +322,7 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
         people = _safe(people_stats, db, now)
         overdue = _safe(overdue_deletes, db, now)
         places = _safe(place_list_info, db)
+        email = _safe(email_stats, db, now)
         beat = beat_fresh(r, now)
 
         probes = {
@@ -302,4 +343,5 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
             bool(get_settings().llm_gateway_url), gateway_switch, gateway_check, gateway_day, now
         ),
         people_card(people, overdue, now),
+        email_card(email, now, get_settings().email_daily_cap),
     ]
