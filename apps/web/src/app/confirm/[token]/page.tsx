@@ -5,9 +5,7 @@ import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
-import { HOME, safeNext } from '@/lib/nextPath'
-
-const INVITE_PATH = /^\/invite\/[A-Za-z0-9_-]+$/
+import { HOME, INVITE_PATH, safeNext } from '@/lib/nextPath'
 
 /** Only an invite may be returned to; anything else goes home. */
 function destination(raw: string | null): string {

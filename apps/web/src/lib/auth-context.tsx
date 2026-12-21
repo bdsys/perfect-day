@@ -15,7 +15,7 @@ interface AuthState {
   /** True when the account is within its deletion grace period */
   pendingDeletion: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (email: string, password: string, displayName?: string) => Promise<void>
+  register: (email: string, password: string, displayName?: string, next?: string) => Promise<void>
   logout: () => Promise<void>
   loginWithGoogle: (idToken: string) => Promise<void>
   /** Row 127: set a new password from the emailed link, signed in afterwards. */
@@ -155,8 +155,8 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   )
 
   const register = useCallback(
-    async (email: string, password: string, displayName?: string) => {
-      const tokens = await api.auth.register(email, password, displayName)
+    async (email: string, password: string, displayName?: string, next?: string) => {
+      const tokens = await api.auth.register(email, password, displayName, next)
       setAccessToken(tokens.access_token)
       await afterLogin()
     },

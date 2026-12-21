@@ -5,6 +5,7 @@ Only `hash_token(raw)` is stored. The raw token lives in the emailed link alone.
 
 from __future__ import annotations
 
+import re
 import secrets
 from datetime import datetime, timedelta
 from typing import Literal
@@ -19,6 +20,15 @@ from app.models import EmailToken, User
 from app.services.email import outbox, templates
 
 Purpose = Literal["confirm", "reset"]
+
+# Where the confirm page may send someone afterwards (rulings R14, R19): an invite only.
+_INVITE_NEXT = re.compile(r"/invite/[A-Za-z0-9_-]+")
+
+
+def invite_next(raw: str | None) -> str | None:
+    """*raw* if it is an invite path, else None: anything else is ignored, not an error."""
+    return raw if raw is not None and _INVITE_NEXT.fullmatch(raw) else None
+
 
 LIFETIME: dict[str, timedelta] = {
     "confirm": timedelta(days=7),

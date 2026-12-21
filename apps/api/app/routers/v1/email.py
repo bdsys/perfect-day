@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -22,7 +21,7 @@ from app.routers.v1.auth import TokenResponse, _issue_tokens, check_new_password
 from app.services.email import outbox, templates
 from app.services.email.claim import claim_account
 from app.services.email.roundup import check_unsubscribe
-from app.services.email.tokens import consume_token, issue_token, send_confirm
+from app.services.email.tokens import consume_token, invite_next, issue_token, send_confirm
 
 log = structlog.get_logger()
 router = APIRouter(prefix="/auth/email", tags=["email"])
@@ -35,8 +34,6 @@ CONFIRM_KIND = "confirm_email"
 # The Google-only answer is a reset email too: one kind, one count per address.
 RESET_KIND = "password_reset"
 RESETS_PER_HOUR = 3
-# Where the confirm page may send someone afterwards (ruling R14): an invite only.
-_INVITE_NEXT = re.compile(r"/invite/[A-Za-z0-9_-]+")
 
 
 class ConfirmRequest(BaseModel):
@@ -121,9 +118,7 @@ async def confirm_send(
         raise _error(status.HTTP_429_TOO_MANY_REQUESTS, "confirm_send_limit")
     if await _sent_since(db, user, now - timedelta(hours=24)) >= 5:
         raise _error(status.HTTP_429_TOO_MANY_REQUESTS, "confirm_send_limit")
-    next_path = body.next if body is not None else None
-    if next_path is not None and not _INVITE_NEXT.fullmatch(next_path):
-        next_path = None
+    next_path = invite_next(body.next if body is not None else None)
     await send_confirm(db, user, now, next_path=next_path)
     return {"queued": True}
 

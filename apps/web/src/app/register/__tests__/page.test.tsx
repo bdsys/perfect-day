@@ -3,10 +3,11 @@ import RegisterPage from '../page'
 
 const mockRegister = jest.fn()
 const mockPush = jest.fn()
+let mockSearch = new URLSearchParams()
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: mockPush, replace: jest.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => mockSearch,
 }))
 jest.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ user: null, loading: false, register: mockRegister, loginWithGoogle: jest.fn() }),
@@ -24,6 +25,7 @@ function fill() {
 beforeEach(() => {
   mockRegister.mockReset().mockResolvedValue(undefined)
   mockPush.mockReset()
+  mockSearch = new URLSearchParams()
 })
 
 describe('sign-up asks for the AI agreement (row 112)', () => {
@@ -41,7 +43,7 @@ describe('sign-up asks for the AI agreement (row 112)', () => {
     fill()
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
-    await waitFor(() => expect(mockRegister).toHaveBeenCalledWith('a@b.c', 'Password1!', undefined))
+    await waitFor(() => expect(mockRegister).toHaveBeenCalledWith('a@b.c', 'Password1!', undefined, undefined))
     expect(mockPush).toHaveBeenCalledWith('/')
   })
 
@@ -54,5 +56,28 @@ describe('sign-up asks for the AI agreement (row 112)', () => {
     const link = screen.getByRole('link', { name: 'What we do with AI' })
     expect(link).toHaveAttribute('href', '/ai')
     expect(label).toContainElement(link)
+  })
+})
+
+describe('signing up from an invite (row 127, R19)', () => {
+  async function signUp() {
+    render(<RegisterPage />)
+    fill()
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    await waitFor(() => expect(mockRegister).toHaveBeenCalled())
+  }
+
+  it('sends the invite path, so the confirm email comes back to it', async () => {
+    mockSearch = new URLSearchParams({ next: '/invite/Ab_c-9' })
+    await signUp()
+    expect(mockRegister).toHaveBeenCalledWith('a@b.c', 'Password1!', undefined, '/invite/Ab_c-9')
+    expect(mockPush).toHaveBeenCalledWith('/invite/Ab_c-9')
+  })
+
+  it.each(['/diaries', '/invite/abc?x=1', 'https://evil.example/invite/abc'])('sends no other next (%s)', async (next) => {
+    mockSearch = new URLSearchParams({ next })
+    await signUp()
+    expect(mockRegister).toHaveBeenCalledWith('a@b.c', 'Password1!', undefined, undefined)
   })
 })

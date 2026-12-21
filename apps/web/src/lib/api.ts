@@ -919,11 +919,12 @@ export type PartyFields = {
 
 export const api = {
   auth: {
-    async register(email: string, password: string, displayName?: string): Promise<TokenPair> {
+    /** *next*: the invite signed up from, so the confirm email's link returns there (row 127). */
+    async register(email: string, password: string, displayName?: string, next?: string): Promise<TokenPair> {
       return apiFetch('/v1/auth/register', {
         method: 'POST',
         // Row 112: the sign-up form can't be sent without its agreement box ticked.
-        body: JSON.stringify({ email, password, display_name: displayName, ai_agreement: true }),
+        body: JSON.stringify({ email, password, display_name: displayName, ai_agreement: true, next }),
       })
     },
     async login(email: string, password: string): Promise<TokenPair> {

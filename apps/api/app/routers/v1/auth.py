@@ -40,7 +40,7 @@ from app.models import (
 )
 from app.services import ai_catch_up
 from app.services.email.claim import claim_account
-from app.services.email.tokens import send_confirm
+from app.services.email.tokens import invite_next, send_confirm
 from app.services.google_revoke import revoke_and_forget_google
 from app.services.plan_view import MyPlanOut, my_plan_out
 from app.services.profile import UserProfile, build_profile
@@ -70,6 +70,9 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
     display_name: str | None = None
+    # Signing up from an invite: the confirm email's link returns there (R19). Anything
+    # but an invite path is ignored, as at /auth/email/confirm/send.
+    next: str | None = None
     # Row 112: email sign-up requires the agreement to the AI; anything but true is 422.
     ai_agreement: Literal[True]
 
@@ -164,7 +167,7 @@ async def register(
 
     # Create default notification preferences
     db.add(NotificationPreferences(user_id=user.id))
-    await send_confirm(db, user, datetime.now(tz=UTC))
+    await send_confirm(db, user, datetime.now(tz=UTC), next_path=invite_next(body.next))
 
     return await _issue_tokens(
         user, response, db, device_hint=request.headers.get("User-Agent", "")[:200]

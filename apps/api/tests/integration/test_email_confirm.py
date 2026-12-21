@@ -235,3 +235,52 @@ async def test_send_again_ignores_other_next(client, db_session, bad):
     assert len(rows) == 2
     assert "next=" not in (rows[-1].text_body or "")
     assert "next=" not in (rows[-1].html_body or "")
+
+
+async def test_register_carries_invite_next(client, db_session):
+    """Ruling R19: signing up from an invite, the sign-up email's link comes back to it."""
+    r = await client.post(
+        REG_URL,
+        json={
+            "ai_agreement": True,
+            "email": "conf12@example.com",
+            "password": "Password1!",
+            "next": "/invite/Ab_c-9",
+        },
+    )
+    assert r.status_code == 201, r.text
+    rows = await _outbox(db_session, "conf12@example.com")
+    assert len(rows) == 1
+    body = rows[0].text_body or ""
+    assert re.search(r"/confirm/[A-Za-z0-9_-]+\?next=%2Finvite%2FAb_c-9\n", body), body
+    assert "?next=%2Finvite%2FAb_c-9" in (rows[0].html_body or "")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "https://evil.example/invite/abc",
+        "//evil.example/invite/abc",
+        "/invite/abc/../../diaries",
+        "/invite/abc?x=1",
+        "/invite/abc\n",
+        "/invite/",
+        "/diaries",
+    ],
+)
+async def test_register_ignores_other_next(client, db_session, bad):
+    r = await client.post(
+        REG_URL,
+        json={
+            "ai_agreement": True,
+            "email": "conf13@example.com",
+            "password": "Password1!",
+            "next": bad,
+        },
+    )
+    assert r.status_code == 201, r.text
+    rows = await _outbox(db_session, "conf13@example.com")
+    assert len(rows) == 1
+    assert "/confirm/" in (rows[0].text_body or "")
+    assert "next=" not in (rows[0].text_body or "")
+    assert "next=" not in (rows[0].html_body or "")

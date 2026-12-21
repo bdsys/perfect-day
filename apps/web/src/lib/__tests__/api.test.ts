@@ -346,3 +346,25 @@ describe("api.entries.markDraftsSeen", () => {
     expect(init.method).toBe("POST");
   });
 });
+
+describe("api.auth.register", () => {
+  const ok = () =>
+    (global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({ access_token: "t" }),
+    }));
+  const body = () => JSON.parse(((global.fetch as jest.Mock).mock.calls[0] as [string, RequestInit])[1].body as string);
+
+  it("sends the invite path as next (row 127, R19)", async () => {
+    ok();
+    await api.auth.register("a@b.co", "password1", undefined, "/invite/abc");
+    expect(body()).toEqual({ email: "a@b.co", password: "password1", ai_agreement: true, next: "/invite/abc" });
+  });
+
+  it("sends no next without one", async () => {
+    ok();
+    await api.auth.register("a@b.co", "password1", "Sam");
+    expect(body()).toEqual({ email: "a@b.co", password: "password1", display_name: "Sam", ai_agreement: true });
+  });
+});
