@@ -1,0 +1,102 @@
+"""Plain email templates (row 127).
+
+Each function takes only its arguments (links, counts text) and returns a
+subject, a text body and a small inline-styled HTML body. No external images,
+no tracking pixels. Links are full URLs.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from html import escape
+
+FOOTER = "Replies to this address aren't read. To reach us, use Contact on the site."
+
+
+@dataclass(frozen=True)
+class Rendered:
+    subject: str
+    text: str
+    html: str
+
+
+@dataclass(frozen=True)
+class RoundupLine:
+    text: str
+
+
+def _link(url: str, label: str) -> str:
+    u = escape(url, quote=True)
+    return (
+        f'<p style="margin:24px 0"><a href="{u}" style="background:#2f5d50;color:#ffffff;'
+        f'padding:10px 18px;border-radius:6px;text-decoration:none">{escape(label)}</a></p>'
+        f'<p style="font-size:13px;color:#555">Or paste this address into your browser:<br>'
+        f'<a href="{u}">{escape(url)}</a></p>'
+    )
+
+
+def _page(paragraphs: list[str], body_html: str, footer_extra: str = "") -> str:
+    ps = "".join(f'<p style="margin:0 0 12px">{escape(p)}</p>' for p in paragraphs)
+    return (
+        '<!doctype html><html><body style="margin:0;padding:24px;background:#faf8f5">'
+        '<div style="max-width:520px;margin:0 auto;font-family:Georgia,serif;'
+        'font-size:16px;line-height:1.5;color:#222">'
+        f"{ps}{body_html}"
+        '<hr style="border:none;border-top:1px solid #ddd;margin:24px 0">'
+        f'<p style="font-size:12px;color:#777">{escape(FOOTER)}{footer_extra}</p>'
+        "</div></body></html>"
+    )
+
+
+def confirm_email(link: str) -> Rendered:
+    paras = [
+        "Welcome to Perfect Day. Please confirm your email address.",
+        "This link works for 7 days. If you didn't sign up, you can ignore this email.",
+    ]
+    text = f"{paras[0]}\n\n{link}\n\n{paras[1]}\n\n{FOOTER}\n"
+    return Rendered(
+        "Confirm your email for Perfect Day",
+        text,
+        _page(paras, _link(link, "Confirm your email")),
+    )
+
+
+def password_reset(link: str) -> Rendered:
+    paras = [
+        "Someone asked to reset the password for your Perfect Day account.",
+        "This link works for an hour. If it wasn't you, you can ignore this email.",
+    ]
+    text = f"{paras[0]}\n\n{link}\n\n{paras[1]}\n\n{FOOTER}\n"
+    return Rendered(
+        "Reset your Perfect Day password",
+        text,
+        _page(paras, _link(link, "Choose a new password")),
+    )
+
+
+def google_only(sign_in_link: str) -> Rendered:
+    paras = [
+        "Someone asked to reset the password for this address, but this account "
+        "signs in with Google, so it has no password to reset.",
+        "Use the link to sign in with Google. If it wasn't you, you can ignore this email.",
+    ]
+    text = f"{paras[0]}\n\n{paras[1]}\n\n{sign_in_link}\n\n{FOOTER}\n"
+    return Rendered(
+        "Signing in to Perfect Day",
+        text,
+        _page(paras, _link(sign_in_link, "Sign in")),
+    )
+
+
+def weekly_roundup(lines: list[RoundupLine], open_link: str, unsubscribe_link: str) -> Rendered:
+    intro = "Here is what's new this week."
+    body_lines = "\n".join(ln.text for ln in lines)
+    text = (
+        f"{intro}\n\n{body_lines}\n\nOpen Perfect Day: {open_link}\n\n"
+        f"{FOOTER}\nUnsubscribe from the weekly round-up: {unsubscribe_link}\n"
+    )
+    items = "".join(f'<p style="margin:0 0 8px">{escape(ln.text)}</p>' for ln in lines)
+    u = escape(unsubscribe_link, quote=True)
+    extra = f' <a href="{u}" style="color:#777">Unsubscribe</a> from the weekly round-up.'
+    html = _page([intro], items + _link(open_link, "Open Perfect Day"), extra)
+    return Rendered("This week on Perfect Day", text, html)
