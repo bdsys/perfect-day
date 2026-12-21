@@ -168,9 +168,7 @@ def _claim_out(c: WishListClaim, *, owner: bool) -> ClaimOut:
     return ClaimOut(id=c.id, name=name, signed_in=signed_in, created_at=c.created_at)
 
 
-def item_out(
-    item: WishListItem, *, caller_id: uuid.UUID, manager: bool, owner: bool
-) -> ItemOut:
+def item_out(item: WishListItem, *, caller_id: uuid.UUID, manager: bool, owner: bool) -> ItemOut:
     """*owner*: the caller owns the diary, so someone without a name shows as their email."""
     claims = list(item.claims)
     return ItemOut(

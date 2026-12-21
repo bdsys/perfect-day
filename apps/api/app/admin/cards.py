@@ -599,9 +599,7 @@ EMAIL_DAILY_CAP = 90  # app.core.config email_daily_cap's default: round-ups wai
 EMAIL_WAIT_LIMIT = timedelta(minutes=10)
 
 
-def email_card(
-    stats: EmailStats | None, now: datetime, cap: int = EMAIL_DAILY_CAP
-) -> Card:
+def email_card(stats: EmailStats | None, now: datetime, cap: int = EMAIL_DAILY_CAP) -> Card:
     """Sends, failures, mail waiting and the daily cap (row 127)."""
     title = "Email"
     if stats is None:
@@ -641,9 +639,7 @@ def email_card(
             )
         )
     if stats.sent_today >= cap:
-        found.append(
-            Finding("email-cap", "warning", "Round-ups are waiting until tomorrow")
-        )
+        found.append(Finding("email-cap", "warning", "Round-ups are waiting until tomorrow"))
     return _card(title, now, lines, found)
 
 

@@ -344,23 +344,97 @@ def _parse_json_reply(raw: str) -> dict | None:
     return None
 
 
-_CALENDAR_WORDS = frozenset({
-    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
-})
+_CALENDAR_WORDS = frozenset(
+    {
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    }
+)
 
 
-_SENTENCE_STARTERS = frozenset({
-    "The", "A", "An", "After", "Before", "Then", "Today", "Later", "First", "Next",
-    "Finally", "This", "That", "These", "Those", "It", "She", "He", "They", "We", "I",
-    "You", "In", "On", "At", "During", "While", "When", "Afterwards", "Everyone",
-    "There", "Once", "Soon", "Earlier", "Meanwhile", "Also", "Afterward",
-    "Over", "By", "For", "From", "With", "Throughout", "Eventually",
-    "Tonight", "Tomorrow", "Yesterday",
-    "Some", "Most", "Both", "Each", "Every", "As", "But",
-    "And", "So", "Still", "Just", "Even", "Here", "Now", "Overall",
-})
+_SENTENCE_STARTERS = frozenset(
+    {
+        "The",
+        "A",
+        "An",
+        "After",
+        "Before",
+        "Then",
+        "Today",
+        "Later",
+        "First",
+        "Next",
+        "Finally",
+        "This",
+        "That",
+        "These",
+        "Those",
+        "It",
+        "She",
+        "He",
+        "They",
+        "We",
+        "I",
+        "You",
+        "In",
+        "On",
+        "At",
+        "During",
+        "While",
+        "When",
+        "Afterwards",
+        "Everyone",
+        "There",
+        "Once",
+        "Soon",
+        "Earlier",
+        "Meanwhile",
+        "Also",
+        "Afterward",
+        "Over",
+        "By",
+        "For",
+        "From",
+        "With",
+        "Throughout",
+        "Eventually",
+        "Tonight",
+        "Tomorrow",
+        "Yesterday",
+        "Some",
+        "Most",
+        "Both",
+        "Each",
+        "Every",
+        "As",
+        "But",
+        "And",
+        "So",
+        "Still",
+        "Just",
+        "Even",
+        "Here",
+        "Now",
+        "Overall",
+    }
+)
 
 
 def _unsupported_words(output: dict, source_text: str, known_words: str = "") -> list[str]:
@@ -377,9 +451,7 @@ def _unsupported_words(output: dict, source_text: str, known_words: str = "") ->
     for text in (body, title):
         for m in re.finditer(r"\b[A-Z][a-z]{2,}\b", text):
             t = m.group(0)
-            if t in _CALENDAR_WORDS or re.search(
-                rf"(?<!\w){re.escape(t.lower())}(?!\w)", haystack
-            ):
+            if t in _CALENDAR_WORDS or re.search(rf"(?<!\w){re.escape(t.lower())}(?!\w)", haystack):
                 continue
             before = text[: m.start()].rstrip(" \t")
             at_start = not before or before[-1] in ".!?\n" or text[: m.start()].endswith("\n")
@@ -393,8 +465,12 @@ _EVENT_WRAPPER = re.compile(r'<event index="\d+">|</event>')
 
 
 def validate_citation(
-    output: dict, events: list, mode: str = "events", body_seed: str = "",
-    enrichments: list | None = None, known_words: str = "",
+    output: dict,
+    events: list,
+    mode: str = "events",
+    body_seed: str = "",
+    enrichments: list | None = None,
+    known_words: str = "",
     temperature_unit: TemperatureUnit = "F",
 ) -> tuple[bool, str, list[str]]:
     """Check a reply's event citations and flag words no source supports.
@@ -407,9 +483,7 @@ def validate_citation(
 
     # Polish: the parent's text with no events, so there are no citations to check.
     if mode == "polish":
-        return True, "", _unsupported_words(
-            output, body_seed + " " + enrichment_text, known_words
-        )
+        return True, "", _unsupported_words(output, body_seed + " " + enrichment_text, known_words)
 
     facts_used = output.get("facts_used", [])
     title_facts = output.get("title_facts_used", [])
@@ -478,21 +552,15 @@ def _build_fallback_body(events: list, entry_date) -> tuple[str, str]:
                 e = datetime.fromisoformat(end_dt_str)
                 time_range = f"{s.strftime('%H:%M')}–{e.strftime('%H:%M')}"
             except (ValueError, TypeError):
-                time_range = (
-                    event.occurred_at.strftime("%H:%M") if event.occurred_at else "?"
-                )
+                time_range = event.occurred_at.strftime("%H:%M") if event.occurred_at else "?"
         elif start_dt_str:
             try:
                 s = datetime.fromisoformat(start_dt_str)
                 time_range = s.strftime("%H:%M")
             except (ValueError, TypeError):
-                time_range = (
-                    event.occurred_at.strftime("%H:%M") if event.occurred_at else "?"
-                )
+                time_range = event.occurred_at.strftime("%H:%M") if event.occurred_at else "?"
         else:
-            time_range = (
-                event.occurred_at.strftime("%H:%M") if event.occurred_at else "?"
-            )
+            time_range = event.occurred_at.strftime("%H:%M") if event.occurred_at else "?"
 
         location = (p.get("location") or "").strip()
         loc_suffix = f" — {location}" if location else ""
@@ -718,19 +786,21 @@ async def _generate_draft(
 
         # The owner's plan pays for the draft, whoever asked for it. The
         # reservation commits with this session, before any provider is called.
-        owner = (
-            await db.execute(select(User).where(User.id == diary.owner_user_id))
-        ).scalar_one()
+        owner = (await db.execute(select(User).where(User.id == diary.owner_user_id))).scalar_one()
         # An automatic redraft of an entry that already has an AI draft is
         # free: no reservation, so it cannot be refused at the limit. Rows it
         # writes carry no reservation key (nothing was reserved to give back).
-        if trigger == "background" and (
-            await db.execute(
-                select(LLMGeneration.id)
-                .where(LLMGeneration.entry_id == entry.id, LLMGeneration.status == "success")
-                .limit(1)
-            )
-        ).first() is not None:
+        if (
+            trigger == "background"
+            and (
+                await db.execute(
+                    select(LLMGeneration.id)
+                    .where(LLMGeneration.entry_id == entry.id, LLMGeneration.status == "success")
+                    .limit(1)
+                )
+            ).first()
+            is not None
+        ):
             free_redraft = True
             log.info("redraft_free", entry_id=str(entry_id))
             reserved = True
@@ -770,8 +840,13 @@ async def _generate_draft(
     row_key = None if free_redraft else reservation_key
 
     diary_context, entry_data = build_prompt(
-        diary, entry, events, enrichments, mode=mode,
-        body_seed=body if parents_writing else "", temperature_unit=temperature_unit,
+        diary,
+        entry,
+        events,
+        enrichments,
+        mode=mode,
+        body_seed=body if parents_writing else "",
+        temperature_unit=temperature_unit,
     )
 
     meter.diary_id, meter.mode = diary.id, mode
@@ -795,10 +870,18 @@ async def _generate_draft(
 
     def _check(parsed: dict) -> tuple[bool, str | None, list[str]]:
         return validate_citation(
-            parsed, events, mode=mode, body_seed=parents_text, enrichments=enrichments,
-            known_words=diary.subject_name or "", temperature_unit=temperature_unit,
+            parsed,
+            events,
+            mode=mode,
+            body_seed=parents_text,
+            enrichments=enrichments,
+            known_words=diary.subject_name or "",
+            temperature_unit=temperature_unit,
         )
-    citation_exhausted = False  # True when all retries failed on citation validation — don't failover
+
+    citation_exhausted = (
+        False  # True when all retries failed on citation validation — don't failover
+    )
     leave_entry_unchanged = False  # True when the model's reply was cut off or declined
 
     for provider in providers:
@@ -867,8 +950,13 @@ async def _generate_draft(
                         parsed[key] = _strip_markdown(parsed[key])
 
                 valid, err, flagged_tokens = validate_citation(
-                    parsed, events, mode=mode, body_seed=parents_text, enrichments=enrichments,
-                    known_words=diary.subject_name or "", temperature_unit=temperature_unit,
+                    parsed,
+                    events,
+                    mode=mode,
+                    body_seed=parents_text,
+                    enrichments=enrichments,
+                    known_words=diary.subject_name or "",
+                    temperature_unit=temperature_unit,
                 )
                 if not valid:
                     log.warning(
@@ -885,7 +973,9 @@ async def _generate_draft(
                         )
                         continue
                     else:
-                        error_msg = f"citation validation failed after {MAX_ATTEMPTS} attempts: {err}"
+                        error_msg = (
+                            f"citation validation failed after {MAX_ATTEMPTS} attempts: {err}"
+                        )
                         llm_result = None
                         citation_exhausted = True  # prompt/data issue — don't try another provider
                         break
@@ -944,10 +1034,7 @@ async def _generate_draft(
     # title or body).  An empty dict or a result where both fields are falsy
     # triggers the deterministic fallback (mode A) or a non-destructive failure
     # (modes B and C).
-    llm_usable = bool(
-        llm_result
-        and (llm_result.get("title") or llm_result.get("body_markdown"))
-    )
+    llm_usable = bool(llm_result and (llm_result.get("title") or llm_result.get("body_markdown")))
 
     async with db_session() as db:
         entry_result = await db.execute(select(Entry).where(Entry.id == entry_id))
@@ -968,7 +1055,8 @@ async def _generate_draft(
             return
 
         if entry_update.status == "published" or (
-            (entry_update.title, entry_update.body_markdown, entry_update.body_source) != text_before
+            (entry_update.title, entry_update.body_markdown, entry_update.body_source)
+            != text_before
         ):
             # Published, or changed while the model was working: never write over it.
             write_in_place = False
@@ -1050,9 +1138,7 @@ async def _generate_draft(
             # mode == "events": deterministic fallback — build a bulleted event list.
             # ``events`` was computed in the first db_session block and is still
             # in scope here.
-            fallback_title, fallback_body = _build_fallback_body(
-                events, entry_update.entry_date
-            )
+            fallback_title, fallback_body = _build_fallback_body(events, entry_update.entry_date)
             entry_update.title = fallback_title
             entry_update.body_markdown = fallback_body
             entry_update.body_source = "fallback"
@@ -1096,4 +1182,3 @@ async def _generate_draft(
             body_source=getattr(entry_update, "body_source", None),
             latency_ms=latency_ms,
         )
-

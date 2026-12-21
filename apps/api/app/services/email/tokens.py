@@ -60,9 +60,7 @@ async def issue_token(db: AsyncSession, user: User, purpose: Purpose, now: datet
     return raw
 
 
-async def consume_token(
-    db: AsyncSession, raw: str, purpose: Purpose, now: datetime
-) -> User | None:
+async def consume_token(db: AsyncSession, raw: str, purpose: Purpose, now: datetime) -> User | None:
     """Use up *raw* and return its user; None if unknown, wrong purpose, used or expired.
 
     The row is locked, so two requests with the same token cannot both succeed.

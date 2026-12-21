@@ -30,6 +30,8 @@ _HTTP = frozenset(
 _DATABASE = frozenset(
     {
         "db.system",
+        "db.system.name",
+        "db.namespace",
         "db.name",
         "db.operation",
         "db.operation.name",
@@ -61,26 +63,61 @@ _OTHER = frozenset(
 )
 
 ALLOWED_SPAN_ATTRIBUTES: frozenset[str] = _HTTP | _DATABASE | _OTHER
-ALLOWED_METRIC_ATTRIBUTES: frozenset[str] = _HTTP | _DATABASE
+# Metrics never carry statements: their label sets multiply per distinct value.
+ALLOWED_METRIC_ATTRIBUTES: frozenset[str] = (
+    _HTTP
+    | {"server.address"}
+    | {
+        "db.system",
+        "db.system.name",
+        "db.operation",
+        "db.operation.name",
+        "db.collection.name",
+        "db.sql.table",
+    }
+    | {"state", "pool.name"}  # SQLAlchemy connection-pool metrics
+)
+# For the system-metrics instruments only (Task B2 scopes the Views per instrument group).
+ALLOWED_HOST_METRIC_ATTRIBUTES: frozenset[str] = frozenset(
+    {"state", "device", "cpu", "direction", "type"}
+)
 
 _STATEMENT_KEYS = frozenset({"db.statement", "db.query.text"})
 _RESOURCE_KEYS = frozenset({"service.name", "service.version", "deployment.environment"})
 _RESOURCE_PREFIXES = ("telemetry.sdk.",)
 
 _MAX_SQL = 2000
+_SQL_SYSTEMS = frozenset({"postgresql", "sqlite"})
+_DOLLAR_QUOTED = re.compile(r"\$([A-Za-z_]\w*)?\$.*?\$\1\$", re.DOTALL)
+_ESCAPED_STRING = re.compile(r"\b[eE]'(?:[^'\\]|\\.|'')*'", re.DOTALL)
 _STRING_LITERAL = re.compile(r"'(?:[^']|'')*'")
-_NUMBER = re.compile(r"(?<![\w.$])-?\d+(?:\.\d+)?(?![\w.])")
+_NUMBER = re.compile(
+    r"(?<![\w.$])(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d+)+|\d+\.?\d*(?:[eE][+-]?\d+)?"
+    r"|\.\d+(?:[eE][+-]?\d+)?)(?!\w)"
+)
 _IN_LIST = re.compile(r"\bIN\s*\(\s*\?(?:\s*,\s*\?)*\s*\)", re.IGNORECASE)
+# Anything left after substitution means a literal form we did not recognise.
+_LEFTOVER = re.compile(r"'|\$\$|\$[A-Za-z_]\w*\$|--|/\*|\b[eE]'|\bU&'", re.IGNORECASE)
+_LEADING_WORD = re.compile(r"\s*([A-Za-z]+)")
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 _TOKEN_PATH = re.compile(r"(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\s?]+")
 
 
 def normalize_sql(statement: str) -> str:
-    """Literals and IN lists become `?`; the result is capped at 2,000 characters."""
-    out = _STRING_LITERAL.sub("?", statement)
+    """Literals and IN lists become `?`; the result is capped at 2,000 characters.
+
+    Fails closed: if a quote, comment or dollar-quote survives the substitutions, only the
+    leading keyword (`SELECT`) is returned, never the original text.
+    """
+    out = _DOLLAR_QUOTED.sub("?", statement)
+    out = _ESCAPED_STRING.sub("?", out)
+    out = _STRING_LITERAL.sub("?", out)
     out = _NUMBER.sub("?", out)
     out = _IN_LIST.sub("IN (?)", out)
+    if _LEFTOVER.search(out):
+        match = _LEADING_WORD.match(statement)
+        return match.group(1) if match else ""
     return out[:_MAX_SQL]
 
 
@@ -91,19 +128,28 @@ def scrub_span_name(name: str) -> str:
     return _TOKEN_PATH.sub(r"\1{token}", name)
 
 
+def _scrub_statement(system: Any, value: Any) -> str | None:
+    """None means drop. Only known systems are trusted: SQL is normalized, others (Redis,
+    whose arguments are keys such as rate-limit keys holding IP addresses) keep the command."""
+    if not isinstance(value, str) or not isinstance(system, str):
+        return None
+    if system in _SQL_SYSTEMS:
+        return normalize_sql(value)
+    words = value.split(None, 1)
+    return words[0] if system == "redis" and words else None
+
+
 def scrub_attributes(attrs: Mapping[str, Any]) -> dict[str, Any]:
-    redis = attrs.get("db.system") == "redis"
+    system = attrs.get("db.system", attrs.get("db.system.name"))
     out: dict[str, Any] = {}
     for key, value in attrs.items():
         if key not in ALLOWED_SPAN_ATTRIBUTES:
             continue
-        if key in _STATEMENT_KEYS and isinstance(value, str):
-            # A Redis command's arguments are keys (rate-limit keys hold IP addresses).
-            if not redis:
-                value = normalize_sql(value)
-            else:
-                words = value.split(None, 1)
-                value = words[0] if words else ""
+        if key in _STATEMENT_KEYS:
+            scrubbed = _scrub_statement(system, value)
+            if scrubbed is None:
+                continue
+            value = scrubbed
         out[key] = value
     return out
 

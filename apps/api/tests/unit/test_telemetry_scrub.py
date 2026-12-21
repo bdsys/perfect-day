@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
@@ -9,8 +10,8 @@ from opentelemetry.trace import SpanContext, SpanKind, TraceFlags
 from opentelemetry.trace.status import Status, StatusCode
 
 from app.core.telemetry_scrub import (
+    ALLOWED_HOST_METRIC_ATTRIBUTES,
     ALLOWED_METRIC_ATTRIBUTES,
-    ALLOWED_SPAN_ATTRIBUTES,
     ScrubbingSpanExporter,
     normalize_sql,
     scrub_attributes,
@@ -63,10 +64,61 @@ def test_span_name_has_no_ids_or_secrets():
     assert scrub_span_name("POST /confirm/tok/x") == "POST /confirm/{token}/x"
 
 
-def test_metric_attributes_are_a_subset():
-    assert ALLOWED_METRIC_ATTRIBUTES <= ALLOWED_SPAN_ATTRIBUTES
-    assert "http.route" in ALLOWED_METRIC_ATTRIBUTES
-    assert "celery.task_name" not in ALLOWED_METRIC_ATTRIBUTES
+def test_metric_attributes_carry_no_statements():
+    for allowed in (ALLOWED_METRIC_ATTRIBUTES, ALLOWED_HOST_METRIC_ATTRIBUTES):
+        assert "db.statement" not in allowed
+        assert "db.query.text" not in allowed
+    assert "server.address" in ALLOWED_METRIC_ATTRIBUTES
+    assert {"http.route", "db.system", "db.system.name", "state", "pool.name"} <= (
+        ALLOWED_METRIC_ATTRIBUTES
+    )
+    assert ALLOWED_HOST_METRIC_ATTRIBUTES == {"state", "device", "cpu", "direction", "type"}
+
+
+def test_redis_command_only_under_stable_names():
+    out = scrub_attributes(
+        {"db.system.name": "redis", "db.query.text": "INCR LIMITER/203.0.113.9/login"}
+    )
+    assert out == {"db.system.name": "redis", "db.query.text": "INCR"}
+
+
+def test_unknown_system_statement_is_dropped():
+    out = scrub_attributes({"db.system": "mongodb", "db.statement": "find secret"})
+    assert out == {"db.system": "mongodb"}
+
+
+def test_statement_without_system_is_dropped():
+    assert scrub_attributes({"db.statement": "SELECT 'x'", "db.query.text": "y"}) == {}
+
+
+def test_non_string_statement_is_dropped():
+    assert scrub_attributes({"db.system": "postgresql", "db.statement": ["SELECT 'x'"]}) == {
+        "db.system": "postgresql"
+    }
+
+
+@pytest.mark.parametrize(
+    ("sql", "secret"),
+    [
+        ("SELECT E'it\\'s secret'", "secret"),
+        ("SELECT $$Zoo trip$$", "Zoo"),
+        ("SELECT $tag$Zoo trip$tag$", "Zoo"),
+        ("SELECT 1 -- Zoo trip", "Zoo"),
+        ("SELECT /* Zoo 'trip */ 1", "Zoo"),
+        ("SELECT 'Zoo trip", "Zoo"),
+        ("SELECT U&'Zoo trip'", "Zoo"),
+        ("SELECT 1.5e10, .5, 0x1F, 1e5, '203.0.113.9'", "e10"),
+        ("SELECT x FROM t WHERE ip = 203.0.113.9", "203"),
+        ("SELECT .5, 0x1F, 1e5", "5"),
+    ],
+)
+def test_sql_unrecognised_literals_never_survive(sql, secret):
+    assert secret not in normalize_sql(sql)
+
+
+def test_unrecognised_literal_falls_back_to_leading_keyword():
+    assert normalize_sql("select 1 -- Zoo trip") == "select"
+    assert normalize_sql("SELECT 'Zoo trip") == "SELECT"
 
 
 class _Memory(SpanExporter):

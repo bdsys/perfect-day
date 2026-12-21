@@ -3,6 +3,7 @@
 No DB or SQLAlchemy access here. boto3 is sync, so all S3 ops are sync calls
 that callers may run via run_in_executor when needed.
 """
+
 from __future__ import annotations
 
 import datetime
@@ -10,15 +11,17 @@ import math
 import threading
 from io import BytesIO
 
-ALLOWED_MIME: frozenset[str] = frozenset({
-    "image/jpeg",
-    "image/png",
-    "image/heic",
-    "image/heif",
-    "image/webp",
-    "image/gif",
-    "image/avif",
-})
+ALLOWED_MIME: frozenset[str] = frozenset(
+    {
+        "image/jpeg",
+        "image/png",
+        "image/heic",
+        "image/heif",
+        "image/webp",
+        "image/gif",
+        "image/avif",
+    }
+)
 
 MAX_BYTES: int = 50 * 1024 * 1024
 # A small file can decode to a huge image (tracker row 52): a PNG of one colour, a few
@@ -61,7 +64,6 @@ def detect_mime(head: bytes) -> str | None:
     return None
 
 
-
 def _exif_dms_to_decimal(dms, ref: str) -> float | None:
     """Convert EXIF DMS to decimal degrees.
 
@@ -69,6 +71,7 @@ def _exif_dms_to_decimal(dms, ref: str) -> float | None:
     get_ifd(), and raw rational tuples ((num, denom), ...) from other sources.
     """
     try:
+
         def _to_float(v) -> float:
             if isinstance(v, tuple):
                 return v[0] / v[1]
@@ -174,6 +177,7 @@ def parse_exif(image_bytes: bytes) -> dict:
 # Register HEIF opener at module load.
 try:
     import pillow_heif  # type: ignore[import-untyped]
+
     pillow_heif.register_heif_opener()
 except ImportError:
     pass
@@ -216,8 +220,12 @@ def strip_location(data: bytes, mime: str) -> bytes:
                     # A multi-picture JPEG (e.g. a gain-map secondary image) is saved as a
                     # plain JPEG of its first frame; "keep" only works on a real JPEG.
                     img.save(
-                        out, "JPEG", qtables=img.quantization,  # type: ignore[attr-defined]
-                        subsampling=JpegImagePlugin.get_sampling(img), **exif_kw, **icc_kw,
+                        out,
+                        "JPEG",
+                        qtables=img.quantization,  # type: ignore[attr-defined]
+                        subsampling=JpegImagePlugin.get_sampling(img),
+                        **exif_kw,
+                        **icc_kw,
                     )
                 else:
                     img.save(out, "JPEG", quality="keep", **exif_kw, **icc_kw)
@@ -286,9 +294,7 @@ def make_screen_jpeg(data: bytes) -> bytes:
             rgb.thumbnail((SCREEN_LONGEST_EDGE, SCREEN_LONGEST_EDGE), Image.Resampling.LANCZOS)
             out = BytesIO()
             # Pillow copies a file's own caption ("comment") unless it is given another.
-            rgb.save(
-                out, "JPEG", quality=SCREEN_QUALITY, icc_profile=icc, exif=b"", comment=b""
-            )
+            rgb.save(out, "JPEG", quality=SCREEN_QUALITY, icc_profile=icc, exif=b"", comment=b"")
             return out.getvalue()
     except Exception as e:
         raise ValueError("unreadable_image") from e
@@ -331,6 +337,7 @@ def make_display_jpeg(data: bytes, mime: str) -> bytes | None:
 
 def _bucket() -> str:
     from app.core.config import get_settings
+
     return get_settings().s3_bucket_photos
 
 
@@ -338,11 +345,13 @@ def put_object_bytes(
     key: str, body: bytes | bytearray, content_type: str = "application/octet-stream"
 ) -> None:
     from app.core.dependencies import get_s3
+
     get_s3().put_object(Bucket=_bucket(), Key=key, Body=body, ContentType=content_type)
 
 
 def get_object_bytes(key: str) -> bytes:
     from app.core.dependencies import get_s3
+
     return get_s3().get_object(Bucket=_bucket(), Key=key)["Body"].read()
 
 
@@ -350,6 +359,7 @@ def head_object_size(key: str) -> int | None:
     from botocore.exceptions import ClientError
 
     from app.core.dependencies import get_s3
+
     try:
         resp = get_s3().head_object(Bucket=_bucket(), Key=key)
         return int(resp["ContentLength"])
@@ -363,6 +373,7 @@ def delete_object(key: str) -> None:
     from botocore.exceptions import ClientError
 
     from app.core.dependencies import get_s3
+
     try:
         get_s3().delete_object(Bucket=_bucket(), Key=key)
     except ClientError as e:
@@ -374,4 +385,5 @@ def delete_object(key: str) -> None:
 def stream_object(key: str):
     """Return botocore StreamingBody for *key*. Caller is responsible for closing."""
     from app.core.dependencies import get_s3
+
     return get_s3().get_object(Bucket=_bucket(), Key=key)["Body"]

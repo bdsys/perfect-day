@@ -83,9 +83,7 @@ async def reactions_for(
     return found
 
 
-async def talk_counts(
-    db: AsyncSession, entry_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, TalkCounts]:
+async def talk_counts(db: AsyncSession, entry_ids: list[uuid.UUID]) -> dict[uuid.UUID, TalkCounts]:
     """How many reactions and comments each entry has."""
     counts = {entry_id: TalkCounts() for entry_id in entry_ids}
     if entry_ids:
