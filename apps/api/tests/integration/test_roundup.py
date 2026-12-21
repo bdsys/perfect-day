@@ -537,3 +537,31 @@ async def test_held_roundup_still_on_is_sent(db_session, monkeypatch):
     await send_one(db_session, row_id, sender, datetime.now(UTC) + timedelta(minutes=1))
 
     assert len(sender.calls) == 1
+
+
+async def test_unsubscribe_get_redirects_to_the_page_and_changes_nothing(client, db_session):
+    """A mail app or a person opening the List-Unsubscribe URL in a browser (final review
+    item 6): the web page asks first, so a link scanner's GET turns nothing off."""
+    from urllib.parse import parse_qs
+
+    from app.core.config import get_settings
+    from app.services.email.roundup import unsubscribe_token
+
+    owner = await _person(db_session, "Andrew")
+    token = unsubscribe_token(owner.id)
+
+    r = await client.get(UNSUBSCRIBE, params={"u": str(owner.id), "t": token})
+
+    assert r.status_code == 303
+    target = urlsplit(r.headers["location"])
+    web = urlsplit(get_settings().web_base_url)
+    assert (target.scheme, target.netloc, target.path) == (web.scheme, web.netloc, "/unsubscribe")
+    assert parse_qs(target.query) == {"u": [str(owner.id)], "t": [token]}
+    await db_session.refresh(owner)
+    assert owner.notify_roundup is True
+
+
+async def test_unsubscribe_get_with_nothing_still_redirects(client):
+    r = await client.get(UNSUBSCRIBE)
+    assert r.status_code == 303
+    assert urlsplit(r.headers["location"]).path == "/unsubscribe"

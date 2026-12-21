@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlencode
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -204,3 +206,14 @@ async def unsubscribe(
     if user is not None:
         user.notify_roundup = False
     return {"unsubscribed": True}
+
+
+@unsubscribe_router.get("/unsubscribe")
+@auth_limiter.limit(_AUTH_RATE_LIMIT)
+async def unsubscribe_page(request: Request, u: str = "", t: str = "") -> RedirectResponse:
+    """The List-Unsubscribe URL opened in a browser: changes nothing (a link scanner's GET
+    must not turn the round-up off) and sends the person to the page that asks first.
+    The access log redacts this query too (app.core.redact)."""
+    web = get_settings().web_base_url.rstrip("/")
+    query = urlencode({"u": u, "t": t})
+    return RedirectResponse(f"{web}/unsubscribe?{query}", status_code=status.HTTP_303_SEE_OTHER)
