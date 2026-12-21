@@ -215,7 +215,40 @@ async def test_owner_without_name_is_someone(db_session):
     assert await _lines(db_session, member) == ["From Someone: 1 new entry."]
 
 
-async def test_sunday_nine_local_only(db_session):
+@pytest.mark.parametrize(
+    "name",
+    [
+        "https://example.com/win",
+        "see HTTP://evil.example",
+        "www.example.com",
+        "WWW.Example.com",
+        "x" * 61,
+    ],
+)
+async def test_keeper_name_that_looks_like_a_link_is_someone(db_session, name):
+    """A display name is anyone's to choose; the round-up never carries a link or an essay
+    in it."""
+    owner = await _person(db_session, name)
+    member = await _person(db_session, "Grandma")
+    diary = await make_diary(db_session, owner)
+    await _share(db_session, diary, member)
+    await _published(db_session, diary, timedelta(days=1))
+
+    assert await _lines(db_session, member) == ["From Someone: 1 new entry."]
+
+
+async def test_keeper_name_sixty_characters_kept(db_session):
+    owner = await _person(db_session, "Grandma " + "x" * 52)
+    member = await _person(db_session, "Mum")
+    diary = await make_diary(db_session, owner)
+    await _share(db_session, diary, member)
+    await _published(db_session, diary, timedelta(days=1))
+
+    assert await _lines(db_session, member) == [f"From Grandma {'x' * 52}: 1 new entry."]
+
+
+async def test_sunday_nine_to_noon_local_only(db_session):
+    """R22: 09:00-11:59 local, so a beat down for a Sunday-morning deploy costs no week."""
     from app.services.email.roundup import due_user_ids
 
     la = await _person(db_session, "Andrew", zone=LA)
@@ -223,9 +256,36 @@ async def test_sunday_nine_local_only(db_session):
     assert await due_user_ids(db_session, sunday.replace(hour=16, minute=5)) == []
     assert await due_user_ids(db_session, sunday.replace(hour=17, minute=5)) == [la.id]
     assert await due_user_ids(db_session, sunday.replace(hour=17, minute=59)) == [la.id]
-    assert await due_user_ids(db_session, sunday.replace(hour=18, minute=5)) == []
+    assert await due_user_ids(db_session, sunday.replace(hour=19, minute=5)) == [la.id]  # 11:05
+    assert await due_user_ids(db_session, sunday.replace(hour=19, minute=59)) == [la.id]
+    assert await due_user_ids(db_session, sunday.replace(hour=20, minute=5)) == []  # 12:05
     saturday = sunday - timedelta(days=1)
     assert await due_user_ids(db_session, saturday.replace(hour=17, minute=5)) == []
+
+
+async def test_one_per_sunday_across_the_window(db_session, monkeypatch):
+    owner = await _person(db_session, "Andrew")
+    diary = await make_diary(db_session, owner)
+    await _draft(db_session, diary, timedelta(days=1))
+
+    assert len(await _run(db_session, monkeypatch)) == 1  # 09:30
+    await _draft(db_session, diary, timedelta(hours=-1))  # more news at 10:30
+    for later in (timedelta(hours=1), timedelta(hours=2), timedelta(hours=2, minutes=29)):
+        assert len(await _run(db_session, monkeypatch, NOW + later)) == 1
+
+
+async def test_admin_gets_no_roundup(db_session, monkeypatch):
+    """Spec: the admin panel's own login is not a Perfect Day account."""
+    from app.services.email.roundup import due_user_ids
+
+    admin = await _person(db_session, "Admin")
+    admin.is_admin = True
+    await db_session.commit()
+    diary = await make_diary(db_session, admin)
+    await _draft(db_session, diary, timedelta(days=1))
+
+    assert admin.id not in await due_user_ids(db_session, NOW)
+    assert await _run(db_session, monkeypatch) == []
 
 
 async def test_zone_falls_back_to_first_diary_then_los_angeles(db_session):

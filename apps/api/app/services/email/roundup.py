@@ -1,6 +1,6 @@
 """The weekly round-up email (row 127).
 
-Sunday 09:00-09:59 in the person's time zone, one email per person covering every diary
+Sunday 09:00-11:59 in the person's time zone (R22), one email per person covering every diary
 they keep or follow, and only when something is new. It names keepers and counts things:
 never a diary's name, an entry's title, text or place, or a photo (Resend keeps a copy of
 every email for 30 days).
@@ -48,10 +48,14 @@ from app.services.profile import member_name
 
 DEFAULT_ZONE = "America/Los_Angeles"
 SEND_DAY = 6  # Sunday (datetime.weekday)
-SEND_HOUR = 9
+# 09:00-11:59: a beat down for a Sunday-morning deploy costs a late email, not the week.
+SEND_HOURS = range(9, 12)
 WEEK = timedelta(days=7)
 # Not 7: when the clocks go forward, next Sunday's 09:00 comes 6 days 23 hours later.
+# Also what keeps it to one email across the three-hour window.
 RESEND_GAP = timedelta(days=6)
+# A display name is anyone's to choose: one that looks like a link, or runs on, is "Someone".
+NAME_MAX = 60
 
 
 # ---------------------------------------------------------------------------
@@ -95,11 +99,11 @@ async def zone_for(db: AsyncSession, user: User) -> ZoneInfo:
 
 
 def _sending_hour(local: datetime) -> bool:
-    return local.weekday() == SEND_DAY and local.hour == SEND_HOUR
+    return local.weekday() == SEND_DAY and local.hour in SEND_HOURS
 
 
 def _sending_hour_somewhere(now: datetime) -> bool:
-    """Whether it is Sunday 09:xx in any time zone (UTC-12 to UTC+14, quarter hours)."""
+    """Whether it is Sunday 09:00-11:59 in any time zone (UTC-12 to UTC+14, quarter hours)."""
     return any(
         _sending_hour(now + timedelta(minutes=m)) for m in range(-12 * 60, 14 * 60 + 1, 15)
     )
@@ -108,14 +112,15 @@ def _sending_hour_somewhere(now: datetime) -> bool:
 def _still_due(user: User, now: datetime) -> bool:
     return (
         user.notify_roundup
+        and not user.is_admin
         and deletion_state(user, now) == "active"
         and (user.roundup_sent_at is None or user.roundup_sent_at < now - RESEND_GAP)
     )
 
 
 async def due_user_ids(db: AsyncSession, now: datetime) -> list[uuid.UUID]:
-    """People whose local time is Sunday 09:00-09:59, with the round-up on, not pending
-    deletion or blocked, and not sent one in the last 6 days."""
+    """People whose local time is Sunday 09:00-11:59, with the round-up on, not pending
+    deletion or blocked, not the admin panel's login, and not sent one in the last 6 days."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     if not _sending_hour_somewhere(now):
@@ -124,6 +129,8 @@ async def due_user_ids(db: AsyncSession, now: datetime) -> list[uuid.UUID]:
         select(User)
         .where(
             User.notify_roundup.is_(True),
+            # Spec: the admin panel's own login is not a Perfect Day account.
+            User.is_admin.is_(False),
             # deletion_state(user) == "active", as SQL.
             User.deleted_at.is_(None),
             User.hard_delete_after.is_(None),
@@ -182,10 +189,20 @@ def _parts(t: Tally) -> list[str]:
     return parts
 
 
+def keeper_name(user: User) -> str:
+    """`member_name`, but "Someone" for a name with a link in it or over 60 characters:
+    the round-up goes to people's inboxes, so it carries no link a member typed."""
+    name = " ".join(member_name(user).split())
+    lowered = name.casefold()
+    if "://" in lowered or lowered.startswith("www.") or len(name) > NAME_MAX:
+        return "Someone"
+    return name
+
+
 def compose_lines(own: Tally, others: Sequence[tuple[User, Tally]]) -> list[RoundupLine]:
     """One line per other keeper ("From {name}: ..."), sorted by name, then one for the
     person's own diaries. Names only the keepers; empty when nothing is new."""
-    named = [(" ".join(member_name(owner).split()), owner.id, t) for owner, t in others]
+    named = [(keeper_name(owner), owner.id, t) for owner, t in others]
     lines = []
     for name, _, t in sorted(named, key=lambda x: (x[0].casefold(), str(x[1]))):
         if parts := _parts(t):
