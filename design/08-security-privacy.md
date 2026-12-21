@@ -223,6 +223,19 @@ The admin panel's Logs page and its Needs attention box read a logs database on 
 - **Dev and CI** collect nothing: the production-only `docker-compose.nuc.yml` is never loaded there.
 - **Log rules (row 117).** On the admin panel's Log rules page Andrew chooses lines not to count or not to keep. A "Don't keep" rule is written to a file Fluent Bit rereads every minute, and matching lines are dropped before they are stored; lines already stored are deleted within 15 minutes. The starting rules drop the kernel's firewall lines (they hold home network devices' addresses and hardware ids, about 4,300 a day) and two other programs' AppArmor denials, so fewer lines are kept than before. "Don't count" rules keep the line but leave it out of the home page's error count. A rule's text is in the app's database (`log_rules`, admin only); the audit log records each change without it.
 
+## Performance data (row 81, 2026-12-21)
+
+Design: `docs/superpowers/specs/2026-12-21-row-81-performance-monitoring-design.md`. Announced on the public `/ai` page ("Who else gets anything?") before it ships; this describes what will be sent once row 81's collector is on, not that it is on.
+
+- **What is sent to Grafana Cloud.** Route patterns (`GET /v1/diaries/{diary_id}`, never real paths), timings, status codes, exception types, and the health of components (API, worker, beat, web, PostgreSQL, Redis, Garage, Caddy, the NUC's memory, swap, CPU and disk). Nothing about a person.
+- **What is never sent.** Names, emails, entry or comment text, calendar titles and places, IP addresses; user, diary or entry ids, link secrets, query strings, SQL values, object keys, coordinates; request and response headers and bodies; task arguments and results. Of an error only `exception.type` is kept; the message, stack trace and span status description are dropped (the row 78 rule).
+- **Two layers keep it so.** In the app, an allowlist: only named attributes are put on a span or metric, so a new field is not exported by accident. In the collector, a second filter drops anything not on its own list before it leaves the NUC. `/healthz`, `/readyz`, `/metrics` and the admin service are left out.
+- **Off unless set.** No exporter and no network call unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Dev, CI and tests never set it. Export never blocks a request or a task.
+- **Who reads it.** Andrew, and Claude through a read-only Grafana service account (`claude-readonly`). The write key (an access policy token with `metrics:write` and `traces:write` only) is in `/etc/perfect-day/grafana.env` (root, mode 600), read only by the `telemetry` service, never in `app.env`.
+- **How long.** Grafana Cloud's free plan keeps it 14 days.
+- **No off switch.** It is not families' data, so no per-family switch is offered (Andrew, 2026-12-21). The promise to families still holds: it is announced on `/ai` first, and `AI_TERMS_VERSION` moves to the deploy day (2026-12-22).
+- **Browsers: Cloudflare Web Analytics.** Cloudflare measures page speed in the browser, without cookies, and records no query strings. A Configuration Rule on the zone `andrewlass.com` (phase `http_config_settings`, the zone's only configuration rule) sets `disable_rum: true` for host `perfectday.andrewlass.com` when the path starts with `/p/`, `/s/`, `/invite/`, `/confirm/` or `/reset/`, so no beacon is sent from a page with a secret in its path. Created 2026-12-21 with Andrew's approval and checked live: the beacon is absent on those paths and present on `/login`, `/diaries` and `/unsubscribe`. Expression and check: `deploy/cloudflare.md`.
+
 ## Containers and the host (built 2026-12-05 and 06)
 
 - **The app runs unprivileged.** The API image ends with `USER app` (uid/gid 10001), so the API,

@@ -9,7 +9,7 @@
  * apps/api/app/core/ai_agreement.py (a test checks).
  */
 
-export const AI_TERMS_VERSION = '2026-12-21'
+export const AI_TERMS_VERSION = '2026-12-22'
 
 export const AI_PAGE_TITLE = 'What we do with AI'
 
@@ -86,6 +86,8 @@ export const AI_SECTIONS: AiSection[] = [
       '- Google: we read your calendar, and the photos you pick, from your Google account.',
       '- Resend, which sends our email (see Who sends our email?).',
       '- Cloudflare carries the site’s traffic (see below).',
+      '- Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are.',
+      '- Cloudflare also measures how fast pages load in your browser, without cookies, and never on private-link pages.',
       'Town names for photo places are looked up on our own computer, from a public list.',
     ],
   },
