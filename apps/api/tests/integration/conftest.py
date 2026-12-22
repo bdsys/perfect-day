@@ -62,7 +62,13 @@ class _S3Server:
 
 @pytest.fixture(scope="session")
 def postgres_container():
-    with PostgresContainer("postgres:16-alpine") as pg:
+    # Throwaway database: don't wait for the disk. These settings only matter if the machine
+    # loses power, and truncate_tables waited seconds after every test (tracker row 130).
+    # Never for a database that is kept: docker-compose.yml leaves them on.
+    pg = PostgresContainer("postgres:16-alpine").with_command(
+        "postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off"
+    )
+    with pg:
         yield pg
 
 

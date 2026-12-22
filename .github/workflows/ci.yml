@@ -1,8 +1,11 @@
 name: CI
 
+# Once per commit: a pull request's run tests the branch merged with main, so a second run
+# for the same push added nothing (tracker row 130). main itself runs after each merge.
+# A branch without a pull request gets no CI until one is opened (a draft counts).
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
 
 concurrency:
@@ -156,7 +159,7 @@ jobs:
           ENV: test
           # Docker socket is available on ubuntu-24.04 runners
           DOCKER_HOST: unix:///var/run/docker.sock
-        run: pytest tests/integration -q --timeout=120
+        run: pytest tests/integration -q --timeout=120 -n 4 --dist loadfile
 
   # ---------------------------------------------------------------------------
   # Web build + typecheck

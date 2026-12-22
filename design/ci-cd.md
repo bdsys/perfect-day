@@ -11,7 +11,7 @@ Closes M24. Platform: GitHub Actions. Branch model: trunk-based (`main` is alway
 
 ## Workflows
 
-### `.github/workflows/ci.yml` — runs on every push to any branch
+### `.github/workflows/ci.yml` — runs on every pull request commit (merged with `main`) and on `main` after each merge
 
 ```
 Steps:
@@ -20,7 +20,7 @@ Steps:
   3. Restore pip/pnpm/Docker layer caches
   4. Lint: ruff (Python), eslint + tsc (TypeScript)
   5. Unit tests: pytest apps/api/tests/unit/
-  6. Integration tests: pytest apps/api/tests/integration/ (testcontainers)
+  6. Integration tests: pytest apps/api/tests/integration/ (testcontainers), in 4 parallel workers
   7. Security scan: pip-audit, pnpm audit (fail on high/critical)
   8. Build Docker images (api, web, worker) — validate build only; no push
   9. Trivy image scan — fail on critical CVEs

@@ -106,19 +106,24 @@ format:
 test-fast:
 	cd $(API_DIR) && $(CURDIR)/$(PYTEST) tests/unit -q
 
+# API tests run in TEST_WORKERS processes, each with its own Postgres, Redis and Garage;
+# a file's tests stay together, in order. Low on memory, or another run going on?
+#   make test TEST_WORKERS=2     (0 = no parallel workers)
+TEST_WORKERS ?= 4
+
 test:
-	cd $(API_DIR) && $(CURDIR)/$(PYTEST) tests/unit tests/integration -q
+	cd $(API_DIR) && $(CURDIR)/$(PYTEST) tests/unit tests/integration -q -n $(TEST_WORKERS) --dist loadfile
 
 # Shell tests for the NUC scripts (no root; the Fluent Bit ones run Docker). Part of test-all and CI's Lint job.
+# Several at a time: scripts/run-script-tests.sh (SCRIPT_TEST_JOBS=1 for one at a time).
 test-scripts:
-	@set -e; for t in scripts/nuc/tests/*.test.sh scripts/tests/*.test.sh; do \
-	  [ -e "$$t" ] || continue; echo "== $$t"; bash "$$t"; done
+	./scripts/run-script-tests.sh scripts/nuc/tests scripts/tests
 
 # Web unit tests (Jest). Part of test-all and of CI's Web build job.
 test-web:
 	cd $(WEB_DIR) && npx jest --ci
 
-# Run lint → typecheck → API unit+integration → web unit → e2e in fail-fast order (~11 min).
+# Run lint → typecheck → API unit+integration → web unit → e2e in fail-fast order.
 # Excludes test-live (real API cost) and smoke-test.sh (needs a running stack).
 test-all:
 	@echo "TIP: First time on Linux/WSL? See the 'Linux / WSL one-time setup' section in README.md."
