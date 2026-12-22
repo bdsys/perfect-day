@@ -1,5 +1,7 @@
 # Known vulnerabilities CI's pip-audit is told to ignore: one ID per line, then why.
 # Only for a finding with no fixed version that was checked and does not reach this app.
+# CI's "Accepted vulnerabilities still needed" step (scripts/ci/accepted_vulns.py) fails
+# once a newer release is out for a line here, or pip-audit no longer finds it.
 # Remove a line as soon as a fix exists. Empty from 2026-12-06 (PyJWT replaced python-jose,
 # which removed PYSEC-2026-4298 and ecdsa's PYSEC-2026-1325) to 2026-12-22.
 CVE-2026-137940 pillow 13.0.0: ImageMath divide/modulo of INT32_MIN by -1 crashes the process (denial of service; GHSA-rr9w-vmjp-9cg9). Fixed in 13.1.0, not on PyPI as of 2026-12-22 (latest 13.0.0). Doesn't reach this app: only PIL/ImageMath.py calls _imagingmath; no decoder, pillow-heif or app code uses ImageMath (grep, 2026-12-22). Remove when 13.1.0 ships and the lock is bumped.
