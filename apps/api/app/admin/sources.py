@@ -20,6 +20,7 @@ from app.admin import status_store
 from app.admin.ai_costs import month_cost
 from app.admin.cards import (
     Card,
+    EmailRow,
     EmailStats,
     GarageInfo,
     OverdueRow,
@@ -280,11 +281,19 @@ def email_stats(db: Session, now: datetime) -> EmailStats:
     rows = db.execute(
         select(
             EmailOutbox.kind, EmailOutbox.to_address, EmailOutbox.status, EmailOutbox.sent_at,
-            EmailOutbox.created_at,
+            EmailOutbox.created_at, EmailOutbox.last_error, EmailOutbox.attempts,
         )
         .order_by(EmailOutbox.created_at.desc())
         .limit(10)
     ).all()
+    # The newest failure in 24 h: its code and when it gave up (a failed row's
+    # next_attempt_at, set at its last try).
+    last_failure = db.execute(
+        select(EmailOutbox.last_error, EmailOutbox.next_attempt_at)
+        .where(EmailOutbox.status == "failed", EmailOutbox.created_at >= now - timedelta(hours=24))
+        .order_by(EmailOutbox.next_attempt_at.desc())
+        .limit(1)
+    ).first()
     return EmailStats(
         sent_today=int(sent or 0),
         failed_24h=int(failed or 0),
@@ -294,9 +303,14 @@ def email_stats(db: Session, now: datetime) -> EmailStats:
         oldest_due=oldest_due,
         next_try=next_try,
         recent=[
-            (kind, mask_email(to), status, sent_at or created)
-            for kind, to, status, sent_at, created in rows
+            EmailRow(kind, mask_email(to), status, sent_at or created, reason, attempts)
+            for kind, to, status, sent_at, created, reason, attempts in rows
         ],
+        last_failure=(
+            (last_failure[0], last_failure[1])
+            if last_failure is not None and last_failure[0]
+            else None
+        ),
     )
 
 

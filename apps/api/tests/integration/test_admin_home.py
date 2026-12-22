@@ -183,7 +183,8 @@ async def test_home_email_card_shows_a_failure_without_subject_or_address(
                 EmailOutbox(
                     id=uuid.uuid4(), user_id=uid, to_address="mom@example.com",
                     kind="weekly_roundup", subject="SECRET-SUBJECT", text_body="SECRET-BODY",
-                    status="failed", attempts=5, last_error="http_500", created_at=now,
+                    status="failed", attempts=5, last_error="503:internal_server_error",
+                    created_at=now - timedelta(minutes=30),
                 ),
                 EmailOutbox(
                     id=uuid.uuid4(), user_id=uid, to_address="dad@example.com",
@@ -198,10 +199,16 @@ async def test_home_email_card_shows_a_failure_without_subject_or_address(
     r = await admin_client.get("/")
     assert r.status_code == 200
     assert "Sent today: 1 of 100" in r.text
-    assert "1 email failed in the last 24 hours; see the Email card" in r.text
+    assert "1 email failed in the last 24 hours; the latest, at " in r.text
     assert "m•••@example.com" in r.text
-    for secret in ("SECRET-SUBJECT", "SECRET-BODY", "mom@example.com", "http_500"):
+    for secret in ("SECRET-SUBJECT", "SECRET-BODY", "mom@example.com"):
         assert secret not in r.text
+    # Why it failed, in plain words with its code, and where to look next.
+    assert (
+        "failed, 30 min ago, after 5 tries: Resend had a problem on its side"
+        " (503:internal_server_error)" in r.text
+    )
+    assert 'href="/logs?service=worker&amp;severity=critical' in r.text
 
 
 async def test_home_email_card_counts_waiting_mail(admin_client, sync_engine):

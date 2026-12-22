@@ -13,7 +13,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
+from urllib.parse import urlencode
 
 State = Literal["ok", "warning", "problem"]
 _RANK = {"ok": 0, "warning": 1, "problem": 2}
@@ -35,6 +36,7 @@ class Finding:
     code: str
     state: State
     text: str
+    link: str | None = None  # where to follow it up (row 127: the Logs page at the time)
 
 
 @dataclass
@@ -99,23 +101,36 @@ class PeopleStats:
     pending_deletion: int
 
 
+class EmailRow(NamedTuple):
+    """One of the newest emails on the card: kind, masked address, status, time, and for
+    a failure or a skip its stored code (`last_error`: a code only, never body text or an
+    address) and how many tries it had."""
+
+    kind: str
+    masked: str
+    status: str
+    when: datetime
+    reason: str | None = None
+    attempts: int = 0
+
+
 @dataclass(frozen=True)
 class EmailStats:
-    """The outbox at a glance (row 127). `recent` is (kind, masked address, status, time):
-    never a subject, a body or a stored error. `waiting`: pending rows, the oldest
-    queued at `oldest_waiting`. `due`: those whose time to go has come and that the
+    """The outbox at a glance (row 127). Never a subject or a body. `waiting`: pending
+    rows, the oldest queued at `oldest_waiting`. `due`: those whose time to go has come and that the
     dispatcher would pick (not round-ups held by the daily cap), the longest due since
     `oldest_due`; `next_try`: the soonest time one not yet due will go (a retry's
-    backoff, or a Resend limit's hold)."""
+    backoff, or a Resend limit's hold). `recent` is the newest 10 (EmailRow)."""
 
     sent_today: int
     failed_24h: int
-    recent: list[tuple[str, str, str, datetime]]
+    recent: list[EmailRow]
     waiting: int = 0
     oldest_waiting: datetime | None = None
     due: int = 0
     oldest_due: datetime | None = None
     next_try: datetime | None = None
+    last_failure: tuple[str, datetime] | None = None  # the newest failure in 24 h: code, when
 
 
 @dataclass(frozen=True)
@@ -622,18 +637,24 @@ def email_card(
         ("Failed, last 24 h", str(stats.failed_24h)),
         ("Waiting", waiting),
     ]
-    for kind, masked, status, when in stats.recent:
-        lines.append((f"{kind} to {masked}", f"{status}, {_ago(when, now)}"))
+    for row in stats.recent:
+        lines.append((f"{row.kind} to {row.masked}", _email_row_text(row, now)))
     found = []
     if stats.failed_24h:
-        found.append(
-            Finding(
-                "email-failed",
-                "warning",
-                f"{_plural(stats.failed_24h, 'email', 'emails')} failed in the last 24 hours;"
-                " see the Email card",
+        failed = f"{_plural(stats.failed_24h, 'email', 'emails')} failed in the last 24 hours"
+        if stats.last_failure is None:
+            found.append(Finding("email-failed", "warning", f"{failed}; see the Email card"))
+        else:
+            code, when = stats.last_failure
+            found.append(
+                Finding(
+                    "email-failed",
+                    "warning",
+                    f"{failed}; the latest, at {when.astimezone(UTC):%H:%M} UTC:"
+                    f" {email_reason(code)}",
+                    link=_worker_log_link(when),
+                )
             )
-        )
     if stats.due and stats.oldest_due is not None and now - stats.oldest_due > EMAIL_WAIT_LIMIT:
         found.append(
             Finding(
@@ -649,6 +670,53 @@ def email_card(
             Finding("email-cap", "warning", "Round-ups are waiting until tomorrow")
         )
     return _card(title, now, lines, found)
+
+
+def email_reason(code: str) -> str:
+    """A stored email code (`last_error`) in plain words, with what to do."""
+    if code == "reserved_domain":
+        return "a test address, never sent"
+    if code == "network":
+        return "Resend couldn't be reached (network or DNS)"
+    if code == "200:no_id":
+        return "Resend answered without an id, so it may have gone: check Resend's email log"
+    if code.startswith("error:"):
+        return f"an error in the app ({code[6:]}): see the worker's log at that time"
+    status = code.split(":", 1)[0]
+    if status in ("401", "403"):
+        return (
+            "Resend refused the key or the sender: check RESEND_API_KEY, and that the"
+            " domain is still verified at Resend"
+        )
+    if status in ("400", "404", "405", "409", "422"):
+        return (
+            "Resend refused this email (an address or a field it won't take); another try"
+            " won't help"
+        )
+    if status == "429":
+        return "Resend's limit, and it ran out of tries"
+    if status.isdigit() and len(status) == 3 and status.startswith("5"):
+        return "Resend had a problem on its side"
+    return f"Resend said {code}"
+
+
+def _email_row_text(row: EmailRow, now: datetime) -> str:
+    text = f"{row.status}, {_ago(row.when, now)}"
+    if row.status == "failed" and row.reason:
+        tries = _plural(row.attempts, "try", "tries")
+        return f"{text}, after {tries}: {email_reason(row.reason)} ({row.reason})"
+    if row.status == "skipped" and row.reason:
+        return f"{text}: {email_reason(row.reason)}"
+    return text
+
+
+def _worker_log_link(when: datetime) -> str:
+    """The Logs page: the worker's warnings and errors up to 2 minutes after `when`."""
+    pairs = [("service", "worker")]
+    pairs += [("severity", s) for s in ("critical", "error", "warning")]
+    before = (when + timedelta(minutes=2)).astimezone(UTC).isoformat()
+    pairs += [("since", "all"), ("before", before)]
+    return "/logs?" + urlencode(pairs)
 
 
 GATEWAY_CHECK_FRESH = timedelta(minutes=30)  # app.services.llm_gateway.CHECK_FRESH
