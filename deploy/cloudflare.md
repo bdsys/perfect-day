@@ -337,6 +337,32 @@ Guests send photos from an invitation or an "Ask for photos" link. Same paths, n
 
 ---
 
+## Web Analytics stays off pages with a secret in the address (row 81)
+
+Cloudflare Web Analytics adds a small script ("beacon") to pages to measure how fast they load. It must not run on a page whose address holds a secret. The Free plan allows 0 Web Analytics rules, so the exclusion is a Configuration Rule (Rules > Configuration Rules, zone `andrewlass.com`, phase `http_config_settings`). It is the zone's only configuration rule.
+
+- **Description:** Perfect Day: no Web Analytics on pages with a secret in the path (private links, emailed confirm/reset links)
+- **Expression:**
+
+  ```
+  (http.host eq "perfectday.andrewlass.com" and (starts_with(http.request.uri.path, "/p/") or starts_with(http.request.uri.path, "/s/") or starts_with(http.request.uri.path, "/invite/") or starts_with(http.request.uri.path, "/confirm/") or starts_with(http.request.uri.path, "/reset/")))
+  ```
+- **Action:** `set_config` with `disable_rum: true`.
+
+Check it (Cloudflare does not add the beacon for curl's default agent, so send a browser one):
+
+```bash
+UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+curl -s -A "$UA" -H "Accept: text/html" https://perfectday.andrewlass.com/p/x | grep -c data-cf-beacon
+# Expect: 0
+curl -s -A "$UA" -H "Accept: text/html" https://perfectday.andrewlass.com/login | grep -c data-cf-beacon
+# Expect: 1
+```
+
+`/unsubscribe` stays measured: its secret is in the query string, and Web Analytics records no query strings.
+
+The edge rule only works on a fresh page load. After sign-in the app reaches these pages by a full page load (`SECRET_PATH` in `apps/web/src/lib/nextPath.ts`), so the beacon already running on `/login` never reports them. A new page with a secret in its path must be added in three places: this rule's expression, `SECRET_PATH`, and `headers()` in `apps/web/next.config.js`. Privacy record: `design/08-security-privacy.md` § Performance data.
+
 ## robots.txt and sitemap.xml
 
 The web app serves `/robots.txt` and `/sitemap.xml` (`apps/web/src/app/robots.ts`, `sitemap.ts`; the page list is in `apps/web/src/lib/site.ts`). The zone has Cloudflare's managed robots.txt on (its "Content-Signal" block), and Cloudflare puts that block in front of the app's file. That is fine as long as the app's `Sitemap:` line still comes through. Check after a deploy:

@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/auth-context'
 import GoogleSignInButton from '@/components/GoogleSignInButton'
 import { authErrorMessage } from '@/lib/authErrors'
 import { formatDeadline } from '@/lib/deadline'
-import { HOME, safeNext } from '@/lib/nextPath'
+import { HOME, goNext, safeNext } from '@/lib/nextPath'
 
 /** After deleting an account, /login?deleted=<iso> says when it will be deleted. */
 function DeletionNotice() {
@@ -41,7 +41,7 @@ function LoginForm() {
 
   useEffect(() => {
     if (!authLoading && user) {
-      router.replace(next)
+      goNext(next, router, true)
     }
   }, [authLoading, user, router, next])
 
@@ -51,7 +51,7 @@ function LoginForm() {
     setLoading(true)
     try {
       await login(email, password)
-      router.push(next)
+      goNext(next, router)
     } catch (err: unknown) {
       setError(authErrorMessage(err, 'Login failed'))
     } finally {
@@ -64,7 +64,7 @@ function LoginForm() {
     setLoading(true)
     try {
       await loginWithGoogle(idToken)
-      router.push(next)
+      goNext(next, router)
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 409) {
         setError('An account with this email exists. Sign in with email and password instead.')
