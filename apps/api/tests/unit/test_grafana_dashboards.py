@@ -1,0 +1,93 @@
+"""The Grafana dashboards kept in the repo (tracker row 81, deploy/grafana/).
+
+They read only the two data sources Grafana Cloud provides, and no query groups or filters
+by anything private: a person, a diary or a client address."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+DASHBOARD_DIR = Path(__file__).resolve().parents[4] / "deploy" / "grafana"
+DASHBOARDS = ("overview.json", "components.json", "tasks.json")
+ALLOWED_DATASOURCES = {"grafanacloud-prom", "grafanacloud-traces"}
+# The query text keys of the two data source kinds (Prometheus: expr; Tempo: query).
+QUERY_KEYS = ("expr", "query", "rawQuery")
+# `client` as a label or attribute (client, client.address, client_addr, client_ip), not as
+# a word inside a metric name such as http_client_request_duration_seconds.
+FORBIDDEN_QUERY = re.compile(
+    r"user_id|diary_id|user\.id|diary\.id|(?<![A-Za-z_])client(?![A-Za-z_])|client_(?:addr|ip)"
+)
+
+
+def _load(name: str) -> dict[str, Any]:
+    return json.loads((DASHBOARD_DIR / name).read_text())
+
+
+def _walk(node: Any) -> Iterator[dict[str, Any]]:
+    if isinstance(node, dict):
+        yield node
+        for value in node.values():
+            yield from _walk(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _walk(item)
+
+
+def _panels(dashboard: dict[str, Any]) -> list[dict[str, Any]]:
+    return [p for p in _walk(dashboard.get("panels", [])) if "type" in p and "gridPos" in p]
+
+
+def test_the_dashboard_files_exist() -> None:
+    assert sorted(p.name for p in DASHBOARD_DIR.glob("*.json")) == sorted(DASHBOARDS)
+    assert (DASHBOARD_DIR / "README.md").is_file()
+
+
+@pytest.mark.parametrize("name", DASHBOARDS)
+def test_dashboard_parses_and_has_panels(name: str) -> None:
+    dashboard = _load(name)
+    assert dashboard["title"].startswith("Perfect Day")
+    assert dashboard["uid"]
+    panels = [p for p in _panels(dashboard) if p["type"] != "row"]
+    assert panels
+    assert len({p["id"] for p in _panels(dashboard)}) == len(_panels(dashboard))
+    for panel in panels:
+        assert panel["title"]
+        assert panel["targets"], panel["title"]
+
+
+@pytest.mark.parametrize("name", DASHBOARDS)
+def test_every_datasource_is_grafana_clouds(name: str) -> None:
+    dashboard = _load(name)
+    seen = set()
+    for node in _walk(dashboard):
+        if "datasource" in node:
+            datasource = node["datasource"]
+            assert isinstance(datasource, dict), node
+            assert datasource["uid"] in ALLOWED_DATASOURCES, datasource
+            seen.add(datasource["uid"])
+    assert seen
+    for panel in _panels(dashboard):
+        if panel["type"] == "row":
+            continue
+        assert panel["datasource"]["uid"] in ALLOWED_DATASOURCES, panel["title"]
+        for target in panel["targets"]:
+            assert target["datasource"]["uid"] in ALLOWED_DATASOURCES, panel["title"]
+
+
+@pytest.mark.parametrize("name", DASHBOARDS)
+def test_no_query_names_a_person_a_diary_or_a_client(name: str) -> None:
+    queries = [
+        value
+        for node in _walk(_load(name))
+        for key, value in node.items()
+        if key in QUERY_KEYS and isinstance(value, str)
+    ]
+    assert queries
+    for query in queries:
+        assert not FORBIDDEN_QUERY.search(query), query
