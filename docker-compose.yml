@@ -83,6 +83,9 @@ services:
     build:
       context: ./apps/api
       dockerfile: Dockerfile
+      # Row 81: the deployed commit, the telemetry's service.version; set by 40-update.sh.
+      args:
+        BUILD_SHA: ${BUILD_SHA:-}
     env_file:
       - ./apps/api/.env
     environment:
@@ -108,6 +111,9 @@ services:
     build:
       context: ./apps/api
       dockerfile: Dockerfile
+      # Row 81: the deployed commit, the telemetry's service.version; set by 40-update.sh.
+      args:
+        BUILD_SHA: ${BUILD_SHA:-}
     env_file:
       - ./apps/api/.env
     environment:
@@ -127,6 +133,9 @@ services:
     build:
       context: ./apps/api
       dockerfile: Dockerfile
+      # Row 81: the deployed commit, the telemetry's service.version; set by 40-update.sh.
+      args:
+        BUILD_SHA: ${BUILD_SHA:-}
     env_file:
       - ./apps/api/.env
     environment:
@@ -195,6 +204,8 @@ services:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
       # The server side of /p/[token] calls the API inside Docker, not through the public name.
       API_INTERNAL_URL: http://api:8000
+      # Row 81: the telemetry's deployment.environment, the same value as the API's ENV.
+      OTEL_DEPLOYMENT_ENVIRONMENT: ${ENV:-dev}
     depends_on:
       - api
     restart: unless-stopped

@@ -38,6 +38,10 @@ services:
     logging: *fluentd
   web:
     logging: *fluentd
+    environment:
+      # Row 81: the web server exports only when app.env names the collector (set by
+      # 40-update.sh when Grafana is configured); api, worker and beat read app.env itself.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
   admin:
     logging: *fluentd
     environment:
@@ -85,6 +89,46 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # Row 81: performance telemetry (design docs/superpowers/specs/
+  # 2026-12-21-row-81-performance-monitoring-design.md). Receives OTLP from our apps on
+  # the compose network, collects PostgreSQL, Redis, Garage, Caddy and host numbers,
+  # deletes anything private (deploy/telemetry/config.alloy) and sends to Grafana Cloud.
+  # Its own profile: 40-update.sh turns it on only when /etc/perfect-day/grafana.env
+  # exists. Nothing waits for it: the apps export in the background and drop on failure.
+  telemetry:
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    profiles:
+      - telemetry
+    restart: unless-stopped
+    # Alloy's own HTTP server on 12345 (health for the admin panel, row 81), compose
+    # network only.
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      # No anonymous usage report to Grafana Labs: nothing leaves but our own data.
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    # The Grafana Cloud endpoint, instance ID and write-only token: root's 600 file, read
+    # by this service only, never app.env.
+    env_file:
+      - /etc/perfect-day/grafana.env
+    environment:
+      # The read-only monitoring role (deploy/logs/monitor.sql).
+      PD_MONITOR_PASSWORD: ${PD_MONITOR_PASSWORD:?PD_MONITOR_PASSWORD missing from app.env; run 40-update.sh}
+      POSTGRES_DB: ${POSTGRES_DB:-perfectday}
+      # Below mem_limit, so Go collects harder before the kernel kills it.
+      GOMEMLIMIT: 200MiB
+    mem_limit: 256m
+    # No published ports and no Docker socket. The host's numbers come from its /proc, /sys
+    # and root filesystem, read-only.
+    volumes:
+      - ./deploy/telemetry/config.alloy:/etc/alloy/config.alloy:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave
+    logging: *fluentd
 
 volumes:
   logs_state:

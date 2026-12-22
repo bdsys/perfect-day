@@ -1,0 +1,298 @@
+// Row 81: the telemetry collector (Grafana Alloy), the `telemetry` service in
+// docker-compose.nuc.yml. Design: docs/superpowers/specs/2026-12-21-row-81-performance-monitoring-design.md.
+//
+// Receives OTLP from api, worker, beat and web on the compose network, collects component
+// and host numbers itself, deletes anything private and sends the rest to Grafana Cloud.
+// This is the SECOND privacy layer: the apps already keep only allowlisted attributes
+// (apps/api/app/core/telemetry_scrub.py, apps/web/src/lib/telemetryScrub.ts). The rules
+// below repeat theirs, so anything that slips through there is caught here.
+//
+// It never holds up the apps: they export in the background, this receiver answers at
+// once, and the exporter's queue is bounded and drops what it cannot send.
+//
+// Tested by scripts/nuc/tests/telemetry-filter.test.sh. Format with `alloy fmt`.
+
+// ---------------------------------------------------------------------------------------
+// Traces and app metrics, from our containers.
+
+otelcol.receiver.otlp "apps" {
+	http {
+		endpoint = "0.0.0.0:4318"
+	}
+
+	output {
+		metrics = [otelcol.processor.attributes.private.input]
+		traces  = [otelcol.processor.attributes.private.input]
+	}
+}
+
+// ---------------------------------------------------------------------------------------
+// Component and host metrics. Each source keeps its own job name, and the scrape keeps
+// only the jobs PD_TELEMETRY_SOURCES matches (a regex; unset means all). The filter test
+// sets it to match none.
+
+prometheus.exporter.postgres "postgres" {
+	// The read-only monitoring role (deploy/logs/monitor.sql). Default collectors only:
+	// no pg_stat_statements and no custom queries, so no query text becomes a label.
+	data_source_names = [string.format(
+		"postgresql://pd_monitor:%s@postgres:5432/%s?sslmode=disable",
+		sys.env("PD_MONITOR_PASSWORD"),
+		coalesce(sys.env("POSTGRES_DB"), "perfectday"),
+	)]
+}
+
+prometheus.exporter.redis "redis" {
+	// Server numbers only: no key checks (key names can hold an IP address, from the rate
+	// limiter) and no client list (addresses).
+	redis_addr         = "redis:6379"
+	export_client_list = false
+}
+
+prometheus.exporter.unix "host" {
+	procfs_path    = "/host/proc"
+	sysfs_path     = "/host/sys"
+	rootfs_path    = "/host/root"
+	udev_data_path = "/host/root/run/udev/data"
+	// No netdev: /proc/net follows the reader's own network, and this container's is not
+	// the NUC's (it would need the host's network and process namespaces, which would put
+	// the receiver on the home network). Each app's traffic shows in its own spans.
+	set_collectors = ["cpu", "meminfo", "loadavg", "filesystem", "diskstats", "pressure", "vmstat"]
+
+	filesystem {
+		// Docker's own layers and the kernel's file systems are noise.
+		mount_points_exclude = "^/(dev|proc|run|sys|var/lib/docker/.+|snap/.+)($|/)"
+		fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|tmpfs)$"
+	}
+}
+
+discovery.relabel "sources" {
+	targets = array.concat(
+		prometheus.exporter.postgres.postgres.targets,
+		prometheus.exporter.redis.redis.targets,
+		prometheus.exporter.unix.host.targets,
+		// Garage's admin API (deploy/garage/garage.toml) and Caddy's metrics-only site
+		// (deploy/caddy/Caddyfile.tmpl): both on the compose network only.
+		[
+			{"__address__" = "garage:3903", "job" = "garage"},
+			{"__address__" = "edge:9180", "job" = "caddy"},
+		],
+	)
+
+	rule {
+		action        = "keep"
+		source_labels = ["job"]
+		regex         = coalesce(sys.env("PD_TELEMETRY_SOURCES"), ".+")
+	}
+}
+
+prometheus.scrape "sources" {
+	targets         = discovery.relabel.sources.output
+	scrape_interval = "60s"
+	forward_to      = [prometheus.relabel.labels.receiver]
+}
+
+prometheus.relabel "labels" {
+	// No label may name a query, a key, an object, a path, a host name or a client: none of
+	// today's sources sets one (checked 2026-12-21), so this guards against a new version.
+	rule {
+		action = "labeldrop"
+		regex  = "(query|queryid|query_id|key|key_name|key_group|stream|object|path|url|uri|host|client_addr|client_hostname|addr|ip)"
+	}
+	forward_to = [otelcol.receiver.prometheus.sources.receiver]
+}
+
+otelcol.receiver.prometheus "sources" {
+	output {
+		metrics = [otelcol.processor.attributes.private.input]
+	}
+}
+
+// ---------------------------------------------------------------------------------------
+// The privacy filter: first the delete list, on span and data-point attributes.
+
+otelcol.processor.attributes "private" {
+	action {
+		pattern = "^url\\..*"
+		action  = "delete"
+	}
+
+	action {
+		pattern = "^user_agent\\..*"
+		action  = "delete"
+	}
+
+	action {
+		pattern = "^http\\.request\\.header\\..*"
+		action  = "delete"
+	}
+
+	action {
+		pattern = "^http\\.response\\.header\\..*"
+		action  = "delete"
+	}
+
+	action {
+		pattern = "^enduser\\..*"
+		action  = "delete"
+	}
+
+	action {
+		pattern = "^(http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|http\\.client_ip|exception\\.message|exception\\.stacktrace|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$"
+		action  = "delete"
+	}
+
+	output {
+		metrics = [otelcol.processor.transform.private.input]
+		traces  = [otelcol.processor.transform.private.input]
+	}
+}
+
+// Then the rewrites, OTTL with Go (RE2) regular expressions. A statement that fails drops
+// the whole batch (error_mode "propagate"): fail closed.
+//
+// Names and route-like attributes follow scrubSpanName in telemetryScrub.ts, with each
+// statement repeated for name, http.route, next.route and next.span_name:
+//   - an outgoing fetch named with its URL keeps method and host only;
+//   - no query string; UUIDs become {id};
+//   - the segment after /p/, /s/, /invite/, /confirm/, /reset/ or /v1/public/ (any case)
+//     becomes {token}, a route template too, so `[token]` and `{token}` read the same;
+//   - digit-only and 32-hex segments become {id}, a segment with `@` or `%40` {token}.
+//     RE2 has no lookaround, so each of these runs twice: the first pass consumes the `/`
+//     between two neighbours and leaves the second for the next.
+//
+// SQL statements follow normalize_sql in telemetry_scrub.py: only postgresql and sqlite
+// statements are kept, with literals and IN lists turned into ?; Redis keeps its command
+// word; any other system loses its statement. Without a backreference, dollar-quoted
+// strings are not substituted but fail closed: any quote, dollar quote or comment left
+// means only the leading keyword is kept.
+otelcol.processor.transform "private" {
+	error_mode = "propagate"
+
+	trace_statements {
+		context    = "resource"
+		statements = [
+			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
+		]
+	}
+
+	trace_statements {
+		context    = "span"
+		statements = [
+			// Errors keep their type only (on the exception event); the description can
+			// hold a diary's words.
+			`set(status.message, "")`,
+			`replace_pattern(name, "^(?i)fetch\\s+(\\S+)\\s+[a-z][a-z0-9+.-]*://(?:[^/\\s?#]*@)?([^/\\s?#@]*)[\\s\\S]*$", "fetch ${1} ${2}")`,
+			`replace_pattern(name, "\\?[\\s\\S]*$", "")`,
+			`replace_pattern(name, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}")`,
+			`replace_pattern(name, "(?i)(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\\s?]+", "${1}{token}")`,
+			`replace_pattern(name, "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}")`,
+			`replace_pattern(name, "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}")`,
+			`replace_pattern(name, "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}")`,
+			`replace_pattern(name, "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}")`,
+			`replace_pattern(attributes["http.route"], "^(?i)fetch\\s+(\\S+)\\s+[a-z][a-z0-9+.-]*://(?:[^/\\s?#]*@)?([^/\\s?#@]*)[\\s\\S]*$", "fetch ${1} ${2}") where IsString(attributes["http.route"])`,
+			`replace_pattern(attributes["http.route"], "\\?[\\s\\S]*$", "") where IsString(attributes["http.route"])`,
+			`replace_pattern(attributes["http.route"], "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}") where IsString(attributes["http.route"])`,
+			`replace_pattern(attributes["http.route"], "(?i)(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\\s?]+", "${1}{token}") where IsString(attributes["http.route"])`,
+			`replace_pattern(attributes["http.route"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["http.route"])`,
+			`replace_pattern(attributes["http.route"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["http.route"])`,
+			`replace_pattern(attributes["http.route"], "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}") where IsString(attributes["http.route"])`,
+			`replace_pattern(attributes["http.route"], "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}") where IsString(attributes["http.route"])`,
+			`replace_pattern(attributes["next.route"], "^(?i)fetch\\s+(\\S+)\\s+[a-z][a-z0-9+.-]*://(?:[^/\\s?#]*@)?([^/\\s?#@]*)[\\s\\S]*$", "fetch ${1} ${2}") where IsString(attributes["next.route"])`,
+			`replace_pattern(attributes["next.route"], "\\?[\\s\\S]*$", "") where IsString(attributes["next.route"])`,
+			`replace_pattern(attributes["next.route"], "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}") where IsString(attributes["next.route"])`,
+			`replace_pattern(attributes["next.route"], "(?i)(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\\s?]+", "${1}{token}") where IsString(attributes["next.route"])`,
+			`replace_pattern(attributes["next.route"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["next.route"])`,
+			`replace_pattern(attributes["next.route"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["next.route"])`,
+			`replace_pattern(attributes["next.route"], "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}") where IsString(attributes["next.route"])`,
+			`replace_pattern(attributes["next.route"], "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}") where IsString(attributes["next.route"])`,
+			`replace_pattern(attributes["next.span_name"], "^(?i)fetch\\s+(\\S+)\\s+[a-z][a-z0-9+.-]*://(?:[^/\\s?#]*@)?([^/\\s?#@]*)[\\s\\S]*$", "fetch ${1} ${2}") where IsString(attributes["next.span_name"])`,
+			`replace_pattern(attributes["next.span_name"], "\\?[\\s\\S]*$", "") where IsString(attributes["next.span_name"])`,
+			`replace_pattern(attributes["next.span_name"], "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}") where IsString(attributes["next.span_name"])`,
+			`replace_pattern(attributes["next.span_name"], "(?i)(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\\s?]+", "${1}{token}") where IsString(attributes["next.span_name"])`,
+			`replace_pattern(attributes["next.span_name"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["next.span_name"])`,
+			`replace_pattern(attributes["next.span_name"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["next.span_name"])`,
+			`replace_pattern(attributes["next.span_name"], "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}") where IsString(attributes["next.span_name"])`,
+			`replace_pattern(attributes["next.span_name"], "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}") where IsString(attributes["next.span_name"])`,
+
+			// Which database: db.system if set, else db.system.name (as telemetry_scrub.py).
+			`delete_key(cache, "system")`,
+			`set(cache["system"], attributes["db.system"])`,
+			`set(cache["system"], attributes["db.system.name"]) where cache["system"] == nil`,
+			`delete_key(attributes, "db.statement") where attributes["db.statement"] != nil and (not IsString(attributes["db.statement"]) or not IsString(cache["system"]) or (cache["system"] != "postgresql" and cache["system"] != "sqlite" and cache["system"] != "redis"))`,
+			`replace_pattern(attributes["db.statement"], "^\\s*(\\S*)[\\s\\S]*$", "${1}") where cache["system"] == "redis"`,
+			`replace_pattern(attributes["db.statement"], "\\b[eE]'(?:[^'\\\\]|\\\\[\\s\\S]|'')*'", "?") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.statement"], "'(?:[^']|'')*'", "?") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.statement"], "(^|[^\\w.$])(0[xX][0-9a-fA-F]+|[0-9]+(?:\\.[0-9]+)+|[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?)(\\W|$)", "${1}?${3}") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.statement"], "(^|[^\\w.$])(0[xX][0-9a-fA-F]+|[0-9]+(?:\\.[0-9]+)+|[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?)(\\W|$)", "${1}?${3}") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.statement"], "(?i)\\bIN\\s*\\(\\s*\\?(?:\\s*,\\s*\\?)*\\s*\\)", "IN (?)") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.statement"], "^\\s*([A-Za-z]*)[\\s\\S]*$", "${1}") where (cache["system"] == "postgresql" or cache["system"] == "sqlite") and IsMatch(attributes["db.statement"], "(?i)'|\\$\\$|\\$[A-Za-z_]\\w*\\$|--|/\\*")`,
+			`set(attributes["db.statement"], Substring(attributes["db.statement"], 0, 2000)) where IsString(attributes["db.statement"]) and Len(attributes["db.statement"]) > 2000`,
+			`delete_key(attributes, "db.query.text") where attributes["db.query.text"] != nil and (not IsString(attributes["db.query.text"]) or not IsString(cache["system"]) or (cache["system"] != "postgresql" and cache["system"] != "sqlite" and cache["system"] != "redis"))`,
+			`replace_pattern(attributes["db.query.text"], "^\\s*(\\S*)[\\s\\S]*$", "${1}") where cache["system"] == "redis"`,
+			`replace_pattern(attributes["db.query.text"], "\\b[eE]'(?:[^'\\\\]|\\\\[\\s\\S]|'')*'", "?") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.query.text"], "'(?:[^']|'')*'", "?") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.query.text"], "(^|[^\\w.$])(0[xX][0-9a-fA-F]+|[0-9]+(?:\\.[0-9]+)+|[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?)(\\W|$)", "${1}?${3}") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.query.text"], "(^|[^\\w.$])(0[xX][0-9a-fA-F]+|[0-9]+(?:\\.[0-9]+)+|[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?)(\\W|$)", "${1}?${3}") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.query.text"], "(?i)\\bIN\\s*\\(\\s*\\?(?:\\s*,\\s*\\?)*\\s*\\)", "IN (?)") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
+			`replace_pattern(attributes["db.query.text"], "^\\s*([A-Za-z]*)[\\s\\S]*$", "${1}") where (cache["system"] == "postgresql" or cache["system"] == "sqlite") and IsMatch(attributes["db.query.text"], "(?i)'|\\$\\$|\\$[A-Za-z_]\\w*\\$|--|/\\*")`,
+			`set(attributes["db.query.text"], Substring(attributes["db.query.text"], 0, 2000)) where IsString(attributes["db.query.text"]) and Len(attributes["db.query.text"]) > 2000`,
+		]
+	}
+
+	trace_statements {
+		// Events keep their name and, on an exception, its type: never the message or
+		// the stack.
+		context    = "spanevent"
+		statements = [
+			`keep_keys(attributes, ["exception.type"])`,
+		]
+	}
+
+	metric_statements {
+		context    = "resource"
+		statements = [
+			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
+		]
+	}
+
+	output {
+		metrics = [otelcol.processor.batch.out.input]
+		traces  = [otelcol.processor.batch.out.input]
+	}
+}
+
+// ---------------------------------------------------------------------------------------
+// Out to Grafana Cloud.
+
+otelcol.processor.batch "out" {
+	output {
+		metrics = [otelcol.exporter.otlphttp.grafana.input]
+		traces  = [otelcol.exporter.otlphttp.grafana.input]
+	}
+}
+
+otelcol.auth.basic "grafana" {
+	username = sys.env("GRAFANA_INSTANCE_ID")
+	password = sys.env("GRAFANA_OTLP_TOKEN")
+}
+
+otelcol.exporter.otlphttp "grafana" {
+	// protobuf to Grafana; the filter test sets json to read what would leave.
+	encoding = coalesce(sys.env("PD_TELEMETRY_ENCODING"), "proto")
+
+	client {
+		endpoint = sys.env("GRAFANA_OTLP_ENDPOINT")
+		auth     = otelcol.auth.basic.grafana.handler
+		timeout  = "10s"
+	}
+
+	// Bounded, so an outage cannot grow memory past the container's limit: up to 50
+	// batches wait, each retried for at most 5 minutes, then dropped.
+	sending_queue {
+		queue_size = 50
+	}
+
+	retry_on_failure {
+		max_elapsed_time = "5m"
+	}
+}

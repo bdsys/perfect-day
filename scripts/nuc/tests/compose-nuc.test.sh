@@ -28,9 +28,23 @@ mkdir -p "${WORK}/proj/apps/api"
 cp "${ROOT}"/docker-compose.yml "${ROOT}"/docker-compose.nuc.yml "${ROOT}"/docker-compose.dev.yml "${WORK}/proj/"
 : > "${WORK}/proj/apps/api/.env"
 cd "${WORK}/proj"
-env -i PATH="${PATH}" HOME="${HOME}" LOGS_WRITER_PASSWORD=w LOGS_READER_PASSWORD=r LOGS_PRUNER_PASSWORD=p \
+NUC_ENV=(LOGS_WRITER_PASSWORD=w LOGS_READER_PASSWORD=r LOGS_PRUNER_PASSWORD=p PD_MONITOR_PASSWORD=m
+    ENV=production BUILD_SHA=abc1234 OTEL_EXPORTER_OTLP_ENDPOINT=http://telemetry:4318
+    GRAFANA_OTLP_TOKEN=leaked-token)
+env -i PATH="${PATH}" HOME="${HOME}" "${NUC_ENV[@]}" \
     docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.nuc.yml --profile nuc \
     config --format json > "${WORK}/nuc.json"
+# The NUC once Grafana is set up (row 81): the telemetry profile on too. Compose reads the
+# service's env_file, root's /etc/perfect-day/grafana.env, so this copy points it at a
+# stand-in; the path itself is checked unresolved.
+env -i PATH="${PATH}" HOME="${HOME}" "${NUC_ENV[@]}" \
+    docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.nuc.yml \
+    --profile nuc --profile telemetry config --no-interpolate --format json > "${WORK}/tel-raw.json" 2>&1 || true
+printf 'GRAFANA_OTLP_ENDPOINT=https://otlp.example\nGRAFANA_INSTANCE_ID=1\nGRAFANA_OTLP_TOKEN=grafana-token\n' > "${WORK}/grafana.env"
+sed "s|/etc/perfect-day/grafana.env|${WORK}/grafana.env|" docker-compose.nuc.yml > docker-compose.tel.yml
+env -i PATH="${PATH}" HOME="${HOME}" "${NUC_ENV[@]}" \
+    docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.tel.yml \
+    --profile nuc --profile telemetry config --format json > "${WORK}/tel.json" 2>&1 || true
 env -i PATH="${PATH}" HOME="${HOME}" \
     docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.dev.yml \
     config --format json > "${WORK}/dev.json"
@@ -55,6 +69,62 @@ check "admin writes the log rules file" test "$(q '.services.admin.environment.L
 check "admin mounts the rules folder read-write" test "$(q '[.services.admin.volumes[] | select(.source=="log_rules" and .target=="/var/lib/perfect-day/log-rules" and (.read_only // false)==false)] | length')" = 1
 check "logs reads the rules folder read-only" test "$(q '[.services.logs.volumes[] | select(.source=="log_rules" and .target=="/fluent-bit/rules" and .read_only==true)] | length')" = 1
 check "the override changes nothing else in the app" test "$(q '.services.api.command | join(" ")')" = "uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+# Row 81: the telemetry collector. NUC only, its own profile, no published port, a memory
+# limit, the Grafana key from its own root-only file and nowhere else.
+t() { jq -r "$1" "${WORK}/tel.json" 2>/dev/null || echo "(no config: $(head -c 300 "${WORK}/tel.json"))"; }
+traw() { jq -r "$1" "${WORK}/tel-raw.json" 2>/dev/null || echo "(no config)"; }
+check "telemetry is not in the base or dev compose files" \
+    bash -c "! grep -qE '^  telemetry:' '${ROOT}/docker-compose.yml' '${ROOT}/docker-compose.dev.yml'"
+check "dev has no telemetry service" test "$(jq '.services | has("telemetry")' "${WORK}/dev.json")" = false
+check "telemetry is not started by the nuc profile alone" test "$(q '.services | has("telemetry")')" = false
+check "telemetry runs only in its own profile" test "$(t '.services.telemetry.profiles | join(",")')" = telemetry
+check "telemetry image is grafana/alloy pinned by digest" \
+    grep -qE '^grafana/alloy:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' <<<"$(t '.services.telemetry.image')"
+check "telemetry publishes no ports" test "$(t '.services.telemetry.ports // [] | length')" = 0
+check "telemetry has a 256 MB memory limit" test "$(t '.services.telemetry.mem_limit')" = 268435456
+check "telemetry's Go heap is capped below it" test "$(t '.services.telemetry.environment.GOMEMLIMIT')" = 200MiB
+check "telemetry reads /etc/perfect-day/grafana.env and no other env file" \
+    test "$(traw '[.services.telemetry.env_file[].path] | join(",")')" = /etc/perfect-day/grafana.env
+check "telemetry gets the Grafana key from that file" test "$(t '.services.telemetry.environment.GRAFANA_OTLP_TOKEN')" = grafana-token
+check "telemetry gets the monitor password" test "$(t '.services.telemetry.environment.PD_MONITOR_PASSWORD')" = m
+check "telemetry gets nothing else from app.env" \
+    test "$(t '.services.telemetry.environment | keys | join(",")')" = "GOMEMLIMIT,GRAFANA_INSTANCE_ID,GRAFANA_OTLP_ENDPOINT,GRAFANA_OTLP_TOKEN,PD_MONITOR_PASSWORD,POSTGRES_DB"
+check "telemetry logs to Fluent Bit" test "$(t '.services.telemetry.logging.driver')" = fluentd
+check "telemetry mounts its config read-only" \
+    test "$(t '[.services.telemetry.volumes[] | select(.target=="/etc/alloy/config.alloy" and .read_only==true)] | length')" = 1
+for m in /proc:/host/proc /sys:/host/sys /:/host/root; do
+    check "telemetry mounts ${m%%:*} read-only at ${m#*:}" \
+        test "$(t "[.services.telemetry.volumes[] | select(.source==\"${m%%:*}\" and .target==\"${m#*:}\" and .read_only==true)] | length")" = 1
+done
+check "telemetry never gets the Docker socket" \
+    test "$(t '[.services.telemetry.volumes[] | select(.source | test("docker.sock"))] | length')" = 0
+check "no other service gets a Grafana setting" \
+    test "$(t '[.services | to_entries[] | select(.key != "telemetry") | .value.environment // {} | keys[] | select(startswith("GRAFANA_"))] | length')" = 0
+check "no other service gets the Grafana key's value" \
+    test "$(t '[.services | to_entries[] | select(.key != "telemetry") | .value.environment // {} | .[] | select(. == "grafana-token")] | length')" = 0
+check "edge still publishes only 80 and 8081" \
+    test "$(t '[.services.edge.ports[] | "\(.published):\(.target)"] | sort | join(",")')" = "8081:8081,80:80"
+for svc in api worker beat; do
+    check "${svc} is built with the deployed commit" test "$(q ".services[\"${svc}\"].build.args.BUILD_SHA")" = abc1234
+    check "${svc} keeps the commit baked into its image" test "$(q ".services[\"${svc}\"].environment | has(\"PD_BUILD_SHA\")")" = false
+done
+check "web keeps the commit baked into its image" test "$(q '.services.web.environment | has("PD_BUILD_SHA")')" = false
+check "web reports the API's deploy environment" test "$(q '.services.web.environment.OTEL_DEPLOYMENT_ENVIRONMENT')" = production
+check "web sends to the collector when app.env names it" \
+    test "$(q '.services.web.environment.OTEL_EXPORTER_OTLP_ENDPOINT')" = http://telemetry:4318
+check "dev web never sends" test "$(jq -r '.services.web.environment.OTEL_EXPORTER_OTLP_ENDPOINT // ""' "${WORK}/dev.json")" = ""
+check "telemetry sends Grafana Labs no usage report" \
+    test "$(t '[.services.telemetry.command[] | select(. == "--disable-reporting")] | length')" = 1
+# What it scrapes: Caddy's metrics-only site (never per host; Caddy has no path label) and
+# Garage's admin API, both on the compose network only.
+CADDY="${ROOT}/deploy/caddy/Caddyfile.tmpl"
+check "Caddy serves its metrics on :9180" grep -qE '^:9180 \{$' "${CADDY}"
+check "Caddy's metrics are never per host" bash -c "! grep -q per_host '${CADDY}'"
+check "the collector scrapes edge:9180 and garage:3903" \
+    bash -c "grep -qF '\"edge:9180\"' '${ROOT}/deploy/telemetry/config.alloy' && grep -qF '\"garage:3903\"' '${ROOT}/deploy/telemetry/config.alloy'"
+check "Garage's metrics need no token on the internal admin port" \
+    grep -qx 'metrics_require_token = false' "${ROOT}/deploy/garage/garage.toml"
 
 check "dev has no fluentd" test "$(jq '[.services[] | select(.logging.driver=="fluentd")] | length' "${WORK}/dev.json")" = 0
 check "dev has no logs service" test "$(jq '.services | has("logs")' "${WORK}/dev.json")" = false
