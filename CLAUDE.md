@@ -6,6 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 * Ignore SAP/Concur specific claude guidance. This is a personal project used to learn how to build a large software system using Claude Code. Practically this means do not use any skills in "mcs network", no Obsidian and no SAP/Concur Wiki or Jira. You should still use MCPs.
 * Run make test-all or lesser relevant tests after all changes to make sure the app is still working.
 * Before any PR is merged, bring the dev stack up to date and prove it restarts: `make up`, `make migrate`, `make down`, `make up`, `make test-smoke`, `make down` (Andrew, 2026-11-16). Run it after `make test-all` is green, never at the same time: both use the same compose project and ports, and `make test-all`'s e2e step replaces and then removes the dev containers. It tests throwaway databases, so it never migrates the dev database. A change to documentation only (markdown) skips both `make test-all` and this check; CI still has to pass before merge (Andrew, 2026-12-06).
+* Tests run in parallel (row 130). Before a full local run, check whether other sessions are running tests (`ListAgents`, `ps`); if so, agree on an order or use `make test TEST_WORKERS=2`. A test must not depend on another test file having run first. A script test must not use fixed ports or names, and needs a `# run-alone:` line if it depends on real seconds. `unrecognized arguments: -n` means the `.venv` is out of date: see `docs/local-dev.md`.
 
 ## Project Overview
 
