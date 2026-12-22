@@ -6,6 +6,7 @@
 # spans and a metric that carry every forbidden attribute, link secrets, SQL literals and
 # an exception message, then reads what would have left the house.
 # Usage: bash scripts/nuc/tests/telemetry-filter.test.sh
+# run-alone: waits on real seconds (up to 30 s for Alloy to load, 20 s for its batch to reach the capture server); heavy Docker load beside it can miss those deadlines.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
