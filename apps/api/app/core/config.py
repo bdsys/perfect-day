@@ -98,6 +98,22 @@ class Settings(BaseSettings):
     log_retention_days: int = 90
     logs_prune_database_url: str = ""
 
+    # Performance telemetry (row 81): sent to this OpenTelemetry collector (OTLP over
+    # HTTP, e.g. http://telemetry:4318). Empty means off: no exporter, nothing sent.
+    otel_exporter_otlp_endpoint: str = ""
+    # Share of traces kept, 0 to 1. Anything else keeps them all.
+    otel_traces_sample_ratio: float = 1.0
+
+    @field_validator("otel_traces_sample_ratio", mode="before")
+    @classmethod
+    def _sample_ratio_or_all(cls, v: object) -> object:
+        """A typo must not stop every service from starting: keep every trace instead."""
+        try:
+            ratio = float(v)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return 1.0
+        return ratio if 0.0 <= ratio <= 1.0 else 1.0
+
     @field_validator("log_retention_days", mode="before")
     @classmethod
     def _retention_days_or_default(cls, v: object) -> object:

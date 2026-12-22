@@ -1,0 +1,336 @@
+"""Row 81: nothing private leaves in a span, and a dead collector never slows a request.
+
+The real app, the test database and the real scrubbing exporter: only the last hop (the
+OTLP exporter) is swapped for an in-memory one.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from datetime import UTC, date, datetime, timedelta
+from unittest.mock import AsyncMock, patch
+
+import asyncpg.exceptions as pg
+import httpcore
+import httpx
+import pytest
+import pytest_asyncio
+import sqlalchemy.exc
+from httpx import ASGITransport, AsyncClient
+from opentelemetry import trace
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
+from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.telemetry import setup_telemetry
+from app.core.telemetry_scrub import (
+    ALLOWED_HOST_METRIC_ATTRIBUTES,
+    ALLOWED_METRIC_ATTRIBUTES,
+)
+from tests.integration.party_helpers import _new_party, _owner, _publish, _token_of
+from tests.integration.sharing_helpers import register
+from tests.telemetry_helpers import turn_telemetry_off
+
+TITLE = "Zoo trip with Grandma Pearl"
+PLACE = "12 Elm Street"
+EMAIL = "pearl@example.com"
+LAT, LON = 47.6062, -122.3321
+EVENT_ID = "evtSECRET123"
+GOOGLE_TOKEN = "ya29.SECRETACCESS"  # noqa: S105  # made up
+
+FORBIDDEN = [
+    "S3CRETTOKEN",
+    "Zoo trip",
+    "Grandma Pearl",
+    PLACE,
+    EMAIL,
+    "47.6062",
+    "47.61",  # what Open-Meteo is actually sent (row 114 rounds to 2 places)
+    "-122.33",
+    EVENT_ID,
+    GOOGLE_TOKEN,
+    "testclient",
+    "127.0.0.1",
+]
+UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+# Normalized SQL uses `?` for its placeholders: the one place a `?` is not a query string.
+_STATEMENT_KEYS = {"db.statement", "db.query.text"}
+
+
+@pytest.fixture
+def exported(monkeypatch):
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    spans = InMemorySpanExporter()
+    metrics = InMemoryMetricReader()
+    assert setup_telemetry("api", exporter=spans, metric_reader=metrics)
+    yield spans, metrics
+    turn_telemetry_off()
+
+
+@pytest_asyncio.fixture
+async def traced(exported, client):
+    """The test client, with the database engine the app makes itself, as in production.
+
+    `client` hands the app an engine it made before telemetry was on; this one comes from
+    `get_engine()`, after."""
+    import app.core.database as db
+
+    saved = db._engine, db._session_factory
+    db._engine = db._session_factory = None
+    yield client
+    if db._engine is not None:
+        await db._engine.dispose()
+    db._engine, db._session_factory = saved
+
+
+def _finished(exporter: InMemorySpanExporter) -> list[ReadableSpan]:
+    provider = trace.get_tracer_provider()
+    assert provider.force_flush()  # type: ignore[attr-defined]
+    return list(exporter.get_finished_spans())
+
+
+def _text(span: ReadableSpan, *, statements: bool = True) -> str:
+    attrs = {
+        k: v for k, v in (span.attributes or {}).items() if statements or k not in _STATEMENT_KEYS
+    }
+    return " ".join(
+        [
+            span.name,
+            repr(attrs),
+            repr([(e.name, dict(e.attributes or {})) for e in span.events]),
+            repr([dict(link.attributes or {}) for link in span.links]),
+            repr(dict(span.resource.attributes)),
+            repr(span.status.description),
+        ]
+    )
+
+
+def _failing_commit():
+    """Row 78's pattern: the save fails with the saved values in the error's text."""
+
+    async def commit(self):
+        await self.flush()  # the real INSERT runs, with the values as parameters
+        orig = pg.CheckViolationError.new(
+            {
+                "M": 'new row for relation "parties" violates check constraint "ck_x"',
+                "D": f"Failing row contains ({TITLE}, {PLACE}, {EMAIL})",
+                "C": "23514",
+                "S": "ERROR",
+            }
+        )
+        raise sqlalchemy.exc.IntegrityError(
+            "INSERT INTO parties (title, place, note) VALUES ($1, $2, $3)",
+            (TITLE, PLACE, EMAIL),
+            orig,
+        )
+
+    return patch.object(AsyncSession, "commit", commit)
+
+
+def _google_and_weather() -> httpx.MockTransport:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.open-meteo.com":
+            return httpx.Response(200, json={"daily": {"time": []}})
+        if "pageToken" not in request.url.params:
+            return httpx.Response(
+                200,
+                json={
+                    "items": [{"id": EVENT_ID, "summary": TITLE, "location": PLACE}],
+                    "nextPageToken": EVENT_ID,
+                },
+            )
+        return httpx.Response(200, json={"items": [], "nextSyncToken": "sync1"})
+
+    return httpx.MockTransport(handle)
+
+
+def _network(mock: httpx.MockTransport):
+    """Answer outbound calls below httpx's real transport, so its instrumentation runs."""
+
+    async def handle(self, req: httpcore.Request) -> httpcore.Response:
+        request = httpx.Request(
+            req.method.decode(), bytes(req.url).decode(), headers=list(req.headers)
+        )
+        response = await mock.handle_async_request(request)
+        content = await response.aread()
+        return httpcore.Response(
+            response.status_code, headers=response.headers.raw, content=content
+        )
+
+    return patch.object(httpcore.AsyncConnectionPool, "handle_async_request", handle)
+
+
+async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
+    from app.workers import calendar_sync, open_meteo, tasks
+
+    spans_out, metrics_out = exported
+
+    # A public link, with a real secret.
+    headers, did = await _owner(traced, EMAIL, tier="family", name="Grandma Pearl")
+    party = await _new_party(traced, headers, did, title=TITLE, place=PLACE)
+    await _publish(traced, headers, party["id"])
+    token = await _token_of(traced, headers, party["id"])
+    assert (await traced.get(f"/v1/public/{token}")).status_code == 200
+
+    # A 404 on a made-up secret, with a query string.
+    assert (await traced.get("/v1/public/S3CRETTOKEN/nope?x=1")).status_code == 404
+
+    # A save that fails with the values in the error.
+    app = traced._transport.app  # type: ignore[attr-defined]
+    raw = AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
+    )
+    with _failing_commit():
+        r = await raw.post(
+            f"/v1/diaries/{did}/parties",
+            json={
+                "title": TITLE,
+                "party_date": "2026-12-14",
+                "start_time": "14:00:00",
+                "place": PLACE,
+                "note": EMAIL,
+            },
+            headers=headers,
+        )
+    await raw.aclose()
+    assert r.status_code == 500, r.text
+
+    # A Celery task given the same values, failing with them.
+    inner = AsyncMock(side_effect=RuntimeError(f"{TITLE} at {PLACE}, {EMAIL}"))
+    with patch.object(tasks, "_cancel_calendar_event", inner):
+        await asyncio.to_thread(
+            tasks.cancel_calendar_event.apply, args=[EVENT_ID, TITLE], throw=False
+        )
+    assert inner.await_count >= 1
+
+    # Open-Meteo and Google Calendar, answered below httpx's real transport.
+    with _network(_google_and_weather()):
+        await open_meteo.fetch_daily(LAT, LON, date.today())  # the forecast host
+        now = datetime.now(UTC)
+        events, _ = await calendar_sync._fetch_events(
+            EMAIL,
+            None,
+            {"Authorization": f"Bearer {GOOGLE_TOKEN}"},
+            time_min=now - timedelta(days=1),
+            time_max=now,
+        )
+    assert events[0]["id"] == EVENT_ID
+
+    spans = _finished(spans_out)
+    forbidden = [*FORBIDDEN, token]
+    for span in spans:
+        text = _text(span)
+        for value in forbidden:
+            assert value not in text, (value, span.name)
+        assert not UUID.search(text), span.name
+        assert "?" not in _text(span, statements=False), span.name
+
+    # Errors keep their type.
+    saves = [s for s in spans if s.name == "POST /v1/diaries/{diary_id}/parties"]
+    assert any(
+        e.attributes and e.attributes.get("exception.type") for s in saves for e in s.events
+    ), [s.events for s in saves]
+
+    # Outbound calls keep their host.
+    hosts = {s.attributes.get("server.address") for s in spans if s.attributes}
+    assert {"api.open-meteo.com", "www.googleapis.com"} <= hosts
+
+    # An API request's SQL spans are its children.
+    by_id = {s.context.span_id: s for s in spans}
+    (page,) = [s for s in spans if s.name == "GET /v1/public/{token}"]
+
+    def under_page(s: ReadableSpan) -> bool:
+        while s.parent is not None:
+            if s.parent.span_id == page.context.span_id:
+                return True
+            parent = by_id.get(s.parent.span_id)
+            if parent is None:
+                return False
+            s = parent
+        return False
+
+    sql = [s for s in spans if s.attributes and "db.system" in s.attributes and under_page(s)]
+    assert sql, "no SQL spans under the public page's request"
+    assert all(s.context.trace_id == page.context.trace_id for s in sql)
+
+    # Metrics: every instrument has its View, and keeps only allowed attributes.
+    data = metrics_out.get_metrics_data()
+    assert data is not None
+    pools: set[object] = set()
+    for resource_metrics in data.resource_metrics:
+        assert set(resource_metrics.resource.attributes) <= {
+            "service.name",
+            "service.version",
+            "deployment.environment",
+        }
+        for scope_metrics in resource_metrics.scope_metrics:
+            scope = scope_metrics.scope.name
+            if scope.endswith("system_metrics"):
+                allowed = ALLOWED_HOST_METRIC_ATTRIBUTES
+            elif scope.endswith("celery"):
+                allowed = frozenset({"task"})
+            else:
+                allowed = ALLOWED_METRIC_ATTRIBUTES
+            for metric in scope_metrics.metrics:
+                for point in metric.data.data_points:
+                    keys = set(point.attributes or {})
+                    assert keys <= allowed, (scope, metric.name, keys - allowed)
+                    text = repr(dict(point.attributes or {}))
+                    for value in forbidden:
+                        assert value not in text, (value, metric.name)
+                    pools.add((point.attributes or {}).get("db.client.connection.pool.name"))
+    # The app's pool is named, not labelled with the database's address.
+    assert "app" in pools
+
+
+async def test_trace_context_from_outside_is_ignored(traced: AsyncClient, exported):
+    """A caller on the internet can't attach our spans to a trace of its own."""
+    spans_out, _ = exported
+    headers = await register(traced, "outsider@example.com")
+    outside_trace = "4bf92f3577b34da6a3ce929d0e0e4736"
+    r = await traced.get(
+        "/v1/auth/me",
+        headers={**headers, "traceparent": f"00-{outside_trace}-00f067aa0ba902b7-01"},
+    )
+    assert r.status_code == 200, r.text
+
+    (span,) = [s for s in _finished(spans_out) if s.name == "GET /v1/auth/me"]
+    assert span.parent is None
+    assert format(span.context.trace_id, "032x") != outside_trace
+
+
+@pytest.fixture
+def closed_collector(monkeypatch):
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:9")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    assert setup_telemetry("api")
+    yield
+    turn_telemetry_off()
+
+
+async def test_unreachable_collector_does_not_slow_requests(
+    closed_collector, client: AsyncClient, caplog
+):
+    caplog.set_level(logging.WARNING)
+    headers = await register(client, "slow@example.com")
+
+    for _ in range(20):
+        started = time.perf_counter()
+        r = await client.get("/v1/auth/me", headers=headers)
+        assert r.status_code == 200, r.text
+        assert time.perf_counter() - started < 0.5
+
+    # The batch is sent (and fails) in the background; wait for that attempt here.
+    trace.get_tracer_provider().force_flush()  # type: ignore[attr-defined]
+    errors = [
+        rec
+        for rec in caplog.records
+        if rec.name.startswith("opentelemetry") and rec.levelno >= logging.ERROR
+    ]
+    assert errors == [], [rec.getMessage() for rec in errors]

@@ -4,10 +4,16 @@ from datetime import timedelta
 
 from celery import Celery
 from celery.schedules import crontab
-from celery.signals import after_setup_logger, after_setup_task_logger
+from celery.signals import (
+    after_setup_logger,
+    after_setup_task_logger,
+    beat_init,
+    worker_process_init,
+)
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging, quiet_http_loggers
+from app.core.telemetry import setup_telemetry
 
 
 def create_celery() -> Celery:
@@ -154,6 +160,19 @@ def on_after_setup_logger(logger=None, **kwargs) -> None:
 def on_after_setup_task_logger(logger=None, **kwargs) -> None:
     configure_logging(get_settings().env)
     quiet_http_loggers()
+
+
+# Row 81: telemetry (off unless OTEL_EXPORTER_OTLP_ENDPOINT is set) starts in each worker
+# child after the fork: the export thread and connections must belong to the process
+# that uses them.
+@worker_process_init.connect
+def on_worker_process_init(**kwargs) -> None:
+    setup_telemetry("worker")
+
+
+@beat_init.connect
+def on_beat_init(**kwargs) -> None:
+    setup_telemetry("beat")
 
 
 quiet_http_loggers()

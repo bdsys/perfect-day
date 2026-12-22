@@ -76,6 +76,8 @@ ALLOWED_METRIC_ATTRIBUTES: frozenset[str] = (
         "db.sql.table",
     }
     | {"state", "pool.name"}  # SQLAlchemy connection-pool metrics
+    # ...under the names the 0.67b1 SQLAlchemy instrumentation actually uses (Task B2)
+    | {"db.client.connection.state", "db.client.connection.pool.name"}
 )
 # For the system-metrics instruments only (Task B2 scopes the Views per instrument group).
 ALLOWED_HOST_METRIC_ATTRIBUTES: frozenset[str] = frozenset(
