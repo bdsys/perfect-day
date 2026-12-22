@@ -8,7 +8,8 @@
 // below repeat theirs, so anything that slips through there is caught here.
 //
 // It never holds up the apps: they export in the background, this receiver answers at
-// once, and the exporter's queue is bounded and drops what it cannot send.
+// once (or refuses when memory is short), and the exporter's queue is bounded and drops
+// what it cannot send.
 //
 // Tested by scripts/nuc/tests/telemetry-filter.test.sh. Format with `alloy fmt`.
 
@@ -21,8 +22,8 @@ otelcol.receiver.otlp "apps" {
 	}
 
 	output {
-		metrics = [otelcol.processor.attributes.private.input]
-		traces  = [otelcol.processor.attributes.private.input]
+		metrics = [otelcol.processor.memory_limiter.first.input]
+		traces  = [otelcol.processor.memory_limiter.first.input]
 	}
 }
 
@@ -103,7 +104,22 @@ prometheus.relabel "labels" {
 
 otelcol.receiver.prometheus "sources" {
 	output {
+		metrics = [otelcol.processor.memory_limiter.first.input]
+	}
+}
+
+// ---------------------------------------------------------------------------------------
+// Memory first: past these limits (under the container's 256 MB and GOMEMLIMIT's 200 MiB)
+// new data is refused, which the apps' exporters treat as a failed send and drop.
+
+otelcol.processor.memory_limiter "first" {
+	check_interval = "1s"
+	limit          = "180MiB"
+	spike_limit    = "40MiB"
+
+	output {
 		metrics = [otelcol.processor.attributes.private.input]
+		traces  = [otelcol.processor.attributes.private.input]
 	}
 }
 
@@ -137,7 +153,7 @@ otelcol.processor.attributes "private" {
 	}
 
 	action {
-		pattern = "^(http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|http\\.client_ip|exception\\.message|exception\\.stacktrace|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$"
+		pattern = "^(http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|network\\.peer\\.address|net\\.sock\\.peer\\.addr|http\\.client_ip|exception\\.message|exception\\.stacktrace|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$"
 		action  = "delete"
 	}
 
@@ -171,7 +187,7 @@ otelcol.processor.transform "private" {
 	trace_statements {
 		context    = "resource"
 		statements = [
-			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
+			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|network\\.peer\\.address|net\\.sock\\.peer\\.addr|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
 		]
 	}
 
@@ -251,7 +267,7 @@ otelcol.processor.transform "private" {
 	metric_statements {
 		context    = "resource"
 		statements = [
-			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
+			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|network\\.peer\\.address|net\\.sock\\.peer\\.addr|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
 		]
 	}
 
@@ -265,6 +281,9 @@ otelcol.processor.transform "private" {
 // Out to Grafana Cloud.
 
 otelcol.processor.batch "out" {
+	// A batch never grows past this many spans or points, whatever arrives at once.
+	send_batch_max_size = 2048
+
 	output {
 		metrics = [otelcol.exporter.otlphttp.grafana.input]
 		traces  = [otelcol.exporter.otlphttp.grafana.input]

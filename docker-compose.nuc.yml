@@ -109,6 +109,9 @@ services:
       - --storage.path=/var/lib/alloy/data
       # No anonymous usage report to Grafana Labs: nothing leaves but our own data.
       - --disable-reporting
+      # Health only: no support bundle and no profiler on the compose network.
+      - --server.http.disable-support-bundle
+      - --server.http.enable-pprof=false
       - /etc/alloy/config.alloy
     # The Grafana Cloud endpoint, instance ID and write-only token: root's 600 file, read
     # by this service only, never app.env.
@@ -116,11 +119,29 @@ services:
       - /etc/perfect-day/grafana.env
     environment:
       # The read-only monitoring role (deploy/logs/monitor.sql).
-      PD_MONITOR_PASSWORD: ${PD_MONITOR_PASSWORD:?PD_MONITOR_PASSWORD missing from app.env; run 40-update.sh}
+      # Empty until 40-update.sh adds it: then only the PostgreSQL numbers fail, and no
+      # compose command on the NUC (boot, rollback, admin.sh) ever depends on it.
+      PD_MONITOR_PASSWORD: ${PD_MONITOR_PASSWORD:-}
       POSTGRES_DB: ${POSTGRES_DB:-perfectday}
       # Below mem_limit, so Go collects harder before the kernel kills it.
       GOMEMLIMIT: 200MiB
     mem_limit: 256m
+    # Unprivileged: the image's alloy user, no capabilities, nothing to gain. With the
+    # host's / mounted, root could read app.env (MASTER_SECRET), the database files and the
+    # backup dumps; the alloy user reads only what any local user can.
+    user: "473:473"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      # Alloy's state (nothing worth keeping) and scratch space, in memory.
+      - /var/lib/alloy/data:uid=473,gid=473,mode=0700,size=64m
+      - /tmp:size=16m
+      # kdump's crash dumps (scripts/nuc/05-watchdog.sh) are readable by every local user
+      # and hold the machine's memory: hidden behind an empty folder.
+      - /host/root/var/crash:size=1m,mode=0755
     # No published ports and no Docker socket. The host's numbers come from its /proc, /sys
     # and root filesystem, read-only.
     volumes:

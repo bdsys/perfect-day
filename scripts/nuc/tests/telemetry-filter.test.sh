@@ -49,7 +49,13 @@ docker run -d --name "${CAPTURE}" --network "${NET}" --network-alias capture \
 # match no job.
 ALLOY_ARGS="$(python3 -c 'import sys, yaml; print(" ".join(yaml.safe_load(open(sys.argv[1]))["services"]["telemetry"]["command"]))' \
     "${ROOT}/docker-compose.nuc.yml")"
+# Unprivileged as in docker-compose.nuc.yml (compose-nuc.test.sh checks the service has
+# these): the alloy user, no capabilities, a read-only root and its state in memory.
+CRASH_TMPFS=()
+[ -d /var/crash ] && CRASH_TMPFS=(--tmpfs /host/root/var/crash:size=1m,mode=0755)
 docker run -d --name "${ALLOY}" --network "${NET}" \
+    --user 473:473 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
+    --tmpfs /var/lib/alloy/data:uid=473,gid=473,mode=0700,size=64m --tmpfs /tmp:size=16m "${CRASH_TMPFS[@]}" \
     -p 127.0.0.1::4318 -p 127.0.0.1::12345 \
     -e GRAFANA_OTLP_ENDPOINT=http://capture:8080 \
     -e GRAFANA_INSTANCE_ID=123456 -e GRAFANA_OTLP_TOKEN=test-token \
@@ -68,6 +74,17 @@ done
 if [ "${ready}" = yes ]; then ok "Alloy loads the config and reports ready"; else
     fail "Alloy never became ready"; docker logs "${ALLOY}" 2>&1 | tail -30; exit 1
 fi
+
+# Alloy's own server keeps health and drops the debugging extras. Without pprof its paths
+# fall through to the web UI's page, so look for a profile rather than a status code.
+curl -s -o "${WORK}/pprof" "http://${UI}/debug/pprof/goroutine?debug=1" || true
+if grep -q 'goroutine profile:' "${WORK}/pprof"; then
+    fail "Alloy serves pprof profiles"
+else
+    ok "Alloy serves no pprof profiles"
+fi
+code="$(curl -s -o /dev/null -w '%{http_code}' "http://${UI}/-/support")"
+if [ "${code}" = 403 ]; then ok "Alloy refuses the support bundle"; else fail "Alloy's support bundle answered ${code}"; fi
 
 post() { # post <path> <file>: the OTLP receiver must accept it
     local code
@@ -117,11 +134,11 @@ fi
 # Never exported: the marker in every secret value, SQL literals, query strings, the
 # exception message, and every attribute on the delete list.
 for s in S3CRET 'Zoo trip' '?y=1' 'key=' abc123SECRETX someone@example 'someone%40example' 'user:pw' \
-    198.51.100 203.0.113.9 9f1c2d3e-4b5a 0123456789abcdef0123456789abcdef '/12345/' 'Traceback'; do
+    198.51.100 192.0.2.4 203.0.113.9 9f1c2d3e-4b5a 0123456789abcdef0123456789abcdef '/12345/' 'Traceback'; do
     if grep -qF -- "${s}" "${WORK}/bodies"; then fail "exported: ${s}"; else ok "never exported: ${s}"; fi
 done
 for k in url.full url.path url.query url.scheme http.url http.target http.user_agent user_agent.original \
-    client.address net.peer.ip http.client_ip http.request.header.cookie http.response.header.set_cookie \
+    client.address net.peer.ip network.peer.address net.sock.peer.addr http.client_ip http.request.header.cookie http.response.header.set_cookie \
     enduser.id exception.message exception.stacktrace exception.escaped celery.args celery.kwargs \
     aws.s3.key process.command_args process.command_line; do
     if grep -qF -- "\"${k}\"" "${WORK}/bodies"; then fail "attribute exported: ${k}"; else ok "attribute removed: ${k}"; fi

@@ -48,6 +48,14 @@ env -i PATH="${PATH}" HOME="${HOME}" "${NUC_ENV[@]}" \
 env -i PATH="${PATH}" HOME="${HOME}" \
     docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.dev.yml \
     config --format json > "${WORK}/dev.json"
+# Before 40-update.sh has added the monitor password (and with Grafana not set up), every
+# compose command on the NUC must still work: the boot unit, a rollback, admin.sh.
+NO_MONITOR_ENV=()
+for kv in "${NUC_ENV[@]}"; do [[ "${kv}" == PD_MONITOR_PASSWORD=* ]] || NO_MONITOR_ENV+=("${kv}"); done
+no_monitor_ok=no
+if env -i PATH="${PATH}" HOME="${HOME}" "${NO_MONITOR_ENV[@]}" \
+    docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.nuc.yml --profile nuc \
+    config --format json > /dev/null 2> "${WORK}/no-monitor.err"; then no_monitor_ok=yes; fi
 
 q() { jq -r "$1" "${WORK}/nuc.json"; }
 for svc in ${SERVICES}; do
@@ -103,6 +111,26 @@ check "no other service gets a Grafana setting" \
     test "$(t '[.services | to_entries[] | select(.key != "telemetry") | .value.environment // {} | keys[] | select(startswith("GRAFANA_"))] | length')" = 0
 check "no other service gets the Grafana key's value" \
     test "$(t '[.services | to_entries[] | select(.key != "telemetry") | .value.environment // {} | .[] | select(. == "grafana-token")] | length')" = 0
+# A GRAFANA_OTLP_TOKEN in app.env (compose's .env) must not reach any service, under any name.
+for f in nuc tel; do
+    check "no service's environment carries app.env's GRAFANA_OTLP_TOKEN (${f})" \
+        test "$(jq -r '[.services[] | .environment // {} | .[] | strings | select(contains("leaked-token"))] | length' "${WORK}/${f}.json" 2>/dev/null || echo error)" = 0
+done
+check "compose works without PD_MONITOR_PASSWORD while telemetry is off" test "${no_monitor_ok}" = yes
+# The collector is unprivileged: it reads the host's /proc, /sys and / for its numbers,
+# never app.env, the database files or the root-only dumps.
+check "telemetry runs as the image's alloy user" test "$(t '.services.telemetry.user')" = 473:473
+check "telemetry drops every capability" test "$(t '.services.telemetry.cap_drop | join(",")')" = ALL
+check "telemetry adds no capability" test "$(t '.services.telemetry.cap_add // [] | length')" = 0
+check "telemetry can't gain privileges" test "$(t '.services.telemetry.security_opt | join(",")')" = no-new-privileges:true
+check "telemetry's own filesystem is read-only" test "$(t '.services.telemetry.read_only')" = true
+check "telemetry keeps its state in memory" \
+    grep -qE '^/var/lib/alloy/data:.*uid=473' <<<"$(t '.services.telemetry.tmpfs[]')"
+check "telemetry can't read kdump's world-readable crash dumps" \
+    grep -qE '^/host/root/var/crash(:|$)' <<<"$(t '.services.telemetry.tmpfs[]')"
+check "telemetry is not privileged" test "$(t '.services.telemetry.privileged // false')" = false
+check "telemetry shares no host namespace" \
+    test "$(t '[.services.telemetry.pid, .services.telemetry.network_mode, .services.telemetry.ipc] | map(select(. == "host")) | length')" = 0
 check "edge still publishes only 80 and 8081" \
     test "$(t '[.services.edge.ports[] | "\(.published):\(.target)"] | sort | join(",")')" = "8081:8081,80:80"
 for svc in api worker beat; do
@@ -116,6 +144,10 @@ check "web sends to the collector when app.env names it" \
 check "dev web never sends" test "$(jq -r '.services.web.environment.OTEL_EXPORTER_OTLP_ENDPOINT // ""' "${WORK}/dev.json")" = ""
 check "telemetry sends Grafana Labs no usage report" \
     test "$(t '[.services.telemetry.command[] | select(. == "--disable-reporting")] | length')" = 1
+check "telemetry serves no support bundle" \
+    test "$(t '[.services.telemetry.command[] | select(. == "--server.http.disable-support-bundle")] | length')" = 1
+check "telemetry serves no pprof" \
+    test "$(t '[.services.telemetry.command[] | select(. == "--server.http.enable-pprof=false")] | length')" = 1
 # What it scrapes: Caddy's metrics-only site (never per host; Caddy has no path label) and
 # Garage's admin API, both on the compose network only.
 CADDY="${ROOT}/deploy/caddy/Caddyfile.tmpl"

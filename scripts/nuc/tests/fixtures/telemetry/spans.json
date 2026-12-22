@@ -32,6 +32,18 @@
         ]
        }
       }
+     },
+     {
+      "key": "network.peer.address",
+      "value": {
+       "stringValue": "192.0.2.46"
+      }
+     },
+     {
+      "key": "net.sock.peer.addr",
+      "value": {
+       "stringValue": "192.0.2.47"
+      }
      }
     ]
    },
@@ -179,6 +191,18 @@
          "key": "process.command_line",
          "value": {
           "stringValue": "python S3CRET"
+         }
+        },
+        {
+         "key": "network.peer.address",
+         "value": {
+          "stringValue": "192.0.2.44"
+         }
+        },
+        {
+         "key": "net.sock.peer.addr",
+         "value": {
+          "stringValue": "192.0.2.45"
          }
         }
        ],
