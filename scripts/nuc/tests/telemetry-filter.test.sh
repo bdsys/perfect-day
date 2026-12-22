@@ -32,12 +32,18 @@ fail() { echo "  FAIL $1"; FAILS=$((FAILS + 1)); }
 [ -n "${IMAGE}" ] || { echo "telemetry-filter: no digest-pinned grafana/alloy image in docker-compose.nuc.yml"; exit 1; }
 [ -f "${CONFIG}" ] || { echo "telemetry-filter: deploy/telemetry/config.alloy missing"; exit 1; }
 
-# `alloy fmt` must leave the config as it is.
-if docker run --rm -v "${CONFIG}:/c/config.alloy:ro" "${IMAGE}" fmt /c/config.alloy > "${WORK}/fmt" 2>&1 \
+# Pull first: on a machine without the image (CI), `docker run` prints its download
+# progress, which must not end up in the formatter's output below.
+docker pull -q "${IMAGE}" >/dev/null || { echo "telemetry-filter: cannot pull ${IMAGE}"; exit 1; }
+
+# `alloy fmt` must leave the config as it is. Only its standard output is compared.
+if docker run --rm -v "${CONFIG}:/c/config.alloy:ro" "${IMAGE}" fmt /c/config.alloy \
+        > "${WORK}/fmt" 2> "${WORK}/fmt.err" \
     && diff -q "${WORK}/fmt" "${CONFIG}" >/dev/null; then
     ok "config.alloy is formatted (alloy fmt)"
 else
-    fail "config.alloy is not formatted: run alloy fmt"; diff "${CONFIG}" "${WORK}/fmt" | head -20 || true
+    fail "config.alloy is not formatted: run alloy fmt"
+    diff "${CONFIG}" "${WORK}/fmt" | head -20 || true; head -5 "${WORK}/fmt.err" || true
 fi
 
 # PostgreSQL: an explicit collector list (without one, the defaults include it) that leaves
