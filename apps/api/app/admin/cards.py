@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -103,13 +103,19 @@ class PeopleStats:
 class EmailStats:
     """The outbox at a glance (row 127). `recent` is (kind, masked address, status, time):
     never a subject, a body or a stored error. `waiting`: pending rows, the oldest
-    queued at `oldest_waiting`."""
+    queued at `oldest_waiting`. `due`: those whose time to go has come and that the
+    dispatcher would pick (not round-ups held by the daily cap), the longest due since
+    `oldest_due`; `next_try`: the soonest time one not yet due will go (a retry's
+    backoff, or a Resend limit's hold)."""
 
     sent_today: int
     failed_24h: int
     recent: list[tuple[str, str, str, datetime]]
     waiting: int = 0
     oldest_waiting: datetime | None = None
+    due: int = 0
+    oldest_due: datetime | None = None
+    next_try: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -594,8 +600,8 @@ def people_card(stats: PeopleStats | None, overdue: list[OverdueRow] | None, now
 
 EMAIL_PLAN_DAILY_LIMIT = 100  # Resend's free plan
 EMAIL_DAILY_CAP = 90  # app.core.config email_daily_cap's default: round-ups wait from here
-# dispatch_email runs every minute: mail waiting longer means a stopped worker or beat, no
-# Resend key, or retries.
+# dispatch_email runs every minute: mail due for longer and still not sent means a stopped
+# worker or beat, or no Resend key. Mail waiting for a retry or a Resend limit isn't due.
 EMAIL_WAIT_LIMIT = timedelta(minutes=10)
 
 
@@ -608,8 +614,9 @@ def email_card(
         return _unreadable(title, "the database", now)
     waiting = "None"
     if stats.waiting and stats.oldest_waiting is not None:
-        oldest = f"oldest queued {_ago(stats.oldest_waiting, now)}"
-        waiting = f"{stats.waiting}, {oldest}"
+        waiting = f"{stats.waiting}, oldest queued {_ago(stats.oldest_waiting, now)}"
+        if not stats.due and stats.next_try is not None:
+            waiting += f", next try {stats.next_try.astimezone(UTC):%H:%M} UTC"
     lines = [
         ("Sent today", f"Sent today: {stats.sent_today} of {EMAIL_PLAN_DAILY_LIMIT}"),
         ("Failed, last 24 h", str(stats.failed_24h)),
@@ -627,17 +634,14 @@ def email_card(
                 " see the Email card",
             )
         )
-    if (
-        stats.waiting
-        and stats.oldest_waiting is not None
-        and now - stats.oldest_waiting > EMAIL_WAIT_LIMIT
-    ):
+    if stats.due and stats.oldest_due is not None and now - stats.oldest_due > EMAIL_WAIT_LIMIT:
         found.append(
             Finding(
                 "email-waiting",
                 "warning",
-                f"{_plural(stats.waiting, 'email', 'emails')} waiting, the {oldest}: check"
-                " worker and beat on the Logs page, and that RESEND_API_KEY is set",
+                f"{_plural(stats.due, 'email', 'emails')} due and not sent, the oldest for"
+                f" {_ago(stats.oldest_due, now).removesuffix(' ago')}: check worker and beat"
+                " on the Logs page, and that RESEND_API_KEY is set",
             )
         )
     if stats.sent_today >= cap:

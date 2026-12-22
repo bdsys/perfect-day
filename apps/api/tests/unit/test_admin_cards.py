@@ -408,16 +408,44 @@ def test_email_card_waiting_line() -> None:
     assert card.state == "ok"
 
 
-def test_email_waiting_over_10_minutes_is_a_finding() -> None:
-    ten = cards.email_card(EmailStats(7, 0, [], 1, NOW - timedelta(minutes=10)), NOW)
+def test_email_due_over_10_minutes_is_a_finding() -> None:
+    queued = NOW - timedelta(hours=3)
+    ten = cards.email_card(
+        EmailStats(7, 0, [], 1, queued, due=1, oldest_due=NOW - timedelta(minutes=10)), NOW
+    )
     assert ten.findings == []
-    card = cards.email_card(EmailStats(7, 0, [], 3, NOW - timedelta(minutes=11)), NOW)
+    card = cards.email_card(
+        EmailStats(7, 0, [], 3, queued, due=2, oldest_due=NOW - timedelta(minutes=11)), NOW
+    )
     assert card.state == "warning"
     assert [f.code for f in card.findings] == ["email-waiting"]
     assert card.findings[0].text == (
-        "3 emails waiting, the oldest queued 11 min ago: check worker and beat on the Logs"
-        " page, and that RESEND_API_KEY is set"
+        "2 emails due and not sent, the oldest for 11 min: check worker and beat on the"
+        " Logs page, and that RESEND_API_KEY is set"
     )
+
+
+def test_mail_waiting_for_its_next_try_is_not_a_finding() -> None:
+    # A retry's backoff (up to 2 h, a round-up every 2 h for a day) or a Resend quota
+    # held until midnight UTC: queued long ago, but not due, so nothing is stuck.
+    card = cards.email_card(
+        EmailStats(7, 0, [], 1, NOW - timedelta(hours=3), next_try=NOW + timedelta(minutes=40)),
+        NOW,
+    )
+    assert card.findings == []
+    assert card.state == "ok"
+    assert ("Waiting", "1, oldest queued 3 h ago, next try 12:40 UTC") in card.lines
+
+
+def test_waiting_line_leaves_out_the_next_try_while_mail_is_due() -> None:
+    card = cards.email_card(
+        EmailStats(
+            7, 0, [], 2, NOW - timedelta(minutes=3), due=1, oldest_due=NOW - timedelta(minutes=3),
+            next_try=NOW + timedelta(minutes=40),
+        ),
+        NOW,
+    )
+    assert ("Waiting", "2, oldest queued 3 min ago") in card.lines
 
 
 def test_email_card_unreadable_when_database_is_down() -> None:

@@ -216,6 +216,7 @@ async def test_home_email_card_counts_waiting_mail(admin_client, sync_engine):
                     id=uuid.uuid4(), user_id=uid, to_address="a@example.com",
                     kind="confirm_email", subject="s", status="pending",
                     created_at=now - timedelta(minutes=age),
+                    next_attempt_at=now - timedelta(minutes=age),
                 )
                 for age in (25, 2)
             ]
@@ -236,7 +237,73 @@ async def test_home_email_card_counts_waiting_mail(admin_client, sync_engine):
     await admin_sign_in(admin_client)
     r = await admin_client.get("/")
     assert "2, oldest queued 25 min ago" in r.text
-    assert "2 emails waiting, the oldest queued 25 min ago" in r.text
+    assert "2 emails due and not sent, the oldest for 25 min" in r.text
+
+
+async def test_home_email_card_tells_due_mail_from_mail_waiting_its_turn(
+    admin_client, sync_engine
+):
+    from app.admin.sources import email_stats
+
+    uid = make_admin(sync_engine)
+    now = datetime.now(UTC)
+
+    def row(kind: str, queued: int, due: int) -> EmailOutbox:
+        # queued and due: minutes ago; a negative due is a next try still to come.
+        return EmailOutbox(
+            id=uuid.uuid4(), user_id=uid, to_address="a@example.com", kind=kind,
+            subject="s", status="pending", created_at=now - timedelta(minutes=queued),
+            next_attempt_at=now - timedelta(minutes=due),
+        )
+
+    with Session(sync_engine) as db:
+        db.add_all(
+            [
+                row("password_reset", 180, -30),  # in a retry's backoff
+                row("confirm_email", 25, 20),  # due 20 min and not sent: stuck
+                row("weekly_roundup", 60, 45),  # due, but round-ups wait at the cap
+            ]
+        )
+        db.add(EmailDailySends(day=now.date(), sent=90))
+        db.commit()
+        stats = email_stats(db, now)
+        assert stats.waiting == 3
+        assert stats.oldest_waiting == now - timedelta(minutes=180)
+        assert stats.due == 1
+        assert stats.oldest_due == now - timedelta(minutes=20)
+        assert stats.next_try == now + timedelta(minutes=30)
+
+        # Under the cap the round-up is due like the rest.
+        db.get(EmailDailySends, now.date()).sent = 89
+        db.commit()
+        stats = email_stats(db, now)
+        assert stats.due == 2
+        assert stats.oldest_due == now - timedelta(minutes=45)
+
+    await admin_sign_in(admin_client)
+    r = await admin_client.get("/")
+    assert "2 emails due and not sent, the oldest for 45 min" in r.text
+
+
+async def test_home_email_card_is_quiet_while_mail_waits_for_its_next_try(
+    admin_client, sync_engine
+):
+    uid = make_admin(sync_engine)
+    now = datetime.now(UTC)
+    with Session(sync_engine) as db:
+        db.add(
+            EmailOutbox(
+                id=uuid.uuid4(), user_id=uid, to_address="a@example.com",
+                kind="weekly_roundup", subject="s", status="pending",
+                created_at=now - timedelta(hours=5), next_attempt_at=now + timedelta(hours=1),
+            )
+        )
+        db.commit()
+
+    await admin_sign_in(admin_client)
+    r = await admin_client.get("/")
+    assert "1, oldest queued 5 h ago, next try" in r.text
+    assert "due and not sent" not in r.text
 
 
 async def test_home_email_card_counts_mail_to_accounts_deleted_since(admin_client, sync_engine):

@@ -47,6 +47,7 @@ from app.models import (
     ScanRun,
     User,
 )
+from app.services.email.outbox import ROUNDUP
 from app.services.sharing import mask_email
 
 log = structlog.get_logger()
@@ -250,8 +251,8 @@ def overdue_deletes(db: Session, now: datetime) -> list[OverdueRow]:
 def email_stats(db: Session, now: datetime) -> EmailStats:
     """Sends today (the UTC day's count in email_daily_sends, as outbox.sent_today reads
     it: it outlives rows deleted with their account), failures in 24 h, mail waiting
-    (pending) and the oldest, and the newest 10 rows. The admin app is synchronous, so
-    this repeats sent_today's query."""
+    (pending) and the oldest, how much of it is due and the soonest next try, and the
+    newest 10 rows. The admin app is synchronous, so this repeats sent_today's query."""
     sent = db.scalar(
         select(EmailDailySends.sent).where(EmailDailySends.day == now.astimezone(UTC).date())
     )
@@ -260,11 +261,22 @@ def email_stats(db: Session, now: datetime) -> EmailStats:
         .select_from(EmailOutbox)
         .where(EmailOutbox.status == "failed", EmailOutbox.created_at >= now - timedelta(hours=24))
     )
+    pending = EmailOutbox.status == "pending"
     waiting, oldest = db.execute(
-        select(func.count(), func.min(EmailOutbox.created_at)).where(
-            EmailOutbox.status == "pending"
-        )
+        select(func.count(), func.min(EmailOutbox.created_at)).where(pending)
     ).one()
+    # Due as outbox.due_ids picks them: round-ups wait while the day's cap is reached.
+    due_now = [pending, EmailOutbox.next_attempt_at <= now]
+    if (sent or 0) >= get_settings().email_daily_cap:
+        due_now.append(EmailOutbox.kind != ROUNDUP)
+    due, oldest_due = db.execute(
+        select(func.count(), func.min(EmailOutbox.next_attempt_at)).where(*due_now)
+    ).one()
+    next_try = db.scalar(
+        select(func.min(EmailOutbox.next_attempt_at)).where(
+            pending, EmailOutbox.next_attempt_at > now
+        )
+    )
     rows = db.execute(
         select(
             EmailOutbox.kind, EmailOutbox.to_address, EmailOutbox.status, EmailOutbox.sent_at,
@@ -278,6 +290,9 @@ def email_stats(db: Session, now: datetime) -> EmailStats:
         failed_24h=int(failed or 0),
         waiting=int(waiting or 0),
         oldest_waiting=oldest,
+        due=int(due or 0),
+        oldest_due=oldest_due,
+        next_try=next_try,
         recent=[
             (kind, mask_email(to), status, sent_at or created)
             for kind, to, status, sent_at, created in rows
