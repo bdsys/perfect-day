@@ -102,6 +102,15 @@ def test_a_card_without_findings_still_shows_its_note():
     assert [a.text for a in out] == ["Storage: Can't read Garage's admin API."]
 
 
+def test_a_finding_with_a_link_keeps_it():
+    card = Card(
+        "Email", "warning", NOW, [],
+        findings=[cards.Finding("email-failed", "warning", "1 email failed", link="/logs?x=1")],
+    )
+    out = attention([card], {}, errors=0, newest_log=NOW, now=NOW)
+    assert [(a.text, a.link) for a in out] == [("Email: 1 email failed", "/logs?x=1")]
+
+
 LINK = "/logs?since=24h&severity=critical&severity=error&hide_known=1"
 
 
