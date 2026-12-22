@@ -1,3 +1,5 @@
+import { navigateTo, replaceLocation } from './navigate'
+
 const BASE = 'http://x.invalid'
 
 /** Picks the Feed or the diaries, by who is signed in (app/page.tsx). */
@@ -20,4 +22,27 @@ export function safeNext(raw: string | null): string {
   } catch {
     return HOME
   }
+}
+
+/**
+ * Pages with a secret in the address. Cloudflare's Web Analytics beacon is kept off them at the
+ * edge (deploy/cloudflare.md), so the app must reach them by a full page load: a client-side
+ * navigation would let the beacon already running on the sign-in page report the secret path.
+ */
+export const SECRET_PATH = /^\/(p|s|invite|confirm|reset)\//
+
+/**
+ * Goes to `next` after sign-in. A secret page gets a full page load; anything else stays in the
+ * router. `replace` leaves no history entry (already signed in on arrival).
+ */
+export function goNext(
+  next: string,
+  router: { push: (url: string) => void; replace: (url: string) => void },
+  replace = false,
+): void {
+  if (SECRET_PATH.test(next)) {
+    if (replace) replaceLocation(next)
+    else navigateTo(next)
+  } else if (replace) router.replace(next)
+  else router.push(next)
 }

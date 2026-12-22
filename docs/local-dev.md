@@ -123,7 +123,7 @@ sign in again locally.
 make test-all
 ```
 
-Chains lint → typecheck → API unit+integration tests → web unit tests (Jest, also `make test-web`) → end-to-end (Playwright), fail-fast, in about 11 minutes total. This is the recommended command to run after any non-trivial change. It does **not** include `make test-live` (calls the real Anthropic API — see below) or `make test-smoke` (requires a running stack).
+Chains lint → typecheck → API unit+integration tests → web unit tests (Jest, also `make test-web`) → end-to-end (Playwright), fail-fast. This is the recommended command to run after any non-trivial change. It does **not** include `make test-live` (calls the real Anthropic API — see below) or `make test-smoke` (requires a running stack).
 
 What it does and doesn't touch:
 
@@ -148,13 +148,15 @@ make test-fast
 
 Tests: `apps/api/tests/unit/` — argon2/JWT/AES-GCM, timezone utilities, citation validator, config validation.
 
-### Unit + integration tests (~3–5 min first run)
+### Unit + integration tests
 
 ```bash
 make test
 ```
 
-Integration tests spin up **real** Postgres, Redis, and Garage containers via `testcontainers` — no mocking of these services (see `design/testing.md` § Mocking policy). Requires Docker. Subsequent runs use cached container images (~1 min).
+Integration tests spin up **real** Postgres, Redis, and Garage containers via `testcontainers` — no mocking of these services (see `design/testing.md` § Mocking policy). Requires Docker.
+
+They run in 4 parallel workers, each with its own containers. With little free memory, or another test run on the machine, use fewer: `make test TEST_WORKERS=2`. If pytest says `unrecognized arguments: -n`, your `.venv` is older than `requirements-dev.lock`: in `apps/api`, run `uv pip sync --python .venv/bin/python requirements-dev.lock && uv pip install --python .venv/bin/python --no-deps -e .` (not while tests are running from that `.venv`).
 
 ### With coverage report
 

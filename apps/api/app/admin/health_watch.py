@@ -150,7 +150,7 @@ def attention(
         key = _key(card.title)
         for f in card.findings:
             k = f"{key}:{f.code}"
-            out.append(Attention(f"{card.title}: {f.text}", began(k), state=f.state))
+            out.append(Attention(f"{card.title}: {f.text}", began(k), f.link, f.state))
         if not card.findings:
             reason = card.note or f"needs a look ({card.state})"
             out.append(Attention(f"{card.title}: {reason}", began(key), state=card.state))

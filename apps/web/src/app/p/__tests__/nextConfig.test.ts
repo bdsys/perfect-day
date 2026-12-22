@@ -28,3 +28,17 @@ describe('next.config headers for sent photos (row 72)', () => {
     })
   })
 })
+
+describe('next.config headers for invitation links (row 81)', () => {
+  it('keeps /invite/ links out of search, referrers and caches', async () => {
+    const rules: Array<{ source: string; headers: Array<{ key: string; value: string }> }> = await config.headers()
+    const rule = rules.find((r) => r.source === '/invite/:path*')
+    expect(rule).toBeDefined()
+    const byKey = Object.fromEntries(rule!.headers.map((h) => [h.key, h.value]))
+    expect(byKey).toEqual({
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'no-store',
+    })
+  })
+})

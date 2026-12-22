@@ -63,7 +63,14 @@ def check_csrf(form_value: str, s: sessions.AdminSession) -> None:
 
 
 def safe_next(url: str | None) -> str:
-    if not url or not url.startswith("/") or url.startswith("//") or "\\" in url:
+    """A path on this panel only; anything else goes to the home page."""
+    if (
+        not url
+        or not url.startswith("/")
+        or url.startswith("//")
+        or "\\" in url
+        or any(ord(c) < 32 for c in url)  # browsers drop tabs and line breaks
+    ):
         return "/"
     return url
 
