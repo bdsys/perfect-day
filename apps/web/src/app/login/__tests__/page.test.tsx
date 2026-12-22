@@ -3,15 +3,23 @@ import LoginPage from '../page'
 
 let mockSearch = ''
 const mockPush = jest.fn()
+const mockReplace = jest.fn()
+const mockNavigateTo = jest.fn()
+const mockReplaceLocation = jest.fn()
+let mockUser: { id: string } | null = null
 const mockLogin = jest.fn()
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mockPush, replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
   useSearchParams: () => new URLSearchParams(mockSearch),
 }))
 jest.mock('@/lib/auth-context', () => ({
-  useAuth: () => ({ user: null, loading: false, login: mockLogin, loginWithGoogle: mockLoginWithGoogle }),
+  useAuth: () => ({ user: mockUser, loading: false, login: mockLogin, loginWithGoogle: mockLoginWithGoogle }),
 }))
 const mockLoginWithGoogle = jest.fn()
+jest.mock('@/lib/navigate', () => ({
+  navigateTo: (u: string) => mockNavigateTo(u),
+  replaceLocation: (u: string) => mockReplaceLocation(u),
+}))
 let mockCredential: ((t: string) => void) | undefined
 jest.mock('@/components/GoogleSignInButton', () => ({
   __esModule: true,
@@ -44,7 +52,51 @@ describe('LoginPage deletion notice', () => {
 })
 
 describe('LoginPage return path', () => {
-  beforeEach(() => mockPush.mockClear())
+  beforeEach(() => {
+    mockPush.mockClear()
+    mockReplace.mockClear()
+    mockNavigateTo.mockClear()
+    mockReplaceLocation.mockClear()
+    mockUser = null
+  })
+
+  async function signIn() {
+    mockLogin.mockResolvedValue(undefined)
+    render(<LoginPage />)
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.com' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  }
+
+  it('reaches a private share link by a full page load, not the router (row 81)', async () => {
+    mockSearch = 'next=/s/abc'
+    await signIn()
+    await waitFor(() => expect(mockNavigateTo).toHaveBeenCalledWith('/s/abc'))
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('keeps ordinary pages in the router', async () => {
+    mockSearch = 'next=/diaries'
+    await signIn()
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/diaries'))
+    expect(mockNavigateTo).not.toHaveBeenCalled()
+  })
+
+  it('already signed in with a private link: replaces the page by a full load', () => {
+    mockUser = { id: 'u1' }
+    mockSearch = 'next=/s/abc'
+    render(<LoginPage />)
+    expect(mockReplaceLocation).toHaveBeenCalledWith('/s/abc')
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  it('already signed in with an ordinary page: uses router.replace', () => {
+    mockUser = { id: 'u1' }
+    mockSearch = 'next=/diaries'
+    render(<LoginPage />)
+    expect(mockReplace).toHaveBeenCalledWith('/diaries')
+    expect(mockReplaceLocation).not.toHaveBeenCalled()
+  })
 
   it('never leaves the site', async () => {
     mockSearch = 'next=/%09/evil.example'
@@ -61,7 +113,8 @@ describe('LoginPage return path', () => {
     mockLoginWithGoogle.mockResolvedValue(undefined)
     render(<LoginPage />)
     mockCredential!('id-token')
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/invite/tok'))
+    await waitFor(() => expect(mockNavigateTo).toHaveBeenCalledWith('/invite/tok'))
+    expect(mockPush).not.toHaveBeenCalled()
   })
 
   it('goes to next after login', async () => {
@@ -71,7 +124,8 @@ describe('LoginPage return path', () => {
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'a@b.com' } })
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/invite/tok'))
+    await waitFor(() => expect(mockNavigateTo).toHaveBeenCalledWith('/invite/tok'))
+    expect(mockPush).not.toHaveBeenCalled()
   })
 
   it('carries next to the register link', () => {

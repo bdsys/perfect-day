@@ -225,6 +225,29 @@ The admin panel's Logs page and its Needs attention box read a logs database on 
 - **Dev and CI** collect nothing: the production-only `docker-compose.nuc.yml` is never loaded there.
 - **Log rules (row 117).** On the admin panel's Log rules page Andrew chooses lines not to count or not to keep. A "Don't keep" rule is written to a file Fluent Bit rereads every minute, and matching lines are dropped before they are stored; lines already stored are deleted within 15 minutes. The starting rules drop the kernel's firewall lines (they hold home network devices' addresses and hardware ids, about 4,300 a day) and two other programs' AppArmor denials, so fewer lines are kept than before. "Don't count" rules keep the line but leave it out of the home page's error count. A rule's text is in the app's database (`log_rules`, admin only); the audit log records each change without it.
 
+## Performance data (row 81, 2026-12-21)
+
+Design: `docs/superpowers/specs/2026-12-21-row-81-performance-monitoring-design.md`. Announced on the public `/ai` page ("Who else gets anything?") before it ships; this describes what will be sent once row 81's collector is on, not that it is on.
+
+- **What is sent to Grafana Cloud.**
+  - Service name, version and environment.
+  - Span names: the HTTP method and the route template (`GET /v1/diaries/{diary_id}`), never the real path, the query string or any id.
+  - HTTP status and duration.
+  - Database calls: the database system, the operation and the table, and the query text with every value replaced by `?`. The text is dropped entirely when it can't be cleaned. Normalized SQL text (with no values) does leave the NUC.
+  - Redis: the command name only.
+  - Outside calls: the host (Google, Open-Meteo, the AI providers, the email service, storage), the status and, for storage, the operation and region.
+  - Background jobs: the task name, the queue, the outcome and the duration.
+  - Errors: the exception type only, never the message.
+  - Host and container CPU, memory, disk and network numbers.
+  - Server metrics from the database, Caddy and Garage.
+- **What is never sent.** Diary text, names, emails, addresses, places, entry or comment text, calendar titles, IP addresses, user agents; user, diary or entry ids, link secrets, error messages, query strings, SQL values, object keys, coordinates; request and response headers and bodies; task arguments and results. Of an error only `exception.type` is kept; the message, stack trace and span status description are dropped (the row 78 rule).
+- **Two layers keep it so.** In the app, an allowlist: only named attributes are kept on a span or metric, so a new field is not exported by accident. In the collector, a delete list: it removes the attributes named in the privacy rules (full URLs and paths, query strings, client IPs, user agents, headers, exception messages and stack traces, task arguments, object keys) before anything leaves the NUC. `/healthz`, `/readyz`, `/metrics` and the admin service are left out.
+- **Off unless set.** No exporter and no network call unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Dev, CI and tests never set it. Export never blocks a request or a task.
+- **Who reads it.** Andrew, and Claude through a read-only Grafana service account (`claude-readonly`). The write key (an access policy token with `metrics:write` and `traces:write` only) is in `/etc/perfect-day/grafana.env` (root, mode 600), read only by the `telemetry` service, never in `app.env`.
+- **How long.** Grafana Cloud's free plan keeps traces and logs 14 days. Metrics retention: to be confirmed in Grafana after the first week (C3).
+- **No off switch.** It is not families' data, so no per-family switch is offered (Andrew, 2026-12-21). The promise to families still holds: it is announced on `/ai` first, and `AI_TERMS_VERSION` moves to the deploy day (2026-12-22).
+- **Browsers: Cloudflare Web Analytics.** Cloudflare measures page speed in the browser, without cookies, and records no query strings. A Configuration Rule on the zone `andrewlass.com` (phase `http_config_settings`, the zone's only configuration rule) sets `disable_rum: true` for host `perfectday.andrewlass.com` when the path starts with `/p/`, `/s/`, `/invite/`, `/confirm/` or `/reset/`, so no beacon is sent from a page with a secret in its path. Created 2026-12-21 with Andrew's approval and checked live: the beacon is absent on those paths and present on `/login`, `/diaries` and `/unsubscribe`. The rule only works on a fresh page load, so the app reaches these pages by a full page load after sign-in (`SECRET_PATH` in `apps/web/src/lib/nextPath.ts`). Expression and check: `deploy/cloudflare.md`.
+
 ## Containers and the host (built 2026-12-05 and 06)
 
 - **The app runs unprivileged.** The API image ends with `USER app` (uid/gid 10001), so the API,

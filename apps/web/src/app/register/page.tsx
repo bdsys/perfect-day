@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/auth-context'
 import { AgreementText } from '@/components/AiText'
 import GoogleSignInButton from '@/components/GoogleSignInButton'
 import { authErrorMessage } from '@/lib/authErrors'
-import { HOME, INVITE_PATH, safeNext } from '@/lib/nextPath'
+import { HOME, INVITE_PATH, goNext, safeNext } from '@/lib/nextPath'
 
 export default function RegisterPage() {
   return (
@@ -33,7 +33,7 @@ function RegisterForm() {
 
   useEffect(() => {
     if (!authLoading && user) {
-      router.replace(next)
+      goNext(next, router, true)
     }
   }, [authLoading, user, router, next])
 
@@ -44,7 +44,7 @@ function RegisterForm() {
     try {
       // From an invite, the confirm email brings them back to it (row 127).
       await register(email, password, displayName || undefined, INVITE_PATH.test(next) ? next : undefined)
-      router.push(next)
+      goNext(next, router)
     } catch (err: unknown) {
       setError(authErrorMessage(err, 'Registration failed'))
     } finally {
@@ -57,7 +57,7 @@ function RegisterForm() {
     setLoading(true)
     try {
       await loginWithGoogle(idToken)
-      router.push(next)
+      goNext(next, router)
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 409) {
         setError('An account with this email exists. Sign in with email and password instead.')
