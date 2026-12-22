@@ -11,7 +11,7 @@ Closes M24. Platform: GitHub Actions. Branch model: trunk-based (`main` is alway
 
 ## Workflows
 
-### `.github/workflows/ci.yml` — runs on every push to any branch
+### `.github/workflows/ci.yml` — runs on every pull request commit (merged with `main`) and on `main` after each merge
 
 ```
 Steps:
@@ -20,13 +20,15 @@ Steps:
   3. Restore pip/pnpm/Docker layer caches
   4. Lint: ruff (Python), eslint + tsc (TypeScript)
   5. Unit tests: pytest apps/api/tests/unit/
-  6. Integration tests: pytest apps/api/tests/integration/ (testcontainers)
+  6. Integration tests: pytest apps/api/tests/integration/ (testcontainers), in 4 parallel workers
   7. Security scan: pip-audit, pnpm audit (fail on high/critical)
   8. Build Docker images (api, web, worker) — validate build only; no push
   9. Trivy image scan — fail on critical CVEs
 ```
 
-Runtime budget: ~8–10 min total.
+**Required before a merge to `main`** (GitHub ruleset `main`, Andrew 2026-12-22): Lint, Unit tests, Integration tests, Web build, Docker build. Security scan is not required. The rule matches on job names: rename a job in `ci.yml` and its check waits forever until the ruleset is changed too. Nobody can bypass the rule, admins included (Andrew, 2026-12-22). If a check is stuck and a merge cannot wait, an admin edits the ruleset (Settings → Rules → Rulesets → `main`), merges, and puts it back.
+
+Runtime: 8–11 min (2026-12-22), set by the integration tests.
 
 Caches:
 - `pip` via `uv` lock file hash
