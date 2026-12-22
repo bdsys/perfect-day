@@ -105,7 +105,7 @@ Andrew chose Grafana Cloud. A was laid out and recommended on 2026-12-21, and An
 | Service name, version (git SHA), deploy environment | Client IP (`client.address`, `net.peer.ip`), user agent, all request and response headers |
 | Outbound calls: host, method, status, duration, operation name | Outbound URLs and paths (Google event IDs, Open-Meteo coordinates), request and response bodies |
 | SQL operation and table (`SELECT diary_entries`), duration, row count | SQL parameter values. Statement text is kept only if a test shows no literal values in it; otherwise only operation and table. |
-| Error type (`ValueError`), and the row 78 safe text (`safe_error_text`) | `exception.message` from `str(e)`, raw tracebacks. OpenTelemetry's `record_exception` must go through `safe_error_text` or be off. |
+| Error type only (`exception.type`, e.g. `ValueError`, on the exception event) | `exception.message` (any text, `safe_error_text` included), raw tracebacks, the span status description. Both scrubbers and the collector drop them. |
 | Celery task name, queue, outcome, retries | Task arguments and results |
 | S3 operation and bucket | Object keys |
 | | User, diary or entry IDs in any attribute, anywhere |

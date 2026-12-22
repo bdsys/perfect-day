@@ -830,7 +830,10 @@ The api, worker, beat and web send how long each page and job took, and whether 
    ```bash
    free -m; docker stats --no-stream; swapon --show
    ```
-2. At grafana.com, open the stack → **OpenTelemetry → Configure**. Note the **OTLP endpoint** (`https://otlp-gateway-….grafana.net/otlp`) and the **instance ID** (a number). Create a token there: an **access policy token** with **only** `metrics:write` and `traces:write`. It can send data and can't read anything.
+2. At grafana.com, open the stack → **OpenTelemetry → Configure**. Note the **OTLP endpoint** (`https://otlp-gateway-….grafana.net/otlp`) and the **instance ID** (a number). **Don't create the token on that tile:** a token made there also carries `logs:write` ([Grafana: the scopes you just selected](https://grafana.com/docs/learning-hub/intro-to-agent-observability/04-authenticate-the-sdk/15-the-scopes-you-just-selected/)), and nothing here sends logs. Instead:
+   1. **Administration → Cloud access policies → Create access policy**. Realm: this stack only. Scopes: `metrics:write` and `traces:write`, nothing else.
+   2. On that policy, **Add token**.
+   3. Before you copy the token, look at the policy's scope list once more: exactly `metrics:write` and `traces:write`. Such a token can send data and can't read anything.
 3. On the NUC, in your own terminal (never in chat, email or a file), run:
    ```bash
    cd /opt/perfect-day && sudo ./scripts/nuc/15-update-config.sh --grafana-cloud
@@ -838,7 +841,7 @@ The api, worker, beat and web send how long each page and job took, and whether 
    # Grafana Cloud instance ID:          (paste)
    # Grafana Cloud access policy token (hidden):   (paste; nothing shows)
    ```
-   The token lives only in `/etc/perfect-day/grafana.env` (root, mode 600). It is never in `app.env`, a command line or a backup copy. The script refuses a value on the command line.
+   On the NUC the token lives only in `/etc/perfect-day/grafana.env` (root, mode 600): never in `app.env` or on a command line, and the script keeps no `.bak` copy of it. The script refuses a value on the command line. The nightly encrypted NAS backup ([B7](#b7--backups)) copies all of `/etc/perfect-day/`, so `grafana.env` with it: see [Turn it off](#turn-it-off).
 4. Deploy: `sudo ./scripts/nuc/40-update.sh`. It sets `OTEL_EXPORTER_OTLP_ENDPOINT`, `ADMIN_TELEMETRY_URL` and `COMPOSE_PROFILES` in `app.env`, creates the collector's read-only database role, starts the collector, and restarts the apps so they send to it.
 5. [Check it](#check-it). Then import the dashboards: `deploy/grafana/README.md`.
 
@@ -857,7 +860,7 @@ The api, worker, beat and web send how long each page and job took, and whether 
 
 ### Change the token
 
-Make a new token as in step 2, run step 3 again (it overwrites `grafana.env`, keeping no copy), then `cd /opt/perfect-day && sudo docker compose --profile telemetry up -d --no-deps --force-recreate telemetry` (the collector reads the file only at start). Then delete the old token at grafana.com (Access Policies).
+Make a new token as in step 2, run step 3 again (it overwrites `grafana.env`, keeping no copy on the NUC), then `cd /opt/perfect-day && sudo docker compose --profile telemetry up -d --no-deps --force-recreate telemetry` (the collector reads the file only at start). Then delete the old token at grafana.com (Administration → Cloud access policies): the NAS backups still hold it until they age out.
 
 ### Turn it off
 
@@ -865,7 +868,9 @@ Make a new token as in step 2, run step 3 again (it overwrites `grafana.env`, ke
 cd /opt/perfect-day && sudo ./scripts/nuc/15-update-config.sh --grafana-cloud off
 ```
 
-This takes effect at once: it deletes `grafana.env` and any copy of it, takes the three settings out of `app.env`, and stops and removes the collector. Nothing leaves the NUC after that. The apps still hold the old setting until they next restart (the next `40-update.sh`); until then their sends fail quietly, with one warning every 10 minutes in their logs. Then **delete the token at grafana.com** (Access Policies), because the file's removal doesn't revoke it. The `--grafana-cloud` option takes no value but `off`.
+This takes effect at once: it deletes `grafana.env` and any copy of it on the NUC, takes the three settings out of `app.env`, stops and removes the collector, and recreates the admin panel so its Performance data card goes (if that fails it says so, and the card shows the collector as not answering until the next `40-update.sh`). Nothing leaves the NUC after that. The apps still hold the old setting until they next restart (the next `40-update.sh`); until then their sends fail quietly, with one warning every 10 minutes in their logs. The `--grafana-cloud` option takes no value but `off`.
+
+Then **delete the token at grafana.com** (Administration → Cloud access policies). Removing the file doesn't revoke it, and the nightly NAS backups made while it was on still hold `grafana.env` until they age out ([B7](#b7--backups)). Revoking the token is what makes those copies harmless.
 
 **Stopping it by hand** (to see if it is the cause of something; the setup stays):
 
@@ -885,6 +890,9 @@ The boot unit (`--profile nuc up -d`) neither starts nor stops the collector, an
 - **Host network traffic.** The network numbers need the host's network namespace, which would put the collector's ports on the home network. Each app's traffic shows in its own spans.
 - **Per-container numbers.** There is no Docker socket. Each app's own memory and processor time come from its runtime numbers (the dashboard's "Each app's own process" row).
 - **Span-link attributes.** The collector scrubs span attributes but not those on span links. The apps already drop links' attributes before they send, so none arrive.
+- **Polling.** The API's `/healthz`, `/readyz` and `/metrics`, the web's `/healthz` (the admin panel's "web answers" check) and beat's 5-minute admin heartbeat task make no traces, so they don't drown real requests.
+- **Per-table row counts.** PostgreSQL's numbers leave out `stat_user_tables`: its live row counts would say how many accounts there are.
+- **The address a request was made to.** A request's `server.address` is whatever host it asked for, the NUC's LAN address when it comes from the home network: dropped from the apps' own request spans and metrics. Outbound calls keep the host they called.
 
 ### Memory
 
@@ -907,7 +915,7 @@ The api, worker and PostgreSQL numbers go last. These cuts are changes to `deplo
 
 ### Stopping the apps with an unreachable collector
 
-An app that is stopped (a deploy, a rollback, `docker compose down`) sends what it still holds first. With the collector or Grafana unreachable that can take about 10 seconds longer for each app. It is not a hang.
+An app that is stopped (a deploy, a rollback, `docker compose down`) sends what it still holds first. With the collector or Grafana unreachable that can take about 10 seconds longer for each app. It is not a hang. Docker waits 10 seconds after asking a container to stop, then kills it (SIGKILL), so no app takes longer than that; whatever it hadn't sent by then is dropped.
 
 ### Rollback
 
