@@ -26,8 +26,9 @@ DISK_WARNING_PCT = 20.0
 CERT_WARNING_DAYS = 60
 CERT_PROBLEM_DAYS = 14
 MODEL_CHECK_STALE = timedelta(days=8)
-# Beat's 5-minute heartbeat makes every app send something, so a quiet quarter hour
-# means nothing is getting through.
+# The sent count moves even when nobody uses the site: the collector scrapes PostgreSQL,
+# Redis, Garage, Caddy and the host every 60 s, and api, worker and beat export their
+# metrics every 60 s. So a quiet quarter hour means nothing is getting through.
 TELEMETRY_QUIET = timedelta(minutes=15)
 
 

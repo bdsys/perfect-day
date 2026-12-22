@@ -25,7 +25,12 @@ export const ALLOWED_SPAN_ATTRIBUTES: ReadonlySet<string> = new Set([
 // Attributes whose value is a path or a span name: run through scrubSpanName.
 const NAME_LIKE = new Set(['http.route', 'next.route', 'next.span_name'])
 
-const RESOURCE_KEYS = new Set(['service.name', 'service.version', 'deployment.environment'])
+const RESOURCE_KEYS = new Set([
+  'service.name',
+  'service.version',
+  'service.instance.id',
+  'deployment.environment',
+])
 const RESOURCE_PREFIX = 'telemetry.sdk.'
 
 // @opentelemetry/core's ExportResultCode, which is not a direct dependency.
@@ -91,11 +96,15 @@ function scrubLinks(links: ReadableSpan['links']): Link[] {
   return links.map((l) => ({ context: l.context }))
 }
 
-/** A request span is named from its method and route template, never the real path. */
+/**
+ * A request span is named from its method and route template, never the real path. Without a
+ * route template it keeps its method only: fail closed, as the API does (a path that matches no
+ * route can hold anything).
+ */
 function scrubName(span: ReadableSpan): string {
   const route = span.attributes['next.route']
   const method = REQUEST_NAME.exec(span.name)
-  if (typeof route === 'string' && method) return `${method[1]} ${scrubSpanName(route)}`
+  if (method) return typeof route === 'string' ? `${method[1]} ${scrubSpanName(route)}` : method[1]
   return scrubSpanName(span.name)
 }
 

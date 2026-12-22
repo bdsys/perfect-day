@@ -97,3 +97,52 @@ def test_a_setup_failure_leaves_the_service_running_without_telemetry(monkeypatc
     assert not SQLAlchemyInstrumentor().is_instrumented_by_opentelemetry
     # Nothing was left half set up: a later call can still turn it on.
     assert setup_telemetry("api", exporter=exporter) is True
+
+
+def test_each_setup_names_its_own_instance(monkeypatch):
+    """Two prefork children export the same service name: without their own instance id,
+    their metrics would collide in one series."""
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    ids = []
+    for _ in range(2):
+        assert setup_telemetry("worker", exporter=InMemorySpanExporter()) is True
+        ids.append(trace.get_tracer_provider().resource.attributes["service.instance.id"])
+        turn_telemetry_off()
+
+    first, second = ids
+    assert first != second
+    assert all(len(i) == 32 and int(i, 16) >= 0 for i in ids)
+
+
+@pytest.mark.parametrize("action", ["apply_async", "run"])
+def test_beats_heartbeat_is_never_traced(monkeypatch, action):
+    """The admin panel's 5-minute heartbeat is polling: neither its publish nor its run
+    makes a trace. Any other task still does."""
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from opentelemetry.sdk.trace.sampling import Decision
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    assert setup_telemetry("beat", exporter=InMemorySpanExporter()) is True
+    sampler = trace.get_tracer_provider().sampler
+
+    def decision(task: str) -> Decision:
+        return sampler.should_sample(
+            None, 0x1234, f"{action}/{task}", attributes={"celery.task_name": task}
+        ).decision
+
+    assert decision("app.workers.beat_tasks.heartbeat") == Decision.DROP
+    assert decision("app.workers.beat_tasks.dispatch_due_scans") == Decision.RECORD_AND_SAMPLE
+
+
+def test_server_meters_keep_no_server_address(monkeypatch):
+    from app.core.telemetry import _views
+    from app.core.telemetry_scrub import ALLOWED_SERVER_METRIC_ATTRIBUTES
+
+    views = {v._meter_name: v._attribute_keys for v in _views()}
+    for meter in ("fastapi", "asgi"):
+        assert views[f"opentelemetry.instrumentation.{meter}"] == set(
+            ALLOWED_SERVER_METRIC_ATTRIBUTES
+        )
+    assert "server.address" in views["opentelemetry.instrumentation.httpx"]

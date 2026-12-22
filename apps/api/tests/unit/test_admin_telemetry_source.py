@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
@@ -161,3 +162,22 @@ def test_connection_errors_are_down_not_exceptions(monkeypatch, exc) -> None:
     monkeypatch.setattr(sources.httpx, "get", boom)
     info = sources.telemetry_info("http://t:1", FakeRedis(), NOW)
     assert info is not None and not info.ready
+
+
+def test_the_web_probe_asks_the_untraced_path(monkeypatch, tmp_path) -> None:
+    """Row 81: the web server traces every request but this one (telemetryConfig.ts), so
+    the panel's polling doesn't drown real traffic. Its own route, which Next serves: still
+    "web answers"."""
+    from app.admin.config import AdminSettings
+
+    asked: list[str] = []
+    monkeypatch.setattr(sources, "probe_http", lambda u: asked.append(u) or True)
+    monkeypatch.setattr(sources, "ping_worker", lambda: True)
+    monkeypatch.setattr(sources, "beat_fresh", lambda r, now: True)
+    monkeypatch.setattr(sources, "garage_info", lambda *a: None)
+
+    sources.build_cards(None, FakeRedis(), AdminSettings(admin_status_dir=tmp_path), NOW)
+    assert "http://web:3000/healthz" in asked
+    # The same path the web's sampler leaves out (apps/web/src/lib/telemetryConfig.ts).
+    web = Path(__file__).resolve().parents[3] / "web" / "src" / "lib" / "telemetryConfig.ts"
+    assert f"WEB_PROBE_PATH = '{sources.WEB_PROBE_PATH}'" in web.read_text()

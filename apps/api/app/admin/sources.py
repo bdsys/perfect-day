@@ -108,6 +108,13 @@ def _bucket_id(c: httpx.Client, bucket: str) -> str:
     raise LookupError("bucket not found")
 
 
+# The web server traces every request but this one (apps/web/src/lib/telemetryConfig.ts,
+# WEB_PROBE_PATH; row 81), so this probe doesn't drown real traffic. A route of its own
+# (apps/web/src/app/healthz/route.ts) that Next serves: it still means "the web server
+# answers".
+WEB_PROBE_PATH = "/healthz"
+
+
 def probe_http(url: str) -> bool:
     try:
         return httpx.get(url, timeout=TIMEOUT, follow_redirects=False).is_success
@@ -367,7 +374,7 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
             get_settings().s3_bucket_photos,
         )
         api_f = pool.submit(probe_http, settings.admin_api_url.rstrip("/") + "/readyz")
-        web_f = pool.submit(probe_http, settings.admin_web_url.rstrip("/") + "/")
+        web_f = pool.submit(probe_http, settings.admin_web_url.rstrip("/") + WEB_PROBE_PATH)
         worker_f = pool.submit(ping_worker)
         telemetry_f = pool.submit(_safe, telemetry_info, settings.admin_telemetry_url, r, now)
 

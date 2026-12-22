@@ -11,6 +11,8 @@ from __future__ import annotations
 import logging
 import os
 import time
+import uuid
+from collections.abc import Sequence
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -32,7 +34,13 @@ from opentelemetry.sdk.metrics.view import View
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
-from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
+from opentelemetry.sdk.trace.sampling import (
+    Decision,
+    ParentBased,
+    Sampler,
+    SamplingResult,
+    TraceIdRatioBased,
+)
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from app.core.config import get_settings
@@ -40,11 +48,15 @@ from app.core.telemetry_scrub import (
     ALLOWED_CELERY_METRIC_ATTRIBUTES,
     ALLOWED_HOST_METRIC_ATTRIBUTES,
     ALLOWED_METRIC_ATTRIBUTES,
+    ALLOWED_SERVER_METRIC_ATTRIBUTES,
     ScrubbingSpanExporter,
 )
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
+    from opentelemetry.trace import Link, SpanKind
+    from opentelemetry.trace.span import TraceState
+    from opentelemetry.util.types import Attributes
 
 ServiceName = Literal["api", "worker", "beat"]
 
@@ -56,7 +68,10 @@ EXCLUDED_URLS = "/healthz$,/readyz$,/metrics$"
 # Each instrumentation's meter gets a View keeping only its allowed attributes. A meter
 # without one would keep every attribute, so every instrumentation set up below is here.
 _INSTRUMENTATION = "opentelemetry.instrumentation."
-_APP_METERS = ("fastapi", "asgi", "sqlalchemy", "redis", "httpx", "botocore")
+# The API's own request metrics (http.server.*) come from these two, and keep no
+# server.address; the rest are outbound or internal, and keep the host they talk to.
+_SERVER_METERS = ("fastapi", "asgi")
+_APP_METERS = ("sqlalchemy", "redis", "httpx", "botocore")
 _HOST_METER = "system_metrics"
 _CELERY_METER = "celery"
 # The process's own memory and CPU only: no Docker socket, so this is how each app's
@@ -72,6 +87,11 @@ _EXPORTER_LOGGERS = (
     "opentelemetry.exporter.otlp.proto.http.trace_exporter",
     "opentelemetry.exporter.otlp.proto.http.metric_exporter",
 )
+
+# Polling, like /healthz: the admin panel's 5-minute beat heartbeat (row 62) would
+# otherwise be most of the worker's traces. Neither its publish nor its run is traced.
+UNTRACED_TASKS = frozenset({"app.workers.beat_tasks.heartbeat"})
+_TASK_NAME_KEY = "celery.task_name"  # set by the Celery instrumentation on both spans
 
 log = structlog.get_logger()
 
@@ -137,6 +157,33 @@ def _trace_context_into_task(headers: dict[str, Any] | None = None, **kwargs: An
         _W3C.inject(headers)
 
 
+class _SkipPolling(Sampler):
+    """Drops the spans of `UNTRACED_TASKS`, whatever their parent; asks `inner` about the
+    rest. Their child spans (Redis, SQL) follow the dropped parent and are dropped too."""
+
+    def __init__(self, inner: Sampler) -> None:
+        self._inner = inner
+
+    def should_sample(
+        self,
+        parent_context: otel_context.Context | None,
+        trace_id: int,
+        name: str,
+        kind: SpanKind | None = None,
+        attributes: Attributes = None,
+        links: Sequence[Link] | None = None,
+        trace_state: TraceState | None = None,
+    ) -> SamplingResult:
+        if attributes and attributes.get(_TASK_NAME_KEY) in UNTRACED_TASKS:
+            return SamplingResult(Decision.DROP)
+        return self._inner.should_sample(
+            parent_context, trace_id, name, kind, attributes, links, trace_state
+        )
+
+    def get_description(self) -> str:
+        return f"SkipPolling{{{self._inner.get_description()}}}"
+
+
 class _QuietExportFailures(logging.Filter):
     """A collector that is down fails every batch: say so as one warning every 10 minutes,
     not an error every few seconds per process. The admin panel shows the collector's
@@ -165,6 +212,13 @@ def _service_version() -> str:
 
 def _views() -> list[View]:
     views = [
+        View(
+            meter_name=_INSTRUMENTATION + name,
+            attribute_keys=set(ALLOWED_SERVER_METRIC_ATTRIBUTES),
+        )
+        for name in _SERVER_METERS
+    ]
+    views += [
         View(meter_name=_INSTRUMENTATION + name, attribute_keys=set(ALLOWED_METRIC_ATTRIBUTES))
         for name in _APP_METERS
     ]
@@ -249,6 +303,9 @@ def _turn_on(
         {
             "service.name": service_name,
             "service.version": _service_version(),
+            # One per process (the worker's prefork children each set up their own), so
+            # two children's metrics are two series, not one that flips between them.
+            "service.instance.id": uuid.uuid4().hex,
             "deployment.environment": settings.env,
         }
     )
@@ -261,7 +318,7 @@ def _turn_on(
         )
     tracer_provider = TracerProvider(
         resource=resource,
-        sampler=ParentBased(TraceIdRatioBased(settings.otel_traces_sample_ratio)),
+        sampler=_SkipPolling(ParentBased(TraceIdRatioBased(settings.otel_traces_sample_ratio))),
     )
     _done.providers.append(tracer_provider)
     tracer_provider.add_span_processor(BatchSpanProcessor(ScrubbingSpanExporter(exporter)))

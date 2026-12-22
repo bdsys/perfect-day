@@ -1,11 +1,18 @@
 /**
  * @jest-environment node
  */
-import { SpanKind, SpanStatusCode, type SpanContext } from '@opentelemetry/api'
+import {
+  ROOT_CONTEXT,
+  SpanKind,
+  SpanStatusCode,
+  trace,
+  type SpanContext,
+} from '@opentelemetry/api'
+import { SamplingDecision, type Sampler } from '@opentelemetry/sdk-trace-base'
 import { resourceFromAttributes } from '@opentelemetry/resources'
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace-base'
 import { ALLOWED_SPAN_ATTRIBUTES, ScrubbingExporter, scrubSpanName } from '@/lib/telemetryScrub'
-import { otelConfig } from '@/lib/telemetryConfig'
+import { otelConfig, WEB_PROBE_PATH } from '@/lib/telemetryConfig'
 
 const CTX: SpanContext = { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), traceFlags: 1 }
 
@@ -26,6 +33,7 @@ function span(over: Partial<Record<keyof ReadableSpan, unknown>> = {}): Readable
     resource: resourceFromAttributes({
       'service.name': 'web',
       'service.version': 'abc1234',
+      'service.instance.id': 'f'.repeat(32),
       'deployment.environment': 'production',
       'telemetry.sdk.language': 'nodejs',
       'process.command_args': ['node', '--secret'],
@@ -157,16 +165,39 @@ describe('ScrubbingExporter', () => {
     expect(sent.name).toBe('GET /p/[token]')
   })
 
-  it('still scrubs the name when there is no route', () => {
-    const { sent } = exportOne(span({ name: 'GET /p/S3CRET' }))
-    expect(sent.name).toBe('GET /p/{token}')
+  it('names a request span with no route by its method only (fail closed)', () => {
+    expect(exportOne(span({ name: 'GET /p/S3CRET' })).sent.name).toBe('GET')
+    expect(exportOne(span({ name: 'POST /what/ever/free text' })).sent.name).toBe('POST')
+    expect(exportOne(span({ name: 'GET' })).sent.name).toBe('GET')
   })
 
-  it('keeps only service, version, environment and sdk resource attributes', () => {
+  it('still scrubs other span names', () => {
+    const { sent } = exportOne(span({ name: 'render route (app) /p/S3CRET' }))
+    expect(sent.name).toBe('render route (app) /p/{token}')
+  })
+
+  it('drops the address a request was made to, on server and client spans', () => {
+    for (const kind of [SpanKind.SERVER, SpanKind.CLIENT]) {
+      const { sent } = exportOne(
+        span({
+          kind,
+          attributes: {
+            'server.address': '192.168.1.20',
+            'server.port': 3000,
+            'http.method': 'GET',
+          },
+        }),
+      )
+      expect(sent.attributes).toEqual({ 'http.method': 'GET' })
+    }
+  })
+
+  it('keeps only service, version, instance, environment and sdk resource attributes', () => {
     const { sent } = exportOne(span())
     expect(sent.resource.attributes).toEqual({
       'service.name': 'web',
       'service.version': 'abc1234',
+      'service.instance.id': 'f'.repeat(32),
       'deployment.environment': 'production',
       'telemetry.sdk.language': 'nodejs',
     })
@@ -315,6 +346,7 @@ describe('otelConfig', () => {
     expect(cfg.serviceName).toBe('web')
     expect(cfg.attributes).toEqual({
       'service.version': '7dd413f',
+      'service.instance.id': expect.stringMatching(/^[0-9a-f]{32}$/),
       'deployment.environment': 'staging',
     })
     expect(cfg.traceExporter).toBe(inner)
@@ -324,7 +356,50 @@ describe('otelConfig', () => {
     const cfg = otelConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://c:4318' }, inner)
     expect(cfg.attributes).toEqual({
       'service.version': 'dev',
+      'service.instance.id': expect.stringMatching(/^[0-9a-f]{32}$/),
       'deployment.environment': 'production',
+    })
+  })
+
+  it('gives each process its own instance id', () => {
+    const env = { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://c:4318' }
+    const a = otelConfig(env, inner).attributes?.['service.instance.id']
+    const b = otelConfig(env, inner).attributes?.['service.instance.id']
+    expect(a).not.toEqual(b)
+  })
+
+  describe('the sampler', () => {
+    const sampler = otelConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://c:4318' }, inner)
+      .traceSampler as Sampler
+    const decide = (target: string, ctx = ROOT_CONTEXT, kind = SpanKind.SERVER) => {
+      const attributes = { 'http.method': 'GET', 'http.target': target }
+      return sampler.shouldSample(ctx, 'a'.repeat(32), 'GET', kind, attributes, []).decision
+    }
+
+    it('drops the admin panel probe, /healthz, so polling does not drown real traffic', () => {
+      expect(decide(WEB_PROBE_PATH)).toBe(SamplingDecision.NOT_RECORD)
+      expect(decide(`${WEB_PROBE_PATH}?x=1`)).toBe(SamplingDecision.NOT_RECORD)
+      expect(WEB_PROBE_PATH).toBe('/healthz')
+    })
+
+    it('keeps every other request', () => {
+      for (const target of ['/', '/version', '/healthz/x', '/p/abc', '/healthzz']) {
+        expect(decide(target)).toBe(SamplingDecision.RECORD_AND_SAMPLED)
+      }
+    })
+
+    it('follows the parent: a dropped request drops its children, a kept one keeps them', () => {
+      const parent = (traceFlags: number) =>
+        trace.setSpanContext(ROOT_CONTEXT, { ...CTX, traceFlags })
+      expect(decide('/x', parent(0), SpanKind.INTERNAL)).toBe(SamplingDecision.NOT_RECORD)
+      expect(decide('/x', parent(1), SpanKind.INTERNAL)).toBe(
+        SamplingDecision.RECORD_AND_SAMPLED,
+      )
+    })
+
+    it('drops the probe even under a sampled parent', () => {
+      const parent = trace.setSpanContext(ROOT_CONTEXT, CTX)
+      expect(decide(WEB_PROBE_PATH, parent)).toBe(SamplingDecision.NOT_RECORD)
     })
   })
 })

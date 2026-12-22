@@ -34,6 +34,7 @@ from app.core.telemetry_scrub import (
     ALLOWED_CELERY_METRIC_ATTRIBUTES,
     ALLOWED_HOST_METRIC_ATTRIBUTES,
     ALLOWED_METRIC_ATTRIBUTES,
+    ALLOWED_SERVER_METRIC_ATTRIBUTES,
 )
 from tests.integration.party_helpers import _new_party, _owner, _publish, _token_of
 from tests.integration.sharing_helpers import register
@@ -285,9 +286,13 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
         e.attributes and e.attributes.get("exception.type") for s in saves for e in s.events
     ), [s.events for s in saves]
 
-    # Outbound calls keep their host.
+    # Outbound calls keep their host; the API's own requests don't say which address they
+    # were made to (on the home network, the NUC's LAN address).
     hosts = {s.attributes.get("server.address") for s in spans if s.attributes}
     assert {"api.open-meteo.com", "www.googleapis.com"} <= hosts
+    for s in spans:
+        if s.kind == SpanKind.SERVER:
+            assert not {"server.address", "server.port"} & set(s.attributes or {}), s.name
 
     # An API request's SQL spans are its children.
     by_id = {s.context.span_id: s for s in spans}
@@ -311,10 +316,12 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
     data = metrics_out.get_metrics_data()
     assert data is not None
     pools: set[object] = set()
+    servers: set[str] = set()
     for resource_metrics in data.resource_metrics:
         assert set(resource_metrics.resource.attributes) <= {
             "service.name",
             "service.version",
+            "service.instance.id",
             "deployment.environment",
         }
         for scope_metrics in resource_metrics.scope_metrics:
@@ -323,6 +330,9 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
                 allowed = ALLOWED_HOST_METRIC_ATTRIBUTES
             elif scope.endswith("celery"):
                 allowed = ALLOWED_CELERY_METRIC_ATTRIBUTES
+            elif scope.endswith((".fastapi", ".asgi")):
+                allowed = ALLOWED_SERVER_METRIC_ATTRIBUTES
+                servers.add(scope)
             else:
                 allowed = ALLOWED_METRIC_ATTRIBUTES
             for metric in scope_metrics.metrics:
@@ -337,6 +347,8 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
                     assert not getattr(point, "exemplars", None), (metric.name, point.exemplars)
     # The app's pool is named, not labelled with the database's address.
     assert "app" in pools
+    # The request metrics were there to check.
+    assert servers, "no http.server metrics"
 
 
 async def test_health_routes_make_no_spans(traced: AsyncClient, exported):
@@ -382,6 +394,41 @@ async def test_a_queued_task_joins_its_callers_trace(monkeypatch):
 
         (run,) = [s for s in _finished(spans_out) if s.name.startswith("run/")]
         assert run.context.trace_id == caller.get_span_context().trace_id
+    finally:
+        turn_telemetry_off()
+
+
+async def test_beats_heartbeat_makes_no_spans(monkeypatch):
+    """The admin panel's heartbeat is polling: beat's publish and the worker's run of it
+    make no span, nor does the Redis write inside it. Another task still does."""
+    from celery.app.trace import build_tracer
+
+    from app.workers import beat_tasks
+    from app.workers.celery_app import celery_app
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    spans_out = InMemorySpanExporter()
+    assert setup_telemetry("beat", exporter=spans_out)
+    try:
+        with patch.object(kombu.Producer, "publish") as publish:
+            beat_tasks.heartbeat.delay()
+            beat_tasks.dispatch_due_scans.delay()
+        heartbeat_headers = publish.call_args_list[0].kwargs["headers"]
+
+        task = celery_app.tasks[beat_tasks.heartbeat.name]
+        request = {**heartbeat_headers, "is_eager": False, "delivery_info": {}}
+        await asyncio.to_thread(
+            build_tracer(task.name, task, app=celery_app, eager=True, propagate=False),
+            heartbeat_headers["id"],
+            [],
+            {},
+            request,
+        )
+
+        names = [s.name for s in _finished(spans_out)]
+        assert not [n for n in names if "heartbeat" in n], names
+        assert not [n for n in names if n.split()[0] in {"SET", "set"}], names
+        assert "apply_async/app.workers.beat_tasks.dispatch_due_scans" in names, names
     finally:
         turn_telemetry_off()
 
