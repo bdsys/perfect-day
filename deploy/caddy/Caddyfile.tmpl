@@ -36,6 +36,13 @@
 	servers :8081 {
 		name admin
 	}
+	# Row 81: the metrics-only site below, named so its numbers say which listener.
+	servers :9180 {
+		name metrics
+	}
+	# Row 81: request counts and durations per listener, handler, method and status code.
+	# Never split by host name (an option we leave off) and never by path: Caddy has none.
+	metrics
 }
 
 :80 {
@@ -112,4 +119,11 @@
 			wrap json
 		}
 	}
+}
+
+# Row 81: Caddy's numbers for the telemetry collector (deploy/telemetry/config.alloy),
+# which scrapes edge:9180 on the compose network. docker-compose.yml publishes only 80 and
+# 8081, so nothing outside the compose network reaches this. No log: nobody else calls it.
+:9180 {
+	metrics
 }

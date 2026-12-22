@@ -9,7 +9,15 @@ from decimal import Decimal
 import pytest
 
 from app.admin import cards
-from app.admin.cards import EmailRow, EmailStats, GarageInfo, OverdueRow, PeopleStats, ScanAiStats
+from app.admin.cards import (
+    EmailRow,
+    EmailStats,
+    GarageInfo,
+    OverdueRow,
+    PeopleStats,
+    ScanAiStats,
+    TelemetryInfo,
+)
 
 NOW = datetime(2026, 12, 5, 12, tzinfo=UTC)
 
@@ -535,3 +543,52 @@ def test_failure_finding_names_the_latest_reason_and_links_to_its_log() -> None:
 
 def test_email_card_unreadable_when_database_is_down() -> None:
     assert cards.email_card(None, NOW).state == "problem"
+
+
+# ---------------------------------------------------------------------------
+# Performance data (telemetry collector), row 81
+# ---------------------------------------------------------------------------
+
+
+def _telemetry(ready: bool = True, changed_minutes_ago: int | None = 3) -> TelemetryInfo:
+    changed = None if changed_minutes_ago is None else NOW - timedelta(minutes=changed_minutes_ago)
+    return TelemetryInfo(ready=ready, sent_total=1234, sent_changed_at=changed)
+
+
+def test_telemetry_card_ok_when_ready_and_sending() -> None:
+    card = cards.telemetry_card(_telemetry(), NOW)
+    assert card.title == "Performance data"
+    assert card.state == "ok"
+    assert card.findings == []
+    assert card.as_of == NOW and card.lines
+
+
+def test_telemetry_card_down_when_not_ready() -> None:
+    card = cards.telemetry_card(_telemetry(ready=False), NOW)
+    assert card.state == "problem"
+    assert [f.code for f in card.findings] == ["down"]
+
+
+def test_telemetry_card_down_when_unreadable() -> None:
+    card = cards.telemetry_card(None, NOW)
+    assert card.state == "problem"
+    assert [f.code for f in card.findings] == ["down"]
+
+
+def test_telemetry_not_sending_at_15_minutes_ok_at_14() -> None:
+    assert cards.telemetry_card(_telemetry(changed_minutes_ago=14), NOW).state == "ok"
+    card = cards.telemetry_card(_telemetry(changed_minutes_ago=15), NOW)
+    assert card.state == "problem"
+    assert [f.code for f in card.findings] == ["not-sending"]
+
+
+def test_telemetry_unknown_change_time_is_not_an_alarm() -> None:
+    """Redis unreadable: the card still renders, without a not-sending finding."""
+    card = cards.telemetry_card(_telemetry(changed_minutes_ago=None), NOW)
+    assert card.state == "ok"
+    assert ("Last change in sent data", "unknown") in card.lines
+
+
+def test_telemetry_down_does_not_also_say_not_sending() -> None:
+    card = cards.telemetry_card(_telemetry(ready=False, changed_minutes_ago=60), NOW)
+    assert [f.code for f in card.findings] == ["down"]

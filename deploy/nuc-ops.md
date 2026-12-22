@@ -20,6 +20,7 @@ This document is the **runbook** — step-by-step commands you run to take actio
 | Photo storage (Garage), and how it moved from MinIO | [B-Storage](#b-storage--photo-storage-garage-and-how-it-moved) |
 | Local AI gateway (laptop first, then Claude): set up, switch, remove | [B-LocalAI](#b-localai--the-local-ai-gateway-row-28) |
 | Email (Resend): set or change the key, check it sends | [B-Email](#b-email--sending-email-through-resend-row-127) |
+| Performance data (Grafana Cloud): set up, check, turn off, memory | [B-Telemetry](#b-telemetry--performance-data-to-grafana-cloud-row-81) |
 | Validate prod after deploy | [B8 — Validate production deployment](#b8--validate-production-deployment) |
 
 ---
@@ -166,7 +167,7 @@ cd ~/perfect-day
 sudo ./scripts/nuc/20-deploy.sh
 ```
 
-Clones the repo, renders `Caddyfile` from `Caddyfile.tmpl`, runs migrations, starts all services. Garage creates the `photos` bucket itself on first start. `curl -s localhost/readyz` (or the public URL) should show `"storage": "ok"`; if not, `docker compose logs --tail=50 garage`.
+Clones the repo, renders `Caddyfile` from `Caddyfile.tmpl`, runs migrations, starts all services. Garage creates the `photos` bucket itself on first start. `curl -s localhost/readyz` (or the public URL) should show `"storage": "ok"`; if not, `sudo docker compose --profile nuc logs --tail=50 garage`.
 
 If you have re-run `10-secrets.sh` (which regenerates `POSTGRES_PASSWORD`), you must wipe the Postgres volume first — otherwise the new password won't match what the DB was initialized with:
 
@@ -216,7 +217,7 @@ If you provided the token and zone ID in [B2](#b2--provision-secrets-on-nuc), th
 **Start the updater (if NUC is already deployed):**
 ```bash
 cd /opt/perfect-day
-docker compose up -d cloudflare-ddns
+sudo docker compose --profile nuc up -d cloudflare-ddns
 ```
 
 **Verify:**
@@ -817,6 +818,109 @@ Done 2026-12-21 (Andrew). `perfect-day-poc`, made in the old § A4: in SendGrid,
 A new key: [make one](#make-a-sending-only-key), run `sudo ./scripts/nuc/15-update-config.sh --resend-key`, restart the app containers (`cd /opt/perfect-day && sudo docker compose --profile nuc up -d --no-deps --force-recreate api worker beat`; they read `app.env` only at start), [check it sends](#check-it-sends), then remove the old key in Resend (**More options → Remove API key**). To stop sending: `sudo python3 /opt/perfect-day/scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env RESEND_API_KEY ''` and restart the same way; emails then wait as pending, and go when a key is set again.
 
 Tests: `bash scripts/nuc/tests/resend-key.test.sh`, `bash scripts/nuc/tests/email-env.test.sh` (both in `make test-scripts`); the production guard: `apps/api/tests/integration/test_email_outbox.py`.
+
+## B-Telemetry — performance data to Grafana Cloud (row 81)
+
+The api, worker, beat and web send how long each page and job took, and whether it worked, to a collector container (`telemetry`, Grafana Alloy). The collector deletes anything private, reads PostgreSQL, Redis, Garage, Caddy and the NUC's own numbers, and sends it all to Grafana Cloud. It ships **off**: nothing is sent, and no collector runs, until you set it up. Design: `docs/superpowers/specs/2026-12-21-row-81-performance-monitoring-design.md`. What is never sent: `design/08-security-privacy.md`. Dashboards: `deploy/grafana/`.
+
+**Plain `docker compose` needs `sudo` now.** With telemetry on, `app.env` holds `COMPOSE_PROFILES=telemetry`, and the collector reads `/etc/perfect-day/grafana.env`, which only root can read. So a plain `docker compose …` without `sudo` fails. Write `sudo docker compose --profile nuc …` (an explicit `--profile` replaces `COMPOSE_PROFILES`, so those commands never touch the collector) or `sudo docker compose --profile telemetry …` for the collector.
+
+### Set it up (once)
+
+1. Before turning it on, note the NUC's memory (you compare after 24 hours, see [Memory](#memory)):
+   ```bash
+   free -m; docker stats --no-stream; swapon --show
+   ```
+2. At grafana.com, open the stack → **OpenTelemetry → Configure**. Note the **OTLP endpoint** (`https://otlp-gateway-….grafana.net/otlp`) and the **instance ID** (a number). **Don't create the token on that tile:** a token that a Grafana app or setup tile makes for you can carry extra scopes such as `logs:write` (Grafana's docs say so for one of its apps: [the scopes on your token](https://grafana.com/docs/learning-hub/intro-to-agent-observability/04-authenticate-the-sdk/15-the-scopes-you-just-selected/)), and nothing here sends logs. Make the policy yourself so you choose every scope ([Grafana: create a custom access policy](https://grafana.com/docs/grafana-cloud/send-data/traces/set-up/add-access-policy/)):
+   1. Launch the stack, then **Administration → Users and access → Cloud access policies → Create new access policy**. Give it a display name (for example `perfect-day-nuc`). Realm: this stack only. Scopes: tick **Write** on the **Metrics** line and **Write** on the **Traces** line, nothing else. **Create**.
+   2. On that policy, **Add token**.
+   3. Before you copy the token, look at the policy's scope list once more: exactly `metrics:write` and `traces:write`. Such a token can send data and can't read anything.
+3. On the NUC, in your own terminal (never in chat, email or a file), run:
+   ```bash
+   cd /opt/perfect-day && sudo ./scripts/nuc/15-update-config.sh --grafana-cloud
+   # Grafana Cloud OTLP endpoint:        (paste)
+   # Grafana Cloud instance ID:          (paste)
+   # Grafana Cloud access policy token (hidden):   (paste; nothing shows)
+   ```
+   On the NUC the token lives only in `/etc/perfect-day/grafana.env` (root, mode 600): never in `app.env` or on a command line, and the script keeps no `.bak` copy of it. The script refuses a value on the command line. The nightly encrypted NAS backup ([B7](#b7--backups)) copies all of `/etc/perfect-day/`, so `grafana.env` with it: see [Turn it off](#turn-it-off).
+4. Deploy: `sudo ./scripts/nuc/40-update.sh`. It sets `OTEL_EXPORTER_OTLP_ENDPOINT`, `ADMIN_TELEMETRY_URL` and `COMPOSE_PROFILES` in `app.env`, creates the collector's read-only database role, starts the collector, and restarts the apps so they send to it.
+5. [Check it](#check-it). Then import the dashboards: `deploy/grafana/README.md`.
+
+### Check it
+
+- **Admin panel** (`http://<NUC address>:8081`), the **Performance data** card. "Collector: running", with a count of what it has sent that keeps rising, is healthy. It shows a problem, **down**, when the collector isn't answering, and **not-sending** when the count hasn't changed for 15 minutes (a wrong or deleted token, or Grafana Cloud unreachable).
+- **The container's log** (it never prints the token):
+  ```bash
+  cd /opt/perfect-day && sudo docker compose --profile telemetry logs --tail=50 telemetry
+  ```
+  Repeated `401` or `403` from Grafana means the token or instance ID is wrong: run step 3 again. Repeated timeouts mean Grafana Cloud is unreachable; the collector keeps a bounded queue and then drops data, and the apps are not held up.
+- **Ready** (from inside the compose network; the collector publishes no port):
+  ```bash
+  sudo docker compose --profile nuc exec -T api python -c "import urllib.request; print(urllib.request.urlopen('http://telemetry:12345/-/ready').read())"
+  ```
+
+### Change the token
+
+Make a new token as in step 2, run step 3 again (it overwrites `grafana.env`, keeping no copy on the NUC), then `cd /opt/perfect-day && sudo docker compose --profile telemetry up -d --no-deps --force-recreate telemetry` (the collector reads the file only at start). Then delete the old token in Grafana (Administration → Users and access → Cloud access policies): the NAS backups still hold it until they age out.
+
+### Turn it off
+
+```bash
+cd /opt/perfect-day && sudo ./scripts/nuc/15-update-config.sh --grafana-cloud off
+```
+
+This takes effect at once: it deletes `grafana.env` and any copy of it on the NUC, takes the three settings out of `app.env`, stops and removes the collector, and recreates the admin panel so its Performance data card goes (if that fails it says so; if the panel then doesn't open, `cd /opt/perfect-day && sudo docker compose --profile nuc up -d admin` starts it again). Nothing leaves the NUC after that. The apps still hold the old setting until they next restart (the next `40-update.sh`); until then their sends fail quietly, with one warning every 10 minutes in their logs. The `--grafana-cloud` option takes no value but `off`.
+
+Then **delete the token in Grafana** (Administration → Users and access → Cloud access policies). Removing the file doesn't revoke it, and the nightly NAS backups made while it was on still hold `grafana.env` until they age out ([B7](#b7--backups)). Revoking the token is what makes those copies harmless.
+
+**Stopping it by hand** (to see if it is the cause of something; the setup stays):
+
+```bash
+cd /opt/perfect-day && sudo docker compose --profile telemetry stop telemetry
+sudo docker compose --profile telemetry up -d --no-deps telemetry      # start again
+```
+
+`40-update.sh` starts it again while `grafana.env` exists. To keep it stopped, turn it off as above.
+
+### After a reboot
+
+The boot unit (`--profile nuc up -d`) neither starts nor stops the collector, and couldn't: it runs as `perfectday`, who can't read `grafana.env`. Docker brings the collector back itself (`restart: unless-stopped`) and the unit's `down` leaves it alone. A collector you stopped by hand with `docker stop` stays stopped.
+
+### What it does not collect
+
+- **Host network traffic.** The network numbers need the host's network namespace, which would put the collector's ports on the home network. Each app's traffic shows in its own spans.
+- **Per-container numbers.** There is no Docker socket. Each app's own memory and processor time come from its runtime numbers (the dashboard's "Each app's own process" row).
+- **Span-link attributes.** The collector scrubs span attributes but not those on span links. The apps already drop links' attributes before they send, so none arrive.
+- **Polling.** The API's `/healthz`, `/readyz` and `/metrics`, the web's `/healthz` (the admin panel's "web answers" check) and beat's 5-minute admin heartbeat task make no traces, so they don't drown real requests.
+- **Per-table row counts.** PostgreSQL's numbers leave out `stat_user_tables`: its live row counts would say how many accounts there are.
+- **The address a request was made to.** A request's `server.address` is whatever host it asked for, the NUC's LAN address when it comes from the home network: dropped from the apps' own request spans and metrics. Outbound calls keep the host they called.
+
+### Memory
+
+On the NUC (8 GB, shared) the collector is limited to 256 MB (`mem_limit`), and each of api, worker, beat and web uses about 36 MB more with telemetry on, about 140 MB in all. A collector that hits its limit refuses new data first (the apps drop it) and is killed only after that.
+
+```bash
+docker stats --no-stream perfect-day-telemetry-1     # the collector, against its 256 MB
+docker stats --no-stream                            # every container
+free -m; swapon --show                              # available memory and swap
+```
+
+**The go rule.** Compare the NUC 24 hours before and after turning it on. Keep it on only if available memory stays above **3 GB** and swap grows by at most **300 MB**. If not, cut in this order, measuring again after each (the dashboards' "The NUC" row shows both):
+
+1. Caddy metrics;
+2. Garage metrics;
+3. beat's instrumentation;
+4. host metrics, down to memory, swap, processor and disk.
+
+The api, worker and PostgreSQL numbers go last. These cuts are changes to `deploy/telemetry/config.alloy` and the apps' setup (the `discovery.relabel "sources"` list in the first two), shipped by a deploy. **If it still doesn't fit, stop and ask Andrew** (turn it off as above); don't accept more swap.
+
+### Stopping the apps with an unreachable collector
+
+An app that is stopped (a deploy, a rollback, `docker compose down`) sends what it still holds first. With the collector or Grafana unreachable that can take about 10 seconds longer for each app. It is not a hang. Docker waits 10 seconds after asking a container to stop, then kills it (SIGKILL), so no app takes longer than that; whatever it hadn't sent by then is dropped.
+
+### Rollback
+
+`50-rollback.sh` goes back to a release without the collector: it removes the collector, takes the three settings out of `app.env` and leaves `grafana.env` where it is, so the next deploy of a release with the collector turns it on again.
 
 ## B-Watchdog — the NUC restarts itself after a hang
 

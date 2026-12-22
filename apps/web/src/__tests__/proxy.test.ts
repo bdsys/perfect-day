@@ -53,7 +53,7 @@ describe('proxy: markdown for agents', () => {
   it('the matcher leaves Next files and route handlers alone', () => {
     const re = new RegExp(`^${config.matcher[0]}$`)
     for (const p of ['/', '/login', '/diaries/abc', '/p/tok']) expect([p, re.test(p)]).toEqual([p, true])
-    for (const p of ['/_next/static/x.js', '/version', '/apple-icon.png', '/favicon.ico'])
+    for (const p of ['/_next/static/x.js', '/version', '/healthz', '/apple-icon.png', '/favicon.ico'])
       expect([p, re.test(p)]).toEqual([p, false])
   })
 })

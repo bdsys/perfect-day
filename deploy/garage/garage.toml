@@ -35,3 +35,9 @@ api_bind_addr = "[::]:3900"
 # Since v2.6.0 this port also serves Garage's web admin page; it needs the same token,
 # and the unit tests check that no compose file publishes the port.
 api_bind_addr = "[::]:3903"
+# Row 81: the telemetry collector scrapes /metrics here. Garage v2.6 asks no token for it
+# unless metrics_token is set or this is true (reference manual, configuration, [admin]);
+# said out loud so a default change can't lock the collector out. No secret to manage:
+# the port is on the compose network only, and the numbers name no bucket, key or object
+# (checked 2026-12-21).
+metrics_require_token = false

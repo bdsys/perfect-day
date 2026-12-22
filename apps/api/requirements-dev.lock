@@ -97,6 +97,12 @@ argon2-cffi-bindings==26.2.0 \
     # via
     #   -c requirements.lock
     #   argon2-cffi
+asgiref==3.14.0 \
+    --hash=sha256:3304fce373d20fcfe5aa986f489e93981e8ef83a002c6fa2525d7a549048f928 \
+    --hash=sha256:45b323f140cf35211151344b25541a7221a54ac103353dff0eb9ef3a70817bf9
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-instrumentation-asgi
 ast-serialize==0.13.1 \
     --hash=sha256:02686b281ec9b8e9614f6f0db27e12e4cac515f336c5d05b678bc9eb73ff2af5 \
     --hash=sha256:032b09d86c785c3984e975378b7861f2a68ac44e22ba7b07b93a536b2524eeb8 \
@@ -874,6 +880,7 @@ googleapis-common-protos==1.76.0 \
     # via
     #   -c requirements.lock
     #   google-api-core
+    #   opentelemetry-exporter-otlp-proto-http
 greenlet==3.5.6 \
     --hash=sha256:0616b8f878098c5681fd8f0dc92d887551717402342a70f0abcbfea5f5ad8a44 \
     --hash=sha256:06c0e933290fba8ffe53ead4ae1b8044b0e9754b75cebf381aa2bc3e50d82fac \
@@ -1627,6 +1634,149 @@ opentelemetry-api==1.46.1 \
     #   anthropic
     #   fastapi
     #   google-api-core
+    #   opentelemetry-exporter-http-transport
+    #   opentelemetry-exporter-otlp-proto-http
+    #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-asgi
+    #   opentelemetry-instrumentation-botocore
+    #   opentelemetry-instrumentation-celery
+    #   opentelemetry-instrumentation-fastapi
+    #   opentelemetry-instrumentation-httpx
+    #   opentelemetry-instrumentation-redis
+    #   opentelemetry-instrumentation-sqlalchemy
+    #   opentelemetry-instrumentation-system-metrics
+    #   opentelemetry-propagator-aws-xray
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+opentelemetry-exporter-http-transport==0.67b1 \
+    --hash=sha256:2e55ea4688b72b235959863f049d086028cf07adbcae7b7f92921bba19080645 \
+    --hash=sha256:6033e0c5e4bbd071027c35d0672e007212442d4000581161bb68ebc1c92c58a6
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-exporter-otlp-proto-http
+opentelemetry-exporter-otlp-common==0.67b1 \
+    --hash=sha256:44c546c30665de895347b37aab81dc7ae73d477bf740aae9ef28431b522d4015 \
+    --hash=sha256:86e3687eccce3a4c6adc4c499050c51c8f88c8b8bb4708373500ed7a8df947fb
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-exporter-otlp-proto-http
+opentelemetry-exporter-otlp-proto-common==1.46.1 \
+    --hash=sha256:5af8affe98740d4c20e413bff798f91331ded047a8d1e6ddafc75251a450e0bc \
+    --hash=sha256:5f41c35139e0979c1eb5268cebdb4beed84fbd53f957c966a886f77b28669d95
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-exporter-otlp-proto-http
+opentelemetry-exporter-otlp-proto-http==1.46.1 \
+    --hash=sha256:3f568c0942f0ed12f9b51a416722d0d562830b4a387102ed64fb2b216023f957 \
+    --hash=sha256:590dd406c4f17d83f6e54108ce8ba5cddd4d9294c4dfb0cfb919e8566919d35e
+    # via
+    #   -c requirements.lock
+    #   perfect-day-api (pyproject.toml)
+opentelemetry-instrumentation==0.67b1 \
+    --hash=sha256:15cbc20a705e3a2be4ffb9c9b778fbb1cd5a0672f37cdfa9bbfd9b6b3ee55a31 \
+    --hash=sha256:8c4fc7146f5ff0642c2e58a7e284762f79fcb4fe09c5e436e5f062f90ea7520c
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-instrumentation-asgi
+    #   opentelemetry-instrumentation-botocore
+    #   opentelemetry-instrumentation-celery
+    #   opentelemetry-instrumentation-fastapi
+    #   opentelemetry-instrumentation-httpx
+    #   opentelemetry-instrumentation-redis
+    #   opentelemetry-instrumentation-sqlalchemy
+    #   opentelemetry-instrumentation-system-metrics
+opentelemetry-instrumentation-asgi==0.67b1 \
+    --hash=sha256:0e3454a7c3a7e689826031965446b21c5110cd701b6f85250e8af140283732cc \
+    --hash=sha256:a33815f6d10777e62c409a35c2a3d342ae3c59cabe372394bb166fa0d02f1060
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-instrumentation-fastapi
+opentelemetry-instrumentation-botocore==0.67b1 \
+    --hash=sha256:1965f3ce6ef149395559240631dc94087f0dd1f5defb0e07d53a7446c2d982ab \
+    --hash=sha256:1f06a878174017e8e167896ed7c2300e269c06284ade8d32b593323cc079712a
+    # via
+    #   -c requirements.lock
+    #   perfect-day-api (pyproject.toml)
+opentelemetry-instrumentation-celery==0.67b1 \
+    --hash=sha256:c604e70602da52c4df8a1d1c430e0c0c1fc78fc75e6f53d3ada7eab0c889ecf0 \
+    --hash=sha256:ed3d62073f3e015146e75b7d67ffb99cdf2d3d0a11c3f8b0ca719cabfa466c53
+    # via
+    #   -c requirements.lock
+    #   perfect-day-api (pyproject.toml)
+opentelemetry-instrumentation-fastapi==0.67b1 \
+    --hash=sha256:b1db989507f9d4b404ba7dfd1204a2e8cd29a31bda90a05cc3195ecafa7c27c2 \
+    --hash=sha256:c19b8b1dd79b1d7d3223913a742d606e1f703985e52a910f4245531e00a03a73
+    # via
+    #   -c requirements.lock
+    #   perfect-day-api (pyproject.toml)
+opentelemetry-instrumentation-httpx==0.67b1 \
+    --hash=sha256:292a02036c04a885148bade65b4e34f1d2d837cc1d0de84ce9d04385dff5a7f7 \
+    --hash=sha256:5467e1b819590514ee8b8e8b13e9a6d992161136d1242b6fc1d9e2684dcf5cd0
+    # via
+    #   -c requirements.lock
+    #   perfect-day-api (pyproject.toml)
+opentelemetry-instrumentation-redis==0.67b1 \
+    --hash=sha256:ca96bf3d3640180729e5f25077e66d012b43d5ca86eb025391dae2fe607a4fbc \
+    --hash=sha256:f0c36d78ad34c2d49551f4121b715c8e1132ac9c6d8172e6b1bee011bc727157
+    # via
+    #   -c requirements.lock
+    #   perfect-day-api (pyproject.toml)
+opentelemetry-instrumentation-sqlalchemy==0.67b1 \
+    --hash=sha256:94ae362e584b78273c8a5a5280f72760477faeaeb71946db3118004612210fe2 \
+    --hash=sha256:c751c5a5e7f52cecbf587867cd884bc0a7182879366a7f38ef291b87cf47e8ac
+    # via
+    #   -c requirements.lock
+    #   perfect-day-api (pyproject.toml)
+opentelemetry-instrumentation-system-metrics==0.67b1 \
+    --hash=sha256:68345bd05429584c0011939c1a6df66685633cbac2ba0764b52a7565202b7baa \
+    --hash=sha256:6bc4538a5a11ab494c123a56c129efacfaac693c2730d6c729efdc2cc16b92cd
+    # via
+    #   -c requirements.lock
+    #   perfect-day-api (pyproject.toml)
+opentelemetry-propagator-aws-xray==1.0.2 \
+    --hash=sha256:1c99181ee228e99bddb638a0c911a297fa21f1c3a0af951f841e79919b5f1934 \
+    --hash=sha256:6b2cee5479d2ef0172307b66ed2ed151f598a0fd29b3c01133ac87ca06326260
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-instrumentation-botocore
+opentelemetry-proto==1.46.1 \
+    --hash=sha256:434cad6e36f5a009a35805abb0feb3fd7a061a9ab43fcf8b33312d2a550b9793 \
+    --hash=sha256:a7548cab4c5211b75ca87f8cc8a49dff19d2f70785fd7074833604401e5b4234
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-exporter-otlp-proto-common
+    #   opentelemetry-exporter-otlp-proto-http
+opentelemetry-sdk==1.46.1 \
+    --hash=sha256:11de3f580ca275c8b7e57429c74edb5cea129f5d23222055380be67a683940ce \
+    --hash=sha256:39a60b871ead2d8679c355e1e03c03ad95a4815c36b7f6d62c9d7bcc2a72a80b
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-exporter-otlp-common
+    #   opentelemetry-exporter-otlp-proto-http
+    #   perfect-day-api (pyproject.toml)
+opentelemetry-semantic-conventions==0.67b1 \
+    --hash=sha256:5df8882bf844fb44d1a8e9be1ac71264fbb8a810e3a88bc677677f486c8e6208 \
+    --hash=sha256:d791e8a68949c606b1e47c0eaadca2ea7e100923852e7cd0d2957f5c6b46b19c
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-asgi
+    #   opentelemetry-instrumentation-botocore
+    #   opentelemetry-instrumentation-celery
+    #   opentelemetry-instrumentation-fastapi
+    #   opentelemetry-instrumentation-httpx
+    #   opentelemetry-instrumentation-redis
+    #   opentelemetry-instrumentation-sqlalchemy
+    #   opentelemetry-instrumentation-system-metrics
+    #   opentelemetry-sdk
+opentelemetry-util-http==0.67b1 \
+    --hash=sha256:65d3e9e51a91ef92a3d1f59ebf20180549c8a7d22208dac0a249f7e70b7c0535 \
+    --hash=sha256:8137ff3322117c34796d252e4bf9466a4488335d06515da85f185cfa2783b9f5
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-instrumentation-asgi
+    #   opentelemetry-instrumentation-fastapi
+    #   opentelemetry-instrumentation-httpx
 packaging==26.3 \
     --hash=sha256:94edc256424af38762eb31306eed28beb9f0efc50a8837492c9d6fd6004aed79 \
     --hash=sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c
@@ -1634,6 +1784,8 @@ packaging==26.3 \
     #   -c requirements.lock
     #   kombu
     #   limits
+    #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-sqlalchemy
     #   pytest
 pathspec==1.1.1 \
     --hash=sha256:17db5ecd524104a120e173814c90367a96a98d07c45b2e10c2f3919fff91bf5a \
@@ -1836,7 +1988,33 @@ protobuf==7.36.2 \
     #   -c requirements.lock
     #   google-api-core
     #   googleapis-common-protos
+    #   opentelemetry-proto
     #   proto-plus
+psutil==7.2.2 \
+    --hash=sha256:0746f5f8d406af344fd547f1c8daa5f5c33dbc293bb8d6a16d80b4bb88f59372 \
+    --hash=sha256:076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9 \
+    --hash=sha256:11fe5a4f613759764e79c65cf11ebdf26e33d6dd34336f8a337aa2996d71c841 \
+    --hash=sha256:1a571f2330c966c62aeda00dd24620425d4b0cc86881c89861fbc04549e5dc63 \
+    --hash=sha256:1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979 \
+    --hash=sha256:1fa4ecf83bcdf6e6c8f4449aff98eefb5d0604bf88cb883d7da3d8d2d909546a \
+    --hash=sha256:2edccc433cbfa046b980b0df0171cd25bcaeb3a68fe9022db0979e7aa74a826b \
+    --hash=sha256:7b6d09433a10592ce39b13d7be5a54fbac1d1228ed29abc880fb23df7cb694c9 \
+    --hash=sha256:8c233660f575a5a89e6d4cb65d9f938126312bca76d8fe087b947b3a1aaac9ee \
+    --hash=sha256:917e891983ca3c1887b4ef36447b1e0873e70c933afc831c6b6da078ba474312 \
+    --hash=sha256:ab486563df44c17f5173621c7b198955bd6b613fb87c71c161f827d3fb149a9b \
+    --hash=sha256:ae0aefdd8796a7737eccea863f80f81e468a1e4cf14d926bd9b6f5f2d5f90ca9 \
+    --hash=sha256:b0726cecd84f9474419d67252add4ac0cd9811b04d61123054b9fb6f57df6e9e \
+    --hash=sha256:b58fabe35e80b264a4e3bb23e6b96f9e45a3df7fb7eed419ac0e5947c61e47cc \
+    --hash=sha256:c7663d4e37f13e884d13994247449e9f8f574bc4655d509c3b95e9ec9e2b9dc1 \
+    --hash=sha256:e452c464a02e7dc7822a05d25db4cde564444a67e58539a00f929c51eddda0cf \
+    --hash=sha256:e78c8603dcd9a04c7364f1a3e670cea95d51ee865e4efb3556a3a63adef958ea \
+    --hash=sha256:eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988 \
+    --hash=sha256:ed0cace939114f62738d808fdcecd4c869222507e266e574799e9c0faa17d486 \
+    --hash=sha256:eed63d3b4d62449571547b60578c5b2c4bcccc5387148db46e0c2313dad0ee00 \
+    --hash=sha256:fd04ef36b4a6d599bbdb225dd1d3f51e00105f6d48a28f006da7f9822f2606d8
+    # via
+    #   -c requirements.lock
+    #   opentelemetry-instrumentation-system-metrics
 psycopg2-binary==2.9.13 \
     --hash=sha256:0405dd4d97720e7ab177aa02e493f524907c4cb3c445ac173e2627948d3d0528 \
     --hash=sha256:0463c00f946517f3e69192a59e6601e023ff9de45ad0a875eda3d6b1bebeb7ce \
@@ -2253,6 +2431,8 @@ requests==2.34.2 \
     #   google-api-core
     #   google-auth
     #   google-genai
+    #   opentelemetry-exporter-http-transport
+    #   opentelemetry-exporter-otlp-proto-http
     #   responses
 responses==0.26.3 \
     --hash=sha256:74474f799334ac4f37d93b6437ecc3bb1bb5c77a8d31780a338643be2dce0af8 \
@@ -2423,6 +2603,9 @@ typing-extensions==4.16.0 \
     #   limits
     #   mypy
     #   opentelemetry-api
+    #   opentelemetry-exporter-otlp-proto-http
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
     #   pydantic
     #   pydantic-core
     #   pydantic-settings
@@ -2878,5 +3061,10 @@ wrapt==2.5.2 \
     # via
     #   -c requirements.lock
     #   deprecated
+    #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-botocore
+    #   opentelemetry-instrumentation-httpx
+    #   opentelemetry-instrumentation-redis
+    #   opentelemetry-instrumentation-sqlalchemy
     #   testcontainers
     #   vcrpy

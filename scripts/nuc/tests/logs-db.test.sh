@@ -65,6 +65,22 @@ as pd_log_pruner prunerpw "INSERT INTO log_lines VALUES ('t', now(), '{}')" && f
 as pd_log_writer writerpw "DELETE FROM log_lines" && fail "writer must not delete" || ok "writer cannot delete"
 as pd_log_writer writerpw "SELECT 1 FROM log_lines" && fail "writer must not read" || ok "writer cannot read"
 
+# Row 81: the collector's read-only monitoring role (deploy/logs/monitor.sql).
+printf 'PD_MONITOR_PASSWORD=monitorpw\n' >> "${WORK}/app.env"
+export PD_MONITOR_SQL="${ROOT}/deploy/logs/monitor.sql"
+if pd_monitor_db_setup >"${WORK}/mon1" 2>&1; then ok "monitor role setup"; else fail "monitor role setup"; cat "${WORK}/mon1"; fi
+if pd_monitor_db_setup >"${WORK}/mon2" 2>&1; then ok "monitor role setup again (idempotent)"; else fail "monitor role setup again"; cat "${WORK}/mon2"; fi
+docker exec "${NAME}" psql -U perfectday -d perfectday -qc "CREATE TABLE IF NOT EXISTS diary_secret (t text)" >/dev/null
+mon() { docker exec -e PGPASSWORD=monitorpw "${NAME}" psql -h 127.0.0.1 -U pd_monitor -d perfectday \
+    -v ON_ERROR_STOP=1 -qAt -c "$1" >/dev/null 2>&1; }
+mon "SELECT count(*) FROM pg_stat_database" && ok "monitor reads the statistics views" || fail "monitor reads the statistics views"
+mon "SELECT * FROM diary_secret" && fail "monitor must not read app tables" || ok "monitor cannot read app tables"
+mon "SELECT count(*) FROM log_lines" && fail "monitor must not read log lines" || ok "monitor cannot read log lines"
+sed -i 's/^PD_MONITOR_PASSWORD=.*/PD_MONITOR_PASSWORD=changedpw/' "${WORK}/app.env"
+pd_monitor_db_setup >/dev/null 2>&1 || true
+docker exec -e PGPASSWORD=changedpw "${NAME}" psql -h 127.0.0.1 -U pd_monitor -d perfectday -qAt -c "SELECT 1" >/dev/null 2>&1 \
+    && ok "a changed password takes on the next deploy" || fail "a changed password takes on the next deploy"
+
 # A role with no grants (any other account on the server) cannot connect.
 docker exec "${NAME}" psql -U perfectday -d postgres -qc "CREATE ROLE stranger LOGIN PASSWORD 'strangerpw'" >/dev/null
 as stranger strangerpw "SELECT 1" && fail "a role with no grant must not connect" || ok "a role with no grant cannot connect"

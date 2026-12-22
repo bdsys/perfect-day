@@ -27,6 +27,10 @@ DISK_WARNING_PCT = 20.0
 CERT_WARNING_DAYS = 60
 CERT_PROBLEM_DAYS = 14
 MODEL_CHECK_STALE = timedelta(days=8)
+# The sent count moves even when nobody uses the site: the collector scrapes PostgreSQL,
+# Redis, Garage, Caddy and the host every 60 s, and api, worker and beat export their
+# metrics every 60 s. So a quiet quarter hour means nothing is getting through.
+TELEMETRY_QUIET = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -131,6 +135,17 @@ class EmailStats:
     oldest_due: datetime | None = None
     next_try: datetime | None = None
     last_failure: tuple[str, datetime] | None = None  # the newest failure in 24 h: code, when
+
+
+@dataclass(frozen=True)
+class TelemetryInfo:
+    """The telemetry collector (row 81): answering, and what it has sent to Grafana Cloud.
+    `sent_total` is spans plus metric points; `sent_changed_at` is when that total last
+    changed (None: not known, Redis unreadable)."""
+
+    ready: bool
+    sent_total: int
+    sent_changed_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -790,3 +805,41 @@ def llm_gateway_card(
             )
         ],
     )
+
+
+def telemetry_card(info: TelemetryInfo | None, now: datetime) -> Card:
+    """Performance data (row 81): is the collector up, and is data reaching Grafana."""
+    title = "Performance data"
+    if info is None or not info.ready:
+        return _card(
+            title,
+            now,
+            [("Collector", "not answering")],
+            [
+                Finding(
+                    "down",
+                    "problem",
+                    "The telemetry container isn't answering."
+                    " Check it: deploy/nuc-ops.md § B-Telemetry.",
+                )
+            ],
+        )
+    changed = info.sent_changed_at
+    lines = [
+        ("Collector", "running"),
+        ("Spans and points sent", f"{info.sent_total:,}"),
+        ("Last change in sent data", "unknown" if changed is None else _ago(changed, now)),
+    ]
+    found: list[Finding] = []
+    if changed is not None and now - changed >= TELEMETRY_QUIET:
+        from app.admin.health_watch import since_text  # it imports this module
+
+        found.append(
+            Finding(
+                "not-sending",
+                "problem",
+                f"Not reaching Grafana {since_text(changed, now)}."
+                " Check the key and the container: deploy/nuc-ops.md § B-Telemetry.",
+            )
+        )
+    return _card(title, now, lines, found)

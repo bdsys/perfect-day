@@ -13,6 +13,11 @@
     "icons": "node scripts/make-apple-icon.mjs"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/exporter-trace-otlp-http": "0.223.3",
+    "@opentelemetry/resources": "2.12.2",
+    "@opentelemetry/sdk-trace-base": "2.12.2",
+    "@vercel/otel": "2.3.0",
     "lucide-react": "^1.86.0",
     "next": "16.5.0",
     "react": "^19.3.1",

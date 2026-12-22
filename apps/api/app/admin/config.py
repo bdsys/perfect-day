@@ -35,6 +35,10 @@ class AdminSettings(BaseSettings):
     # Row 117: where the "Don't keep" log rules are written for Fluent Bit (a volume
     # shared with the logs service on the NUC). Empty elsewhere: nothing is written.
     log_rules_file: str = ""
+    # Row 81: the telemetry collector's own HTTP server, e.g. http://telemetry:12345. Set
+    # by 40-update.sh when Grafana Cloud is configured. Empty: the Performance data card
+    # is not shown.
+    admin_telemetry_url: str = ""
     # The 60-second loop behind Needs attention's "since" times (row 115). Tests turn
     # it off.
     admin_health_watch: bool = True

@@ -185,5 +185,138 @@ printf 'http://litellm:4000/v1\n%s\n' "${GW_KEY}" | run --llm-gateway --google-c
 check "key written"                   test "$(val "${WORK}/app.env" LLM_GATEWAY_KEY)" = "${GW_KEY}"
 check "client ID written"             test "$(val "${WORK}/app.env" GOOGLE_CLIENT_ID)" = "new-id.apps.googleusercontent.com"
 
+# Row 81: Grafana Cloud. The token lives in grafana.env (root, 600) only; app.env gets the
+# switch (where the apps send, the profile), never a Grafana value.
+G="${WORK}/grafana.env"
+GF_ENDPOINT="https://otlp-gateway-prod-us-west-0.grafana.net/otlp"
+GF_INSTANCE="1234567"
+GF_TOKEN="glc_eyJvIjoiMTIzIiwibiI6InBkLXdyaXRlIiwiayI6IlNlY3JldFRva2VuVmFsdWUifQ=="
+# A stand-in for docker: logs its arguments; `ps -aq` prints the ids in ${FAKEBIN}/ids.
+FAKEBIN="$(mktemp -d)"
+trap 'rm -rf "${WORK}" "${FAKEBIN}"' EXIT
+cat > "${FAKEBIN}/docker" <<'SH'
+#!/usr/bin/env bash
+echo "docker $*" >> "$(dirname "$0")/docker.log"
+if [ "$1 $2" = "ps -aq" ]; then cat "$(dirname "$0")/ids" 2>/dev/null || true; fi
+SH
+chmod +x "${FAKEBIN}/docker"
+grafana_run() { PATH="${FAKEBIN}:${PATH}" PD_GRAFANA_ENV="${G}" run "$@"; }
+no_token_in() { ! grep -rqF "${GF_TOKEN}" "$@" 2>/dev/null; }
+
+echo "--grafana-cloud writes grafana.env (600) and nothing secret to app.env"
+setup
+RC=0; OUT8="$(printf '%s\n%s\n%s\n' "${GF_ENDPOINT}" "${GF_INSTANCE}" "${GF_TOKEN}" | grafana_run --grafana-cloud 2>&1)" || RC=$?
+E="${WORK}/app.env"
+check "exits 0"                       test "$RC" = 0
+check "endpoint written"              test "$(val "$G" GRAFANA_OTLP_ENDPOINT 2>/dev/null)" = "${GF_ENDPOINT}"
+check "instance ID written"           test "$(val "$G" GRAFANA_INSTANCE_ID 2>/dev/null)" = "${GF_INSTANCE}"
+check "token written"                 test "$(val "$G" GRAFANA_OTLP_TOKEN 2>/dev/null)" = "${GF_TOKEN}"
+check "grafana.env is mode 600"       test "$(stat -c %a "$G" 2>/dev/null)" = "600"
+check "no Grafana setting in app.env" bash -c "! grep -q '^GRAFANA_' '$E'"
+check "the token is in no app.env copy" no_token_in "$E" "${WORK}"/app.env.bak-*
+check "token never printed"           bash -c '! grep -qF "$1" <<<"$2"' _ "${GF_TOKEN}" "${OUT8}"
+check "apps send to the collector"    test "$(val "$E" OTEL_EXPORTER_OTLP_ENDPOINT)" = "http://telemetry:4318"
+check "admin card reads the collector" test "$(val "$E" ADMIN_TELEMETRY_URL)" = "http://telemetry:12345"
+check "telemetry profile on"          test "$(val "$E" COMPOSE_PROFILES)" = "telemetry"
+check "says 40-update.sh applies it"  bash -c 'grep -q "40-update.sh" <<<"$1"' _ "${OUT8}"
+check "on: nothing recreated here (40-update.sh does it)" bash -c "! grep -q 'force-recreate' '${FAKEBIN}/docker.log' 2>/dev/null"
+check "other keys untouched"          test "$(val "$E" MASTER_SECRET)" = "keep-me"
+
+echo "--grafana-cloud again replaces the values, one line each, still 600"
+chmod 644 "$G" 2>/dev/null || true
+NEW_GF_TOKEN="glc_eyJvIjoiNDU2IiwibiI6InBkLXdyaXRlIiwiayI6Ik90aGVyVG9rZW5WYWx1ZSJ9"
+printf '%s\n%s\n%s\n' "${GF_ENDPOINT}" 7654321 "${NEW_GF_TOKEN}" | grafana_run --grafana-cloud >/dev/null 2>&1 || true
+check "new token"                     test "$(val "$G" GRAFANA_OTLP_TOKEN)" = "${NEW_GF_TOKEN}"
+check "new instance"                  test "$(val "$G" GRAFANA_INSTANCE_ID)" = 7654321
+check "one line each"                 test "$(grep -c '^GRAFANA_' "$G")" = 3
+check "mode back to 600"              test "$(stat -c %a "$G")" = "600"
+check "no copy of grafana.env kept"   bash -c "! ls '${G}'.bak-* >/dev/null 2>&1"
+check "one profile line, no repeat"   test "$(grep -c '^COMPOSE_PROFILES=' "$E")$(val "$E" COMPOSE_PROFILES)" = "1telemetry"
+
+echo "--grafana-cloud refuses bad input and changes nothing"
+for bad in "http://otlp.example/otlp|${GF_INSTANCE}|${GF_TOKEN}|endpoint not https" \
+           "${GF_ENDPOINT}|stack-1|${GF_TOKEN}|instance ID not a number" \
+           "${GF_ENDPOINT}|${GF_INSTANCE}|glc_x1|token too short" \
+           "${GF_ENDPOINT}|${GF_INSTANCE}|glc_has a space in it 0123456789|token with a space"; do
+    IFS='|' read -r b_end b_inst b_tok b_why <<<"${bad}"
+    setup
+    cp "$E" "${WORK}/app.orig"
+    RC=0; OUT9="$(printf '%s\n%s\n%s\n' "${b_end}" "${b_inst}" "${b_tok}" | grafana_run --grafana-cloud 2>&1)" || RC=$?
+    check "${b_why}: exits non-zero"   test "$RC" != 0
+    check "${b_why}: no grafana.env"   test ! -e "$G"
+    check "${b_why}: app.env unchanged" cmp -s "$E" "${WORK}/app.orig"
+    check "${b_why}: token not printed" bash -c '! grep -qF "$1" <<<"$2"' _ "${b_tok}" "${OUT9}"
+done
+
+echo "--grafana-cloud refuses a value on the command line, never echoing it"
+setup
+for args in "--grafana-cloud ${GF_TOKEN}" "--grafana-cloud=${GF_TOKEN}"; do
+    RC=0; OUT10="$(grafana_run ${args} 2>&1 </dev/null)" || RC=$?
+    check "'${args%% *}…': exits 2"    test "$RC" = 2
+    check "'${args%% *}…': not echoed" bash -c '! grep -qF "$1" <<<"$2"' _ "${GF_TOKEN}" "${OUT10}"
+    check "'${args%% *}…': no grafana.env" test ! -e "$G"
+done
+
+echo "--grafana-cloud off removes grafana.env and its copies, and the switch"
+setup
+printf '%s\n%s\n%s\n' "${GF_ENDPOINT}" "${GF_INSTANCE}" "${GF_TOKEN}" | grafana_run --grafana-cloud >/dev/null 2>&1 || true
+printf '%s\n%s\n%s\n' "${GF_ENDPOINT}" "${GF_INSTANCE}" "${NEW_GF_TOKEN}" | grafana_run --grafana-cloud >/dev/null 2>&1 || true
+python3 "${HERE}/../lib/envfile.py" set "$E" COMPOSE_PROFILES other,telemetry >/dev/null
+# Leftovers an interrupted write could leave, each holding a token.
+cp "$G" "${G}.bak-20261221T000000000000Z"; cp "$G" "${G}.tmp-20261221T000000000000Z"
+echo c0ffee > "${FAKEBIN}/ids"; : > "${FAKEBIN}/docker.log"
+RC=0; OUT11="$(grafana_run --grafana-cloud off 2>&1 </dev/null)" || RC=$?
+check "exits 0"                       test "$RC" = 0
+check "grafana.env gone"              test ! -e "$G"
+check "no copy holding a token left"  bash -c "! ls '${G}'.bak-* >/dev/null 2>&1"
+check "no temp file holding a token left" bash -c "! ls '${G}'.tmp-* >/dev/null 2>&1"
+check "the collector is removed now"  grep -qx 'docker rm -f c0ffee' "${FAKEBIN}/docker.log"
+check "  ...only Perfect Day's"       grep -q 'label=com.docker.compose.project=perfect-day --filter label=com.docker.compose.service=telemetry' "${FAKEBIN}/docker.log"
+check "the admin panel is recreated, so its card goes" \
+    grep -qx 'docker compose --profile nuc up -d --no-deps --no-build --force-recreate admin' "${FAKEBIN}/docker.log"
+check "  ...after the collector is removed" bash -c \
+    "test \"\$(grep -n 'rm -f c0ffee' '${FAKEBIN}/docker.log' | cut -d: -f1)\" -lt \"\$(grep -n 'force-recreate admin' '${FAKEBIN}/docker.log' | cut -d: -f1)\""
+check "  ...and nothing else is recreated" bash -c "! grep -E 'force-recreate (api|worker|beat|web|telemetry)' '${FAKEBIN}/docker.log'"
+check "says the app stops at its next restart" bash -c 'grep -qi "next restart" <<<"$1"' _ "${OUT11}"
+check "apps no longer send"           bash -c "! grep -q '^OTEL_EXPORTER_OTLP_ENDPOINT=' '$E'"
+check "admin card setting gone"       bash -c "! grep -q '^ADMIN_TELEMETRY_URL=' '$E'"
+check "telemetry profile off, others kept" test "$(val "$E" COMPOSE_PROFILES)" = "other"
+check "says 40-update.sh stops it"    bash -c 'grep -q "40-update.sh" <<<"$1"' _ "${OUT11}"
+rm -f "${FAKEBIN}/ids"; : > "${FAKEBIN}/docker.log"
+RC=0; grafana_run --grafana-cloud off >/dev/null 2>&1 </dev/null || RC=$?
+check "off again: exits 0"            test "$RC" = 0
+check "off again: nothing to remove"  bash -c "! grep -q 'docker rm' '${FAKEBIN}/docker.log'"
+
+echo "a combined run validates every option before writing anything"
+setup
+cp "$E" "${WORK}/app.orig"
+RC=0; OUT12="$(printf '%s\n%s\n%s\n' "${GF_ENDPOINT}" "${GF_INSTANCE}" "${GF_TOKEN}" |
+    grafana_run --grafana-cloud --google-client "${WORK}/local-client.json" 2>&1)" || RC=$?
+check "bad client file: exits non-zero" test "$RC" != 0
+check "bad client file: no grafana.env" test ! -e "$G"
+check "bad client file: app.env unchanged" cmp -s "$E" "${WORK}/app.orig"
+check "bad client file: says nothing changed" bash -c 'grep -q "Nothing changed" <<<"$1"' _ "${OUT12}"
+check "bad client file: never says Grafana is set up" bash -c '! grep -qi "Grafana Cloud set up" <<<"$1"' _ "${OUT12}"
+printf '%s\n%s\n%s\n' "${GF_ENDPOINT}" "${GF_INSTANCE}" "${GF_TOKEN}" | grafana_run --grafana-cloud >/dev/null 2>&1 || true
+cp "$E" "${WORK}/app.orig"; cp "$G" "${WORK}/grafana.orig"
+echo c0ffee > "${FAKEBIN}/ids"; : > "${FAKEBIN}/docker.log"
+RC=0; grafana_run --grafana-cloud off --google-client "${WORK}/local-client.json" >/dev/null 2>&1 </dev/null || RC=$?
+check "off with a bad client file: exits non-zero" test "$RC" != 0
+check "off with a bad client file: grafana.env kept" cmp -s "$G" "${WORK}/grafana.orig"
+check "off with a bad client file: app.env unchanged" cmp -s "$E" "${WORK}/app.orig"
+check "off with a bad client file: collector left alone" bash -c "! grep -q 'docker rm' '${FAKEBIN}/docker.log'"
+check "off with a bad client file: admin left alone" bash -c "! grep -q 'force-recreate admin' '${FAKEBIN}/docker.log'"
+rm -f "${FAKEBIN}/ids"
+
+echo "the token stays out of a shell trace (bash -x), and tracing resumes after"
+setup
+RC=0; OUT13="$(printf '%s\n%s\n%s\n' "${GF_ENDPOINT}" "${GF_INSTANCE}" "${GF_TOKEN}" |
+    PATH="${FAKEBIN}:${PATH}" PD_GRAFANA_ENV="${G}" PD_APP_ENV="${WORK}/app.env" PD_DDNS_CONFIG="${WORK}/ddns.json" \
+    PD_ALLOW_NONROOT=1 bash -x "${SCRIPT}" --grafana-cloud 2>&1)" || RC=$?
+check "exits 0"                       test "$RC" = 0
+check "token written"                 test "$(val "$G" GRAFANA_OTLP_TOKEN 2>/dev/null)" = "${GF_TOKEN}"
+check "token not in the trace"        bash -c '! grep -qF "$1" <<<"$2"' _ "${GF_TOKEN}" "${OUT13}"
+check "tracing resumes after"         bash -c 'grep -q "^+ echo .Done. Apply with" <<<"$1"' _ "${OUT13}"
+
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "all passed"; else echo "${FAILS} failed"; exit 1; fi

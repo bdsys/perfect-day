@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+import sqlalchemy.ext.asyncio as sa_asyncio
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
 from app.core.redact import scrubbing_on
@@ -15,8 +16,12 @@ def get_engine():
     global _engine
     if _engine is None:
         settings = get_settings()
-        _engine = create_async_engine(
+        # Looked up on the module at call time, so the engine is traced once telemetry
+        # (row 81) has instrumented SQLAlchemy. The pool's name labels its metrics;
+        # without one they would carry the database's address.
+        _engine = sa_asyncio.create_async_engine(
             settings.database_url,
+            pool_logging_name="app",
             echo=settings.env == "dev",
             # Saved values stay out of error text outside dev and test (row 78).
             hide_parameters=scrubbing_on(settings.env),

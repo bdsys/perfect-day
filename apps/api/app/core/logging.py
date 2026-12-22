@@ -6,6 +6,7 @@ from typing import Any
 
 import structlog
 import structlog.stdlib
+from opentelemetry import trace
 from structlog.types import Processor
 
 from app.core.redact import (
@@ -36,6 +37,16 @@ def _exceptions_as_text(
     return event_dict
 
 
+def add_trace_id(
+    logger: object, method_name: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    """Row 81: a slow trace in Grafana can be found on the admin panel's Logs page."""
+    span = trace.get_current_span()
+    if span.is_recording():
+        event_dict["trace_id"] = format(span.get_span_context().trace_id, "032x")
+    return event_dict
+
+
 def configure_logging(env: str = "dev") -> None:
     quiet_http_loggers()
     access = logging.getLogger("uvicorn.access")
@@ -48,6 +59,7 @@ def configure_logging(env: str = "dev") -> None:
         slowapi_logger.addFilter(PublicTokenArgsFilter())
     processors: list[Processor] = [
         structlog.contextvars.merge_contextvars,
+        add_trace_id,
         structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso"),
         structlog.processors.StackInfoRenderer(),

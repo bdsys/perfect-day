@@ -38,6 +38,10 @@ services:
     logging: *fluentd
   web:
     logging: *fluentd
+    environment:
+      # Row 81: the web server exports only when app.env names the collector (set by
+      # 40-update.sh when Grafana is configured); api, worker and beat read app.env itself.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
   admin:
     logging: *fluentd
     environment:
@@ -45,6 +49,9 @@ services:
       LOGS_DATABASE_URL: postgresql://pd_log_reader:${LOGS_READER_PASSWORD:?LOGS_READER_PASSWORD missing from app.env; run 40-update.sh}@postgres:5432/perfectday_logs
       # Row 117: the "Don't keep" log rules, written here for Fluent Bit to read.
       LOG_RULES_FILE: /var/lib/perfect-day/log-rules/rules.tsv
+      # Row 81: the Performance data card; empty, no card (40-update.sh sets it with the
+      # collector).
+      ADMIN_TELEMETRY_URL: ${ADMIN_TELEMETRY_URL:-}
     volumes:
       - log_rules:/var/lib/perfect-day/log-rules
   edge:
@@ -85,6 +92,67 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # Row 81: performance telemetry (design docs/superpowers/specs/
+  # 2026-12-21-row-81-performance-monitoring-design.md). Receives OTLP from our apps on
+  # the compose network, collects PostgreSQL, Redis, Garage, Caddy and host numbers,
+  # deletes anything private (deploy/telemetry/config.alloy) and sends to Grafana Cloud.
+  # Its own profile: 40-update.sh turns it on only when /etc/perfect-day/grafana.env
+  # exists. Nothing waits for it: the apps export in the background and drop on failure.
+  telemetry:
+    image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    profiles:
+      - telemetry
+    restart: unless-stopped
+    # Alloy's own HTTP server on 12345 (health for the admin panel, row 81), compose
+    # network only.
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      # No anonymous usage report to Grafana Labs: nothing leaves but our own data.
+      - --disable-reporting
+      # Health only: no support bundle and no profiler on the compose network.
+      - --server.http.disable-support-bundle
+      - --server.http.enable-pprof=false
+      - /etc/alloy/config.alloy
+    # The Grafana Cloud endpoint, instance ID and write-only token: root's 600 file, read
+    # by this service only, never app.env.
+    env_file:
+      - /etc/perfect-day/grafana.env
+    environment:
+      # The read-only monitoring role (deploy/logs/monitor.sql).
+      # Empty until 40-update.sh adds it: then only the PostgreSQL numbers fail, and no
+      # compose command on the NUC (boot, rollback, admin.sh) ever depends on it.
+      PD_MONITOR_PASSWORD: ${PD_MONITOR_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-perfectday}
+      # Below mem_limit, so Go collects harder before the kernel kills it.
+      GOMEMLIMIT: 200MiB
+    mem_limit: 256m
+    # Unprivileged: the image's alloy user, no capabilities, nothing to gain. With the
+    # host's / mounted, root could read app.env (MASTER_SECRET), the database files and the
+    # backup dumps; the alloy user reads only what any local user can.
+    user: "473:473"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      # Alloy's state (nothing worth keeping) and scratch space, in memory.
+      - /var/lib/alloy/data:uid=473,gid=473,mode=0700,size=64m
+      - /tmp:size=16m
+      # kdump's crash dumps (scripts/nuc/05-watchdog.sh) are readable by every local user
+      # and hold the machine's memory: hidden behind an empty folder.
+      - /host/root/var/crash:size=1m,mode=0755
+    # No published ports and no Docker socket. The host's numbers come from its /proc, /sys
+    # and root filesystem, read-only.
+    volumes:
+      - ./deploy/telemetry/config.alloy:/etc/alloy/config.alloy:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave
+    logging: *fluentd
 
 volumes:
   logs_state:

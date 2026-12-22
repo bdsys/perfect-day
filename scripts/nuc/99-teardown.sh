@@ -46,7 +46,8 @@ if [ "${YES}" = false ]; then
     echo ""
     echo "This script will PERMANENTLY DESTROY:"
     echo "  1. Stop + disable systemd perfect-day.service"
-    echo "  2. docker compose --profile nuc --profile dev down -v (all containers + volumes)"
+    echo "  2. docker compose --profile nuc --profile dev down -v (all containers + volumes),"
+    echo "     after removing the performance collector (row 81)"
     echo "  3. Force-remove any lingering containers referencing perfect-day_* volumes"
     echo "  4. docker volume rm all perfect-day_* volumes"
     echo "  5. rm /etc/perfect-day/app.env  (you will need to re-enter all API keys)"
@@ -86,6 +87,11 @@ fi
 echo "[2/6] Stopping all containers (--profile nuc --profile dev)..."
 if [ -d /opt/perfect-day ]; then
     cd /opt/perfect-day
+    # Row 81: the performance collector has its own profile, which `down` below leaves
+    # running on the compose network. Removed first, by its compose labels.
+    if [ -f ./scripts/nuc/lib/telemetry.sh ]; then
+        (source ./scripts/nuc/lib/telemetry.sh && telemetry_collector_remove) || true
+    fi
     # Suppress errors — compose complains if there's nothing to stop, and that's fine.
     docker compose --profile nuc --profile dev down -v --remove-orphans 2>/dev/null || true
     echo "  Done."

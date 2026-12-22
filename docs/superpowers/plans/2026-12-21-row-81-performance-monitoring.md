@@ -373,11 +373,19 @@ It keeps `(sent_total, changed_at)` in Redis key `admin:telemetry:sent` and upda
 ### Task B8: local end-to-end check, merge
 
 - [ ] **Step 1:** Andrew creates the write-only token (Task B7's runbook steps) and puts it in a local file outside the repo, mode 600. The token never goes into the conversation.
-- [ ] **Step 2:** With the dev stack up, run Alloy with `config.alloy` on the dev compose network (`docker run --network perfect-day_default --env-file <that file> …`), and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://<alloy container>:4318` for api and worker through a temporary override file that is not committed. Click through the app.
+- [ ] **Step 2:** With the dev stack up, run Alloy with `config.alloy` on the dev compose network (`docker run --network perfect-day_default --env-file <that file> …`), and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://<alloy container>:4318` for api, worker, beat **and web** through a temporary override file that is not committed (web exports only when its own environment names the collector). Before expecting `pg_up`, apply `deploy/logs/monitor.sql` to the dev database with a throwaway password, and give Alloy the same one as `PD_MONITOR_PASSWORD`:
+  ```bash
+  { printf '\\set monitor_pw %s\n' "<throwaway>"; cat deploy/logs/monitor.sql; } |
+    docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -q'
+  ```
+  Click through the app, and request one path that matches no route, with free text in it (for example `/no-such-page/Zoo trip`).
 - [ ] **Step 3:** Claude checks through the Grafana connector:
-  - `search_tempo_traces` finds `service.name` `api`, `web` and `worker`;
-  - `query_prometheus` returns `pg_up`, `redis_up` and `node_memory_MemAvailable_bytes`;
-  - a TraceQL search for spans with an attribute matching a UUID, `/p/`, `?` or `127.0.0.1` returns none.
+  - `search_tempo_traces` finds `service.name` `api`, `web` and `worker` (web traces are expected: the override sets its endpoint);
+  - `query_prometheus` returns `pg_up`, `redis_up` and `node_memory_MemAvailable_bytes`. Caddy's numbers are not checked here: only in Task C2, on the NUC;
+  - a TraceQL search for spans with an attribute matching a UUID, `/p/`, `?` or `127.0.0.1` returns none;
+  - the unmatched free-text path's web span is exported as its method only (`GET`), and nothing of the path appears in any span name or attribute;
+  - one worker metric (for example `process.memory.usage` with `service.name="worker"`) shows two `service.instance.id` values, one per prefork child;
+  - the day-1 active series count, read from the `grafanacloud-usage` data source, against the free plan's metrics allowance (not found when the spec was written: look it up then and note both numbers here). Tell Andrew if it is near the allowance (spec, "Free plan watch").
 - [ ] **Step 4:** Remove the override and stop Alloy. Run `make test-all`, then the dev-stack check. Expected: green.
 - [ ] **Step 5:** Open the PR, CI green, merge.
 
@@ -396,7 +404,9 @@ It keeps `(sent_total, changed_at)` in Redis key `admin:telemetry:sent` and upda
 
 ### Task C2: verify in production (Claude)
 
-- [ ] **Step 1:** Run the Task B8 Step 3 checks against production data. Also confirm a worker task trace (Review Focus 5), and that one API request shows database, Redis and outbound spans in one trace.
+- [ ] **Step 1:** Run the Task B8 Step 3 checks against production data, including the active-series count (now with Caddy, Garage and the host's numbers) against the allowance. Also confirm a worker task trace (Review Focus 5), and that one API request shows database, Redis and outbound spans in one trace. Check Caddy's numbers arrive (`job="caddy"`), which B8 could not.
+- [ ] **Step 1b:** Before trusting the dashboards, check which label names the service on each kind of metric in Grafana Cloud, `service_name` or `job` (the apps' OTLP metrics and the collector's scraped ones may differ). List the values of both (`list_prometheus_label_values`) and confirm each dashboard panel filters on the label its metric actually has; fix the dashboard JSON if not.
+- [ ] **Step 1c:** Run the runbook's ready check once on the NUC (`deploy/nuc-ops.md` § B-Telemetry, Check it, "Ready"), and confirm it prints the collector's ready answer.
 - [ ] **Step 2:** In a real browser, open a `/s/` link and follow "Sign in". DevTools shows no request to `cloudflareinsights.com`. Then, signed out, open a `/s/` link, use "Sign in" (it opens `/login?next=/s/...`) and sign in. In DevTools Network, no request to `cloudflareinsights.com` carries `/s/`, and the page loaded after sign-in has no beacon script.
 - [ ] **Step 3:** Stop `telemetry`. The site still works, and the admin card says "isn't answering" within a minute. Start it again.
 - [ ] **Step 4:** After 24 h, compare memory against the budget. Apply the cut order if needed; if it still doesn't fit, stop and tell Andrew.

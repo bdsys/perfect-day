@@ -10,6 +10,7 @@ Usage:
   envfile.py set-if-equals <file> <KEY> <OLD> <NEW>  replace the value only if it is exactly OLD
   envfile.py ensure-origin <file> <KEY> <FROM_KEY>   add KEY=<the https origin in FROM_KEY> if absent
   envfile.py replace-comment <file> <OLD> <NEW>      replace the comment line exactly OLD with NEW
+  envfile.py set-from-stdin [--no-backup] <file>  set each KEY=VALUE line read from standard input
 
 Every change writes through symlinks to the real file (on the NUC, ./.env and
 apps/api/.env are symlinks to /etc/perfect-day/app.env; replacing a symlink with
@@ -30,6 +31,14 @@ used. It exits 3 if FROM_KEY is absent, 4 if duplicated, 5 if it holds no https 
 `replace-comment` rewords a comment a release left behind (the old template's SendGrid
 heading). OLD and NEW must both be comments ("#..."), so it can never change a setting;
 it exits 2 otherwise. Absent OLD changes nothing.
+
+`set-from-stdin` is `set` for secrets (row 81, the Grafana Cloud token): the values come
+on standard input, never on a command line, where any local user could read them. Every
+line is KEY=VALUE (blank lines are skipped); all of them are set in one write, with one
+backup (none with --no-backup: grafana.env keeps no copy of an old token). It prints
+the names, never the values. It exits 2 for a line that is not
+KEY=VALUE, a key given twice or no lines at all, and 4 for a key the file sets twice;
+nothing changes then.
 
 Tracker row 41 (the Garage switch). Standard library only: runs on the NUC host.
 """
@@ -60,12 +69,13 @@ def _read(path: str) -> list[str]:
         return fh.read().splitlines()
 
 
-def _write(path: str, lines: list[str]) -> str:
+def _write(path: str, lines: list[str], *, backup_first: bool = True) -> str | None:
     """Replace the real file's content, keeping mode and owner; return the backup path."""
     real = os.path.realpath(path)
     stamp = datetime.now(tz=UTC).strftime("%Y%m%dT%H%M%S%fZ")
-    backup = f"{real}.bak-{stamp}"
-    shutil.copy2(real, backup)  # copy2 keeps the mode
+    backup = f"{real}.bak-{stamp}" if backup_first else None
+    if backup:
+        shutil.copy2(real, backup)  # copy2 keeps the mode
     st = os.stat(real)
     tmp = f"{real}.tmp-{stamp}"
     # Created 0600 so the content is never readable by others, even for a moment.
@@ -228,6 +238,38 @@ def cmd_replace_comment(path: str, old: str, new: str) -> int:
     return 0
 
 
+def cmd_set_from_stdin(path: str, backup_first: bool = True) -> int:
+    values: dict[str, str] = {}
+    for raw in sys.stdin.read().splitlines():
+        if not raw.strip():
+            continue
+        key, sep, value = raw.partition("=")
+        key = key.strip()
+        if not sep or not key.isidentifier() or not key.isascii():
+            print("every line must be KEY=VALUE; nothing changed", file=sys.stderr)
+            return 2
+        if key in values:
+            print(f"{key} given twice; nothing changed", file=sys.stderr)
+            return 2
+        values[key] = value
+    if not values:
+        print("no KEY=VALUE lines on standard input; nothing changed", file=sys.stderr)
+        return 2
+    lines = _read(path)
+    for key, value in values.items():
+        idx = _live_indexes(lines, key)
+        if len(idx) > 1:
+            print(f"{key} is set {len(idx)} times in {path}; nothing changed", file=sys.stderr)
+            return 4
+        if idx:
+            lines[idx[0]] = f"{key}={value}"
+        else:
+            lines.append(f"{key}={value}")
+    _write(path, lines, backup_first=backup_first)
+    print(f"{', '.join(values)} set in {os.path.realpath(path)}")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     commands = {
         "get": (cmd_get, 2),
@@ -238,7 +280,13 @@ def main(argv: list[str]) -> int:
         "set-if-equals": (cmd_set_if_equals, 4),
         "ensure-origin": (cmd_ensure_origin, 3),
         "replace-comment": (cmd_replace_comment, 3),
+        "set-from-stdin": (cmd_set_from_stdin, 1),
     }
+    if argv[1:3] == ["set-from-stdin", "--no-backup"] and len(argv) == 4:
+        if not os.path.isfile(argv[3]):
+            print(f"{argv[3]}: no such file", file=sys.stderr)
+            return 2
+        return cmd_set_from_stdin(argv[3], backup_first=False)
     if len(argv) < 2 or argv[1] not in commands or len(argv) - 2 != commands[argv[1]][1]:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2

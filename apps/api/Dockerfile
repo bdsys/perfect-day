@@ -33,4 +33,10 @@ RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --home-dir /nonexistent app
 USER app
 
+# Row 81: which build this is, the telemetry's service.version (app/core/telemetry.py).
+# In the image, not compose's environment, so a restart, reboot or rollback keeps the right
+# one. Set by scripts/nuc/40-update.sh; empty in dev. Last, so a new stamp rebuilds only this.
+ARG BUILD_SHA=
+ENV PD_BUILD_SHA=${BUILD_SHA}
+
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -27,6 +27,11 @@ echo "compose passes them to the web build"
 check "BUILD_SHA build arg" bash -c "web_build() { awk '/^  web:/{w=1} w && /^  [a-z-]+:\$/ && !/^  web:/{exit} w' '${COMPOSE}'; }; web_build | grep -qF 'BUILD_SHA: \${BUILD_SHA:-}'"
 check "BUILD_TIME build arg" bash -c "web_build() { awk '/^  web:/{w=1} w && /^  [a-z-]+:\$/ && !/^  web:/{exit} w' '${COMPOSE}'; }; web_build | grep -qF 'BUILD_TIME: \${BUILD_TIME:-}'"
 
+echo "Row 81: the API image carries the commit too, in its last step"
+API_DF="${ROOT}/apps/api/Dockerfile"
+check "API image takes BUILD_SHA after the code" bash -c "awk '/^COPY \\. \\./{c=1} c' '${API_DF}' | grep -qE '^ARG BUILD_SHA='"
+check "API image sets PD_BUILD_SHA" grep -qE '^ENV PD_BUILD_SHA=\$\{BUILD_SHA\}' "${API_DF}"
+
 echo "40-update.sh sets them before building"
 before_build() { awk -v pat="$1" 'index($0, pat){f=1} /docker compose --profile nuc build/{exit !f}' "${UPDATE}"; }
 check "exports BUILD_SHA from the new commit" before_build 'export BUILD_SHA="${NEW_SHA}"'

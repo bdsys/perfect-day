@@ -14,6 +14,7 @@ from app.core.errors import (
     unhandled_exception_handler,
 )
 from app.core.logging import configure_logging
+from app.core.telemetry import instrument_app, setup_telemetry
 from app.middleware.public_headers import PublicHeadersMiddleware
 from app.middleware.rate_limit import limiter
 from app.middleware.request_id import RequestIDMiddleware
@@ -23,6 +24,8 @@ from app.routers import health
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.env)
+    # Row 81: off unless OTEL_EXPORTER_OTLP_ENDPOINT is set.
+    setup_telemetry("api")
 
     app = FastAPI(
         title="Perfect Day API",
@@ -127,6 +130,7 @@ def create_app() -> FastAPI:
 
         app.include_router(dev_mailbox.router, prefix="/v1")
 
+    instrument_app(app)
     return app
 
 
