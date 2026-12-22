@@ -18,6 +18,7 @@ from tests.unit.test_admin_cards import (
     NOW,
     UP,
     _places,
+    _telemetry,
     good_status,
     iso,
 )
@@ -173,6 +174,18 @@ def test_unreadable_card_finding():
     assert texts(card) == ["Can't read backup-status.json."]
 
 
+def test_telemetry_findings_are_exact():
+    assert texts(cards.telemetry_card(_telemetry(ready=False), NOW)) == [
+        "The telemetry container isn't answering. Check it: deploy/nuc-ops.md § B-Telemetry."
+    ]
+    stale = cards.telemetry_card(_telemetry(changed_minutes_ago=20), NOW)
+    assert texts(stale) == [
+        "Not reaching Grafana since 11:40 UTC. Check the key and the container:"
+        " deploy/nuc-ops.md § B-Telemetry."
+    ]
+    assert [f.state for f in stale.findings] == ["problem"]
+
+
 def test_every_non_ok_card_has_a_finding():
     """No card may be amber or red without saying why."""
     samples = [
@@ -181,6 +194,8 @@ def test_every_non_ok_card_has_a_finding():
         cards.site_card(None, None, None, NOW),
         cards.scans_ai_card(None, None, NOW),
         cards.people_card(None, None, NOW),
+        cards.telemetry_card(None, NOW),
+        cards.telemetry_card(_telemetry(changed_minutes_ago=30), NOW),
     ]
     for card in samples:
         assert card.state != "ok" and card.findings, card.title

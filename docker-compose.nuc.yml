@@ -49,6 +49,9 @@ services:
       LOGS_DATABASE_URL: postgresql://pd_log_reader:${LOGS_READER_PASSWORD:?LOGS_READER_PASSWORD missing from app.env; run 40-update.sh}@postgres:5432/perfectday_logs
       # Row 117: the "Don't keep" log rules, written here for Fluent Bit to read.
       LOG_RULES_FILE: /var/lib/perfect-day/log-rules/rules.tsv
+      # Row 81: the Performance data card; empty, no card (40-update.sh sets it with the
+      # collector).
+      ADMIN_TELEMETRY_URL: ${ADMIN_TELEMETRY_URL:-}
     volumes:
       - log_rules:/var/lib/perfect-day/log-rules
   edge:

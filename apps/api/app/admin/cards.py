@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -26,6 +26,9 @@ DISK_WARNING_PCT = 20.0
 CERT_WARNING_DAYS = 60
 CERT_PROBLEM_DAYS = 14
 MODEL_CHECK_STALE = timedelta(days=8)
+# Beat's 5-minute heartbeat makes every app send something, so a quiet quarter hour
+# means nothing is getting through.
+TELEMETRY_QUIET = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -110,6 +113,17 @@ class EmailStats:
     recent: list[tuple[str, str, str, datetime]]
     waiting: int = 0
     oldest_waiting: datetime | None = None
+
+
+@dataclass(frozen=True)
+class TelemetryInfo:
+    """The telemetry collector (row 81): answering, and what it has sent to Grafana Cloud.
+    `sent_total` is spans plus metric points; `sent_changed_at` is when that total last
+    changed (None: not known, Redis unreadable)."""
+
+    ready: bool
+    sent_total: int
+    sent_changed_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -599,9 +613,7 @@ EMAIL_DAILY_CAP = 90  # app.core.config email_daily_cap's default: round-ups wai
 EMAIL_WAIT_LIMIT = timedelta(minutes=10)
 
 
-def email_card(
-    stats: EmailStats | None, now: datetime, cap: int = EMAIL_DAILY_CAP
-) -> Card:
+def email_card(stats: EmailStats | None, now: datetime, cap: int = EMAIL_DAILY_CAP) -> Card:
     """Sends, failures, mail waiting and the daily cap (row 127)."""
     title = "Email"
     if stats is None:
@@ -641,9 +653,7 @@ def email_card(
             )
         )
     if stats.sent_today >= cap:
-        found.append(
-            Finding("email-cap", "warning", "Round-ups are waiting until tomorrow")
-        )
+        found.append(Finding("email-cap", "warning", "Round-ups are waiting until tomorrow"))
     return _card(title, now, lines, found)
 
 
@@ -718,3 +728,40 @@ def llm_gateway_card(
             )
         ],
     )
+
+
+def telemetry_card(info: TelemetryInfo | None, now: datetime) -> Card:
+    """Performance data (row 81): is the collector up, and is data reaching Grafana."""
+    title = "Performance data"
+    if info is None or not info.ready:
+        return _card(
+            title,
+            now,
+            [("Collector", "not answering")],
+            [
+                Finding(
+                    "down",
+                    "problem",
+                    "The telemetry container isn't answering."
+                    " Check it: deploy/nuc-ops.md § B-Telemetry.",
+                )
+            ],
+        )
+    changed = info.sent_changed_at
+    lines = [
+        ("Collector", "running"),
+        ("Spans and points sent", f"{info.sent_total:,}"),
+        ("Last change in sent data", "unknown" if changed is None else _ago(changed, now)),
+    ]
+    found: list[Finding] = []
+    if changed is not None and now - changed >= TELEMETRY_QUIET:
+        fmt = "%H:%M" if changed.date() == now.date() else "%Y-%m-%d %H:%M"
+        found.append(
+            Finding(
+                "not-sending",
+                "problem",
+                f"Not reaching Grafana since {changed.astimezone(UTC).strftime(fmt)} UTC."
+                " Check the key and the container: deploy/nuc-ops.md § B-Telemetry.",
+            )
+        )
+    return _card(title, now, lines, found)

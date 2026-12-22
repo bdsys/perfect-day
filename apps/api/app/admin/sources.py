@@ -7,6 +7,8 @@ admin API reports the bucket's counts itself.
 
 from __future__ import annotations
 
+import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
@@ -26,6 +28,7 @@ from app.admin.cards import (
     PeopleStats,
     PlaceListInfo,
     ScanAiStats,
+    TelemetryInfo,
     backups_card,
     email_card,
     llm_gateway_card,
@@ -34,6 +37,7 @@ from app.admin.cards import (
     scans_ai_card,
     site_card,
     storage_card,
+    telemetry_card,
 )
 from app.admin.config import AdminSettings
 from app.core.config import get_settings
@@ -129,6 +133,52 @@ def beat_fresh(r: redis.Redis, now: datetime) -> bool:
         return now - beat <= HEARTBEAT_STALE
     except Exception:
         return False
+
+
+TELEMETRY_KEY = "admin:telemetry:sent"
+# Alloy's exporter counters, summed over their labels. A counter is absent until the first
+# send, which counts as zero.
+_SENT_COUNTER = re.compile(
+    r"^otelcol_exporter_sent_(?:spans|metric_points)_total(?:\{[^}]*\})?\s+([0-9.eE+-]+)\s*$",
+    re.MULTILINE,
+)
+
+
+def telemetry_info(url: str, r: redis.Redis, now: datetime) -> TelemetryInfo | None:
+    """The collector's readiness and what it has sent (row 81). None when no URL is set.
+    Any failure reading it is "not ready". The total and when it last changed are kept in
+    Redis, so the time survives restarts of this app; if Redis can't be read the change
+    time is None (unknown) and the card still renders."""
+    if not url:
+        return None
+    base = url.rstrip("/")
+    try:
+        ready = httpx.get(base + "/-/ready", timeout=TIMEOUT, follow_redirects=False)
+        ready.raise_for_status()
+        metrics = httpx.get(base + "/metrics", timeout=TIMEOUT, follow_redirects=False)
+        metrics.raise_for_status()
+        total = int(sum(float(m) for m in _SENT_COUNTER.findall(metrics.text)))
+    except Exception as e:
+        log.warning("admin_telemetry_unreadable", error=type(e).__name__)
+        return TelemetryInfo(ready=False, sent_total=0, sent_changed_at=None)
+    return TelemetryInfo(True, total, _sent_changed_at(r, total, now))
+
+
+def _sent_changed_at(r: redis.Redis, total: int, now: datetime) -> datetime | None:
+    try:
+        raw = r.get(TELEMETRY_KEY)
+        if raw is not None:
+            try:
+                stored = json.loads(raw)
+                if int(stored["total"]) == total:
+                    return datetime.fromisoformat(stored["changed_at"])
+            except (ValueError, TypeError, KeyError):
+                pass  # garbage: start over from now
+        r.set(TELEMETRY_KEY, json.dumps({"total": total, "changed_at": now.isoformat()}))
+        return now
+    except Exception as e:
+        log.warning("admin_telemetry_state_unreadable", error=type(e).__name__)
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -267,7 +317,10 @@ def email_stats(db: Session, now: datetime) -> EmailStats:
     ).one()
     rows = db.execute(
         select(
-            EmailOutbox.kind, EmailOutbox.to_address, EmailOutbox.status, EmailOutbox.sent_at,
+            EmailOutbox.kind,
+            EmailOutbox.to_address,
+            EmailOutbox.status,
+            EmailOutbox.sent_at,
             EmailOutbox.created_at,
         )
         .order_by(EmailOutbox.created_at.desc())
@@ -303,8 +356,8 @@ def _safe(fn, *args):
 
 
 def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datetime) -> list[Card]:
-    """Backups, Storage, Site, Scans and AI, Local AI, People, Email. One bad source spoils
-    only its card.
+    """Backups, Storage, Site, Scans and AI, Local AI, People, Email, and Performance data
+    where it is set up. One bad source spoils only its card.
 
     The database reads stay in this thread (a Session is not thread-safe); only the
     network probes run side by side, so the page waits for the slowest, not their sum.
@@ -319,6 +372,7 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
         api_f = pool.submit(probe_http, settings.admin_api_url.rstrip("/") + "/readyz")
         web_f = pool.submit(probe_http, settings.admin_web_url.rstrip("/") + "/")
         worker_f = pool.submit(ping_worker)
+        telemetry_f = pool.submit(_safe, telemetry_info, settings.admin_telemetry_url, r, now)
 
         status_dir = settings.admin_status_dir
         backup = read_status_file(status_dir, "backup-status.json")
@@ -343,8 +397,9 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
             "beat": beat,
         }
         garage = garage_f.result()
+        telemetry = telemetry_f.result()
 
-    return [
+    result = [
         backups_card(backup, drill, offsite, now),
         storage_card(garage, now),
         site_card(deploy, probes, settings.origin_cert_not_after, now, places=places),
@@ -356,3 +411,6 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
         people_card(people, overdue, now),
         email_card(email, now, get_settings().email_daily_cap),
     ]
+    if settings.admin_telemetry_url:  # row 81: only where the collector is set up
+        result.append(telemetry_card(telemetry, now))
+    return result
