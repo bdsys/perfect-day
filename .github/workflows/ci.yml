@@ -8,6 +8,10 @@ on:
     branches: [main]
   pull_request:
 
+# What the built-in GITHUB_TOKEN may do: read the code, nothing else.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -196,12 +200,11 @@ jobs:
         run: npm run build
 
   # ---------------------------------------------------------------------------
-  # Security scan (informational — non-blocking)
+  # Security scan: a pip-audit finding fails CI; npm audit only warns (see its step)
   # ---------------------------------------------------------------------------
   security-scan:
     name: Security scan
     runs-on: ubuntu-24.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
 
