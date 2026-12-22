@@ -63,4 +63,16 @@ expect "an empty list" 0 "nothing accepted"
 echo '{"oops":' > "$T/audit.json"; accepted "CVE-2026-137940 pillow: why"; run
 expect "unreadable pip-audit output fails" 2 "can't read pip-audit's JSON"
 
+# --warn (CI): a line that can go is a GitHub warning naming it, and never fails the job
+# (Security scan is required on main, Andrew 2026-12-22); a broken input still fails.
+runw() { out="$("$PY" scripts/ci/accepted_vulns.py "$T/accepted.txt" "$T/audit.json" --pypi-dir "$T/pypi" --warn 2>&1)"; rc=$?; }
+accepted "CVE-2026-137940 pillow: why"; audit '[]'; pypi 13.0.0 13.1.0; runw
+expect "--warn: a line that can go is a warning, exit 0" 0 "::warning title=accepted.txt: CVE-2026-137940 can come off the list::CVE-2026-137940: pillow 13.1.0 is out"
+accepted "CVE-2026-137940 pillow: why" "PYSEC-2026-1 ecdsa: gone"; runw
+expect "--warn: an ID no longer found is a warning too" 0 "::warning title=accepted.txt: PYSEC-2026-1 can come off the list::PYSEC-2026-1: pip-audit no longer finds it"
+pypi 13.0.0; accepted "CVE-2026-137940 pillow: why"; runw
+if [ "$rc" = 0 ] && ! grep -q "::warning" <<<"$out"; then ok "--warn: nothing to do, no warning"; else bad "--warn quiet (rc $rc): $out"; fi
+echo '{"oops":' > "$T/audit.json"; runw
+expect "--warn: unreadable pip-audit output still fails" 2 "can't read pip-audit's JSON"
+
 if [ "$fail" -eq 0 ]; then echo "accepted-vulns: all passed"; else echo "accepted-vulns: $fail failed"; exit 1; fi

@@ -6,12 +6,15 @@ and was judged not to reach the app. Nothing else would remind us once a fix shi
 
 - still needed: the lock has the newest stable release on PyPI, or the fix pip-audit
   lists is not out yet;
-- time to act (exit 1): a newer stable release is out and no listed fix is newer than
-  it, or pip-audit no longer finds the ID at all (the lock moved past it).
+- time to act (exit 1; with --warn a GitHub warning naming the line, exit 0): a newer
+  stable release is out and no listed fix is newer than it, or pip-audit no longer finds
+  the ID at all (the lock moved past it).
 
-PyPI being unreadable is a warning, never a failure.
+CI runs it with --warn: Security scan is required on main, and a reminder must never
+stop every merge (Andrew, 2026-12-22). PyPI being unreadable is a warning, never a
+failure; unreadable pip-audit output exits 2 in either mode.
 
-    accepted_vulns.py ACCEPTED_FILE AUDIT_JSON [--pypi-dir DIR]
+    accepted_vulns.py ACCEPTED_FILE AUDIT_JSON [--pypi-dir DIR] [--warn]
 
 AUDIT_JSON is `pip-audit -f json` run without --ignore-vuln. --pypi-dir reads
 <DIR>/<name>.json in place of https://pypi.org/pypi/<name>/json (for tests).
@@ -76,17 +79,32 @@ def newest_stable(name: str, pypi_dir: Path | None) -> str | None:
     return max(stable, key=_key) if stable else None
 
 
-def check(ids: list[str], found: dict, pypi_dir: Path | None, accepted: str) -> int:
+def check(
+    ids: list[str],
+    found: dict,
+    pypi_dir: Path | None,
+    accepted: str,
+    warn: bool = False,
+) -> int:
     if not ids:
         print("pip-audit-accepted: nothing accepted")
         return 0
     stale = 0
+
+    def can_go(vid: str, text: str) -> None:
+        nonlocal stale
+        stale += 1
+        if warn:
+            print(f"::warning title={accepted}: {vid} can come off the list::{text}")
+        else:
+            print(text)
+
     for vid in ids:
         if vid not in found:
-            print(
-                f"{vid}: pip-audit no longer finds it. Remove this line from {accepted}."
+            can_go(
+                vid,
+                f"{vid}: pip-audit no longer finds it. Remove this line from {accepted}.",
             )
-            stale += 1
             continue
         name, locked, fixes = found[vid]
         newest = newest_stable(name, pypi_dir)
@@ -102,12 +120,12 @@ def check(ids: list[str], found: dict, pypi_dir: Path | None, accepted: str) -> 
                 f"{vid}: still needed (its fix, {min(fixed, key=_key)}, isn't out yet)"
             )
             continue
-        print(
+        can_go(
+            vid,
             f"{vid}: {name} {newest} is out (the lock has {locked}). Upgrade the lock, rerun"
-            f" pip-audit and remove this line from {accepted} if it no longer finds {vid}."
+            f" pip-audit and remove this line from {accepted} if it no longer finds {vid}.",
         )
-        stale += 1
-    return 1 if stale else 0
+    return 1 if stale and not warn else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -115,13 +133,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("accepted", type=Path)
     p.add_argument("audit_json", type=Path)
     p.add_argument("--pypi-dir", type=Path)
+    p.add_argument(
+        "--warn", action="store_true", help="a line that can go warns, exit 0"
+    )
     a = p.parse_args(argv)
     try:
         found = findings(json.loads(a.audit_json.read_text()))
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"can't read pip-audit's JSON ({a.audit_json}): {exc}", file=sys.stderr)
         return 2
-    return check(accepted_ids(a.accepted), found, a.pypi_dir, a.accepted.name)
+    return check(accepted_ids(a.accepted), found, a.pypi_dir, a.accepted.name, a.warn)
 
 
 if __name__ == "__main__":
