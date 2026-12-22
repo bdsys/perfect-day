@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tests.integration.dates import days_from_today
 from tests.integration.wish_list_helpers import (  # noqa: F401  (re-exported for the tests)
     _add_item,
     _member,
@@ -12,7 +13,8 @@ from tests.integration.wish_list_helpers import (  # noqa: F401  (re-exported fo
 
 
 async def _new_party(client, headers, did, title="Emma's 6th birthday", **extra) -> dict:
-    body = {"title": title, "party_date": "2026-12-14", "start_time": "14:00:00", **extra}
+    # Three days ahead in the diary's date (UTC for `_owner`): RSVPs and the link stay open.
+    body = {"title": title, "party_date": days_from_today(3), "start_time": "14:00:00", **extra}
     r = await client.post(f"/v1/diaries/{did}/parties", json=body, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()
