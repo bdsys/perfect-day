@@ -3,6 +3,8 @@
 # Each test's output is kept apart and printed whole; any failure, a test that left no
 # result, a missing folder, or no tests at all exits 1.
 # A test here must not use a fixed host port, container name or folder: others run beside it.
+# One that depends on real seconds says so on a line starting "# run-alone:"; those run
+# first, one at a time, because a busy machine changes their result.
 # Usage: scripts/run-script-tests.sh <folder>...    SCRIPT_TEST_JOBS=1 runs one at a time.
 set -euo pipefail
 JOBS="${SCRIPT_TEST_JOBS:-4}"
@@ -23,9 +25,21 @@ done
 # shellcheck disable=SC2016  # expanded by the inner bash
 JOB='code=0; bash "$2" > "$0/$1.log" 2>&1 < /dev/null || code=$?
 echo "${code}" > "$0/$1.code"; echo "   finished (exit ${code}): $2"'
-echo "Running ${#TESTS[@]} script tests, ${JOBS} at a time"
-for i in "${!TESTS[@]}"; do printf '%s\0%s\0' "${i}" "${TESTS[$i]}"; done \
-    | xargs -0 -n 2 -P "${JOBS}" bash -c "${JOB}" "${WORK}" || true
+list() { # list <alone|together>: the index and path of each such test, NUL-separated
+    local i kind
+    for i in "${!TESTS[@]}"; do
+        kind=together; if grep -q '^# run-alone:' "${TESTS[$i]}"; then kind=alone; fi
+        if [ "${kind}" = "$1" ]; then printf '%s\0%s\0' "${i}" "${TESTS[$i]}"; fi
+    done
+}
+run_list() { # run_list <alone|together> <how many at a time>
+    list "$1" > "${WORK}/list"
+    [ -s "${WORK}/list" ] || return 0
+    xargs -0 -n 2 -P "$2" bash -c "${JOB}" "${WORK}" < "${WORK}/list" || true
+}
+echo "Running ${#TESTS[@]} script tests, ${JOBS} at a time (run-alone ones first)"
+run_list alone 1
+run_list together "${JOBS}"
 
 FAILED=()
 for i in "${!TESTS[@]}"; do

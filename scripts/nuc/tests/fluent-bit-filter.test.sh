@@ -3,6 +3,7 @@
 # every kept line gets a service and one severity read from the line itself, and lines
 # that aren't Perfect Day's are dropped before anything is stored. Runs the pinned
 # Fluent Bit image over one sample record per case and reads its stdout.
+# run-alone: waits fixed seconds for Fluent Bit to print its records.
 # Usage: bash scripts/nuc/tests/fluent-bit-filter.test.sh
 set -euo pipefail
 

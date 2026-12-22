@@ -56,5 +56,17 @@ rm -f "${WORK}"/started-*
 SCRIPT_TEST_JOBS=1 run "${WORK}/pair"
 check "SCRIPT_TEST_JOBS=1 runs one at a time" 1 "${CODE}"
 
+# A test marked "# run-alone:" never overlaps another, and still counts.
+rm -f "${WORK}"/started-*
+sed -i.bak '1s/^/# run-alone: depends on real seconds\n/' "${WORK}/pair/p2.test.sh"
+run "${WORK}/pair"
+check "a run-alone test does not overlap the others" 1 "${CODE}"
+mkdir -p "${WORK}/alone"
+printf '# run-alone: test\nexit 4\n' > "${WORK}/alone/e.test.sh"
+run "${WORK}/good" "${WORK}/alone"
+check "a failing run-alone test: exit 1" 1 "${CODE}"
+check "  ...and is named" yes "$(has "${OUT##*FAILED}" "e.test.sh")"
+check "  ...and the others still ran" yes "$(has "${OUT}" "good two ran")"
+
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "All script-runner tests passed."; else echo "${FAILS} failed."; exit 1; fi

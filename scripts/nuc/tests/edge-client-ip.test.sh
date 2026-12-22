@@ -3,6 +3,7 @@
 # Renders the real Caddyfile.tmpl, runs it in Docker in front of a stand-in "api" and
 # "web" that echo the X-Forwarded-For they receive, and checks what arrives.
 # Needs Docker (pulls caddy:2-alpine); skips itself without it. Runs in `make test-scripts`.
+# run-alone: checks that idle connections are reused after 1 s and dropped after 4 s.
 # Usage: bash scripts/nuc/tests/edge-client-ip.test.sh
 set -euo pipefail
 
