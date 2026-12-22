@@ -139,7 +139,7 @@ TELEMETRY_KEY = "admin:telemetry:sent"
 # Alloy's exporter counters, summed over their labels. A counter is absent until the first
 # send, which counts as zero.
 _SENT_COUNTER = re.compile(
-    r"^otelcol_exporter_sent_(?:spans|metric_points)_total(?:\{[^}]*\})?\s+([0-9.eE+-]+)\s*$",
+    r"^otelcol_exporter_sent_(?:spans|metric_points)_total(?:\{[^}]*\})?\s+([0-9.eE+-]+)(?:\s+\d+)?\s*$",
     re.MULTILINE,
 )
 
@@ -317,10 +317,7 @@ def email_stats(db: Session, now: datetime) -> EmailStats:
     ).one()
     rows = db.execute(
         select(
-            EmailOutbox.kind,
-            EmailOutbox.to_address,
-            EmailOutbox.status,
-            EmailOutbox.sent_at,
+            EmailOutbox.kind, EmailOutbox.to_address, EmailOutbox.status, EmailOutbox.sent_at,
             EmailOutbox.created_at,
         )
         .order_by(EmailOutbox.created_at.desc())

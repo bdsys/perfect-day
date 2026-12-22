@@ -68,7 +68,9 @@ def test_garage_toml_has_no_secret():
         assert secret not in cfg
     # Row 62: the admin API is on for the admin panel, with its token only in the
     # environment (GARAGE_ADMIN_TOKEN), never in this committed file.
-    assert cfg["admin"] == {"api_bind_addr": "[::]:3903"}
+    # Row 81: plus metrics_require_token = false, so the telemetry collector can scrape
+    # /metrics without a token; a flag, not a secret.
+    assert cfg["admin"] == {"api_bind_addr": "[::]:3903", "metrics_require_token": False}
     assert cfg["db_engine"] == "sqlite"
     assert cfg["compression_level"] == "none"
     assert cfg["replication_factor"] == 1

@@ -180,7 +180,7 @@ def test_telemetry_findings_are_exact():
     ]
     stale = cards.telemetry_card(_telemetry(changed_minutes_ago=20), NOW)
     assert texts(stale) == [
-        "Not reaching Grafana since 11:40 UTC. Check the key and the container:"
+        "Not reaching Grafana since 11:40 UTC (20 min). Check the key and the container:"
         " deploy/nuc-ops.md § B-Telemetry."
     ]
     assert [f.state for f in stale.findings] == ["problem"]

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -613,7 +613,9 @@ EMAIL_DAILY_CAP = 90  # app.core.config email_daily_cap's default: round-ups wai
 EMAIL_WAIT_LIMIT = timedelta(minutes=10)
 
 
-def email_card(stats: EmailStats | None, now: datetime, cap: int = EMAIL_DAILY_CAP) -> Card:
+def email_card(
+    stats: EmailStats | None, now: datetime, cap: int = EMAIL_DAILY_CAP
+) -> Card:
     """Sends, failures, mail waiting and the daily cap (row 127)."""
     title = "Email"
     if stats is None:
@@ -653,7 +655,9 @@ def email_card(stats: EmailStats | None, now: datetime, cap: int = EMAIL_DAILY_C
             )
         )
     if stats.sent_today >= cap:
-        found.append(Finding("email-cap", "warning", "Round-ups are waiting until tomorrow"))
+        found.append(
+            Finding("email-cap", "warning", "Round-ups are waiting until tomorrow")
+        )
     return _card(title, now, lines, found)
 
 
@@ -755,12 +759,13 @@ def telemetry_card(info: TelemetryInfo | None, now: datetime) -> Card:
     ]
     found: list[Finding] = []
     if changed is not None and now - changed >= TELEMETRY_QUIET:
-        fmt = "%H:%M" if changed.date() == now.date() else "%Y-%m-%d %H:%M"
+        from app.admin.health_watch import since_text  # it imports this module
+
         found.append(
             Finding(
                 "not-sending",
                 "problem",
-                f"Not reaching Grafana since {changed.astimezone(UTC).strftime(fmt)} UTC."
+                f"Not reaching Grafana {since_text(changed, now)}."
                 " Check the key and the container: deploy/nuc-ops.md § B-Telemetry.",
             )
         )

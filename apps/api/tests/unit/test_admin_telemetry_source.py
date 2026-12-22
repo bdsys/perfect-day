@@ -82,6 +82,57 @@ def test_change_time_moves_only_when_the_total_changes(monkeypatch) -> None:
     assert moved.sent_total == 23 and moved.sent_changed_at == NOW + timedelta(minutes=25)
 
 
+def test_a_total_that_goes_down_counts_as_a_change(monkeypatch) -> None:
+    """A collector restart resets its counters: that is traffic, not silence."""
+    _serve(monkeypatch)
+    r = FakeRedis()
+    sources.telemetry_info("http://t:1", r, NOW)
+    _serve(monkeypatch, metrics='otelcol_exporter_sent_spans_total{exporter="a"} 2\n')
+    later = NOW + timedelta(minutes=30)
+    info = sources.telemetry_info("http://t:1", r, later)
+    assert info is not None and info.sent_total == 2 and info.sent_changed_at == later
+
+
+def test_counter_lines_with_a_timestamp_are_read(monkeypatch) -> None:
+    line = 'otelcol_exporter_sent_spans_total{exporter="a"} 10 1797466428000\n'
+    _serve(monkeypatch, metrics=line)
+    info = sources.telemetry_info("http://t:1", FakeRedis(), NOW)
+    assert info is not None and info.sent_total == 10
+
+
+def _build(monkeypatch, tmp_path, url: str) -> list[str]:
+    from app.admin.config import AdminSettings
+
+    monkeypatch.setattr(sources, "probe_http", lambda u: True)
+    monkeypatch.setattr(sources, "ping_worker", lambda: True)
+    monkeypatch.setattr(sources, "beat_fresh", lambda r, now: True)
+    monkeypatch.setattr(sources, "garage_info", lambda *a: None)
+    settings = AdminSettings(admin_telemetry_url=url, admin_status_dir=tmp_path)
+    # No database: every database card is "unreadable" (each source is guarded).
+    return [c.title for c in sources.build_cards(None, FakeRedis(), settings, NOW)]
+
+
+def test_build_cards_hides_the_card_without_a_url(monkeypatch, tmp_path) -> None:
+    _serve(monkeypatch)
+    assert "Performance data" not in _build(monkeypatch, tmp_path, "")
+
+
+def test_build_cards_shows_the_card_with_a_url(monkeypatch, tmp_path) -> None:
+    _serve(monkeypatch)
+    titles = _build(monkeypatch, tmp_path, "http://telemetry:12345")
+    assert titles[-1] == "Performance data"
+
+
+def test_build_cards_shows_the_card_down_when_the_collector_is_unreachable(
+    monkeypatch, tmp_path
+) -> None:
+    def boom(url, **kw):
+        raise httpx.ConnectError("no")
+
+    monkeypatch.setattr(sources.httpx, "get", boom)
+    assert "Performance data" in _build(monkeypatch, tmp_path, "http://telemetry:12345")
+
+
 def test_garbage_in_redis_starts_over(monkeypatch) -> None:
     _serve(monkeypatch)
     r = FakeRedis()
