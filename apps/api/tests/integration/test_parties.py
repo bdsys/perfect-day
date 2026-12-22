@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.models import Diary, Party
 from app.services.parties import coming_count, ensure_party_allowed, rsvp_open
 from app.services.public_links import resolve_link
+from tests.integration.dates import days_from_today
 from tests.integration.party_helpers import (
     _member,
     _new_list,
@@ -37,7 +38,8 @@ async def test_owner_creates_party_viewer_sees_published_only(client):
     viewer = await _member(client, owner, did, "pt1-v@example.com")
     r = await client.post(
         f"/v1/diaries/{did}/parties",
-        json={"title": "Draft", "party_date": "2026-12-20", "start_time": "10:00:00"},
+        # After `_new_party`'s default (today + 3), so the published one lists first.
+        json={"title": "Draft", "party_date": days_from_today(10), "start_time": "10:00:00"},
         headers=owner,
     )
     assert r.status_code == 201, r.text
@@ -396,7 +398,7 @@ async def test_free_month_edge_uses_owner_timezone(client, db_session):
 
 async def test_rsvp_open_and_coming_count_helpers(client, db_session):
     owner, did = await _owner(client, "pt14-o@example.com", tier="plus")
-    party = await _new_party(client, owner, did)
+    party = await _new_party(client, owner, did, party_date="2026-12-14")  # the clock is passed in
     row = (
         await db_session.execute(select(Party).where(Party.id == uuid.UUID(party["id"])))
     ).scalar_one()

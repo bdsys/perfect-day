@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi import HTTPException
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Diary, Party, PartyRsvp, User
 from app.services.parties import RsvpIn, upsert_rsvp
+from tests.integration.dates import days_from_today
 from tests.integration.party_helpers import (
     _member,
     _new_list,
@@ -149,6 +150,14 @@ async def test_rsvp_closed_after_party_day_and_when_cancelled(client, db_engine,
             await upsert_rsvp(s, party, diary, body, user=user, now=next_day)
         assert e.value.status_code == 409 and e.value.detail == "rsvp_closed"
         await s.rollback()
+    # Move the party ahead of the real clock, so only the cancel can close it below.
+    await db_session.execute(
+        text("UPDATE parties SET party_date=:d WHERE id=:i"),
+        {"d": date.fromisoformat(days_from_today(3, "Pacific/Auckland")), "i": pid},
+    )
+    await db_session.commit()
+    r = await _rsvp(client, owner, p["id"])
+    assert r.status_code == 200, r.text
     # Cancelled closes it too, and the caller's own delete still works afterwards.
     assert (await client.post(f"/v1/parties/{p['id']}/cancel", headers=owner)).status_code == 200
     r = await _rsvp(client, owner, p["id"])

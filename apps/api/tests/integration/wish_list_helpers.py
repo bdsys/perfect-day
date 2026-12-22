@@ -5,6 +5,7 @@ from __future__ import annotations
 from sqlalchemy import update
 
 from app.models import User
+from tests.integration.dates import days_from_today
 from tests.integration.sharing_helpers import accept, invite, make_shared_diary, register
 
 
@@ -32,7 +33,8 @@ async def _owner(client, email, tier="free", name="Mum"):
 async def _new_list(client, headers, did, title="Emma's 6th birthday", **extra) -> dict:
     r = await client.post(
         f"/v1/diaries/{did}/wish-lists",
-        json={"title": title, "list_date": "2026-12-14", **extra},
+        # Three days ahead in the diary's date (UTC for `_owner`): the link stays open.
+        json={"title": title, "list_date": days_from_today(3), **extra},
         headers=headers,
     )
     assert r.status_code == 201, r.text
