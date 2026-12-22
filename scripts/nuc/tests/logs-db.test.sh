@@ -27,11 +27,14 @@ docker network create "${NET}" >/dev/null
 docker run -d --name "${NAME}" --network "${NET}" --network-alias postgres \
     -e POSTGRES_USER=perfectday -e POSTGRES_PASSWORD=superpw -e POSTGRES_DB=perfectday \
     postgres:16-alpine >/dev/null
+# Over TCP: while it sets up, the image runs a temporary server on the socket only, then
+# restarts. A socket check can pass before that restart, which a busy machine makes slow.
+ready=""
 for _ in $(seq 1 60); do
-    docker exec "${NAME}" pg_isready -U perfectday -d perfectday >/dev/null 2>&1 && break
+    docker exec "${NAME}" pg_isready -h 127.0.0.1 -U perfectday -d perfectday >/dev/null 2>&1 && { ready=1; break; }
     sleep 1
 done
-sleep 2  # the image restarts the server once after initdb
+[ -n "${ready}" ] || { echo "logs-db: postgres not ready after 60 tries"; docker logs "${NAME}" 2>&1 | tail -5; exit 1; }
 
 # The env file the deploy reads, and psql run inside the test container as the superuser.
 cat > "${WORK}/app.env" <<'ENV'
@@ -87,7 +90,7 @@ docker run -d --name "${NAME}-fb" --network "${NET}" -e LOGS_WRITER_PASSWORD=wri
     -v "${ROOT}/deploy/fluent-bit/perfect-day.lua:/fluent-bit/etc/perfect-day.lua:ro" \
     "${FB_IMAGE}" -c /fluent-bit/etc/fluent-bit.yaml >/dev/null
 row=""
-for _ in $(seq 1 20); do
+for _ in $(seq 1 60); do
     row="$(docker exec "${NAME}" psql -U perfectday -d perfectday_logs -qAt -c \
         "SELECT data->>'service' || '/' || (data->>'severity') FROM log_lines" 2>/dev/null || true)"
     [ -n "${row}" ] && break
