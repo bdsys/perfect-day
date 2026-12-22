@@ -9,7 +9,7 @@ from decimal import Decimal
 import pytest
 
 from app.admin import cards
-from app.admin.cards import EmailStats, GarageInfo, OverdueRow, PeopleStats, ScanAiStats
+from app.admin.cards import EmailRow, EmailStats, GarageInfo, OverdueRow, PeopleStats, ScanAiStats
 
 NOW = datetime(2026, 12, 5, 12, tzinfo=UTC)
 
@@ -375,7 +375,7 @@ def test_scans_ai_card_warns_of_calls_with_no_known_price():
 # Email, row 127
 # ---------------------------------------------------------------------------
 
-RECENT = [("confirm_email", "m•••@example.com", "sent", NOW - timedelta(minutes=5))]
+RECENT = [EmailRow("confirm_email", "m•••@example.com", "sent", NOW - timedelta(minutes=5))]
 
 
 def test_email_card_shows_sent_today_of_100() -> None:
@@ -408,15 +408,128 @@ def test_email_card_waiting_line() -> None:
     assert card.state == "ok"
 
 
-def test_email_waiting_over_10_minutes_is_a_finding() -> None:
-    ten = cards.email_card(EmailStats(7, 0, [], 1, NOW - timedelta(minutes=10)), NOW)
+def test_email_due_over_10_minutes_is_a_finding() -> None:
+    queued = NOW - timedelta(hours=3)
+    ten = cards.email_card(
+        EmailStats(7, 0, [], 1, queued, due=1, oldest_due=NOW - timedelta(minutes=10)), NOW
+    )
     assert ten.findings == []
-    card = cards.email_card(EmailStats(7, 0, [], 3, NOW - timedelta(minutes=11)), NOW)
+    card = cards.email_card(
+        EmailStats(7, 0, [], 3, queued, due=2, oldest_due=NOW - timedelta(minutes=11)), NOW
+    )
     assert card.state == "warning"
     assert [f.code for f in card.findings] == ["email-waiting"]
     assert card.findings[0].text == (
-        "3 emails waiting, the oldest queued 11 min ago: check worker and beat on the Logs"
-        " page, and that RESEND_API_KEY is set"
+        "2 emails due and not sent, the oldest for 11 min: check worker and beat on the"
+        " Logs page, and that RESEND_API_KEY is set"
+    )
+
+
+def test_mail_waiting_for_its_next_try_is_not_a_finding() -> None:
+    # A retry's backoff (up to 2 h, a round-up every 2 h for a day) or a Resend quota
+    # held until midnight UTC: queued long ago, but not due, so nothing is stuck.
+    card = cards.email_card(
+        EmailStats(7, 0, [], 1, NOW - timedelta(hours=3), next_try=NOW + timedelta(minutes=40)),
+        NOW,
+    )
+    assert card.findings == []
+    assert card.state == "ok"
+    assert ("Waiting", "1, oldest queued 3 h ago, next try 12:40 UTC") in card.lines
+
+
+def test_waiting_line_leaves_out_the_next_try_while_mail_is_due() -> None:
+    card = cards.email_card(
+        EmailStats(
+            7, 0, [], 2, NOW - timedelta(minutes=3), due=1, oldest_due=NOW - timedelta(minutes=3),
+            next_try=NOW + timedelta(minutes=40),
+        ),
+        NOW,
+    )
+    assert ("Waiting", "2, oldest queued 3 min ago") in card.lines
+
+
+KEY = (
+    "Resend refused the key or the sender: check RESEND_API_KEY, and that the domain is"
+    " still verified at Resend"
+)
+
+
+@pytest.mark.parametrize(
+    "code, says",
+    [
+        ("401:missing_api_key", KEY),
+        ("403:validation_error", KEY),
+        (
+            "422:validation_error",
+            "Resend refused this email (an address or a field it won't take); another try"
+            " won't help",
+        ),
+        ("400:invalid_idempotency_key", "Resend refused this email (an address or a field"
+         " it won't take); another try won't help"),
+        ("503:internal_server_error", "Resend had a problem on its side"),
+        ("500:unknown", "Resend had a problem on its side"),
+        ("429:rate_limit_exceeded", "Resend's limit, and it ran out of tries"),
+        ("network", "Resend couldn't be reached (network or DNS)"),
+        ("200:no_id", "Resend answered without an id, so it may have gone: check Resend's"
+         " email log"),
+        ("error:KeyError", "an error in the app (KeyError): see the worker's log at that time"),
+        ("reserved_domain", "a test address, never sent"),
+        ("418:teapot", "Resend said 418:teapot"),
+        ("odd", "Resend said odd"),
+    ],
+)
+def test_email_reason_in_plain_words(code: str, says: str) -> None:
+    assert cards.email_reason(code) == says
+
+
+def test_failed_email_line_says_why_and_after_how_many_tries() -> None:
+    rows = [
+        EmailRow("weekly_roundup", "m•••@example.com", "failed", NOW - timedelta(hours=3),
+                 "401:missing_api_key", 5),
+        EmailRow("password_reset", "d•••@example.com", "failed", NOW - timedelta(hours=1),
+                 "422:validation_error", 1),
+    ]
+    card = cards.email_card(EmailStats(7, 2, rows), NOW)
+    assert (
+        "weekly_roundup to m•••@example.com",
+        f"failed, 3 h ago, after 5 tries: {KEY} (401:missing_api_key)",
+    ) in card.lines
+    assert (
+        "password_reset to d•••@example.com",
+        "failed, 1 h ago, after 1 try: Resend refused this email (an address or a field it"
+        " won't take); another try won't help (422:validation_error)",
+    ) in card.lines
+
+
+def test_skipped_test_address_says_so_and_other_rows_stay_short() -> None:
+    rows = [
+        EmailRow("confirm_email", "s•••@example.com", "skipped", NOW - timedelta(minutes=2),
+                 "reserved_domain"),
+        EmailRow("weekly_roundup", "t•••@example.com", "skipped", NOW - timedelta(minutes=4)),
+        EmailRow("confirm_email", "u•••@example.com", "sent", NOW - timedelta(minutes=6)),
+    ]
+    lines = dict(cards.email_card(EmailStats(7, 0, rows), NOW).lines)
+    assert lines["confirm_email to s•••@example.com"] == (
+        "skipped, 2 min ago: a test address, never sent"
+    )
+    assert lines["weekly_roundup to t•••@example.com"] == "skipped, 4 min ago"
+    assert lines["confirm_email to u•••@example.com"] == "sent, 6 min ago"
+
+
+def test_failure_finding_names_the_latest_reason_and_links_to_its_log() -> None:
+    stats = EmailStats(
+        7, 2, RECENT, last_failure=("503:internal_server_error", NOW - timedelta(minutes=30))
+    )
+    found = cards.email_card(stats, NOW).findings
+    assert [f.code for f in found] == ["email-failed"]
+    assert found[0].text == (
+        "2 emails failed in the last 24 hours; the latest, at 11:30 UTC: Resend had a"
+        " problem on its side"
+    )
+    # The worker's lines up to 2 minutes after it, warnings included (a failure is one).
+    assert found[0].link == (
+        "/logs?service=worker&severity=critical&severity=error&severity=warning"
+        "&since=all&before=2026-12-05T11%3A32%3A00%2B00%3A00"
     )
 
 

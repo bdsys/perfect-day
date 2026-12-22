@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
+import structlog
 from sqlalchemy import delete, func, select
+from structlog.testing import capture_logs
 
 from app.core.config import get_settings
 from app.models import EmailDailySends, EmailOutbox, User
@@ -79,6 +82,7 @@ async def test_fifth_failure_marks_failed(db_session, make_user):
 
     await db_session.refresh(row)
     assert (row.status, row.attempts, row.last_error) == ("failed", 5, "503:x")
+    assert row.next_attempt_at == NOW  # when it gave up, for the admin card's log link
 
 
 async def test_permanent_error_marks_failed(db_session, make_user):
@@ -88,6 +92,50 @@ async def test_permanent_error_marks_failed(db_session, make_user):
 
     await db_session.refresh(row)
     assert row.status == "failed"
+
+
+@pytest.mark.parametrize(
+    ("err", "attempts", "gave_up"),
+    [
+        (SendError("503:x", retryable=True), 0, False),
+        (SendError("503:x", retryable=True), 4, True),
+        (SendError("422:bad", retryable=False), 0, True),
+        (RuntimeError("to mom@example.com"), 0, False),
+    ],
+)
+async def test_a_failed_try_is_logged_without_the_address(
+    db_session, make_user, err, attempts, gave_up
+):
+    # The admin card links the latest failure to these lines on the Logs page.
+    row = await _row(db_session, await make_user(), next_attempt_at=NOW, attempts=attempts)
+
+    with capture_logs() as logs, patch("app.services.email.outbox.log", structlog.get_logger()):
+        await send_one(db_session, row.id, FakeSender(err), NOW)
+
+    await db_session.refresh(row)
+    lines = [e for e in logs if e["event"] == "email_send_failed"]
+    assert lines == [
+        {
+            "event": "email_send_failed",
+            "log_level": "warning",
+            "outbox_id": str(row.id),
+            "kind": row.kind,
+            "code": row.last_error,
+            "attempts": attempts + 1,
+            "gave_up": gave_up,
+        }
+    ]
+    assert "@" not in repr(logs)
+
+
+async def test_a_resend_limit_is_not_logged_as_a_failure(db_session, make_user):
+    row = await _row(db_session, await make_user(), next_attempt_at=NOW)
+    err = SendError("429:daily_quota_exceeded", retryable=True, limit="daily")
+
+    with capture_logs() as logs, patch("app.services.email.outbox.log", structlog.get_logger()):
+        await send_one(db_session, row.id, FakeSender(err), NOW)
+
+    assert [e for e in logs if e["event"] == "email_send_failed"] == []
 
 
 @pytest.mark.parametrize(

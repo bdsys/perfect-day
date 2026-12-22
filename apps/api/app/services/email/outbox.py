@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import structlog
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +32,8 @@ from app.services.email.sender import (
 from app.services.email.templates import Rendered
 
 BACKOFF = [1, 5, 30, 120]  # minutes after the 1st..4th failed attempt
+log = structlog.get_logger()
+
 ROUNDUP = "weekly_roundup"
 # Their bodies hold a single-use link that signs someone in: cleared once sent (R8, R13).
 LINK_KINDS = frozenset({"confirm_email", "password_reset"})
@@ -212,9 +215,11 @@ async def send_one(
             await db.commit()
             return exc.limit
         _failed_attempt(row, exc.retryable, now)
+        _log_failure(row)
     except Exception as exc:  # noqa: BLE001 - an error the sender did not expect: back off
         row.last_error = _crash_code(exc)
         _failed_attempt(row, True, now)
+        _log_failure(row)
     else:
         row.status = "sent"
         row.provider_id = provider_id
@@ -224,6 +229,19 @@ async def send_one(
         await _count_sent(db, now)
     await db.commit()
     return None
+
+
+def _log_failure(row: EmailOutbox) -> None:
+    """One line per failed try, for the Logs page (the admin card links the latest
+    failure there): the code and the try, never the address or the text."""
+    log.warning(
+        "email_send_failed",
+        outbox_id=str(row.id),
+        kind=row.kind,
+        code=row.last_error,
+        attempts=row.attempts,
+        gave_up=row.status == "failed",
+    )
 
 
 def _crash_code(exc: BaseException) -> str:
@@ -245,6 +263,7 @@ def _failed_attempt(row: EmailOutbox, retryable: bool, now: datetime) -> None:
         delay = ROUNDUP_RETRY
     if delay is None:
         row.status = "failed"
+        row.next_attempt_at = now  # a failed row is never tried again: this is when it gave up
         _drop_link(row)
     else:
         row.next_attempt_at = now + delay
@@ -269,6 +288,7 @@ async def note_crash(
         return
     row.last_error = _crash_code(exc)
     _failed_attempt(row, True, now)
+    _log_failure(row)
     await db.commit()
 
 
