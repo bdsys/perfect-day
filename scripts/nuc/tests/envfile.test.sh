@@ -27,6 +27,27 @@ setup() {
     LINK="${WORK}/deploy/.env"
 }
 
+echo "replace_comment"
+setup
+OUT="$(ef replace-comment "${LINK}" '# Perfect Day' '# Perfect Day settings')"
+check "the comment replaced" grep -qx '# Perfect Day settings' "${REAL}"
+check "the old comment gone" bash -c '! grep -qx "# Perfect Day" "$1"' _ "${REAL}"
+check "the link is still a link" test -L "${LINK}"
+check "mode 600 kept" test "$(stat -c %a "${REAL}")" = "600"
+check "a backup exists" bash -c 'ls "$1".bak-* >/dev/null 2>&1' _ "${REAL}"
+check "says so" grep -q "comment replaced" <<<"${OUT}"
+n_bak="$(ls "${REAL}".bak-* | wc -l)"; sum="$(sha256sum "${REAL}")"
+OUT="$(ef replace-comment "${LINK}" '# Perfect Day' '# Perfect Day settings')"
+check "absent: nothing changed" test "$(sha256sum "${REAL}")" = "${sum}"
+check "absent: no new backup" test "$(ls "${REAL}".bak-* | wc -l)" -eq "${n_bak}"
+check "absent: says so" grep -q "comment not present" <<<"${OUT}"
+RC=0; ef replace-comment "${LINK}" 'MASTER_SECRET=abc123' '# gone' >/dev/null 2>&1 || RC=$?
+check "a setting is never replaced: exit 2" test "${RC}" -eq 2
+check "the setting kept" grep -qx 'MASTER_SECRET=abc123' "${REAL}"
+RC=0; ef replace-comment "${LINK}" '# Perfect Day settings' 'MASTER_SECRET=x' >/dev/null 2>&1 || RC=$?
+check "never writes a setting: exit 2" test "${RC}" -eq 2
+check "the secret unchanged" test "$(grep -c '^MASTER_SECRET=' "${REAL}")" -eq 1
+
 echo "set_through_symlink"
 setup
 before_other="$(grep -v '^S3_ENDPOINT_URL=' "${REAL}")"

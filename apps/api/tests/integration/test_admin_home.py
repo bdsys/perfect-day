@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.models import AdminStatus, AuditLog, EmailOutbox
+from app.models import AdminStatus, AuditLog, EmailDailySends, EmailOutbox
 from tests.integration.admin_helpers import admin_sign_in, make_admin
 
 CARD_TITLES = [
@@ -190,6 +190,7 @@ async def test_home_email_card_shows_a_failure_without_subject_or_address(
                     kind="confirm_email", subject="SECRET-SUBJECT", text_body="SECRET-BODY",
                     status="sent", attempts=1, sent_at=now, created_at=now,
                 ),
+                EmailDailySends(day=now.date(), sent=1),
             ]
         )
         db.commit()
@@ -230,9 +231,26 @@ async def test_home_email_card_counts_waiting_mail(admin_client, sync_engine):
         stats = email_stats(db, now)
     assert stats.waiting == 2
     assert stats.oldest_waiting == now - timedelta(minutes=25)
-    assert stats.sent_today == 0  # the sent row has no sent_at; skipped is never counted
+    assert stats.sent_today == 0  # the day's count, not the rows: nothing was counted
 
     await admin_sign_in(admin_client)
     r = await admin_client.get("/")
     assert "2, oldest queued 25 min ago" in r.text
     assert "2 emails waiting, the oldest queued 25 min ago" in r.text
+
+
+async def test_home_email_card_counts_mail_to_accounts_deleted_since(admin_client, sync_engine):
+    """The day's count outlives the outbox rows, which go with their account."""
+    make_admin(sync_engine)
+    now = datetime.now(UTC)
+    with Session(sync_engine) as db:
+        db.add_all(
+            [
+                EmailDailySends(day=now.date(), sent=3),
+                EmailDailySends(day=now.date() - timedelta(days=1), sent=40),
+            ]
+        )
+        db.commit()
+    await admin_sign_in(admin_client)
+    r = await admin_client.get("/")
+    assert "Sent today: 3 of 100" in r.text

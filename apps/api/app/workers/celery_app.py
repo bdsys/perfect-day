@@ -116,7 +116,7 @@ def create_celery() -> Celery:
                 "schedule": 60,
             },
             # Row 127: queue the weekly round-up for people whose local time is
-            # Sunday 09:xx. Every hour, so every time zone gets its turn.
+            # Sunday 09:00-11:59 (R22). Every hour, so every time zone gets its turn.
             "send-roundups": {
                 "task": "app.workers.email_tasks.send_roundups",
                 # A clock time, not an interval: frequent deploys restart beat.
