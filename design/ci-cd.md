@@ -26,7 +26,7 @@ Steps:
   9. Trivy image scan — fail on critical CVEs
 ```
 
-**Required before a merge to `main`** (GitHub ruleset `main`, Andrew 2026-12-22): Lint, Unit tests, Integration tests, Web build, Docker build. Security scan is not required. The rule matches on job names: rename a job in `ci.yml` and its check waits forever until the ruleset is changed too. Repository admins can bypass the rule.
+**Required before a merge to `main`** (GitHub ruleset `main`, Andrew 2026-12-22): Lint, Unit tests, Integration tests, Web build, Docker build. Security scan is not required. The rule matches on job names: rename a job in `ci.yml` and its check waits forever until the ruleset is changed too. Nobody can bypass the rule, admins included (Andrew, 2026-12-22). If a check is stuck and a merge cannot wait, an admin edits the ruleset (Settings → Rules → Rulesets → `main`), merges, and puts it back.
 
 Runtime: 8–11 min (2026-12-22), set by the integration tests.
 
