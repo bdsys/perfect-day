@@ -3,14 +3,22 @@ import RegisterPage from '../page'
 
 const mockRegister = jest.fn()
 const mockPush = jest.fn()
+const mockReplace = jest.fn()
+const mockNavigateTo = jest.fn()
+const mockReplaceLocation = jest.fn()
+let mockUser: { id: string } | null = null
 let mockSearch = new URLSearchParams()
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mockPush, replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
   useSearchParams: () => mockSearch,
 }))
 jest.mock('@/lib/auth-context', () => ({
-  useAuth: () => ({ user: null, loading: false, register: mockRegister, loginWithGoogle: jest.fn() }),
+  useAuth: () => ({ user: mockUser, loading: false, register: mockRegister, loginWithGoogle: jest.fn() }),
+}))
+jest.mock('@/lib/navigate', () => ({
+  navigateTo: (u: string) => mockNavigateTo(u),
+  replaceLocation: (u: string) => mockReplaceLocation(u),
 }))
 jest.mock('@/components/GoogleSignInButton', () => ({
   __esModule: true,
@@ -25,6 +33,10 @@ function fill() {
 beforeEach(() => {
   mockRegister.mockReset().mockResolvedValue(undefined)
   mockPush.mockReset()
+  mockReplace.mockReset()
+  mockNavigateTo.mockReset()
+  mockReplaceLocation.mockReset()
+  mockUser = null
   mockSearch = new URLSearchParams()
 })
 
@@ -72,12 +84,53 @@ describe('signing up from an invite (row 127, R19)', () => {
     mockSearch = new URLSearchParams({ next: '/invite/Ab_c-9' })
     await signUp()
     expect(mockRegister).toHaveBeenCalledWith('a@b.c', 'Password1!', undefined, '/invite/Ab_c-9')
-    expect(mockPush).toHaveBeenCalledWith('/invite/Ab_c-9')
+    expect(mockNavigateTo).toHaveBeenCalledWith('/invite/Ab_c-9')
+    expect(mockPush).not.toHaveBeenCalled()
   })
 
   it.each(['/diaries', '/invite/abc?x=1', 'https://evil.example/invite/abc'])('sends no other next (%s)', async (next) => {
     mockSearch = new URLSearchParams({ next })
     await signUp()
     expect(mockRegister).toHaveBeenCalledWith('a@b.c', 'Password1!', undefined, undefined)
+  })
+})
+
+describe('going on after sign-up (row 81)', () => {
+  async function signUp() {
+    render(<RegisterPage />)
+    fill()
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
+    await waitFor(() => expect(mockRegister).toHaveBeenCalled())
+  }
+
+  it('reaches a private share link by a full page load, not the router', async () => {
+    mockSearch = new URLSearchParams({ next: '/s/abc' })
+    await signUp()
+    await waitFor(() => expect(mockNavigateTo).toHaveBeenCalledWith('/s/abc'))
+    expect(mockPush).not.toHaveBeenCalled()
+  })
+
+  it('keeps ordinary pages in the router', async () => {
+    mockSearch = new URLSearchParams({ next: '/diaries' })
+    await signUp()
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/diaries'))
+    expect(mockNavigateTo).not.toHaveBeenCalled()
+  })
+
+  it('already signed in with a private link: replaces the page by a full load', () => {
+    mockUser = { id: 'u1' }
+    mockSearch = new URLSearchParams({ next: '/invite/tok' })
+    render(<RegisterPage />)
+    expect(mockReplaceLocation).toHaveBeenCalledWith('/invite/tok')
+    expect(mockReplace).not.toHaveBeenCalled()
+  })
+
+  it('already signed in with an ordinary page: uses router.replace', () => {
+    mockUser = { id: 'u1' }
+    mockSearch = new URLSearchParams({ next: '/diaries' })
+    render(<RegisterPage />)
+    expect(mockReplace).toHaveBeenCalledWith('/diaries')
+    expect(mockReplaceLocation).not.toHaveBeenCalled()
   })
 })

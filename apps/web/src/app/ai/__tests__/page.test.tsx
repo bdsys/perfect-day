@@ -127,6 +127,17 @@ describe('email, before it ships (row 127)', () => {
     expect(text()).toContain('You can turn the weekly round-up off in Profile or from any round-up.')
   })
 
+  it('names Grafana and page-speed measuring under who else gets anything', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { level: 2, name: 'Who else gets anything?' })).toBeInTheDocument()
+    expect(text()).toContain(
+      'Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are.',
+    )
+    expect(text()).toContain(
+      'Cloudflare also measures how fast pages load in your browser, without cookies, and never records the secret part of a private link.',
+    )
+  })
+
   it('the sign-up agreement says account emails go through Resend', () => {
     expect(AGREEMENT_TEXT).toContain(
       'Account emails, such as confirming your address or resetting your password, are sent through Resend.',
@@ -134,7 +145,7 @@ describe('email, before it ships (row 127)', () => {
   })
 
   it('the terms version is the release date', () => {
-    expect(AI_TERMS_VERSION).toBe('2026-12-21')
+    expect(AI_TERMS_VERSION).toBe('2026-12-22')
   })
 })
 
