@@ -9,10 +9,11 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from app.core.config import get_settings
-from app.models import EmailOutbox, User
+from app.models import EmailDailySends, EmailOutbox, User
 from app.services.email.outbox import (
     due_ids,
     enqueue,
+    hold_pending,
     next_delay,
     prune,
     send_one,
@@ -89,16 +90,140 @@ async def test_permanent_error_marks_failed(db_session, make_user):
     assert row.status == "failed"
 
 
-async def test_rate_limit_waits_for_next_hour_without_counting(db_session, make_user):
+@pytest.mark.parametrize(
+    ("limit", "retry_after", "expected"),
+    [
+        ("rate", 3.0, NOW + timedelta(seconds=3)),
+        ("rate", None, NOW + timedelta(seconds=1)),
+        ("rate", 0.0, NOW + timedelta(seconds=1)),
+        ("rate", 500.0, NOW + timedelta(seconds=60)),
+        ("daily", None, datetime(2026, 12, 21, 0, 0, tzinfo=UTC)),
+        ("monthly", None, datetime(2026, 12, 21, 0, 0, tzinfo=UTC)),
+    ],
+)
+async def test_a_resend_limit_waits_without_counting(
+    db_session, make_user, limit, retry_after, expected
+):
     row = await _row(db_session, await make_user(), next_attempt_at=NOW)
-    err = SendError("429:rate", retryable=True, retry_next_hour=True)
+    err = SendError(f"429:{limit}", retryable=True, limit=limit, retry_after=retry_after)
 
-    await send_one(db_session, row.id, FakeSender(err), NOW)
+    hit = await send_one(db_session, row.id, FakeSender(err), NOW)
 
     await db_session.refresh(row)
+    assert hit == limit
     assert row.status == "pending"
     assert row.attempts == 0
-    assert row.next_attempt_at == datetime(2026, 12, 20, 16, 0, tzinfo=UTC)
+    assert row.next_attempt_at == expected
+    assert row.last_error == f"429:{limit}"
+
+
+async def test_send_one_returns_none_when_no_limit_was_hit(db_session, make_user):
+    u = await make_user()
+    sent = await _row(db_session, u, next_attempt_at=NOW)
+    failed = await _row(db_session, u, next_attempt_at=NOW)
+    sent_id, failed_id = sent.id, failed.id
+
+    assert await send_one(db_session, sent_id, FakeSender("prov-1"), NOW) is None
+    err = SendError("503:x", retryable=True)
+    assert await send_one(db_session, failed_id, FakeSender(err), NOW) is None
+
+
+async def test_hold_pending_moves_due_mail_to_the_given_time(db_session, make_user):
+    u = await make_user()
+    due = await _row(db_session, u, next_attempt_at=NOW - timedelta(minutes=5))
+    soon = await _row(db_session, u, next_attempt_at=NOW + timedelta(hours=2))
+    later = await _row(db_session, u, next_attempt_at=NOW + timedelta(days=2))
+    done = await _row(db_session, u, next_attempt_at=NOW, status="sent")
+    ids = (due.id, soon.id, later.id, done.id)
+    midnight = datetime(2026, 12, 21, 0, 0, tzinfo=UTC)
+
+    await hold_pending(db_session, midnight)
+
+    db_session.expire_all()
+    due_at, soon_at, later_at, done_at = [
+        (await db_session.get(EmailOutbox, i)).next_attempt_at for i in ids
+    ]
+    assert (due_at, soon_at) == (midnight, midnight)
+    assert later_at == NOW + timedelta(days=2)
+    assert done_at == NOW
+
+
+async def test_unexpected_error_from_the_sender_backs_off(db_session, make_user):
+    row = await _row(db_session, await make_user(), next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(RuntimeError("boom")), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.attempts) == ("pending", 1)
+    assert row.next_attempt_at == NOW + timedelta(minutes=1)
+    assert row.last_error == "error:RuntimeError"  # the type only, never the message
+
+
+async def test_unexpected_error_fails_after_the_last_retry(db_session, make_user):
+    row = await _row(db_session, await make_user(), next_attempt_at=NOW, attempts=4)
+
+    await send_one(db_session, row.id, FakeSender(RuntimeError("boom")), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.attempts) == ("failed", 5)
+
+
+async def test_roundup_keeps_trying_every_2_hours_for_a_day(db_session, make_user):
+    row = await _row(
+        db_session,
+        await make_user(),
+        kind="weekly_roundup",
+        next_attempt_at=NOW,
+        attempts=4,
+        created_at=NOW - timedelta(hours=3),
+    )
+
+    await send_one(db_session, row.id, FakeSender(SendError("503:x", retryable=True)), NOW)
+
+    await db_session.refresh(row)
+    assert (row.status, row.attempts) == ("pending", 5)
+    assert row.next_attempt_at == NOW + timedelta(hours=2)
+
+
+async def test_roundup_fails_once_a_day_has_passed(db_session, make_user):
+    row = await _row(
+        db_session,
+        await make_user(),
+        kind="weekly_roundup",
+        next_attempt_at=NOW,
+        attempts=9,
+        created_at=NOW - timedelta(hours=23),
+    )
+
+    await send_one(db_session, row.id, FakeSender(SendError("503:x", retryable=True)), NOW)
+
+    await db_session.refresh(row)
+    assert row.status == "failed"  # a retry at NOW + 2 h would be past the day
+
+
+async def test_roundup_with_a_permanent_error_fails_at_once(db_session, make_user):
+    row = await _row(db_session, await make_user(), kind="weekly_roundup", next_attempt_at=NOW)
+
+    await send_one(db_session, row.id, FakeSender(SendError("422:bad", retryable=False)), NOW)
+
+    await db_session.refresh(row)
+    assert row.status == "failed"
+
+
+async def test_account_email_still_fails_after_the_4th_retry(db_session, make_user):
+    row = await _row(
+        db_session,
+        await make_user(),
+        kind="password_reset",
+        next_attempt_at=NOW,
+        attempts=4,
+        created_at=NOW - timedelta(hours=3),
+    )
+
+    await send_one(db_session, row.id, FakeSender(SendError("503:x", retryable=True)), NOW)
+
+    await db_session.refresh(row)
+    assert row.status == "failed"
 
 
 async def test_retry_reuses_idempotency_key(db_session, make_user):
@@ -137,17 +262,14 @@ async def test_account_emails_before_roundups(db_session, make_user):
     assert await due_ids(db_session, NOW) == [reset.id, confirm.id, roundup.id]
 
 
+async def _sent_on(db, day, n: int) -> None:
+    db.add(EmailDailySends(day=day, sent=n))
+    await db.commit()
+
+
 async def test_daily_cap_holds_roundups_not_account_emails(db_session, make_user):
     u = await make_user()
-    for _ in range(91):
-        await enqueue(db_session, user_id=u.id, to=u.email, kind="weekly_roundup", rendered=R)
-    await db_session.flush()
-    await db_session.execute(
-        EmailOutbox.__table__.update().values(
-            status="sent", sent_at=NOW - timedelta(hours=1), next_attempt_at=NOW
-        )
-    )
-    await db_session.commit()
+    await _sent_on(db_session, NOW.date(), 91)
     assert await sent_today(db_session, NOW) == 91
     roundup = await _row(db_session, u, kind="weekly_roundup", next_attempt_at=NOW)
     confirm = await _row(db_session, u, next_attempt_at=NOW)
@@ -158,15 +280,7 @@ async def test_daily_cap_holds_roundups_not_account_emails(db_session, make_user
 
 async def test_send_one_holds_roundup_past_cap(db_session, make_user):
     u = await make_user()
-    for _ in range(90):
-        await enqueue(db_session, user_id=u.id, to=u.email, kind="weekly_roundup", rendered=R)
-    await db_session.flush()
-    await db_session.execute(
-        EmailOutbox.__table__.update().values(
-            status="sent", sent_at=NOW - timedelta(hours=1), next_attempt_at=NOW
-        )
-    )
-    await db_session.commit()
+    await _sent_on(db_session, NOW.date(), 90)
     roundup = await _row(db_session, u, kind="weekly_roundup", next_attempt_at=NOW)
     confirm = await _row(db_session, u, next_attempt_at=NOW)
     roundup_id, confirm_id = roundup.id, confirm.id
@@ -183,11 +297,49 @@ async def test_send_one_holds_roundup_past_cap(db_session, make_user):
     assert len(sender.calls) == 1
 
 
-async def test_sent_yesterday_does_not_count_today(db_session, make_user):
-    u = await make_user()
-    await _row(db_session, u, status="sent", sent_at=datetime(2026, 12, 19, 23, 59, tzinfo=UTC))
+async def test_sent_yesterday_does_not_count_today(db_session):
+    await _sent_on(db_session, NOW.date() - timedelta(days=1), 5)
 
     assert await sent_today(db_session, NOW) == 0
+
+
+async def test_each_send_counts_on_its_utc_day(db_session, make_user):
+    u = await make_user()
+    first = await _row(db_session, u, next_attempt_at=NOW)
+    second = await _row(db_session, u, next_attempt_at=NOW)
+    first_id, second_id = first.id, second.id
+
+    await send_one(db_session, first_id, FakeSender("prov-1"), NOW)
+    await send_one(db_session, second_id, FakeSender("prov-2"), NOW)
+
+    assert await sent_today(db_session, NOW) == 2
+    assert await sent_today(db_session, NOW + timedelta(days=1)) == 0
+
+
+async def test_failed_and_skipped_mail_does_not_count(db_session, make_user):
+    u = await make_user()
+    failed = await _row(db_session, u, next_attempt_at=NOW)
+    held = await _row(db_session, u, kind="weekly_roundup", next_attempt_at=NOW)
+    failed_id, held_id = failed.id, held.id
+    u.notify_roundup = False
+    await db_session.commit()
+
+    err = SendError("422:bad", retryable=False)
+    await send_one(db_session, failed_id, FakeSender(err), NOW)
+    await send_one(db_session, held_id, FakeSender("prov-1"), NOW)  # turned off: skipped
+
+    assert await sent_today(db_session, NOW) == 0
+
+
+async def test_deleting_the_account_keeps_todays_count(db_session, make_user):
+    u = await make_user()
+    row = await _row(db_session, u, next_attempt_at=NOW)
+    await send_one(db_session, row.id, FakeSender("prov-1"), NOW)
+
+    await db_session.execute(delete(User).where(User.id == u.id))
+    await db_session.commit()
+
+    assert await sent_today(db_session, NOW) == 1
 
 
 async def test_rolled_back_transaction_sends_nothing(db_session, make_user):
@@ -217,6 +369,17 @@ async def test_prune_clears_bodies_after_7_days_and_rows_after_30(db_session, ma
     assert (await db_session.get(EmailOutbox, new_id)).text_body == "Text"
     assert (await db_session.get(EmailOutbox, pending_id)).text_body == "Text"
     assert await db_session.get(EmailOutbox, ancient_id) is None
+
+
+async def test_prune_drops_day_counts_after_30_days(db_session):
+    await _sent_on(db_session, NOW.date() - timedelta(days=31), 4)
+    await _sent_on(db_session, NOW.date() - timedelta(days=29), 6)
+
+    await prune(db_session, NOW)
+
+    db_session.expire_all()
+    days = (await db_session.execute(select(EmailDailySends.day))).scalars().all()
+    assert days == [NOW.date() - timedelta(days=29)]
 
 
 async def test_account_delete_removes_outbox_rows(db_session, make_user):
@@ -527,3 +690,116 @@ def test_resend_sender_delivers():
     from app.services.email.sender import ResendSender
 
     assert ResendSender.delivers is True
+
+
+# ---------------------------------------------------------------------------
+# The dispatcher: limits stop the batch, crashes back off
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def worker_with(monkeypatch, db_session):
+    """The workers' tasks with a given sender, on the test's session."""
+
+    @asynccontextmanager
+    async def worker_session():
+        yield db_session
+        await db_session.commit()
+
+    monkeypatch.setattr("app.workers.utils.db_session", worker_session)
+
+    def use(sender) -> None:
+        monkeypatch.setattr("app.services.email.sender.get_sender", lambda: sender)
+
+    return use
+
+
+async def _due_rows(db, u, n: int) -> list:
+    rows = []
+    for i in range(n):
+        rows.append(
+            await _row(db, u, next_attempt_at=datetime.now(UTC) - timedelta(minutes=10 - i))
+        )
+    return [r.id for r in rows]
+
+
+def _next_utc_midnight() -> datetime:
+    now = datetime.now(UTC)
+    return now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+
+
+async def test_dispatch_stops_after_the_per_second_limit(db_session, make_user, worker_with):
+    from app.workers.email_tasks import _dispatch_email
+
+    ids = await _due_rows(db_session, await make_user(), 3)
+    sender = FakeSender(SendError("429:rate_limit_exceeded", retryable=True, limit="rate"))
+    worker_with(sender)
+
+    await _dispatch_email()
+
+    assert len(sender.calls) == 1
+    rest = [await _reloaded(db_session, i) for i in ids[1:]]
+    assert all(r.status == "pending" and r.attempts == 0 for r in rest)
+
+
+@pytest.mark.parametrize("limit", ["daily", "monthly"])
+async def test_dispatch_holds_everything_after_a_quota(db_session, make_user, worker_with, limit):
+    from app.workers.email_tasks import _dispatch_email
+
+    ids = await _due_rows(db_session, await make_user(), 3)
+    sender = FakeSender(SendError(f"429:{limit}", retryable=True, limit=limit))
+    worker_with(sender)
+
+    await _dispatch_email()
+
+    assert len(sender.calls) == 1
+    rows = [await _reloaded(db_session, i) for i in ids]
+    assert {r.next_attempt_at for r in rows} == {_next_utc_midnight()}
+    assert all(r.attempts == 0 for r in rows)
+
+
+async def test_dispatch_backs_off_a_mail_that_crashes_outside_the_sender(
+    db_session, make_user, worker_with, monkeypatch
+):
+    from app.services.email import outbox
+    from app.workers.email_tasks import _dispatch_email
+
+    u = await make_user()
+    crashing = await _row(db_session, u, kind="weekly_roundup", next_attempt_at=datetime.now(UTC))
+    crashing_id = crashing.id
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(outbox, "_roundup_still_wanted", boom)
+    worker_with(FakeSender())
+    before = datetime.now(UTC)
+
+    await _dispatch_email()
+
+    row = await _reloaded(db_session, crashing_id)
+    assert (row.status, row.attempts, row.last_error) == ("pending", 1, "error:RuntimeError")
+    assert row.next_attempt_at >= before + timedelta(minutes=1)
+
+
+async def test_send_email_task_backs_off_a_crash_too(
+    db_session, make_user, worker_with, monkeypatch
+):
+    from app.services.email import outbox
+    from app.workers.email_tasks import _send_email
+
+    row = await _row(
+        db_session, await make_user(), kind="weekly_roundup", next_attempt_at=datetime.now(UTC)
+    )
+    row_id = row.id
+
+    async def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(outbox, "_roundup_still_wanted", boom)
+    worker_with(FakeSender())
+
+    await _send_email(row_id)
+
+    got = await _reloaded(db_session, row_id)
+    assert (got.attempts, got.last_error) == (1, "error:RuntimeError")

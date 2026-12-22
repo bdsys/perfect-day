@@ -37,7 +37,16 @@ from app.admin.cards import (
 )
 from app.admin.config import AdminSettings
 from app.core.config import get_settings
-from app.models import Diary, EmailOutbox, LLMGeneration, OAuthToken, PlaceListStatus, ScanRun, User
+from app.models import (
+    Diary,
+    EmailDailySends,
+    EmailOutbox,
+    LLMGeneration,
+    OAuthToken,
+    PlaceListStatus,
+    ScanRun,
+    User,
+)
 from app.services.sharing import mask_email
 
 log = structlog.get_logger()
@@ -239,18 +248,12 @@ def overdue_deletes(db: Session, now: datetime) -> list[OverdueRow]:
 
 
 def email_stats(db: Session, now: datetime) -> EmailStats:
-    """Sends today (UTC day, as outbox.sent_today counts them), failures in 24 h, mail
-    waiting (pending) and the oldest, and the newest 10 rows. The admin app is
-    synchronous, so this repeats sent_today's query."""
-    day_start = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    """Sends today (the UTC day's count in email_daily_sends, as outbox.sent_today reads
+    it: it outlives rows deleted with their account), failures in 24 h, mail waiting
+    (pending) and the oldest, and the newest 10 rows. The admin app is synchronous, so
+    this repeats sent_today's query."""
     sent = db.scalar(
-        select(func.count())
-        .select_from(EmailOutbox)
-        .where(
-            EmailOutbox.status == "sent",
-            EmailOutbox.sent_at >= day_start,
-            EmailOutbox.sent_at < day_start + timedelta(days=1),
-        )
+        select(EmailDailySends.sent).where(EmailDailySends.day == now.astimezone(UTC).date())
     )
     failed = db.scalar(
         select(func.count())

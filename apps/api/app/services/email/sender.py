@@ -5,8 +5,9 @@ Never logs or keeps a body: a SendError holds the HTTP status and Resend's error
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 import structlog
@@ -29,14 +30,47 @@ class OutgoingEmail:
     idempotency_key: str
 
 
-class SendError(Exception):
-    """A send that did not go. `code` is safe to store and log (never body text)."""
+# Which of Resend's limits a 429 hit (https://resend.com/docs/api-reference/rate-limit.md):
+# "rate" is requests per second (10 a team by default), "daily" the free plan's 100 a UTC
+# day, "monthly" the plan's month.
+Limit = Literal["rate", "daily", "monthly"]
+_LIMITS: dict[str, Limit] = {
+    "rate_limit_exceeded": "rate",
+    "daily_quota_exceeded": "daily",
+    "monthly_quota_exceeded": "monthly",
+}
 
-    def __init__(self, code: str, *, retryable: bool, retry_next_hour: bool = False) -> None:
+
+class SendError(Exception):
+    """A send that did not go. `code` is safe to store and log (never body text).
+
+    `limit` is set when Resend refused for one of its limits: not the mail's fault, so
+    the attempt does not count. `retry_after` is Resend's `retry-after`, in seconds."""
+
+    def __init__(
+        self,
+        code: str,
+        *,
+        retryable: bool,
+        limit: Limit | None = None,
+        retry_after: float | None = None,
+    ) -> None:
         super().__init__(code)
         self.code = code
         self.retryable = retryable
-        self.retry_next_hour = retry_next_hour
+        self.limit = limit
+        self.retry_after = retry_after
+
+
+def _retry_after(value: str | None) -> float | None:
+    """Seconds from a `retry-after` header, or None when it is missing or not a number."""
+    try:
+        seconds = float(value) if value is not None else None
+    except ValueError:
+        return None
+    if seconds is None or not math.isfinite(seconds) or seconds < 0:
+        return None
+    return seconds
 
 
 # Names that can never receive mail (RFC 2606, RFC 6761). The deploy's smoke test signs up
@@ -108,7 +142,12 @@ class ResendSender:
             pass
         code = f"{resp.status_code}:{name}"
         if resp.status_code == 429:
-            raise SendError(code, retryable=True, retry_next_hour=True)
+            raise SendError(
+                code,
+                retryable=True,
+                limit=_LIMITS.get(name, "rate"),
+                retry_after=_retry_after(resp.headers.get("retry-after")),
+            )
         raise SendError(code, retryable=resp.status_code >= 500)
 
 

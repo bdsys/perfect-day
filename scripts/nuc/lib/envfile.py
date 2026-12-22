@@ -9,6 +9,7 @@ Usage:
   envfile.py unset <file> <KEY>           remove the live line (no-op if absent)
   envfile.py set-if-equals <file> <KEY> <OLD> <NEW>  replace the value only if it is exactly OLD
   envfile.py ensure-origin <file> <KEY> <FROM_KEY>   add KEY=<the https origin in FROM_KEY> if absent
+  envfile.py replace-comment <file> <OLD> <NEW>      replace the comment line exactly OLD with NEW
 
 Every change writes through symlinks to the real file (on the NUC, ./.env and
 apps/api/.env are symlinks to /etc/perfect-day/app.env; replacing a symlink with
@@ -26,6 +27,9 @@ secret with it keep the value in a variable and never echo it.
 `ensure-origin` adds a URL setting worked out from another one: FROM_KEY holds a URL or
 a JSON list of them (CORS_ORIGINS), and the first https:// one's scheme and host are
 used. It exits 3 if FROM_KEY is absent, 4 if duplicated, 5 if it holds no https URL.
+`replace-comment` rewords a comment a release left behind (the old template's SendGrid
+heading). OLD and NEW must both be comments ("#..."), so it can never change a setting;
+it exits 2 otherwise. Absent OLD changes nothing.
 
 Tracker row 41 (the Garage switch). Standard library only: runs on the NUC host.
 """
@@ -207,6 +211,23 @@ def cmd_ensure_origin(path: str, key: str, from_key: str) -> int:
     return 0
 
 
+def cmd_replace_comment(path: str, old: str, new: str) -> int:
+    if not old.startswith("#") or not new.startswith("#"):
+        print("replace-comment changes comment lines only (both must start with #)",
+              file=sys.stderr)
+        return 2
+    lines = _read(path)
+    idx = [i for i, line in enumerate(lines) if line == old]
+    if not idx:
+        print("comment not present")
+        return 0
+    for i in idx:
+        lines[i] = new
+    _write(path, lines)
+    print("comment replaced")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     commands = {
         "get": (cmd_get, 2),
@@ -216,6 +237,7 @@ def main(argv: list[str]) -> int:
         "unset": (cmd_unset, 2),
         "set-if-equals": (cmd_set_if_equals, 4),
         "ensure-origin": (cmd_ensure_origin, 3),
+        "replace-comment": (cmd_replace_comment, 3),
     }
     if len(argv) < 2 or argv[1] not in commands or len(argv) - 2 != commands[argv[1]][1]:
         print(__doc__.split("\n\n")[1], file=sys.stderr)

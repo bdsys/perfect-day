@@ -398,6 +398,12 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `sent_at` timestamptz NULL
 - Rows are deleted 30 days after creation (`prune_email_outbox`, daily).
 
+### `email_daily_sends`
+*(migration 0049)* How many emails went out on each UTC day: the daily cap and the admin card's "Sent today" read it. Kept apart from `email_outbox`, whose rows go with the account. No addresses, no content.
+- `day` date PK  *(the UTC day)*
+- `sent` int NOT NULL DEFAULT 0  *(raised in the same transaction that marks a row `sent`)*
+- Days over 30 days old are deleted by `prune_email_outbox`.
+
 ### `email_tokens`
 *(row 127, migration 0047)* Single-use link tokens for confirming an address or resetting a password.
 - `id` UUID PK

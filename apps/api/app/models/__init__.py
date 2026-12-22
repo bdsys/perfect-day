@@ -1835,6 +1835,18 @@ class EmailOutbox(Base):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class EmailDailySends(Base):
+    """How many emails went out on one UTC day (migration 0049). Kept apart from the
+    outbox, whose rows go with the account, so the daily cap and the admin panel's "Sent
+    today" still count mail to an account deleted since. No addresses, no content.
+    """
+
+    __tablename__ = "email_daily_sends"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    sent: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+
+
 class EmailToken(Base):
     """A single-use link token for confirming an address or resetting a password (row 127).
     Only the hash is stored.
