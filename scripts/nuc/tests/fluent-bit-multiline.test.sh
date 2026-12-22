@@ -3,6 +3,7 @@
 # runs the production Fluent Bit config (deploy/fluent-bit/fluent-bit.yaml) with its
 # inputs and outputs swapped for a forward input and stdout, and a real Python container
 # logging through Docker's fluentd driver, as on the NUC.
+# run-alone: Fluent Bit ends an entry after 1 s without lines; a stall splits a traceback.
 # Usage: bash scripts/nuc/tests/fluent-bit-multiline.test.sh
 set -euo pipefail
 

@@ -5,6 +5,10 @@ on:
     types: [labeled]
   workflow_dispatch:
 
+# What the built-in GITHUB_TOKEN may do: read the code, nothing else.
+permissions:
+  contents: read
+
 jobs:
   e2e:
     name: Playwright E2E

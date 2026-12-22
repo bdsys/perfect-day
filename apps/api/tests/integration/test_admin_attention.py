@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 
 from app.admin.cards import Card
@@ -32,7 +33,8 @@ async def test_worker_down_is_listed_with_its_since_time(admin_client, sync_engi
     html = (await admin_client.get("/")).text
     # No worker runs in tests: the probe fails.
     assert "Site: Worker is down." in html
-    assert f"since {t.strftime('%H:%M')} UTC" in html
+    # Just after midnight UTC, "3 minutes ago" was yesterday and the page adds the date.
+    assert re.search(rf"since ({t:%Y-%m-%d} )?{t:%H:%M} UTC", html)
 
 
 async def test_watch_once_holds_the_lock(admin_client):

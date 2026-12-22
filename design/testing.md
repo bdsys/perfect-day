@@ -159,7 +159,7 @@ Run `pytest --cov=apps/api --cov-report=term-missing`. CI fails if hard-gate pat
 | `make test-live` | Live LLM golden tests | After prompt changes |
 | `make test-coverage` | Unit + integration with coverage report | Pre-PR |
 
-Pre-commit hook runs `make test-fast` (unit only). Integration tests are fast enough (~5 min) to run on every push in CI but too slow for a pre-commit hook.
+Pre-commit hook runs `make test-fast` (unit only). Integration tests run in CI on every pull request commit but are too slow for a pre-commit hook. They run in 4 parallel workers, each with its own containers, and the throwaway Postgres does not wait for the disk (`tests/integration/conftest.py`), so a test must not depend on another file having run first.
 
 ## CI integration
 
