@@ -33,8 +33,24 @@ otelcol.receiver.otlp "apps" {
 // sets it to match none.
 
 prometheus.exporter.postgres "postgres" {
-	// The read-only monitoring role (deploy/logs/monitor.sql). Default collectors only:
-	// no pg_stat_statements and no custom queries, so no query text becomes a label.
+	// The read-only monitoring role (deploy/logs/monitor.sql). No pg_stat_statements and
+	// no custom queries, so no query text becomes a label.
+	//
+	// The default collectors but stat_user_tables: its per-table live row counts would
+	// send how many accounts, diaries and entries there are, and it costs a dozen series
+	// per table. pg_up, connections, database size, locks and bgwriter stay.
+	enabled_collectors = [
+		"database",
+		"locks",
+		"replication",
+		"replication_slot",
+		"roles",
+		"stat_bgwriter",
+		"stat_database",
+		"stat_progress_vacuum",
+		"statio_user_tables",
+		"wal",
+	]
 	data_source_names = [string.format(
 		"postgresql://pd_monitor:%s@postgres:5432/%s?sslmode=disable",
 		sys.env("PD_MONITOR_PASSWORD"),
@@ -197,6 +213,10 @@ otelcol.processor.transform "private" {
 			// Errors keep their type only (on the exception event); the description can
 			// hold a diary's words.
 			`set(status.message, "")`,
+			// A server span's address is the Host it was asked on: on the home network, the
+			// NUC's LAN address. Outbound (client) spans keep theirs, the host called.
+			`delete_key(attributes, "server.address") where kind == SPAN_KIND_SERVER`,
+			`delete_key(attributes, "server.port") where kind == SPAN_KIND_SERVER`,
 			`replace_pattern(name, "^(?i)fetch\\s+(\\S+)\\s+[a-z][a-z0-9+.-]*://(?:[^/\\s?#]*@)?([^/\\s?#@]*)[\\s\\S]*$", "fetch ${1} ${2}")`,
 			`replace_pattern(name, "\\?[\\s\\S]*$", "")`,
 			`replace_pattern(name, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}")`,
@@ -261,6 +281,15 @@ otelcol.processor.transform "private" {
 		context    = "spanevent"
 		statements = [
 			`keep_keys(attributes, ["exception.type"])`,
+		]
+	}
+
+	metric_statements {
+		// The same for the apps' own request metrics; outbound (http.client.*) keep the host.
+		context    = "datapoint"
+		statements = [
+			`delete_key(attributes, "server.address") where IsMatch(metric.name, "^http\\.server\\.")`,
+			`delete_key(attributes, "server.port") where IsMatch(metric.name, "^http\\.server\\.")`,
 		]
 	}
 

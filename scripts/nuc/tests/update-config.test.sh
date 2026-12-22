@@ -219,6 +219,7 @@ check "apps send to the collector"    test "$(val "$E" OTEL_EXPORTER_OTLP_ENDPOI
 check "admin card reads the collector" test "$(val "$E" ADMIN_TELEMETRY_URL)" = "http://telemetry:12345"
 check "telemetry profile on"          test "$(val "$E" COMPOSE_PROFILES)" = "telemetry"
 check "says 40-update.sh applies it"  bash -c 'grep -q "40-update.sh" <<<"$1"' _ "${OUT8}"
+check "on: nothing recreated here (40-update.sh does it)" bash -c "! grep -q 'force-recreate' '${FAKEBIN}/docker.log' 2>/dev/null"
 check "other keys untouched"          test "$(val "$E" MASTER_SECRET)" = "keep-me"
 
 echo "--grafana-cloud again replaces the values, one line each, still 600"
@@ -271,6 +272,11 @@ check "no copy holding a token left"  bash -c "! ls '${G}'.bak-* >/dev/null 2>&1
 check "no temp file holding a token left" bash -c "! ls '${G}'.tmp-* >/dev/null 2>&1"
 check "the collector is removed now"  grep -qx 'docker rm -f c0ffee' "${FAKEBIN}/docker.log"
 check "  ...only Perfect Day's"       grep -q 'label=com.docker.compose.project=perfect-day --filter label=com.docker.compose.service=telemetry' "${FAKEBIN}/docker.log"
+check "the admin panel is recreated, so its card goes" \
+    grep -qx 'docker compose --profile nuc up -d --no-deps --no-build --force-recreate admin' "${FAKEBIN}/docker.log"
+check "  ...after the collector is removed" bash -c \
+    "test \"\$(grep -n 'rm -f c0ffee' '${FAKEBIN}/docker.log' | cut -d: -f1)\" -lt \"\$(grep -n 'force-recreate admin' '${FAKEBIN}/docker.log' | cut -d: -f1)\""
+check "  ...and nothing else is recreated" bash -c "! grep -E 'force-recreate (api|worker|beat|web|telemetry)' '${FAKEBIN}/docker.log'"
 check "says the app stops at its next restart" bash -c 'grep -qi "next restart" <<<"$1"' _ "${OUT11}"
 check "apps no longer send"           bash -c "! grep -q '^OTEL_EXPORTER_OTLP_ENDPOINT=' '$E'"
 check "admin card setting gone"       bash -c "! grep -q '^ADMIN_TELEMETRY_URL=' '$E'"
@@ -299,6 +305,7 @@ check "off with a bad client file: exits non-zero" test "$RC" != 0
 check "off with a bad client file: grafana.env kept" cmp -s "$G" "${WORK}/grafana.orig"
 check "off with a bad client file: app.env unchanged" cmp -s "$E" "${WORK}/app.orig"
 check "off with a bad client file: collector left alone" bash -c "! grep -q 'docker rm' '${FAKEBIN}/docker.log'"
+check "off with a bad client file: admin left alone" bash -c "! grep -q 'force-recreate admin' '${FAKEBIN}/docker.log'"
 rm -f "${FAKEBIN}/ids"
 
 echo "the token stays out of a shell trace (bash -x), and tracing resumes after"

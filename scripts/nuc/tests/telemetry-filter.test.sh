@@ -40,6 +40,23 @@ else
     fail "config.alloy is not formatted: run alloy fmt"; diff "${CONFIG}" "${WORK}/fmt" | head -20 || true
 fi
 
+# PostgreSQL: an explicit collector list (without one, the defaults include it) that leaves
+# out stat_user_tables, whose per-table live row counts say how many accounts there are.
+# An unknown name stops Alloy loading the config, which the readiness check below catches.
+PG_COLLECTORS="$(python3 - "${CONFIG}" <<'PY'
+import re, sys
+m = re.search(r'prometheus\.exporter\.postgres "postgres" \{.*?enabled_collectors\s*=\s*\[(.*?)\]', open(sys.argv[1]).read(), re.S)
+print(" ".join(re.findall(r'"([a-z_]+)"', m.group(1))) if m else "")
+PY
+)"
+if [ -n "${PG_COLLECTORS}" ] && ! grep -qw stat_user_tables <<<"${PG_COLLECTORS}" \
+    && grep -qw database <<<"${PG_COLLECTORS}" && grep -qw locks <<<"${PG_COLLECTORS}" \
+    && grep -qw stat_bgwriter <<<"${PG_COLLECTORS}"; then
+    ok "PostgreSQL: no per-table row counts (stat_user_tables off); size, locks, bgwriter kept"
+else
+    fail "PostgreSQL collectors: '${PG_COLLECTORS}'"
+fi
+
 touch "${WORK}/captured.jsonl"; chmod 666 "${WORK}/captured.jsonl"
 docker network create "${NET}" >/dev/null
 docker run -d --name "${CAPTURE}" --network "${NET}" --network-alias capture \
@@ -98,8 +115,13 @@ cat > "${WORK}/metrics.json" <<'JSON'
  "scopeMetrics": [{"scope": {"name": "fixture"}, "metrics": [{"name": "http.server.request.duration", "unit": "s",
   "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 0.5, "attributes": [
    {"key": "http.route", "value": {"stringValue": "/v1/diaries/{diary_id}"}},
+   {"key": "server.address", "value": {"stringValue": "192.168.1.21"}},
+   {"key": "server.port", "value": {"intValue": "8000"}},
    {"key": "client.address", "value": {"stringValue": "198.51.100.7"}},
-   {"key": "url.full", "value": {"stringValue": "https://x/p/S3CRET"}}]}]}}]}]}]}
+   {"key": "url.full", "value": {"stringValue": "https://x/p/S3CRET"}}]}]}},
+  {"name": "http.client.request.duration", "unit": "s",
+  "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 0.2, "attributes": [
+   {"key": "server.address", "value": {"stringValue": "www.googleapis.com"}}]}]}}]}]}]}
 JSON
 post /v1/metrics "${WORK}/metrics.json"
 
@@ -134,7 +156,7 @@ fi
 # Never exported: the marker in every secret value, SQL literals, query strings, the
 # exception message, and every attribute on the delete list.
 for s in S3CRET 'Zoo trip' '?y=1' 'key=' abc123SECRETX someone@example 'someone%40example' 'user:pw' \
-    198.51.100 192.0.2.4 203.0.113.9 9f1c2d3e-4b5a 0123456789abcdef0123456789abcdef '/12345/' 'Traceback'; do
+    198.51.100 192.0.2.4 192.168.1.2 203.0.113.9 9f1c2d3e-4b5a 0123456789abcdef0123456789abcdef '/12345/' 'Traceback'; do
     if grep -qF -- "${s}" "${WORK}/bodies"; then fail "exported: ${s}"; else ok "never exported: ${s}"; fi
 done
 for k in url.full url.path url.query url.scheme http.url http.target http.user_agent user_agent.original \
@@ -160,7 +182,7 @@ for line in open(sys.argv[1]):
         for sm in rm["scopeMetrics"]:
             for m in sm["metrics"]:
                 for p in m.get("gauge", {}).get("dataPoints", []):
-                    points.append({a["key"]: a["value"] for a in p.get("attributes", [])})
+                    points.append((m["name"], {a["key"]: a["value"] for a in p.get("attributes", [])}))
 
 fails = 0
 def check(desc, cond):
@@ -175,7 +197,7 @@ names = sorted(sp["name"] for _, sp in spans)
 expected = sorted([
     "GET /p/{token}/x", "SELECT perfectday", "SELECT perfectday", "GET", "find",
     "GET /Invite/{token}", "GET /v1/diaries/{id}/entries/{id}/{id}/{id}", "GET /v1/diaries/{id}",
-    "GET /unsubscribe/{token}/x", "fetch GET api.example.com",
+    "GET /unsubscribe/{token}/x", "fetch GET api.example.com", "connect",
 ])
 check(f"span names are scrubbed: {names}", names == expected)
 by_name = {}
@@ -191,6 +213,12 @@ events = first.get("events", [])
 check("exception event keeps exception.type only",
       len(events) == 1 and events[0]["name"] == "exception" and attrs(events[0]) == {"exception.type": "ValueError"})
 check("resource keeps service.name and service.version", {"service.name", "service.version"} <= res)
+check(f"a server span loses the address it was asked on: {sorted(a)}", not {"server.address", "server.port"} & set(a))
+out = attrs(by_name["fetch GET api.example.com"][0][1])
+check(f"an outbound span keeps its host: {out}", out.get("server.address") == "api.example.com" and "server.port" in out)
+conn = by_name.get("connect", [])
+check("a SQL span without a statement is exported (SQLAlchemy connect)",
+      len(conn) == 1 and attrs(conn[0][1]).get("db.system") == "postgresql")
 
 sql = [attrs(sp) for _, sp in by_name["SELECT perfectday"]]
 statements = sorted(v for a in sql for k, v in a.items() if k in ("db.statement", "db.query.text"))
@@ -206,7 +234,10 @@ check(f"route-like attributes scrubbed: {inv}", inv.get("http.route") == "/Invit
 uns = attrs(by_name["GET /unsubscribe/{token}/x"][0][1])
 check(f"next.span_name scrubbed: {uns}", uns.get("next.span_name") == "render /unsubscribe/{token}")
 
-check("metric data point keeps http.route only", points == [{"http.route": {"stringValue": "/v1/diaries/{diary_id}"}}])
+check(f"metric data points: server keeps http.route only, client keeps its host: {points}", sorted(points, key=lambda p: p[0]) == [
+    ("http.client.request.duration", {"server.address": {"stringValue": "www.googleapis.com"}}),
+    ("http.server.request.duration", {"http.route": {"stringValue": "/v1/diaries/{diary_id}"}}),
+])
 sys.exit(1 if fails else 0)
 PY
 

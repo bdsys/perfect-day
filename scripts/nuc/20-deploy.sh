@@ -75,6 +75,11 @@ if [ "${CLEAN}" = true ]; then
     # Stop containers across BOTH profiles: --profile nuc (api, worker, beat, web, edge, ddns)
     # and --profile dev (pgadmin) — pgadmin is dev-only but gets left running when the NUC
     # was accidentally brought up with `make up` or `docker compose up` without --profile nuc.
+    # Row 81: the performance collector has its own profile, which `down` leaves running on
+    # the compose network: removed first, by its compose labels.
+    if [ -f scripts/nuc/lib/telemetry.sh ]; then
+        (source scripts/nuc/lib/telemetry.sh && telemetry_collector_remove) || true
+    fi
     docker compose --profile nuc --profile dev down -v --remove-orphans 2>/dev/null || true
 
     # Backstop: kill any container still holding a reference to a perfect-day_* volume

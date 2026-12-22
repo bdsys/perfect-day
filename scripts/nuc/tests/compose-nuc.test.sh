@@ -176,6 +176,16 @@ check "40-update sets up the logs database before the app restarts" \
 check "40-update switches postgres, redis and garage once" grep -q "LogConfig.Type" "${U}"
 check "50-rollback follows the checkout" grep -q '^[^#]*compose_files_follow_checkout' "${ROOT}/scripts/nuc/50-rollback.sh"
 check "20-deploy sets up the logs database" grep -q '^[^#]*pd_logs_db_setup' "${ROOT}/scripts/nuc/20-deploy.sh"
+# Row 81: the collector has its own profile, so `--profile nuc --profile dev down` leaves it
+# running on the compose network. Both full stops remove it first, by its compose labels
+# (a `--profile telemetry` down would need root's grafana.env to exist).
+for f in 99-teardown.sh 20-deploy.sh; do
+    S="${ROOT}/scripts/nuc/${f}"
+    rm_line="$(grep -n '^[^#]*telemetry_collector_remove' "${S}" | head -1 | cut -d: -f1 || true)"
+    down_line="$(grep -n '^[[:space:]]*docker compose --profile nuc --profile dev down' "${S}" | head -1 | cut -d: -f1 || true)"
+    check "${f} removes the collector before compose down" \
+        test -n "${rm_line}" -a -n "${down_line}" -a "${rm_line:-0}" -lt "${down_line:-0}"
+done
 
 # 50-rollback.sh must load the helper it calls (review, Critical 1): source the same
 # libraries it sources, in a clean shell, and look for the function.

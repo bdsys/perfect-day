@@ -22,8 +22,8 @@
 # policy token (hidden) and writes them to /etc/perfect-day/grafana.env (root, 600), the
 # performance collector's own file, never app.env (row 81); 40-update.sh then starts the
 # collector. `--grafana-cloud off` takes effect at once: it deletes that file and any
-# leftover copy, and stops and removes the collector. Either way app.env's switch follows
-# (lib/telemetry.sh). Every option's values are checked before anything is written.
+# leftover copy, stops and removes the collector, and recreates the admin panel so its
+# Performance data card goes. Either way app.env's switch follows (lib/telemetry.sh). Every option's values are checked before anything is written.
 #
 # Never re-run 10-secrets.sh on a running NUC instead: it regenerates MASTER_SECRET,
 # and the photos and Google tokens already stored are encrypted with it.
@@ -392,6 +392,15 @@ if [ "${GRAFANA_MODE}" = off ]; then
         echo "ERROR: Grafana Cloud is off in the files, but the collector could not be removed." >&2
         echo "  Remove it: sudo docker rm -f perfect-day-telemetry-1" >&2
         exit 1
+    fi
+    # The admin panel reads ADMIN_TELEMETRY_URL only at start: recreated (its running
+    # image, nothing built) so the Performance data card goes now, not at the next deploy.
+    if (cd "${SCRIPT_DIR}/../.." && [ -n "$(compose_defined_services docker-compose.yml admin)" ] &&
+        docker compose --profile nuc up -d --no-deps --no-build --force-recreate admin); then
+        echo "  Admin panel restarted: its Performance data card is gone"
+    else
+        echo "  WARNING: the admin panel was not restarted; its Performance data card says the" >&2
+        echo "  collector isn't answering until the next 40-update.sh." >&2
     fi
     echo "  The app stops trying to send at its next restart (40-update.sh); nothing it sends leaves now."
     echo "  Also delete the token in Grafana Cloud (Access Policies)."
