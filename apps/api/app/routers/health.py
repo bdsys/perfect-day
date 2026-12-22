@@ -3,6 +3,7 @@ from __future__ import annotations
 import structlog
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from opentelemetry.instrumentation.utils import suppress_instrumentation
 
 router = APIRouter(tags=["health"])
 log = structlog.get_logger()
@@ -15,6 +16,21 @@ async def liveness() -> JSONResponse:
 
 @router.get("/readyz")
 async def readiness() -> JSONResponse:
+    # Polled by the admin panel and deploys: its database, Redis and storage calls make no
+    # telemetry (row 81), like the route itself.
+    with suppress_instrumentation():
+        return await _readiness()
+
+
+def _head_photos_bucket(bucket: str) -> None:
+    # Runs in a pool thread, which doesn't share the request's context.
+    from app.core.dependencies import get_s3
+
+    with suppress_instrumentation():
+        get_s3().head_bucket(Bucket=bucket)
+
+
+async def _readiness() -> JSONResponse:
     from app.core.config import get_settings
     from app.core.database import get_engine
     from app.core.dependencies import get_redis
@@ -48,16 +64,11 @@ async def readiness() -> JSONResponse:
         import asyncio
         import concurrent.futures
 
-        from app.core.dependencies import get_s3
-
         settings = get_settings()
 
         loop = asyncio.get_event_loop()
         with concurrent.futures.ThreadPoolExecutor() as pool:
-            await loop.run_in_executor(
-                pool,
-                lambda: get_s3().head_bucket(Bucket=settings.s3_bucket_photos),
-            )
+            await loop.run_in_executor(pool, _head_photos_bucket, settings.s3_bucket_photos)
         checks["storage"] = "ok"
     except Exception as e:
         log.warning("readiness_check_failed", check="storage", error=e)

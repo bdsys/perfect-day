@@ -11,9 +11,11 @@ from __future__ import annotations
 import logging
 import os
 import time
-from collections.abc import Iterable
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Literal
 
+import structlog
+from celery.signals import before_task_publish
 from opentelemetry import context as otel_context
 from opentelemetry import metrics, propagate, trace
 from opentelemetry.propagators.textmap import (
@@ -24,16 +26,18 @@ from opentelemetry.propagators.textmap import (
     default_getter,
     default_setter,
 )
-from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics import AlwaysOffExemplarFilter, MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.metrics.view import View
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
 from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from app.core.config import get_settings
 from app.core.telemetry_scrub import (
+    ALLOWED_CELERY_METRIC_ATTRIBUTES,
     ALLOWED_HOST_METRIC_ATTRIBUTES,
     ALLOWED_METRIC_ATTRIBUTES,
     ScrubbingSpanExporter,
@@ -55,9 +59,6 @@ _INSTRUMENTATION = "opentelemetry.instrumentation."
 _APP_METERS = ("fastapi", "asgi", "sqlalchemy", "redis", "httpx", "botocore")
 _HOST_METER = "system_metrics"
 _CELERY_METER = "celery"
-# Celery's task-runtime histogram labels each task by name ("task") and by worker host
-# name ("worker", a container id). The task name is ours and useful; the host isn't.
-_CELERY_METRIC_ATTRIBUTES = frozenset({"task"})
 # The process's own memory and CPU only: no Docker socket, so this is how each app's
 # memory shows up (spec, "The collector").
 _PROCESS_METRICS: dict[str, list[str] | None] = {
@@ -72,19 +73,37 @@ _EXPORTER_LOGGERS = (
     "opentelemetry.exporter.otlp.proto.http.metric_exporter",
 )
 
+log = structlog.get_logger()
+
 _providers: tuple[TracerProvider, MeterProvider] | None = None
-_saved_propagator: TextMapPropagator | None = None
 
 
-class _OutboundOnly(TextMapPropagator):
-    """Sends our trace context on (to Celery tasks) but never takes one in.
+class _Partial:
+    """What a setup has done so far, so a failed or finished one can be undone."""
 
-    The API is on the public internet: a caller's `traceparent` would decide which of
-    our traces get sampled and stitch our spans into its trace. The web server's calls
-    are left unjoined for now (row 81 follow-up)."""
+    def __init__(self) -> None:
+        self.providers: list[TracerProvider | MeterProvider] = []
+        self.instrumented: list[Any] = []
+        self.saved_propagator: TextMapPropagator | None = None
+        self.task_headers = False
 
-    def __init__(self, inner: TextMapPropagator) -> None:
+
+_done = _Partial()
+
+
+class _NoOutgoingHeaders(TextMapPropagator):
+    """Puts our trace context on no outgoing request: Google, Open-Meteo, the AI
+    providers, Resend and photo storage never see it. Celery messages get it from
+    `_trace_context_into_task` instead, so a task still joins the trace that queued it.
+
+    Incoming context is read only where the caller is ours (the worker reading a Celery
+    message). The API is on the public internet: a caller's `traceparent` would decide
+    which of our traces get sampled and stitch our spans into its trace, so the API reads
+    none. The web server's calls are left unjoined for now (row 81 follow-up)."""
+
+    def __init__(self, inner: TextMapPropagator, *, read_incoming: bool) -> None:
         self._inner = inner
+        self._read_incoming = read_incoming
 
     def extract(
         self,
@@ -92,6 +111,8 @@ class _OutboundOnly(TextMapPropagator):
         context: otel_context.Context | None = None,
         getter: Getter[CarrierT] = default_getter,  # type: ignore[assignment]
     ) -> otel_context.Context:
+        if self._read_incoming:
+            return self._inner.extract(carrier, context, getter)
         return context if context is not None else otel_context.Context()
 
     def inject(
@@ -100,11 +121,20 @@ class _OutboundOnly(TextMapPropagator):
         context: otel_context.Context | None = None,
         setter: Setter[CarrierT] = default_setter,  # type: ignore[assignment]
     ) -> None:
-        self._inner.inject(carrier, context, setter)
+        return None
 
     @property
     def fields(self) -> set[str]:
-        return self._inner.fields
+        return set()
+
+
+_W3C = TraceContextTextMapPropagator()
+
+
+def _trace_context_into_task(headers: dict[str, Any] | None = None, **kwargs: Any) -> None:
+    """Connected after Celery's instrumentation, so its publish span is current."""
+    if isinstance(headers, dict):
+        _W3C.inject(headers)
 
 
 class _QuietExportFailures(logging.Filter):
@@ -147,7 +177,7 @@ def _views() -> list[View]:
     views.append(
         View(
             meter_name=_INSTRUMENTATION + _CELERY_METER,
-            attribute_keys=set(_CELERY_METRIC_ATTRIBUTES),
+            attribute_keys=set(ALLOWED_CELERY_METRIC_ATTRIBUTES),
         )
     )
     return views
@@ -160,7 +190,7 @@ def _quiet_exporter_logs() -> None:
             logger.addFilter(_QuietExportFailures())
 
 
-def _instrumentors() -> Iterable[Any]:
+def _instrumentors() -> tuple[Any, ...]:
     from opentelemetry.instrumentation.botocore import BotocoreInstrumentor
     from opentelemetry.instrumentation.celery import CeleryInstrumentor
     from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
@@ -188,15 +218,32 @@ def setup_telemetry(
 
     `exporter` and `metric_reader` are for tests: they replace the OTLP exporters. Once
     per process; later calls return True and change nothing. The worker calls this after
-    the fork, in each child."""
-    global _providers, _saved_propagator
+    the fork, in each child. A failure here never stops the service: it runs without
+    telemetry, and one warning says so."""
+    global _providers
     if _providers is not None:
         return True
     settings = get_settings()
     endpoint = settings.otel_exporter_otlp_endpoint.strip().rstrip("/")
     if not endpoint and exporter is None:
         return False
+    try:
+        _providers = _turn_on(service_name, endpoint, exporter, metric_reader)
+    except Exception as exc:
+        # The type only: the text could hold anything (row 78).
+        log.warning("telemetry_setup_failed", service=service_name, error_class=type(exc).__name__)
+        _undo()
+        return False
+    return True
 
+
+def _turn_on(
+    service_name: ServiceName,
+    endpoint: str,
+    exporter: SpanExporter | None,
+    metric_reader: MetricReader | None,
+) -> tuple[TracerProvider, MeterProvider]:
+    settings = get_settings()
     os.environ.setdefault("OTEL_SEMCONV_STABILITY_OPT_IN", _SEMCONV_OPT_IN)
     resource = Resource(
         {
@@ -216,6 +263,7 @@ def setup_telemetry(
         resource=resource,
         sampler=ParentBased(TraceIdRatioBased(settings.otel_traces_sample_ratio)),
     )
+    _done.providers.append(tracer_provider)
     tracer_provider.add_span_processor(BatchSpanProcessor(ScrubbingSpanExporter(exporter)))
 
     readers: list[MetricReader] = []
@@ -232,19 +280,36 @@ def setup_telemetry(
         )
     if metric_reader is not None:
         readers.append(metric_reader)
-    meter_provider = MeterProvider(resource=resource, metric_readers=readers, views=_views())
-
+    meter_provider = MeterProvider(
+        resource=resource,
+        metric_readers=readers,
+        views=_views(),
+        # An exemplar keeps the attributes its View dropped (a full URL, say): none kept.
+        exemplar_filter=AlwaysOffExemplarFilter(),
+    )
+    _done.providers.append(meter_provider)
     _quiet_exporter_logs()
+
+    no_headers = _NoOutgoingHeaders(
+        propagate.get_global_textmap(), read_incoming=service_name != "api"
+    )
+    for instrumentor in _instrumentors():
+        instrumentor.instrument(
+            tracer_provider=tracer_provider,
+            meter_provider=meter_provider,
+            # botocore adds its own X-Ray header unless given a propagator.
+            propagator=no_headers,
+        )
+        _done.instrumented.append(instrumentor)
+    before_task_publish.connect(_trace_context_into_task, weak=False)
+    _done.task_headers = True
+    _done.saved_propagator = propagate.get_global_textmap()
+    propagate.set_global_textmap(no_headers)
+
+    # Last, because OpenTelemetry lets a process set these only once.
     trace.set_tracer_provider(tracer_provider)
     metrics.set_meter_provider(meter_provider)
-    if service_name == "api":
-        _saved_propagator = propagate.get_global_textmap()
-        propagate.set_global_textmap(_OutboundOnly(_saved_propagator))
-
-    for instrumentor in _instrumentors():
-        instrumentor.instrument(tracer_provider=tracer_provider, meter_provider=meter_provider)
-    _providers = (tracer_provider, meter_provider)
-    return True
+    return tracer_provider, meter_provider
 
 
 def instrument_app(app: FastAPI) -> None:
@@ -266,15 +331,22 @@ def instrument_app(app: FastAPI) -> None:
 
 def shutdown_telemetry() -> None:
     """Send what is queued, then undo `setup_telemetry` (tests; one-off scripts)."""
-    global _providers, _saved_propagator
-    if _providers is None:
-        return
-    for instrumentor in _instrumentors():
-        instrumentor.uninstrument()
-    if _saved_propagator is not None:
-        propagate.set_global_textmap(_saved_propagator)
-        _saved_propagator = None
-    tracer_provider, meter_provider = _providers
-    tracer_provider.shutdown()
-    meter_provider.shutdown()
+    global _providers
+    _undo()
     _providers = None
+
+
+def _undo() -> None:
+    """Undo whatever `_turn_on` got to, each step on its own: never raises."""
+    global _done
+    done, _done = _done, _Partial()
+    for instrumentor in reversed(done.instrumented):
+        with suppress(Exception):
+            instrumentor.uninstrument()
+    if done.task_headers:
+        before_task_publish.disconnect(_trace_context_into_task)
+    if done.saved_propagator is not None:
+        propagate.set_global_textmap(done.saved_propagator)
+    for provider in done.providers:
+        with suppress(Exception):
+            provider.shutdown()

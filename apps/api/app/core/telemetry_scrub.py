@@ -83,6 +83,9 @@ ALLOWED_METRIC_ATTRIBUTES: frozenset[str] = (
 ALLOWED_HOST_METRIC_ATTRIBUTES: frozenset[str] = frozenset(
     {"state", "device", "cpu", "direction", "type"}
 )
+# Celery's task-runtime histogram labels each task by name ("task") and by worker host
+# name ("worker", a container id). The task name is ours and useful; the host isn't.
+ALLOWED_CELERY_METRIC_ATTRIBUTES: frozenset[str] = frozenset({"task"})
 
 _STATEMENT_KEYS = frozenset({"db.statement", "db.query.text"})
 _RESOURCE_KEYS = frozenset({"service.name", "service.version", "deployment.environment"})

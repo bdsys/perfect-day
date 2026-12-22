@@ -10,12 +10,14 @@ import asyncio
 import logging
 import re
 import time
+import uuid
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import asyncpg.exceptions as pg
 import httpcore
 import httpx
+import kombu
 import pytest
 import pytest_asyncio
 import sqlalchemy.exc
@@ -24,10 +26,12 @@ from opentelemetry import trace
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import SpanKind
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.telemetry import setup_telemetry
 from app.core.telemetry_scrub import (
+    ALLOWED_CELERY_METRIC_ATTRIBUTES,
     ALLOWED_HOST_METRIC_ATTRIBUTES,
     ALLOWED_METRIC_ATTRIBUTES,
 )
@@ -59,6 +63,8 @@ FORBIDDEN = [
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 # Normalized SQL uses `?` for its placeholders: the one place a `?` is not a query string.
 _STATEMENT_KEYS = {"db.statement", "db.query.text"}
+# What would tell a third party about our traces (controller ruling, row 81 fix round 1).
+TRACE_HEADERS = ("traceparent", "tracestate", "baggage", "x-amzn-trace-id")
 
 
 @pytest.fixture
@@ -148,10 +154,13 @@ def _google_and_weather() -> httpx.MockTransport:
     return httpx.MockTransport(handle)
 
 
-def _network(mock: httpx.MockTransport):
-    """Answer outbound calls below httpx's real transport, so its instrumentation runs."""
+def _network(mock: httpx.MockTransport, sent: list[dict[str, str]]):
+    """Answer outbound calls below httpx's real transport, so its instrumentation runs.
+
+    *sent* collects the headers each request really carried."""
 
     async def handle(self, req: httpcore.Request) -> httpcore.Response:
+        sent.append({k.decode().lower(): v.decode() for k, v in req.headers})
         request = httpx.Request(
             req.method.decode(), bytes(req.url).decode(), headers=list(req.headers)
         )
@@ -171,7 +180,8 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
 
     # A public link, with a real secret.
     headers, did = await _owner(traced, EMAIL, tier="family", name="Grandma Pearl")
-    party = await _new_party(traced, headers, did, title=TITLE, place=PLACE)
+    soon = (date.today() + timedelta(days=7)).isoformat()  # links close after the party
+    party = await _new_party(traced, headers, did, title=TITLE, place=PLACE, party_date=soon)
     await _publish(traced, headers, party["id"])
     token = await _token_of(traced, headers, party["id"])
     assert (await traced.get(f"/v1/public/{token}")).status_code == 200
@@ -199,16 +209,35 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
     await raw.aclose()
     assert r.status_code == 500, r.text
 
-    # A Celery task given the same values, failing with them.
+    # A Celery task given the same values, failing with them; and the same task queued
+    # (the publish is stopped at the broker's door).
     inner = AsyncMock(side_effect=RuntimeError(f"{TITLE} at {PLACE}, {EMAIL}"))
     with patch.object(tasks, "_cancel_calendar_event", inner):
         await asyncio.to_thread(
             tasks.cancel_calendar_event.apply, args=[EVENT_ID, TITLE], throw=False
         )
     assert inner.await_count >= 1
+    with patch.object(kombu.Producer, "publish") as publish:
+        tasks.cancel_calendar_event.delay(EVENT_ID, TITLE)
+    publish.assert_called_once()
+
+    # Redis through the app's own client: a key with an id in it, an email as the value.
+    from app.core.dependencies import get_redis, get_s3
+
+    await get_redis().set(f"reauth:{uuid.uuid4()}:x", EMAIL, ex=60)
+
+    # Photo storage, watching the headers each request carries.
+    stored: list[dict[str, str]] = []
+    s3 = get_s3()
+    s3.meta.events.register(
+        "before-send.s3", lambda request, **_: stored.append(dict(request.headers))
+    )
+    s3.head_bucket(Bucket="photos-test")
+    assert stored
 
     # Open-Meteo and Google Calendar, answered below httpx's real transport.
-    with _network(_google_and_weather()):
+    sent: list[dict[str, str]] = []
+    with _network(_google_and_weather(), sent):
         await open_meteo.fetch_daily(LAT, LON, date.today())  # the forecast host
         now = datetime.now(UTC)
         events, _ = await calendar_sync._fetch_events(
@@ -220,6 +249,12 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
         )
     assert events[0]["id"] == EVENT_ID
 
+    # No trace headers leave the house: not to Google, Open-Meteo or the photo store.
+    assert len(sent) == 3
+    for request_headers in [*sent, *({k.lower(): v for k, v in h.items()} for h in stored)]:
+        for name in TRACE_HEADERS:
+            assert name not in request_headers, (name, request_headers)
+
     spans = _finished(spans_out)
     forbidden = [*FORBIDDEN, token]
     for span in spans:
@@ -228,6 +263,21 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
             assert value not in text, (value, span.name)
         assert not UUID.search(text), span.name
         assert "?" not in _text(span, statements=False), span.name
+
+    # Every path above made its spans: the checks above were not vacuous.
+    names = [s.name for s in spans]
+    assert any(n.startswith("apply_async/") for n in names), names
+    assert any(
+        s.kind == SpanKind.SERVER and (s.attributes or {}).get("http.response.status_code") == 404
+        for s in spans
+    ), names
+    redis = [s for s in spans if (s.attributes or {}).get("db.system") == "redis"]
+    assert redis, names
+    assert any((s.attributes or {}).get("rpc.service") == "S3" for s in spans), names
+    task_runs = [s for s in spans if s.name.startswith("run/")]
+    assert any(
+        e.attributes and e.attributes.get("exception.type") for s in task_runs for e in s.events
+    ), [s.events for s in task_runs]
 
     # Errors keep their type.
     saves = [s for s in spans if s.name == "POST /v1/diaries/{diary_id}/parties"]
@@ -272,7 +322,7 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
             if scope.endswith("system_metrics"):
                 allowed = ALLOWED_HOST_METRIC_ATTRIBUTES
             elif scope.endswith("celery"):
-                allowed = frozenset({"task"})
+                allowed = ALLOWED_CELERY_METRIC_ATTRIBUTES
             else:
                 allowed = ALLOWED_METRIC_ATTRIBUTES
             for metric in scope_metrics.metrics:
@@ -283,8 +333,57 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
                     for value in forbidden:
                         assert value not in text, (value, metric.name)
                     pools.add((point.attributes or {}).get("db.client.connection.pool.name"))
+                    # Exemplars would carry the attributes the View dropped.
+                    assert not getattr(point, "exemplars", None), (metric.name, point.exemplars)
     # The app's pool is named, not labelled with the database's address.
     assert "app" in pools
+
+
+async def test_health_routes_make_no_spans(traced: AsyncClient, exported):
+    """Polling (the admin panel, deploys) must not drown real traffic."""
+    spans_out, _ = exported
+    before = len(_finished(spans_out))
+
+    assert (await traced.get("/healthz")).status_code == 200
+    assert (await traced.get("/readyz")).status_code == 200
+
+    assert [s.name for s in _finished(spans_out)[before:]] == []
+
+
+async def test_a_queued_task_joins_its_callers_trace(monkeypatch):
+    """In the worker, a task's span continues the trace that queued it: the trace context
+    travels in the Celery message, and only there."""
+    from celery.app.trace import build_tracer
+
+    from app.workers import tasks
+    from app.workers.celery_app import celery_app
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    spans_out = InMemorySpanExporter()
+    assert setup_telemetry("worker", exporter=spans_out)
+    try:
+        with trace.get_tracer("test").start_as_current_span("caller") as caller:
+            with patch.object(kombu.Producer, "publish") as publish:
+                tasks.cancel_calendar_event.delay(EVENT_ID, "x")
+        message_headers = publish.call_args.kwargs["headers"]
+        assert "traceparent" in message_headers
+
+        # Run it as the worker would: the message's headers become the task's request.
+        task = celery_app.tasks[tasks.cancel_calendar_event.name]
+        request = {**message_headers, "is_eager": False, "delivery_info": {}}
+        with patch.object(tasks, "_cancel_calendar_event", AsyncMock()):
+            await asyncio.to_thread(
+                build_tracer(task.name, task, app=celery_app, eager=True, propagate=False),
+                message_headers["id"],
+                [EVENT_ID, "x"],
+                {},
+                request,
+            )
+
+        (run,) = [s for s in _finished(spans_out) if s.name.startswith("run/")]
+        assert run.context.trace_id == caller.get_span_context().trace_id
+    finally:
+        turn_telemetry_off()
 
 
 async def test_trace_context_from_outside_is_ignored(traced: AsyncClient, exported):

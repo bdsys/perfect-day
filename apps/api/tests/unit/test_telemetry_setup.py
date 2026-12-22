@@ -74,3 +74,26 @@ def test_a_bad_sample_ratio_keeps_every_trace(monkeypatch, raw, ratio):
     monkeypatch.setenv("OTEL_TRACES_SAMPLE_RATIO", raw)
     get_settings.cache_clear()
     assert get_settings().otel_traces_sample_ratio == ratio
+
+
+def test_a_setup_failure_leaves_the_service_running_without_telemetry(monkeypatch):
+    from opentelemetry.instrumentation.redis import RedisInstrumentor
+    from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+    from structlog.testing import capture_logs
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    exporter = InMemorySpanExporter()
+
+    with (
+        patch.object(RedisInstrumentor, "_instrument", side_effect=RuntimeError("boom")),
+        capture_logs() as logs,
+    ):
+        assert setup_telemetry("api", exporter=exporter) is False
+
+    assert [(e["event"], e["log_level"]) for e in logs] == [("telemetry_setup_failed", "warning")]
+    assert "boom" not in repr(logs)
+    assert not isinstance(trace.get_tracer_provider(), TracerProvider)
+    assert not SQLAlchemyInstrumentor().is_instrumented_by_opentelemetry
+    # Nothing was left half set up: a later call can still turn it on.
+    assert setup_telemetry("api", exporter=exporter) is True
