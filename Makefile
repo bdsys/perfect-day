@@ -120,8 +120,10 @@ test-scripts:
 	./scripts/run-script-tests.sh scripts/nuc/tests scripts/tests
 
 # Web unit tests (Jest). Part of test-all and of CI's Web build job.
+# Four workers: Jest's default (one per processor thread) took 4.9 GB on the 8 GB dev PC and
+# was no faster than four, which took 1.9 GB (row 130).
 test-web:
-	cd $(WEB_DIR) && npx jest --ci
+	cd $(WEB_DIR) && npx jest --ci --maxWorkers=4
 
 # Run lint → typecheck → API unit+integration → web unit → e2e in fail-fast order.
 # Excludes test-live (real API cost) and smoke-test.sh (needs a running stack).
