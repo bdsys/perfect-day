@@ -246,7 +246,7 @@ pd_logs_psql() { echo "$*" > "${WORK}/psql.args"; cat > "${WORK}/psql.in"; retur
 # shellcheck source=../lib/logs-db.sh
 source "${ROOT}/scripts/nuc/lib/logs-db.sh"
 # shellcheck source=../lib/telemetry.sh
-source "${ROOT}/scripts/nuc/lib/telemetry.sh" 2>/dev/null || true
+source "${ROOT}/scripts/nuc/lib/telemetry.sh"
 DOCKER_LOG="${WORK}/docker.log"
 docker() {
     echo "docker $*" >> "${DOCKER_LOG}"
@@ -284,6 +284,11 @@ check "no grafana.env: the profile is off, others kept" test "$(tv COMPOSE_PROFI
 python3 "${PD_ENVFILE_PY}" set "${TE}" COMPOSE_PROFILES telemetry >/dev/null
 switch tel-new >/dev/null || true
 check "telemetry alone: the profile line goes" bash -c "! grep -q '^COMPOSE_PROFILES=' '${TE}'"
+sum="$(sha256sum "${TE}")"; n_bak="$({ ls "${TE}".bak-* 2>/dev/null || true; } | wc -l)"
+OUT="$(switch tel-new)" || true
+check "already off: a quiet deploy (no 'was not set' lines)" bash -c '! grep -q "was not set" <<<"$1"' _ "${OUT}"
+check "already off: app.env not rewritten" \
+    test "$(sha256sum "${TE}")|$({ ls "${TE}".bak-* 2>/dev/null || true; } | wc -l)" = "${sum}|${n_bak}"
 mv "${WORK}/grafana.away" "${PD_GRAFANA_ENV}"
 switch tel-old >/dev/null || true
 check "a release without the collector: off even with grafana.env" \

@@ -28,11 +28,16 @@ PD_CRASH_DIR="${PD_CRASH_DIR:-/var/crash}"
 PD_COMPOSE_PROJECT="${PD_COMPOSE_PROJECT:-perfect-day}"   # the deploy directory's name
 PD_TELEMETRY_OTLP_URL="http://telemetry:4318"
 PD_TELEMETRY_ADMIN_URL="http://telemetry:12345"
+# compose_defined_services, which 50-rollback.sh also uses.
+if ! declare -F compose_defined_services >/dev/null; then
+    # shellcheck source=backup.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/backup.sh"
+fi
 
 # telemetry_wanted: 0 when Grafana Cloud is set up and this checkout defines the collector.
 telemetry_wanted() {
-    [ -f "${PD_GRAFANA_ENV}" ] &&
-        grep -qE '^  telemetry:[[:space:]]*$' docker-compose.nuc.yml 2>/dev/null
+    [ -f "${PD_GRAFANA_ENV}" ] && [ -f docker-compose.nuc.yml ] &&
+        [ -n "$(compose_defined_services docker-compose.nuc.yml telemetry)" ]
 }
 
 # _telemetry_set <env file> <KEY> <value>: set only when different, so a deploy that
@@ -44,6 +49,15 @@ _telemetry_set() {
         return 0
     fi
     python3 "${PD_ENVFILE_PY}" set "$1" "$2" "$3"
+}
+
+# _telemetry_unset <env file> <KEY>: remove only when present; quiet when already gone,
+# so a deploy with telemetry off says nothing about it.
+_telemetry_unset() {
+    local rc=0
+    python3 "${PD_ENVFILE_PY}" get "$1" "$2" >/dev/null 2>&1 || rc=$?
+    [ "${rc}" -eq 3 ] && return 0
+    python3 "${PD_ENVFILE_PY}" unset "$1" "$2"
 }
 
 # _telemetry_profiles <env file> on|off: add `telemetry` to COMPOSE_PROFILES or take it
@@ -61,20 +75,20 @@ _telemetry_profiles() {
     if [ -n "${out}" ]; then
         _telemetry_set "${env_file}" COMPOSE_PROFILES "${out}"
     else
-        python3 "${PD_ENVFILE_PY}" unset "${env_file}" COMPOSE_PROFILES
+        _telemetry_unset "${env_file}" COMPOSE_PROFILES
     fi
 }
 
 telemetry_env_update() {
-    local env_file="$1" ef="${PD_ENVFILE_PY}"
+    local env_file="$1"
     if telemetry_wanted; then
         _telemetry_set "${env_file}" OTEL_EXPORTER_OTLP_ENDPOINT "${PD_TELEMETRY_OTLP_URL}" || return
         _telemetry_set "${env_file}" ADMIN_TELEMETRY_URL "${PD_TELEMETRY_ADMIN_URL}" || return
         _telemetry_profiles "${env_file}" on || return
         echo "  Telemetry on: Grafana Cloud is set up (${PD_GRAFANA_ENV})"
     else
-        python3 "${ef}" unset "${env_file}" OTEL_EXPORTER_OTLP_ENDPOINT || return
-        python3 "${ef}" unset "${env_file}" ADMIN_TELEMETRY_URL || return
+        _telemetry_unset "${env_file}" OTEL_EXPORTER_OTLP_ENDPOINT || return
+        _telemetry_unset "${env_file}" ADMIN_TELEMETRY_URL || return
         _telemetry_profiles "${env_file}" off || return
         if [ -f "${PD_GRAFANA_ENV}" ]; then
             echo "  Telemetry off: this release has no collector"

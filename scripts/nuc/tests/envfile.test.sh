@@ -217,6 +217,11 @@ check "a key set twice in the file exits 4" test "${RC}" -eq 4
 check "  ...file unchanged throughout" test "$(sha256sum "${REAL}")" = "${sum}"
 RC=0; ef set-from-stdin "${REAL}" </dev/null >/dev/null 2>&1 || RC=$?
 check "empty input exits 2" test "${RC}" -eq 2
+setup
+printf 'TOKEN=secret-value\n' | ef set-from-stdin --no-backup "${REAL}" >/dev/null 2>&1 || true
+check "--no-backup: set" grep -qx 'TOKEN=secret-value' "${REAL}"
+check "--no-backup: no copy made" bash -c '! ls "$1".bak-* >/dev/null 2>&1' _ "${REAL}"
+check "--no-backup: mode 600 kept" test "$(stat -c %a "${REAL}")" = "600"
 
 echo "missing_file"
 RC=0; ef get "${TOP}/none.env" X >/dev/null 2>&1 || RC=$?

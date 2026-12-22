@@ -20,9 +20,10 @@
 #
 # With --grafana-cloud it asks for Grafana Cloud's OTLP endpoint, instance ID and access
 # policy token (hidden) and writes them to /etc/perfect-day/grafana.env (root, 600), the
-# performance collector's own file, never app.env (row 81). `--grafana-cloud off` deletes
-# that file and its copies. Either way app.env's switch follows (lib/telemetry.sh), and
-# 40-update.sh then starts the collector, or stops and removes it.
+# performance collector's own file, never app.env (row 81); 40-update.sh then starts the
+# collector. `--grafana-cloud off` takes effect at once: it deletes that file and any
+# leftover copy, and stops and removes the collector. Either way app.env's switch follows
+# (lib/telemetry.sh). Every option's values are checked before anything is written.
 #
 # Never re-run 10-secrets.sh on a running NUC instead: it regenerates MASTER_SECRET,
 # and the photos and Google tokens already stored are encrypted with it.
@@ -121,14 +122,18 @@ if [ -n "${RESEND_PROMPT}" ]; then
     read -r -s -p "Resend API key (hidden): " RESEND_KEY || true; echo >&2
 fi
 
-# Row 81: Grafana Cloud, first: a file of its own, and turning it off must not wait on
-# anything below (a broken DDNS file stops the run part-way).
+# Row 81: the Grafana token must never reach a shell trace (bash -x): tracing pauses
+# around every line that holds it, and resumes as the caller had it.
+xtrace_pause() { case $- in *x*) XTRACE_WAS=1 ;; *) XTRACE_WAS="" ;; esac; set +x; }
+xtrace_resume() { if [ -n "${XTRACE_WAS:-}" ]; then set -x; fi; }
 trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
+
+GF_ENDPOINT=""; GF_INSTANCE=""; GF_TOKEN=""
 if [ "${GRAFANA_MODE}" = on ]; then
     # Grafana Cloud: the stack's OpenTelemetry (OTLP) page gives the endpoint and the
     # instance ID; the token is an access policy token with metrics:write and
     # traces:write only.
-    GF_ENDPOINT=""; GF_INSTANCE=""; GF_TOKEN=""
+    xtrace_pause
     read -r -p "Grafana Cloud OTLP endpoint (https://otlp-gateway-....grafana.net/otlp): " GF_ENDPOINT || true
     read -r -p "Grafana Cloud instance ID (a number): " GF_INSTANCE || true
     read -r -s -p "Grafana Cloud access policy token (hidden): " GF_TOKEN || true; echo >&2
@@ -145,48 +150,54 @@ if [ "${GRAFANA_MODE}" = on ]; then
         echo "ERROR: that is not a Grafana Cloud access policy token (at least 20 letters," >&2
         echo "  digits, _ = + / . or -, no spaces). Nothing changed." >&2; exit 1
     fi
-    GRAFANA_CREATED=""
+    xtrace_resume
+fi
+
+# grafana_write: grafana.env from the values typed above. 600 from creation (the token is
+# never readable by anyone else, even for a moment), on standard input (never on a command
+# line, where any local user could read it), and no copy of an old token kept.
+grafana_write() {
+    local created=""
+    xtrace_pause
     if [ ! -e "${PD_GRAFANA_ENV}" ]; then
-        # 600 from the start: the token is never readable by anyone else, even for a moment.
         (umask 077 && : > "${PD_GRAFANA_ENV}")
-        GRAFANA_CREATED=1
+        created=1
     fi
     chmod 600 "${PD_GRAFANA_ENV}"
     if [ "$(id -u)" -eq 0 ]; then chown root:root "${PD_GRAFANA_ENV}"; fi
-    # On standard input, never on a command line (where any local user could read it).
     if ! printf 'GRAFANA_OTLP_ENDPOINT=%s\nGRAFANA_INSTANCE_ID=%s\nGRAFANA_OTLP_TOKEN=%s\n' \
         "${GF_ENDPOINT}" "${GF_INSTANCE}" "${GF_TOKEN}" |
-        python3 -I "${SCRIPT_DIR}/lib/envfile.py" set-from-stdin "${PD_GRAFANA_ENV}"; then
-        [ -z "${GRAFANA_CREATED}" ] || rm -f "${PD_GRAFANA_ENV}" "${PD_GRAFANA_ENV}".bak-*
-        echo "ERROR: ${PD_GRAFANA_ENV} was not written (see above). app.env unchanged." >&2; exit 1
+        python3 -I "${SCRIPT_DIR}/lib/envfile.py" set-from-stdin --no-backup "${PD_GRAFANA_ENV}"; then
+        [ -z "${created}" ] || rm -f "${PD_GRAFANA_ENV}"
+        GF_TOKEN=""; xtrace_resume
+        echo "ERROR: ${PD_GRAFANA_ENV} was not written (see above). Nothing changed." >&2; exit 1
     fi
-    # A new file's only copy is of the empty file.
-    [ -z "${GRAFANA_CREATED}" ] || rm -f "${PD_GRAFANA_ENV}".bak-*
     GF_TOKEN=""
-elif [ "${GRAFANA_MODE}" = off ]; then
-    if [ -e "${PD_GRAFANA_ENV}" ] || compgen -G "${PD_GRAFANA_ENV}.bak-*" >/dev/null; then
-        rm -f "${PD_GRAFANA_ENV}" "${PD_GRAFANA_ENV}".bak-*
-        echo "  ${PD_GRAFANA_ENV} removed, with its copies (they held the token)"
+    xtrace_resume
+    # Copies an interrupted or older write may have left.
+    rm -f "${PD_GRAFANA_ENV}".bak-* "${PD_GRAFANA_ENV}".tmp-*
+}
+
+# grafana_off: Grafana Cloud off, now. The file and any copy go; the collector is stopped
+# and removed. The app's containers keep their settings until they are next recreated;
+# their exports then fail quietly.
+grafana_off() {
+    if [ -e "${PD_GRAFANA_ENV}" ] || compgen -G "${PD_GRAFANA_ENV}.bak-*" >/dev/null ||
+        compgen -G "${PD_GRAFANA_ENV}.tmp-*" >/dev/null; then
+        rm -f "${PD_GRAFANA_ENV}" "${PD_GRAFANA_ENV}".bak-* "${PD_GRAFANA_ENV}".tmp-*
+        echo "  ${PD_GRAFANA_ENV} removed, with any copies (they held the token)"
     else
         echo "  ${PD_GRAFANA_ENV}: not present; Grafana Cloud was not set up"
     fi
-fi
-if [ -n "${GRAFANA_MODE}" ]; then
-    (cd "${SCRIPT_DIR}/../.." && telemetry_env_update "${APP_ENV}")
-    if [ "${GRAFANA_MODE}" = on ]; then
-        echo "  Grafana Cloud set up. Run 40-update.sh: it starts the collector and restarts the"
-        echo "  app to send to it."
-    else
-        echo "  Grafana Cloud off. Run 40-update.sh now: until then the collector keeps sending;"
-        echo "  it stops and removes it and restarts the app without it. Then delete the token in"
-        echo "  Grafana Cloud (Access Policies)."
-    fi
-fi
+}
 
+# update_config_files: the hostnames, the Google client, the gateway, Resend and DDNS.
+# With CHECK_ONLY=1 it only checks the values given, and writes nothing.
+update_config_files() {
 WEB_HOST="${WEB_HOST}" API_HOST="${API_HOST}" DDNS_SUBDOMAINS="${DDNS_SUBDOMAINS}" \
 STAMP="${STAMP}" CF_TOKEN="${CF_TOKEN}" CF_ZONE="${CF_ZONE}" DDNS_PROMPT="${DDNS_PROMPT}" \
 GATEWAY_PROMPT="${GATEWAY_PROMPT}" GW_URL="${GW_URL}" GW_KEY="${GW_KEY}" \
-RESEND_PROMPT="${RESEND_PROMPT}" RESEND_KEY="${RESEND_KEY}" \
+RESEND_PROMPT="${RESEND_PROMPT}" RESEND_KEY="${RESEND_KEY}" CHECK_ONLY="${CHECK_ONLY:-}" \
 python3 -I - "${APP_ENV}" "${DDNS_CONFIG}" "${GOOGLE_CLIENT}" <<'PY'
 import json, os, re, shutil, sys
 
@@ -262,6 +273,10 @@ if gateway:
 
 if resend:
     values["RESEND_API_KEY"] = resend_key
+
+# Every value above is checked; the first run stops here, before anything is written.
+if os.environ.get("CHECK_ONLY") == "1":
+    sys.exit(0)
 
 
 def backup(path):
@@ -357,5 +372,33 @@ if typed or os.path.exists(ddns_config):
 else:
     print(f"  {ddns_config}: not present; DDNS not configured (add it with --ddns-credentials)")
 PY
+}
+
+# Every option is checked before anything is written: a bad value anywhere changes nothing.
+CHECK_ONLY=1 update_config_files
+
+# Grafana Cloud before the rest: turning it off must not wait on anything below (a broken
+# stored DDNS file stops the run part-way).
+if [ "${GRAFANA_MODE}" = on ]; then
+    grafana_write
+elif [ "${GRAFANA_MODE}" = off ]; then
+    grafana_off
+fi
+if [ -n "${GRAFANA_MODE}" ]; then
+    (cd "${SCRIPT_DIR}/../.." && telemetry_env_update "${APP_ENV}")
+fi
+if [ "${GRAFANA_MODE}" = off ]; then
+    if ! telemetry_collector_remove; then
+        echo "ERROR: Grafana Cloud is off in the files, but the collector could not be removed." >&2
+        echo "  Remove it: sudo docker rm -f perfect-day-telemetry-1" >&2
+        exit 1
+    fi
+    echo "  The app stops trying to send at its next restart (40-update.sh); nothing it sends leaves now."
+    echo "  Also delete the token in Grafana Cloud (Access Policies)."
+elif [ "${GRAFANA_MODE}" = on ]; then
+    echo "  Grafana Cloud set up. 40-update.sh starts the collector and restarts the app to send to it."
+fi
+
+update_config_files
 
 echo "Done. Apply with: sudo ./scripts/nuc/40-update.sh"
