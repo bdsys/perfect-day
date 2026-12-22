@@ -206,5 +206,120 @@ check "turning it on twice leaves one line" test "$(grep -c '^COMPOSE_FILE=' "${
 check "a checkout without the override turns it off" bash -c "! grep -q '^COMPOSE_FILE=' '${WORK}/app.env'"
 check "other settings are kept" grep -qx 'POSTGRES_DB=perfectday' "${WORK}/app.env"
 
+# Row 81: the collector runs only while Grafana Cloud is set up (lib/telemetry.sh).
+# An explicit --profile replaces COMPOSE_PROFILES, so the boot unit's `--profile nuc` (it
+# runs as perfectday, who can't read root's grafana.env) never loads the collector;
+# Docker's restart policy brings it back after a reboot. A plain `docker compose` does.
+profiles_seen() { # profiles_seen <COMPOSE_PROFILES> [compose flags...]
+    local p="$1"; shift
+    env -i PATH="${PATH}" HOME="${HOME}" "${NUC_ENV[@]}" COMPOSE_PROFILES="${p}" \
+        docker compose --env-file /dev/null -f docker-compose.yml -f docker-compose.tel.yml "$@" \
+        config --services 2>/dev/null | sort | tr '\n' ' '
+}
+check "--profile nuc ignores COMPOSE_PROFILES=telemetry (the boot unit)" \
+    bash -c '! grep -qw telemetry <<<"$1"' _ "$(profiles_seen telemetry --profile nuc)"
+check "a plain compose call follows COMPOSE_PROFILES=telemetry" \
+    grep -qw telemetry <<<"$(profiles_seen telemetry)"
+check "the collector restarts on its own after a reboot" test "$(t '.services.telemetry.restart')" = unless-stopped
+
+# 40-update.sh: the monitor password and the switch before the first compose call; the
+# collector started or removed after the app restarts, never failing the deploy.
+monitor_ensure="$(line_of 'ensure "\$\{ENV_FILE\}" PD_MONITOR_PASSWORD hex32')"
+telemetry_switch="$(line_of '^[^#]*telemetry_env_update "\$\{ENV_FILE\}"')"
+telemetry_apply_at="$(line_of '^[^#]*telemetry_apply')"
+check "40-update ensures PD_MONITOR_PASSWORD before its first compose call" \
+    test -n "${monitor_ensure}" -a "${monitor_ensure:-999999}" -lt "${first_compose:-0}"
+check "40-update sets the telemetry switch before its first compose call" \
+    test -n "${telemetry_switch}" -a "${telemetry_switch:-999999}" -lt "${first_compose:-0}"
+check "40-update starts or removes the collector after the app restarts" \
+    test -n "${telemetry_apply_at}" -a "${telemetry_apply_at:-0}" -gt "${app_restart:-999999}"
+check "40-update doesn't fail the deploy on the collector" grep -qE '^[^#]*telemetry_apply .*\|\|' "${U}"
+check "50-rollback follows the checkout for telemetry" \
+    bash -c "grep -q '^[^#]*telemetry_env_update' '${R}' && grep -q '^[^#]*telemetry_apply' '${R}'"
+check "50-rollback loads the telemetry helpers" bash -c "
+    set -euo pipefail; cd '${ROOT}/scripts/nuc'
+    for l in ${libs//$'\n'/ }; do source \"\$l\"; done
+    declare -F telemetry_env_update telemetry_apply pd_monitor_db_setup >/dev/null"
+
+# The helpers, with a stand-in for docker and psql.
+pd_logs_psql() { echo "$*" > "${WORK}/psql.args"; cat > "${WORK}/psql.in"; return "${PSQL_RC:-0}"; }
+# shellcheck source=../lib/logs-db.sh
+source "${ROOT}/scripts/nuc/lib/logs-db.sh"
+# shellcheck source=../lib/telemetry.sh
+source "${ROOT}/scripts/nuc/lib/telemetry.sh" 2>/dev/null || true
+DOCKER_LOG="${WORK}/docker.log"
+docker() {
+    echo "docker $*" >> "${DOCKER_LOG}"
+    if [ "$1 $2" = "ps -aq" ]; then cat "${WORK}/collector-ids" 2>/dev/null || true; fi
+    if [ "$1" = compose ]; then return "${COMPOSE_RC:-0}"; fi
+}
+mkdir -p "${WORK}/tel-new" "${WORK}/tel-old"
+cp "${ROOT}/docker-compose.nuc.yml" "${WORK}/tel-new/"
+printf 'services:\n  logs:\n    image: x\n' > "${WORK}/tel-old/docker-compose.nuc.yml"
+export PD_GRAFANA_ENV="${WORK}/grafana.env" PD_CRASH_DIR="${WORK}/crash"
+export PD_MONITOR_SQL="${ROOT}/deploy/logs/monitor.sql"
+TE="${WORK}/tel-app.env"
+printf 'POSTGRES_DB=perfectday\nPD_MONITOR_PASSWORD=monpw0123456789\n' > "${TE}"
+export PD_LOGS_ENV_FILE="${TE}"
+tv() { python3 "${PD_ENVFILE_PY}" get "${TE}" "$1" 2>/dev/null; }
+switch() { (cd "${WORK}/$1" && telemetry_env_update "${TE}") 2>&1; }
+
+OUT="$(switch tel-new)" || true
+check "Grafana set up: the apps send to the collector" test "$(tv OTEL_EXPORTER_OTLP_ENDPOINT)" = http://telemetry:4318
+check "Grafana set up: the admin card reads the collector" test "$(tv ADMIN_TELEMETRY_URL)" = http://telemetry:12345
+check "Grafana set up: the telemetry profile is on" test "$(tv COMPOSE_PROFILES)" = telemetry
+check "the switch prints no value" bash -c '! grep -q monpw <<<"$1"' _ "${OUT}"
+n_bak="$({ ls "${TE}".bak-* 2>/dev/null || true; } | wc -l)"; sum="$(sha256sum "${TE}")"
+switch tel-new >/dev/null || true
+check "a second deploy changes nothing (no rewrite, no copy)" \
+    test "$(sha256sum "${TE}")|$({ ls "${TE}".bak-* 2>/dev/null || true; } | wc -l)" = "${sum}|${n_bak}"
+python3 "${PD_ENVFILE_PY}" set "${TE}" COMPOSE_PROFILES debug >/dev/null
+switch tel-new >/dev/null || true
+check "other profiles are kept" test "$(tv COMPOSE_PROFILES)" = debug,telemetry
+mv "${PD_GRAFANA_ENV}" "${WORK}/grafana.away"
+switch tel-new >/dev/null || true
+check "no grafana.env: the apps don't send" bash -c "! grep -q '^OTEL_EXPORTER_OTLP_ENDPOINT=' '${TE}'"
+check "no grafana.env: no admin card address" bash -c "! grep -q '^ADMIN_TELEMETRY_URL=' '${TE}'"
+check "no grafana.env: the profile is off, others kept" test "$(tv COMPOSE_PROFILES)" = debug
+python3 "${PD_ENVFILE_PY}" set "${TE}" COMPOSE_PROFILES telemetry >/dev/null
+switch tel-new >/dev/null || true
+check "telemetry alone: the profile line goes" bash -c "! grep -q '^COMPOSE_PROFILES=' '${TE}'"
+mv "${WORK}/grafana.away" "${PD_GRAFANA_ENV}"
+switch tel-old >/dev/null || true
+check "a release without the collector: off even with grafana.env" \
+    bash -c "! grep -qE '^(OTEL_EXPORTER_OTLP_ENDPOINT|ADMIN_TELEMETRY_URL|COMPOSE_PROFILES)=' '${TE}'"
+check "the monitor password is kept" test "$(tv PD_MONITOR_PASSWORD)" = monpw0123456789
+
+: > "${DOCKER_LOG}"
+RC=0; OUT="$(cd "${WORK}/tel-new" && telemetry_apply --force-recreate 2>&1)" || RC=$?
+check "on: succeeds" test "${RC}" = 0
+check "on: makes /var/crash for the collector's mount" test -d "${PD_CRASH_DIR}"
+check "on: starts the collector" \
+    grep -qx 'docker compose --profile telemetry up -d --no-deps --force-recreate telemetry' "${DOCKER_LOG}"
+check "on: sets the monitor role's password first" \
+    test "$(head -1 "${WORK}/psql.in" 2>/dev/null)" = '\set monitor_pw monpw0123456789'
+check "on: then runs monitor.sql" grep -q 'GRANT pg_monitor TO pd_monitor' "${WORK}/psql.in"
+check "on: the password is not on psql's command line" \
+    bash -c "test -f '${WORK}/psql.args' && ! grep -q monpw '${WORK}/psql.args'"
+check "on: removes nothing" bash -c "! grep -q 'docker rm' '${DOCKER_LOG}'"
+: > "${DOCKER_LOG}"; rm -f "${WORK}/psql.in"
+RC=0; OUT="$(cd "${WORK}/tel-new" && PSQL_RC=1 telemetry_apply 2>&1)" || RC=$?
+check "monitor role fails: the collector still starts" \
+    grep -qx 'docker compose --profile telemetry up -d --no-deps telemetry' "${DOCKER_LOG}"
+check "monitor role fails: a warning" grep -q WARNING <<<"${OUT}"
+RC=0; (cd "${WORK}/tel-new" && COMPOSE_RC=1 telemetry_apply >/dev/null 2>&1) || RC=$?
+check "collector won't start: telemetry_apply fails (the deploy warns)" test "${RC}" != 0
+: > "${DOCKER_LOG}"; echo abc123 > "${WORK}/collector-ids"
+RC=0; (cd "${WORK}/tel-old" && telemetry_apply >/dev/null 2>&1) || RC=$?
+check "off: succeeds" test "${RC}" = 0
+check "off: finds only Perfect Day's collector" grep -q \
+    'docker ps -aq --filter label=com.docker.compose.project=perfect-day --filter label=com.docker.compose.service=telemetry' "${DOCKER_LOG}"
+check "off: stops and removes it" grep -qx 'docker rm -f abc123' "${DOCKER_LOG}"
+check "off: starts nothing" bash -c "! grep -q 'docker compose' '${DOCKER_LOG}'"
+: > "${DOCKER_LOG}"; rm -f "${WORK}/collector-ids" "${PD_GRAFANA_ENV}"
+(cd "${WORK}/tel-new" && telemetry_apply >/dev/null 2>&1) || true
+check "off with no collector: removes nothing" bash -c "! grep -q 'docker rm' '${DOCKER_LOG}'"
+unset -f docker
+
 if [ "${FAILS}" -gt 0 ]; then echo "compose-nuc: ${FAILS} failed"; exit 1; fi
 echo "compose-nuc: all passed"

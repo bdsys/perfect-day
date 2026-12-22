@@ -194,6 +194,30 @@ RC=0; ef ensure-origin "${REAL}" WEB_BASE_URL NOPE 2>/dev/null || RC=$?
 check "source absent: exits 3" test "${RC}" -eq 3
 check "  ...file unchanged throughout" test "$(sha256sum "${REAL}")" = "${sum}"
 
+echo "set_from_stdin (row 81: secrets never on a command line)"
+setup
+OUT="$(printf 'S3_ENDPOINT_URL=http://garage:3900\nNEW_TOKEN=tok=en-value\n' | ef set-from-stdin "${LINK}")" || true
+check "the link is still a link" test -L "${LINK}"
+check "existing key replaced" grep -qx 'S3_ENDPOINT_URL=http://garage:3900' "${REAL}"
+check "new key appended, value with = kept whole" grep -qx 'NEW_TOKEN=tok=en-value' "${REAL}"
+check "one live line each" test "$(grep -c '^S3_ENDPOINT_URL=' "${REAL}")$(grep -c '^NEW_TOKEN=' "${REAL}")" = 11
+check "commented line untouched" grep -qx '#S3_ENDPOINT_URL=http://old:1' "${REAL}"
+check "mode 600 kept" test "$(stat -c %a "${REAL}")" = "600"
+check "one write, one backup" test "$(ls "${REAL}".bak-* | wc -l)" -eq 1
+check "names printed, never values" bash -c '[[ "$1" == *NEW_TOKEN* ]] && ! grep -q "tok=en" <<<"$1"' _ "${OUT}"
+setup
+sum="$(sha256sum "${REAL}")"
+RC=0; printf 'not a setting\n' | ef set-from-stdin "${REAL}" >/dev/null 2>&1 || RC=$?
+check "a line without KEY= exits 2" test "${RC}" -eq 2
+RC=0; printf 'A=1\nA=2\n' | ef set-from-stdin "${REAL}" >/dev/null 2>&1 || RC=$?
+check "a key twice in the input exits 2" test "${RC}" -eq 2
+printf 'DUP=1\nDUP=2\n' >> "${REAL}"; sum="$(sha256sum "${REAL}")"
+RC=0; printf 'OK=1\nDUP=3\n' | ef set-from-stdin "${REAL}" >/dev/null 2>&1 || RC=$?
+check "a key set twice in the file exits 4" test "${RC}" -eq 4
+check "  ...file unchanged throughout" test "$(sha256sum "${REAL}")" = "${sum}"
+RC=0; ef set-from-stdin "${REAL}" </dev/null >/dev/null 2>&1 || RC=$?
+check "empty input exits 2" test "${RC}" -eq 2
+
 echo "missing_file"
 RC=0; ef get "${TOP}/none.env" X >/dev/null 2>&1 || RC=$?
 check "exits 2" test "${RC}" -eq 2

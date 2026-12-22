@@ -33,6 +33,11 @@ check "S3 secret long enough for Garage (>=16)" test "$(val S3_SECRET_KEY | wc -
 check "RPC secret never printed" bash -c '! grep -q "$1" <<<"$2"' _ "$(val GARAGE_RPC_SECRET)" "${OUT}"
 check "one S3_ENDPOINT_URL line" test "$(grep -c '^S3_ENDPOINT_URL=' "${ENV_FILE}")" -eq 1
 
+echo "monitor_password (row 81)"
+check "the collector's database password is 64 hex" bash -c '[[ "$1" =~ ^[0-9a-f]{64}$ ]]' _ "$(val PD_MONITOR_PASSWORD)"
+check "  ...never printed" bash -c '! grep -q "$1" <<<"$2"' _ "$(val PD_MONITOR_PASSWORD)" "${OUT}"
+MONPW="$(val PD_MONITOR_PASSWORD)"
+
 echo "email_settings (row 127)"
 check "no SendGrid setting" bash -c '! grep -q "SENDGRID" "$1"' _ "${ENV_FILE}"
 check "Resend key line, empty" bash -c 'grep -qx "RESEND_API_KEY=" "$1"' _ "${ENV_FILE}"
@@ -52,6 +57,7 @@ check "S3 secret is generated, 48 hex" bash -c '[[ "$1" =~ ^[0-9a-f]{48}$ ]]' _ 
 S3SEC="$(val S3_SECRET_KEY)"
 RC=0; bash "${SECRETS}" <<<"${KEEP_ANSWERS}" >/dev/null 2>&1 || RC=$?
 check "a re-run keeps the S3 secret (Garage refuses a changed one)" test "$(val S3_SECRET_KEY)" = "${S3SEC}"
+check "a re-run keeps the monitor password" test "$(val PD_MONITOR_PASSWORD)" = "${MONPW}"
 
 echo "rerun_keeps_a_set_resend_key"
 RE_FAKE='re_fakeTestValue_0123456789abcdef'

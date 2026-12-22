@@ -27,6 +27,12 @@ source "$(dirname "$(readlink -f "$0")")/lib/keep-logs.sh"
 # Row 115: COMPOSE_FILE follows the checkout (compose_files_follow_checkout).
 # shellcheck source=lib/compose-files.sh
 source "$(dirname "$(readlink -f "$0")")/lib/compose-files.sh"
+# Row 81: the performance collector follows the checkout too (lib/telemetry.sh); its
+# database role is set up through lib/logs-db.sh.
+# shellcheck source=lib/logs-db.sh
+source "$(dirname "$(readlink -f "$0")")/lib/logs-db.sh"
+# shellcheck source=lib/telemetry.sh
+source "$(dirname "$(readlink -f "$0")")/lib/telemetry.sh"
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: This script must be run as root (use sudo)." >&2
@@ -93,6 +99,10 @@ git checkout -q "${PREV_SHA}"
 # Row 115: a release from before the logs collector has no docker-compose.nuc.yml, and
 # compose refuses to run while COMPOSE_FILE names a missing file.
 compose_files_follow_checkout /etc/perfect-day/app.env
+# Row 81: a release without the collector (or Grafana Cloud not set up): the apps stop
+# sending to it and the admin card stops reading it; it is removed after the restart.
+telemetry_env_update /etc/perfect-day/app.env ||
+    echo "  WARNING: could not update the telemetry settings in /etc/perfect-day/app.env" >&2
 
 echo '[2/4] Restoring the previous images...'
 for svc in ${APP_SERVICES}; do
@@ -104,6 +114,11 @@ UP_SERVICES="$(compose_defined_services docker-compose.yml ${APP_SERVICES})"
 # shellcheck disable=SC2086
 docker compose --profile nuc up -d --no-deps --force-recreate ${UP_SERVICES}
 docker compose --profile nuc up -d --no-deps --force-recreate edge
+# Row 81: rolled back to a release without the collector, the newer one would keep
+# running with nothing managing it: remove it. With one, restart it on that release's
+# config (a mounted file compose can't see change).
+telemetry_apply --force-recreate ||
+    echo "  WARNING: the performance collector did not start or stop; check: docker ps --filter label=com.docker.compose.service=telemetry" >&2
 echo '  Services restarted'
 # The local AI gateway (row 28). Rolled back to a release without this script, the
 # 10-minute timer's runs fail (harmlessly, in the journal) until the next deploy.

@@ -49,6 +49,9 @@ source "$(dirname "$(readlink -f "$0")")/lib/logs-db.sh"
 # Email settings (row 127): the old sender, the links' addresses, the Resend key.
 # shellcheck source=lib/email-env.sh
 source "$(dirname "$(readlink -f "$0")")/lib/email-env.sh"
+# The performance collector (row 81): on only while Grafana Cloud is set up.
+# shellcheck source=lib/telemetry.sh
+source "$(dirname "$(readlink -f "$0")")/lib/telemetry.sh"
 if ! deploy_lock_take; then
     echo "ERROR: a backup has held the lock for 30 minutes; not deploying." >&2
     exit 1
@@ -138,12 +141,19 @@ if [ -f "${ENV_FILE}" ]; then
         python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" "${key}" hex32
     done
     python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" LOG_RETENTION_DAYS 90
+    # Row 81: the performance collector's read-only database account (pd_monitor,
+    # deploy/logs/monitor.sql). Hex, as it goes into a connection URL.
+    python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" PD_MONITOR_PASSWORD hex32
     # Row 127: Perfect Day's sender, the email links' addresses, an empty Resend key
     # (nothing is sent until one is set: deploy/nuc-ops.md § B-Email), no SendGrid.
     email_env_update "${ENV_FILE}"
     # From here on, every compose call (and the boot service) loads the production
     # override, docker-compose.nuc.yml: our containers log to Fluent Bit.
     compose_files_follow_checkout "${ENV_FILE}"
+    # Row 81: while /etc/perfect-day/grafana.env exists (15-update-config.sh
+    # --grafana-cloud), the apps send to the collector and the admin panel reads it; when
+    # it doesn't, neither (lib/telemetry.sh). The collector itself follows in step 6.
+    telemetry_env_update "${ENV_FILE}"
     if LAN_SUBNET="$(pd_lan_subnet)" && [ -n "${LAN_SUBNET}" ]; then
         python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure-value "${ENV_FILE}" ADMIN_ALLOWED_NETWORKS "${LAN_SUBNET}"
     else
@@ -264,6 +274,16 @@ if [ -f "${DDNS_CONFIG}" ]; then
     docker compose --profile nuc up -d --no-deps --force-recreate cloudflare-ddns
 fi
 echo '  Services restarted'
+# Row 81: the performance collector, started (its database role first) while Grafana
+# Cloud is set up, stopped and removed when not. Like the logs collector, it never fails
+# a deploy: the apps send in the background and drop what can't be sent. A changed
+# config file (mounted, compose can't see it) needs --force-recreate.
+TELEMETRY_ARGS=()
+if [ -n "${DEPLOYED_SHA}" ] && ! git diff --quiet "${DEPLOYED_SHA}" "${NEW_SHA}" -- deploy/telemetry 2>/dev/null; then
+    TELEMETRY_ARGS=(--force-recreate)
+fi
+telemetry_apply "${TELEMETRY_ARGS[@]}" ||
+    echo "  WARNING: the performance collector did not start or stop; check: docker compose --profile telemetry logs --tail=50 telemetry" >&2
 # The local AI gateway (row 28): join api and worker to llm-hub's network if it is set up
 # and there, and keep the 10-minute timer that re-joins them in step. Never fails a deploy.
 ./scripts/nuc/llm-gateway-attach.sh --install || true
