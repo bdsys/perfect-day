@@ -830,8 +830,8 @@ The api, worker, beat and web send how long each page and job took, and whether 
    ```bash
    free -m; docker stats --no-stream; swapon --show
    ```
-2. At grafana.com, open the stack → **OpenTelemetry → Configure**. Note the **OTLP endpoint** (`https://otlp-gateway-….grafana.net/otlp`) and the **instance ID** (a number). **Don't create the token on that tile:** a token that a Grafana app or setup tile makes for you can carry extra scopes such as `logs:write` (Grafana's docs say so for one of its apps: [the scopes on your token](https://grafana.com/docs/learning-hub/intro-to-agent-observability/04-authenticate-the-sdk/15-the-scopes-you-just-selected/)), and nothing here sends logs. Make the policy yourself so you choose every scope (the menu may read **Administration → Users and access → Cloud access policies**):
-   1. **Administration → Cloud access policies → Create access policy**. Realm: this stack only. Scopes: `metrics:write` and `traces:write`, nothing else.
+2. At grafana.com, open the stack → **OpenTelemetry → Configure**. Note the **OTLP endpoint** (`https://otlp-gateway-….grafana.net/otlp`) and the **instance ID** (a number). **Don't create the token on that tile:** a token that a Grafana app or setup tile makes for you can carry extra scopes such as `logs:write` (Grafana's docs say so for one of its apps: [the scopes on your token](https://grafana.com/docs/learning-hub/intro-to-agent-observability/04-authenticate-the-sdk/15-the-scopes-you-just-selected/)), and nothing here sends logs. Make the policy yourself so you choose every scope ([Grafana: create a custom access policy](https://grafana.com/docs/grafana-cloud/send-data/traces/set-up/add-access-policy/)):
+   1. Launch the stack, then **Administration → Users and access → Cloud access policies → Create new access policy**. Give it a display name (for example `perfect-day-nuc`). Realm: this stack only. Scopes: tick **Write** on the **Metrics** line and **Write** on the **Traces** line, nothing else. **Create**.
    2. On that policy, **Add token**.
    3. Before you copy the token, look at the policy's scope list once more: exactly `metrics:write` and `traces:write`. Such a token can send data and can't read anything.
 3. On the NUC, in your own terminal (never in chat, email or a file), run:
@@ -860,7 +860,7 @@ The api, worker, beat and web send how long each page and job took, and whether 
 
 ### Change the token
 
-Make a new token as in step 2, run step 3 again (it overwrites `grafana.env`, keeping no copy on the NUC), then `cd /opt/perfect-day && sudo docker compose --profile telemetry up -d --no-deps --force-recreate telemetry` (the collector reads the file only at start). Then delete the old token at grafana.com (Administration → Cloud access policies): the NAS backups still hold it until they age out.
+Make a new token as in step 2, run step 3 again (it overwrites `grafana.env`, keeping no copy on the NUC), then `cd /opt/perfect-day && sudo docker compose --profile telemetry up -d --no-deps --force-recreate telemetry` (the collector reads the file only at start). Then delete the old token in Grafana (Administration → Users and access → Cloud access policies): the NAS backups still hold it until they age out.
 
 ### Turn it off
 
@@ -870,7 +870,7 @@ cd /opt/perfect-day && sudo ./scripts/nuc/15-update-config.sh --grafana-cloud of
 
 This takes effect at once: it deletes `grafana.env` and any copy of it on the NUC, takes the three settings out of `app.env`, stops and removes the collector, and recreates the admin panel so its Performance data card goes (if that fails it says so; if the panel then doesn't open, `cd /opt/perfect-day && sudo docker compose --profile nuc up -d admin` starts it again). Nothing leaves the NUC after that. The apps still hold the old setting until they next restart (the next `40-update.sh`); until then their sends fail quietly, with one warning every 10 minutes in their logs. The `--grafana-cloud` option takes no value but `off`.
 
-Then **delete the token at grafana.com** (Administration → Cloud access policies). Removing the file doesn't revoke it, and the nightly NAS backups made while it was on still hold `grafana.env` until they age out ([B7](#b7--backups)). Revoking the token is what makes those copies harmless.
+Then **delete the token in Grafana** (Administration → Users and access → Cloud access policies). Removing the file doesn't revoke it, and the nightly NAS backups made while it was on still hold `grafana.env` until they age out ([B7](#b7--backups)). Revoking the token is what makes those copies harmless.
 
 **Stopping it by hand** (to see if it is the cause of something; the setup stays):
 
