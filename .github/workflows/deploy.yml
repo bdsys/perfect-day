@@ -10,6 +10,11 @@ on:
         required: false
         default: ""
 
+# What the built-in GITHUB_TOKEN may do: read the code, nothing else.
+# A job that needs more says so itself (build-and-push).
+permissions:
+  contents: read
+
 jobs:
   # ---------------------------------------------------------------------------
   # Gate: disabled by default until DEPLOY_ENABLED repo variable is set to 'true'
