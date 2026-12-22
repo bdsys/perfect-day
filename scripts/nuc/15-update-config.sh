@@ -399,11 +399,13 @@ if [ "${GRAFANA_MODE}" = off ]; then
         docker compose --profile nuc up -d --no-deps --no-build --force-recreate admin); then
         echo "  Admin panel restarted: its Performance data card is gone"
     else
-        echo "  WARNING: the admin panel was not restarted; its Performance data card says the" >&2
-        echo "  collector isn't answering until the next 40-update.sh." >&2
+        echo "  WARNING: the admin panel was not restarted. If it no longer opens, start it with" >&2
+        echo "  sudo docker compose --profile nuc up -d admin; otherwise its Performance data card" >&2
+        echo "  says the collector isn't answering until the next 40-update.sh." >&2
     fi
     echo "  The app stops trying to send at its next restart (40-update.sh); nothing it sends leaves now."
-    echo "  Also delete the token in Grafana Cloud (Access Policies)."
+    echo "  Also delete the token in Grafana Cloud (Cloud access policies): the nightly NAS"
+    echo "  backups still hold copies of grafana.env until they age out."
 elif [ "${GRAFANA_MODE}" = on ]; then
     echo "  Grafana Cloud set up. 40-update.sh starts the collector and restarts the app to send to it."
 fi
