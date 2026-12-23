@@ -17,8 +17,9 @@ const DIARY_PAGES = /^\/(diaries|entries|rules)(\/|$)/
 
 /**
  * The one header on every signed-in page: brand, Feed with its unseen count, Diaries,
- * the bell and the account menu, with the number of photos waiting in the photo inbox (row 126). A page's back link sits on its own line below: a phone has no room
- * for both (row 121).
+ * the bell and the account menu, with the number of photos waiting in the photo inbox
+ * (row 126). A page's back link sits on its own line below: a phone has no room for both
+ * (row 121).
  */
 export default function AppHeader({ back }: Props) {
   const { user, avatarUrl, logout } = useAuth()
