@@ -105,6 +105,8 @@ async def trigger_scan(
     job = result.scalar_one_or_none()
     if job:
         job.next_scan_after = None
+    # Commit before queuing: a worker that still saw the backoff would end without scanning.
+    await db.commit()
     past = body.past_days if body else None
     future = body.future_days if body else None
     scan_diary.delay(str(diary_id), past_days=past, future_days=future, triggered_by="manual")
