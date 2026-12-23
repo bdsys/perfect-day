@@ -45,6 +45,7 @@ from app.services.email.outbox import ROUNDUP, enqueue
 from app.services.email.templates import Rendered, RoundupLine, weekly_roundup
 from app.services.feed import new_entries
 from app.services.profile import member_name
+from app.services.sharing import effective_role
 
 DEFAULT_ZONE = "America/Los_Angeles"
 SEND_DAY = 6  # Sunday (datetime.weekday)
@@ -230,8 +231,9 @@ async def lines_for(db: AsyncSession, user: User, now: datetime) -> list[Roundup
     )
     shared = (
         await db.execute(
-            select(Diary.id, Diary.owner_user_id, DiaryPermission.role)
+            select(Diary.id, Diary.owner_user_id, DiaryPermission.role, User.subscription_tier)
             .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
+            .join(User, User.id == Diary.owner_user_id)
             .where(
                 DiaryPermission.user_id == uid,
                 Diary.deleted_at.is_(None),
@@ -239,8 +241,11 @@ async def lines_for(db: AsyncSession, user: User, now: datetime) -> list[Roundup
             )
         )
     ).all()
-    owner_of = {diary_id: owner_id for diary_id, owner_id, _ in shared}
-    kept = owned | {diary_id for diary_id, _, role in shared if role == "editor"}
+    owner_of = {diary_id: owner_id for diary_id, owner_id, _, _ in shared}
+    # An editor whose owner's plan has no editors is a follower: drafts aren't theirs to know of.
+    kept = owned | {
+        diary_id for diary_id, _, role, tier in shared if effective_role(role, tier) == "editor"
+    }
 
     drafts: dict[uuid.UUID, int] = {}
     comments: dict[uuid.UUID, int] = {}
@@ -274,7 +279,7 @@ async def lines_for(db: AsyncSession, user: User, now: datetime) -> list[Roundup
             .group_by(Entry.diary_id),
         )
 
-    viewer = DiaryPermission.role == "viewer"
+    viewer = Diary.id.not_in(kept)
     new_per_diary = new_entries(select(Entry.diary_id, func.count()), uid, now).where(viewer)
     entries = await _per_diary(db, new_per_diary.group_by(Entry.diary_id))
     photos: dict[uuid.UUID, int] = {}

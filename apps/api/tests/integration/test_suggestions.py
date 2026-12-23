@@ -764,6 +764,6 @@ class TestPublishedEntries:
         owners = await client.get(f"/v1/entries/{entry['id']}", headers=auth)
 
         assert one.status_code == 200
-        assert one.json()["suggestion"] is None
-        assert [e["suggestion"] for e in listed.json()] == [None]
+        assert "suggestion" not in one.json()
+        assert ["suggestion" in e for e in listed.json()] == [False]
         assert owners.json()["suggestion"] is not None

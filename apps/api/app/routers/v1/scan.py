@@ -48,6 +48,13 @@ class ScanRunOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+async def _keeper_only(diary_id: uuid.UUID, user: User, db: AsyncSession) -> None:
+    """Runs count calendar events and drafts made, which are not for viewers."""
+    _, role = await _get_diary_or_404(diary_id, user, db)
+    if role == "viewer":
+        raise HTTPException(status_code=403, detail="forbidden")
+
+
 @router.get("/diaries/{diary_id}/scan")
 async def get_scan_config(
     diary_id: uuid.UUID,
@@ -117,7 +124,7 @@ async def list_scan_runs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ScanRun]:
-    await _get_diary_or_404(diary_id, user, db)
+    await _keeper_only(diary_id, user, db)
     result = await db.execute(
         select(ScanRun)
         .where(ScanRun.diary_id == diary_id)
@@ -222,7 +229,7 @@ async def get_backfill_run(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> BackfillRun:
-    await _get_diary_or_404(diary_id, user, db)
+    await _keeper_only(diary_id, user, db)
     result = await db.execute(
         select(BackfillRun).where(
             BackfillRun.id == run_id,

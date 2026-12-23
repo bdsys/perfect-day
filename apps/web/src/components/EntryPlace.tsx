@@ -36,14 +36,18 @@ const CATCH_UP_MS = [2000, 5000, 10000]
  */
 // What to call a place that has coordinates but no name, by where it came from.
 // A photo place has no label of its own: it shows only once its town is known (row 89).
-const UNNAMED_PLACE: Record<Exclude<NonNullable<Entry['location']>['source'], 'photo'>, string> = {
+const UNNAMED_PLACE: Record<Exclude<NonNullable<Entry['location']>['source'], 'photo' | null>, string> = {
   home: 'Home',
   event: 'From the event',
   parent: 'Your place',
 }
 
-/** "Everett, Washington (From a photo)"; null while a photo place has no town yet (row 89). */
+/**
+ * "Everett, Washington (From a photo)"; null while a photo place has no town yet (row 89), and
+ * for an unnamed place whose source a viewer isn't told.
+ */
 function placeLine(location: NonNullable<Entry['location']>): string | null {
+  if (location.source === null) return location.name
   if (location.source !== 'photo') return location.name ?? UNNAMED_PLACE[location.source]
   if (!location.name) return null
   const note = location.far ? 'From a photo; closest location found, further than 25 km away' : 'From a photo'

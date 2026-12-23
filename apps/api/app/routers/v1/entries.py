@@ -32,6 +32,7 @@ from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.read_only import ensure_diary_writable
 from app.services.talk import TalkCounts, talk_counts
 from app.services.tier import tier_limit_error
+from app.services.viewer_entry import ViewerEntryOut, viewer_entry
 from app.workers.twins import collapse as collapse_twins
 from app.workers.tz_utils import entry_dates_from_events
 
@@ -156,6 +157,9 @@ class SuggestionOut(BaseModel):
 
 
 class EntryOut(BaseModel):
+    """For the owner and editors. Viewers get `ViewerEntryOut`, which has only the fields
+    named in services/viewer_entry.py: decide there whether a new field is for them too."""
+
     id: uuid.UUID
     diary_id: uuid.UUID
     entry_date: date
@@ -525,7 +529,7 @@ async def mark_drafts_seen(
     await db.commit()
 
 
-@router.get("/diaries/{diary_id}/entries", response_model=list[EntryOut])
+@router.get("/diaries/{diary_id}/entries", response_model=list[EntryOut | ViewerEntryOut])
 async def list_entries(
     diary_id: uuid.UUID,
     status_filter: str | None = Query(None, alias="status"),
@@ -535,7 +539,7 @@ async def list_entries(
     limit: int = Query(20, ge=1, le=100),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> list[EntryOut]:
+) -> list[EntryOut] | list[ViewerEntryOut]:
     diary, role = await _get_diary_or_404(diary_id, user, db)
 
     q = (
@@ -585,7 +589,7 @@ async def list_entries(
     counts = await talk_counts(db, [o.id for o in outs if o.status == "published"])
     outs = [o.model_copy(update={"talk": counts.get(o.id)}) for o in outs]
     if role == "viewer":
-        return outs  # no AI indicator for viewers, as in diary_ai_status
+        return [viewer_entry(o) for o in outs]
     statuses = await ai_statuses(db, [o.id for o in outs])
     return [o.model_copy(update={"ai_status": statuses.get(o.id)}) for o in outs]
 
@@ -631,20 +635,20 @@ async def create_entry(
     return out
 
 
-@router.get("/entries/{entry_id}", response_model=EntryOut)
+@router.get("/entries/{entry_id}", response_model=EntryOut | ViewerEntryOut)
 async def get_entry(
     entry_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> EntryOut:
+) -> EntryOut | ViewerEntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db)
     out = _entry_out_from_orm(entry, can_edit=role != "viewer", exact_places=role is None)
-    # The owner's numbers go to the owner and editors only, never to viewers.
-    out.plan = None if role == "viewer" else await owner_plan_out(db, diary)
     owner = await db.get(User, diary.owner_user_id)
     out.temperature_unit = "C" if owner and owner.temperature_unit == "C" else "F"
-    if role != "viewer":  # no AI indicator for viewers, as in diary_ai_status
-        out.ai_status = (await ai_statuses(db, [entry.id])).get(entry.id)
+    if role == "viewer":
+        return viewer_entry(out)
+    out.plan = await owner_plan_out(db, diary)
+    out.ai_status = (await ai_statuses(db, [entry.id])).get(entry.id)
     return out
 
 
