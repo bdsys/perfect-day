@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.middleware.rate_limit import REGENERATE_LIMIT, limiter
 from app.models import (
     Diary,
@@ -44,7 +45,7 @@ router = APIRouter(tags=["entries"])
 # ---------------------------------------------------------------------------
 
 
-class EntryCreate(BaseModel):
+class EntryCreate(InputModel):
     entry_date: date
     entry_end_date: date | None = None
     title: str | None = None
@@ -57,7 +58,7 @@ class EntryCreate(BaseModel):
         return self
 
 
-class LocationIn(BaseModel):
+class LocationIn(InputModel):
     """A place the parent chose, from the city search."""
 
     name: Annotated[str, Field(min_length=1, max_length=200)]
@@ -76,7 +77,7 @@ class LocationOut(BaseModel):
     far: bool = False
 
 
-class EntryPatch(BaseModel):
+class EntryPatch(InputModel):
     title: str | None = None
     body_markdown: str | None = None
     entry_date: date | None = None

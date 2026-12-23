@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.models import AutoCreationRule, Diary, Entry, Event, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import _get_entry_or_404
@@ -49,12 +50,12 @@ _VALID_GROUP_OPS = {"AND", "OR"}
 # ---------------------------------------------------------------------------
 
 
-class RuleOptions(BaseModel):
+class RuleOptions(InputModel):
     recurring: str = "per_instance"  # "per_instance" | "per_series"
     multi_day: str = "per_day"  # "per_day" | "spanning"
 
 
-class RuleCreate(BaseModel):
+class RuleCreate(InputModel):
     name: str
     condition: dict  # validated as condition tree
     options: RuleOptions = Field(default_factory=RuleOptions)
@@ -63,7 +64,7 @@ class RuleCreate(BaseModel):
     source: Literal["user", "ai"] = "user"
 
 
-class RulePatch(BaseModel):
+class RulePatch(InputModel):
     name: str | None = None
     condition: dict | None = None
     options: RuleOptions | None = None
@@ -86,7 +87,7 @@ class RuleOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class PreviewBody(BaseModel):
+class PreviewBody(InputModel):
     condition: dict
     options: RuleOptions = Field(default_factory=RuleOptions)
 
@@ -106,7 +107,7 @@ class AlwaysAskOut(BaseModel):
     title: str | None  # None: nothing to ask
 
 
-class AlwaysRuleBody(BaseModel):
+class AlwaysRuleBody(InputModel):
     title: str  # the title the owner was shown
 
 

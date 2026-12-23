@@ -17,6 +17,7 @@ from app.core.auth import deletion_state, get_current_user
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import hash_password
+from app.core.text import InputModel
 from app.middleware.rate_limit import auth_limiter
 from app.models import EmailOutbox, User
 from app.routers.v1.auth import TokenResponse, _issue_tokens, check_new_password
@@ -38,7 +39,7 @@ RESET_KIND = "password_reset"
 RESETS_PER_HOUR = 3
 
 
-class ConfirmRequest(BaseModel):
+class ConfirmRequest(InputModel):
     token: str
 
 
@@ -46,15 +47,15 @@ class ConfirmResponse(BaseModel):
     email_verified: bool
 
 
-class ConfirmSendRequest(BaseModel):
+class ConfirmSendRequest(InputModel):
     next: str | None = None
 
 
-class ForgotRequest(BaseModel):
+class ForgotRequest(InputModel):
     email: EmailStr
 
 
-class ResetRequest(BaseModel):
+class ResetRequest(InputModel):
     token: str
     password: str
 

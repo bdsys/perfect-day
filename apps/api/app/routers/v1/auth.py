@@ -29,6 +29,7 @@ from app.core.security import (
     hash_token,
     verify_password,
 )
+from app.core.text import InputModel
 from app.middleware.rate_limit import auth_limiter
 from app.models import (
     Diary,
@@ -67,7 +68,7 @@ def check_new_password(v: str) -> str:
     return v
 
 
-class RegisterRequest(BaseModel):
+class RegisterRequest(InputModel):
     email: EmailStr
     password: str
     display_name: str | None = None
@@ -83,12 +84,12 @@ class RegisterRequest(BaseModel):
         return check_new_password(v)
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(InputModel):
     email: EmailStr
     password: str
 
 
-class GoogleLoginRequest(BaseModel):
+class GoogleLoginRequest(InputModel):
     id_token: str
 
 

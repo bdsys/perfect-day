@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.models import DeveloperMessage, User
 
 log = structlog.get_logger()
@@ -33,7 +34,7 @@ MAX_BROWSER = 300
 _COUNTRY = re.compile(r"[A-Z0-9]{2}")
 
 
-class DeveloperMessageIn(BaseModel):
+class DeveloperMessageIn(InputModel):
     body: Annotated[str, Field(max_length=MAX_BODY + 200)]
     callback_email: Annotated[EmailStr, Field(max_length=320)]
 

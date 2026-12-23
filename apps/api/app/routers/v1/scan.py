@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.dependencies import get_redis
+from app.core.text import InputModel
 from app.models import BackfillRun, OAuthToken, ScanJob, ScanRun, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.calendar_connection import calendar_state
@@ -137,7 +138,7 @@ async def list_scan_runs(
 ALLOWED_BACKFILL_SOURCES = {"google_calendar"}
 
 
-class BackfillRequest(BaseModel):
+class BackfillRequest(InputModel):
     from_date: date
     to_date: date
     sources: list[str] = Field(default_factory=lambda: ["google_calendar"])

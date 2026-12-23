@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.middleware.rate_limit import AVATAR_UPLOAD_LIMIT, limiter
 from app.models import AVATAR_ICONS, NotificationPreferences, User, UserAvatar
 from app.routers.v1.photos import read_capped_body
@@ -42,7 +43,7 @@ from app.services.profile import Theme, UserProfile, build_profile
 router = APIRouter(prefix="/auth", tags=["profile"])
 
 
-class ProfilePatch(BaseModel):
+class ProfilePatch(InputModel):
     model_config = {"extra": "forbid"}
 
     temperature_unit: Literal["F", "C"] | None = None
