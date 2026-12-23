@@ -1,4 +1,4 @@
-import type { Entry } from './api'
+import { ApiError, type Entry } from './api'
 
 /**
  * The entry page's one AI button (tracker row 27). Its label says what the AI will do:
@@ -38,4 +38,11 @@ export function aiButtonState(
 ): { mode: 'create' | 'polish'; needsMoreInput: boolean } {
   const polish = parentWordCount(entry) >= POLISH_MIN_WORDS
   return { mode: polish ? 'polish' : 'create', needsMoreInput: !polish && entry.events.length === 0 }
+}
+
+/** Plain words for a refusal of the AI button that the plan limits don't explain, or null. */
+export function aiRefusalMessage(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null
+  if (err.status === 429) return 'That was a lot of AI drafts. Wait a while, then try again.'
+  return null
 }

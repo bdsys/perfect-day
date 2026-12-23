@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 import pytz
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.middleware.rate_limit import REGENERATE_LIMIT, limiter
 from app.models import (
     Diary,
     DiaryDraftView,
@@ -838,7 +839,9 @@ async def restore_entry(
 
 
 @router.post("/entries/{entry_id}/regenerate", response_model=EntryOut)
+@limiter.shared_limit(REGENERATE_LIMIT, scope="regenerate")
 async def regenerate_entry(
+    request: Request,
     entry_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),

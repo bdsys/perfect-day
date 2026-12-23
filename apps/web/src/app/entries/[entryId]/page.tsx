@@ -27,7 +27,7 @@ import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
 import { aiEntryNote, aiLimitNote, formatResetDate, limitMessage, readOnlyBanner } from '@/lib/plan'
 import { EVENT_REMOVED_NOTE, showEventRemovedNote } from '@/lib/entryNotes'
-import { AI_BUTTON_LABELS, NEEDS_MORE_INPUT, aiButtonState } from '@/lib/aiButton'
+import { AI_BUTTON_LABELS, NEEDS_MORE_INPUT, aiButtonState, aiRefusalMessage } from '@/lib/aiButton'
 
 const MAX_POLL_FAILURES = 5
 const AI_STATUS_POLL_MS = 3000
@@ -257,7 +257,7 @@ function EntryDetailPageInner() {
       setPollingRegen(true)
       setError('')
     } catch (e: unknown) {
-      setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Regenerate failed'))
+      setError(limitMessage(e, plan) ?? aiRefusalMessage(e) ?? (e instanceof Error ? e.message : 'Regenerate failed'))
     }
   }
 
