@@ -28,14 +28,14 @@ Status: **draft for Andrew, 2026-12-22. Nothing is built.**
 
 ## What the code does today
 
-Checked against `origin/main` at `7c43f14`. "Tested" means tried on 2026-12-22 with throwaway code, against a real Postgres, using the app's own endpoints and `pg_dump`/`psql`.
+Checked against `origin/main` at `7c43f14`. "Tested" means a throwaway test in CI on 2026-12-22 (PR #237, since removed) that used the app's own endpoints, a real `pg_dump` and restore, and the hourly job.
 
 | # | Finding | Evidence |
 |---|---|---|
-| 1 | **A restore can destroy an account its owner chose to keep.** They ask for deletion before the night and cancel after it. The restored night still says "pending", and `restore.sh` starts `worker` and `beat` straight after loading the data. The hourly job erases the account once the old deadline passes. This is worse than the row's own case, because live data is lost. | @@T1@@ |
-| 2 | **Replaying a hand-over through today's code can destroy the diary.** If the recipient joined the diary after the night, the hard delete finds no membership, clears the choice (`handover.py`, `_skip("not_member")`) and deletes the diary with the old account. | @@T2@@ |
+| 1 | **A restore can destroy an account its owner chose to keep.** They ask for deletion before the night and cancel after it. The restored night still says "pending", and `restore.sh` starts `worker` and `beat` straight after loading the data. The hourly job erases the account once the old deadline passes. This is worse than the row's own case, because live data is lost. | Tested: the account and its diary were erased |
+| 2 | **Replaying a hand-over through today's code can destroy the diary.** If the recipient joined the diary after the night, the hard delete finds no membership, clears the choice (`handover.py`, `_skip("not_member")`) and deletes the diary with the old account. | Tested: the diary was erased. With the recipient's access put back first, it went to them |
 | 3 | **`restore.sh` never runs migrations.** A night from an older release leaves the database behind the code. `20-deploy.sh` and `40-update.sh` migrate; the restore doesn't. It matters here because the list lives in a table an old night may not have. | Read, not tested |
-| 4 | **Fifteen functions change this state**, across the app's endpoints, the workers and the admin tools (some with bulk updates), and database cascades change it too. `purge_smoke` deletes accounts without the hard-delete code. A record written by hand in each place would miss some. | @@T3@@ |
+| 4 | **Fifteen functions change this state**, across the app's endpoints, the workers and the admin tools (some with bulk updates), and database cascades change it too. `purge_smoke` deletes accounts without the hard-delete code. A record written by hand in each place would miss some. | Read. A trigger recording a deletion, a hand-over and the final erasure was tested |
 | 5 | **One growing file on the NAS doesn't fit.** `age` files can't be appended to, and the NAS share has no password (Andrew's call, 2026-11-18). A single file rewritten each night could lose the whole history in one bad copy. | `deploy/nuc.md` § Backup |
 | 6 | **The nightly copy is the wrong moment.** `backup-run.sh` stops at the first failure (a photo export, say) and then copies nothing, so the list would stop too. | `backup-run.sh`, `fail` |
 
@@ -146,7 +146,7 @@ Then, in this order:
 6. **Everyone is signed out (call).** The night holds old sign-ins that people have since ended. Most phones would be signed out anyway, because their newer sign-in isn't in the night.
 7. The records are added to the table, under their own IDs, and the counter moves past them.
 
-While this runs the triggers are off for that transaction only, so it doesn't record itself.
+While this runs the triggers are off for that transaction only, so it doesn't record itself. Loading the night's dump doesn't set them off either (tested).
 
 **Photos** need nothing new. Marked due, an account goes through `hard_delete_user`: photos in someone else's diary move to its owner, and the rest go with the account's folder.
 
@@ -214,6 +214,7 @@ Most nights that has nothing to do, so it also rehearses: inside one transaction
 
 - Findings 1 and 2 become tests that fail on today's code and pass on the new.
 - Each case above has a test with a real `pg_dump` and restore.
+- **Not tried yet**, so the first task tests it before anything else: the triggers on the admin tools' bulk updates, on database cascades, on cancellations, and on entries and photos; and turning them off for one transaction. (The throwaway test for most of this didn't run, because of a fault in its own set-up.)
 - On the NUC: delete a throwaway account. The panel shows the list copied within the hour, and the file is on the NAS.
 - The drill passes on the newest night, and on one from before that deletion, where the plan names the throwaway account.
 - A full rebuild on a second machine stays tracker row 63.

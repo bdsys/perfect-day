@@ -62,7 +62,7 @@
   - a rolled-back delete leaves no row
   - with `SET LOCAL perfectday.replaying = 'on'`: no row; the next transaction records again
 - [ ] **Step 2: Run, see them fail** (no such table).
-- [ ] **Step 3: Migration.** The account and diary parts were tried in the design's prototype; the entry and photo parts were not:
+- [ ] **Step 3: Migration.** The account and diary functions and triggers ran in the design's prototype and recorded a deletion, a hand-over and the final erasure. The replay switch, bulk updates, cascades, and everything for entries and photos have not run yet:
 
 ```sql
 CREATE TABLE deletion_records (
@@ -249,7 +249,7 @@ One transaction, under `hard_delete_lock(wait=True)`, starting with `SET LOCAL p
 
 CLI, with the files on stdin: `deletions plan [--keep ID]…` (JSON counts to stdout, names to stderr), `deletions apply [--keep ID]… [--after-restore]`, `deletions finish` (one hard-delete pass, waiting for the lock, then the 30-day job; exit 1 naming the IDs if anything `gone` is left; queue `refresh_diary_locations` for diaries whose photos changed), `deletions held`, `deletions give <diary> <email>`.
 
-- [ ] **Step 1: Failing tests.** A helper takes a real `pg_dump` in the test container and restores it (`DROP DATABASE … WITH (FORCE)`, create, `psql`). One test per row of the spec's Cases table, each ending in one hourly pass and one 30-day pass with the clock past the deadlines. These first, because they fail on today's code:
+- [ ] **Step 1: Failing tests.** A helper takes a real `pg_dump` in the test container and restores it (`DROP DATABASE … WITH (FORCE)`, create, `psql`). Call `sync_engine.dispose()` after each restore: the drop kills its pooled connections, and the prototype's teardown failed on that. The prototype is in the history of PR #237 (`test_zz_proto_row67.py`). One test per row of the spec's Cases table, each ending in one hourly pass and one 30-day pass with the clock past the deadlines. These first, because they fail on today's code:
   - `test_a_cancelled_deletion_survives_a_restore`
   - `test_a_diary_given_to_a_later_member_survives_a_restore`
   - `test_an_entry_taken_out_of_the_trash_survives_a_restore` (needs the 30-day job)
