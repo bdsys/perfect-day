@@ -70,6 +70,8 @@ it('a longer one stops, and Read more opens the rest', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Read more' }))
   expect(screen.getByText(/end$/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Read more' })).toBeNull()
+  // The button is gone, so the keyboard goes on from the story, not from the top of the page.
+  expect(screen.getByText(/end$/)).toHaveFocus()
 })
 
 it('many short lines stop after six', () => {

@@ -19,4 +19,11 @@ describe('PlansPage', () => {
     expect(values('Editors')).toEqual(['—', '—', '✓'])
     expect(screen.getByText('Paid plans are coming soon.')).toBeInTheDocument()
   })
+
+  // Anyone can open it: signed out there are no Diaries, and family may only have a Feed.
+  it('goes back to wherever home is', () => {
+    render(<PlansPage />)
+    expect(screen.getByRole('link', { name: '← Home' })).toHaveAttribute('href', '/')
+    expect(screen.queryByRole('link', { name: '← Diaries' })).toBeNull()
+  })
 })
