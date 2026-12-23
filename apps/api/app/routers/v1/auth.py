@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Request, Re
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from pydantic import BaseModel, EmailStr, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ai_agreement import AI_TERMS_VERSION
@@ -271,13 +271,20 @@ async def social_google(
     email_verified = id_info.get("email_verified", False)
 
     # Check existing social identity
-    result = await db.execute(
-        select(SocialIdentity).where(
-            SocialIdentity.provider == "google",
-            SocialIdentity.provider_user_id == provider_user_id,
-        )
+    identity_query = select(SocialIdentity).where(
+        SocialIdentity.provider == "google",
+        SocialIdentity.provider_user_id == provider_user_id,
     )
-    identity = result.scalar_one_or_none()
+    identity = (await db.execute(identity_query)).scalar_one_or_none()
+    if identity is None:
+        # First sign-in with this Google account. A second one at the same moment (a double
+        # tap, two tabs) waits here, then finds the identity the first one made. Taken
+        # before any row lock, and only here, so it can't deadlock.
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext('google_sub:' || :sub))"),
+            {"sub": provider_user_id},
+        )
+        identity = (await db.execute(identity_query)).scalar_one_or_none()
 
     if identity is not None:
         user = await lock_user(db, identity.user_id)
