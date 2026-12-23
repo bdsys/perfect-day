@@ -4,7 +4,7 @@ import { PLANS, PLAN_ROWS, PLANS_NOTE } from '@/lib/plans'
 export default function PlansPage() {
   return (
     <>
-      <AppHeader back={{ href: '/diaries', label: '← Diaries' }} />
+      <AppHeader back={{ href: '/', label: '← Home' }} />
 
       <div className="page-container">
         <div className="page-header">
