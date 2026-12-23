@@ -164,6 +164,18 @@ async def test_own_actions_never_count(db_session):
     ]
 
 
+async def test_an_editor_whose_owner_left_family_counts_as_a_follower(db_session):
+    """They are a viewer now: new entries, and never how many drafts are waiting."""
+    owner = await _person(db_session, "Sam", subscription_tier="plus")
+    lapsed = await _person(db_session, "Mum")
+    diary = await make_diary(db_session, owner)
+    await _share(db_session, diary, lapsed, role="editor")
+    await _draft(db_session, diary, timedelta(days=1))
+    await _published(db_session, diary, timedelta(days=2))
+
+    assert await _lines(db_session, lapsed) == ["From Sam: 1 new entry."]
+
+
 async def test_follower_counts_only_unseen(db_session, monkeypatch):
     from app.services.feed import mark_seen
 
