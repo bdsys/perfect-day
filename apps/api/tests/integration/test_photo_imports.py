@@ -1337,3 +1337,35 @@ async def test_a_copy_whose_worker_died_is_resumed(client, db_session, db_engine
 
     row = await _import_row(db_session, imp["id"])
     assert (row.status, row.added_count) == ("done", 1)
+
+
+# ---------------------------------------------------------------------------
+# Picks left waiting: each one asks Google every few seconds, so only the newest few do
+# ---------------------------------------------------------------------------
+
+
+async def test_only_the_newest_waiting_picks_keep_waiting(client, db_session):
+    from app.routers.v1.photo_imports import MAX_WAITING
+
+    auth, entry = await _owner_with_entry(client, db_session, "pi-many")
+    other_auth, other_entry = await _owner_with_entry(client, db_session, "pi-many-other")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg"))])
+    others = await _start(client, other_auth, other_entry["id"], fake)
+    copying = await _start(client, auth, entry["id"], fake)
+    await _redeliver(db_session, copying["id"])  # past waiting: left alone
+    started = [
+        await _start(client, auth, entry["id"], fake)
+        if i % 2
+        else await _start_library(client, auth, fake)
+        for i in range(MAX_WAITING + 2)
+    ]
+
+    statuses = [(await _import_row(db_session, imp["id"])).status for imp in started]
+    assert statuses == ["expired"] * 2 + ["waiting"] * MAX_WAITING
+    assert (await _import_row(db_session, copying["id"])).status == "copying"
+    assert (await _import_row(db_session, others["id"])).status == "waiting"
+
+    # The replaced pick's own next run stops, and closes its session at Google.
+    countdowns, _ = await _run_worker(started[0]["id"], fake)
+    assert countdowns == []
+    assert len(fake.deleted) == 1

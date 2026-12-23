@@ -207,7 +207,7 @@ async def run_photo_import(
         imp = await _load(db, import_id)
         if imp is None:
             return None
-        if imp.status == "cancelled":
+        if imp.status in ("cancelled", "expired"):  # ended by the person, or by a newer pick
             await delete_session_quietly(db, imp)
             return None
         if imp.status not in ACTIVE:
@@ -270,7 +270,7 @@ async def _poll(
     await db.refresh(imp)
     if cast(CursorResult, claimed).rowcount == 1:
         return _CopyNow(session.poll_interval_s)
-    if imp.status == "cancelled":
+    if imp.status in ("cancelled", "expired"):
         await delete_session_quietly(db, imp)
     return None
 
