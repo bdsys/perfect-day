@@ -229,6 +229,18 @@ jobs:
           done < pip-audit-accepted.txt
           pip-audit --requirement requirements.lock "${ignore[@]}"
 
+      # Nothing else says when an accepted line can go (Dependabot doesn't update the
+      # API's lock): a warning naming the line to remove, once a newer release is out for
+      # an accepted finding or pip-audit no longer finds it. A warning, never a failure:
+      # Security scan is required on main (Andrew, 2026-12-22). The step still fails if
+      # the script can't read pip-audit's output.
+      - name: Accepted vulnerabilities still needed
+        if: always()
+        working-directory: apps/api
+        run: |
+          pip-audit --requirement requirements.lock -f json -o "$RUNNER_TEMP/audit.json" || true
+          python ../../scripts/ci/accepted_vulns.py pip-audit-accepted.txt "$RUNNER_TEMP/audit.json" --warn
+
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
