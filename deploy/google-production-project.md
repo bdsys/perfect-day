@@ -8,7 +8,7 @@ Written 2026-12-14 from Google's own pages, linked under each step. **Decision (
 
 **Deadline:** the current Calendar and Photos connection (made 2026-12-22, 18:30 UTC) expires at about **Tuesday 2026-12-29, 10:30 am Pacific**. If Stage 1 is not done by then, reconnect in Settings before that time; that gives another 7 days.
 
-**Status (2026-12-23): stopped at step 7, waiting for a privacy policy page.** Google won't publish the new project without one; see [Roadblock: the privacy policy](#roadblock-the-privacy-policy-2026-12-23). Production still runs on the old project and is not affected.
+**Status (2026-12-23): at step 7.** Google wouldn't publish the new project without a privacy policy. The page has been live since 2026-12-23 (PR #266), so next Andrew adds its address in Branding and tries **Publish app** again; see [Roadblock: the privacy policy](#roadblock-the-privacy-policy-2026-12-23). Production still runs on the old project and is not affected.
 
 ## Roadblock: the privacy policy (2026-12-23)
 
@@ -16,7 +16,7 @@ Written 2026-12-14 from Google's own pages, linked under each step. **Decision (
 - **What Google's pages say:** the home page, privacy policy and terms links "are required for all external production apps" (<https://support.google.com/cloud/answer/15549049>, App Domain). The console asked Andrew only for the privacy policy. The policy has to say what is accessed, used, shared and protected, and how long data is kept and how it is deleted (<https://support.google.com/cloud/answer/13806988>).
 - **Why not link to `/ai`:** that page doesn't say how long data is kept or what deleting does.
 - **Fix:** a public page at `https://perfectday.andrewlass.com/privacy`, text approved by Andrew 2026-12-23 ([PR #266](https://github.com/bdsys/perfect-day/pull/266)). It is linked from the footer, sign-in and sign-up, and it and `/ai` link to each other. Terms of service at `/terms` ship in the same PR, in case Google asks for that link next (Andrew, 2026-12-23).
-- **To get past it:** once the page is live, put its address in Branding (step 3), with the terms' address `https://perfectday.andrewlass.com/terms`, save, and try **Publish app** again (step 7).
+- **To get past it:** put its address in Branding (step 3), with the terms' address `https://perfectday.andrewlass.com/terms`, save, and try **Publish app** again (step 7).
 - **Keep it true:** Google holds us to what the page says, so a change to what is collected, shared, kept or deleted changes `apps/web/src/lib/privacyPage.ts` in the same release. First one due: PR #252 (trashed entries and deleted photos erased after 30 days).
 
 ## Publishing and verification are two separate things
@@ -63,8 +63,8 @@ Turn them on before step 5, because Google only lists scopes for APIs that are t
 - **User support email:** the address people using the app may write to. Pick one you are happy for families to see.
 - **App logo:** leave empty. Google may review a project "before its name and logo are displayed" (<https://support.google.com/cloud/answer/15549945>), and a logo is not needed yet.
 - **Application home page:** `https://perfectday.andrewlass.com`.
-- **Privacy policy link:** `https://perfectday.andrewlass.com/privacy`. Required: Google refused to publish without it (2026-12-23). Enter it only once the page is live.
-- **Terms of service link:** `https://perfectday.andrewlass.com/terms`, once it is live (PR #266). Google hasn't asked for it (2026-12-23); it is there in case it does.
+- **Privacy policy link:** `https://perfectday.andrewlass.com/privacy`. Required: Google refused to publish without it (2026-12-23). Live since 2026-12-23.
+- **Terms of service link:** `https://perfectday.andrewlass.com/terms`, live since 2026-12-23 (PR #266). Google hasn't asked for it (2026-12-23); it is there in case it does.
 - **Authorized domains:** `andrewlass.com`.
 - **Developer contact information:** your email.
 - **Save.**
