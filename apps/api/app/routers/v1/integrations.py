@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -41,6 +42,7 @@ DEFAULT_RETURN_TO = "/diaries"
 SCOPE_OPENID = "openid email profile"
 
 NONCE_TTL = 600  # 10 minutes
+MIN_VERIFIER = 43  # RFC 7636 section 4.1
 
 
 # ---------------------------------------------------------------------------
@@ -89,6 +91,31 @@ def _redirect(web_base: str, return_to: str, **query: str) -> RedirectResponse:
 
 def _nonce_digest(nonce: str) -> str:
     return hashlib.sha256(nonce.encode()).hexdigest()
+
+
+def _code_challenge(verifier: str) -> str:
+    """PKCE S256 (RFC 7636 section 4.2). Google refuses a padded challenge."""
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def _log_exchange_failure(resp: httpx.Response, user_id: uuid.UUID) -> None:
+    """Why Google refused a connect. Its own words are never logged, only a plain error
+    code and whether it complained about the PKCE verifier."""
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        body = {}
+    code = str(body.get("error", ""))
+    logger.warning(
+        "Google token exchange failed user_id=%s status=%s error=%s pkce=%s",
+        user_id,
+        resp.status_code,
+        code if re.fullmatch(r"[a-z_]{1,40}", code) else "unknown",
+        "verifier" in str(body.get("error_description", "")).lower(),
+    )
 
 
 def _clear_connect_cookie(response: Response) -> None:
@@ -195,8 +222,10 @@ async def google_authorize(
     }
     state = _sign_state(payload, settings.secret_key)
 
-    # Store nonce in Redis (single-use, 10-min TTL)
-    await r.setex(f"oauth_nonce:{nonce}", NONCE_TTL, "1")
+    # Single-use nonce, 10-min TTL. Its value is the PKCE verifier (row 129), which stays
+    # on the server: `state` is signed, not encrypted, and passes through the browser.
+    verifier = secrets.token_urlsafe(64)
+    await r.setex(f"oauth_nonce:{nonce}", NONCE_TTL, verifier)
 
     # Tie the flow to this browser: the callback must present the same cookie,
     # so a link sent to someone else cannot attach their Google to this account.
@@ -219,6 +248,8 @@ async def google_authorize(
         "prompt": "consent",
         "include_granted_scopes": "true",
         "state": state,
+        "code_challenge": _code_challenge(verifier),
+        "code_challenge_method": "S256",
     }
     # Steer Google to the account already connected, so Calendar is not replaced.
     existing = (
@@ -294,10 +325,13 @@ async def _google_callback(
     if not hmac.compare_digest(presented.encode(), _nonce_digest(nonce).encode()):
         return _redirect(web_base, return_to, google="failed", reason="browser_mismatch")
 
-    # Single-use nonce check
-    deleted = await r.delete(f"oauth_nonce:{nonce}")
-    if not deleted:
+    # Single-use nonce check: read and deleted in one step, so only one callback gets it.
+    verifier = await r.getdel(f"oauth_nonce:{nonce}")
+    if not verifier:
         return _redirect(web_base, return_to, google="failed", reason="nonce_reuse")
+    if len(verifier) < MIN_VERIFIER:
+        # Started before PKCE shipped ("1"): no challenge was sent. Connecting again works.
+        return _redirect(web_base, return_to, google="failed")
 
     user_id = uuid.UUID(payload["user_id"])
 
@@ -318,9 +352,11 @@ async def _google_callback(
                 "client_secret": settings.google_client_secret,
                 "redirect_uri": settings.google_redirect_uri,
                 "grant_type": "authorization_code",
+                "code_verifier": verifier,
             },
         )
         if resp.status_code != 200:
+            _log_exchange_failure(resp, user_id)
             return _redirect(web_base, return_to, google="failed", reason="token_exchange_failed")
         token_data = resp.json()
 
