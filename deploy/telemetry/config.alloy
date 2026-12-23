@@ -207,6 +207,9 @@ otelcol.processor.transform "private" {
 		context    = "resource"
 		statements = [
 			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|network\\.peer\\.address|net\\.sock\\.peer\\.addr|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
+			// One host id, so Grafana's Application Observability counts the NUC once
+			// (design 2026-12-23 § 2). It names the box, not a person.
+			`set(attributes["grafana.host.id"], "pd-nuc-1")`,
 		]
 	}
 
@@ -326,12 +329,32 @@ otelcol.processor.transform "private" {
 		context    = "resource"
 		statements = [
 			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|network\\.peer\\.address|net\\.sock\\.peer\\.addr|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
+			`set(attributes["grafana.host.id"], "pd-nuc-1")`,
+		]
+	}
+
+	output {
+		metrics = [otelcol.processor.filter.unused.input]
+		traces  = [otelcol.processor.batch.out.input]
+	}
+}
+
+// Metric families nothing reads (no dashboard, alert or admin page), dropped to stay
+// under the free tier's 10,000 active series (design 2026-12-23 § 1, measured that day):
+// the apps' request and response body sizes, Garage's internal table, RPC, block and
+// admin-API timings, Redis's per-command latency, Caddy's size histograms and its second
+// duration histogram, and PostgreSQL's per-table block counters.
+otelcol.processor.filter "unused" {
+	error_mode = "propagate"
+
+	metrics {
+		metric = [
+			`IsMatch(name, "^(http\\.server\\.(request|response)\\.body\\.size|(table|rpc|block|api_admin)_.*|redis_(commands_latencies_usec|latency_percentiles_usec).*|caddy_http_(request_size_bytes|response_size_bytes|response_duration_seconds).*|pg_statio_user_tables_.*)$")`,
 		]
 	}
 
 	output {
 		metrics = [otelcol.processor.batch.out.input]
-		traces  = [otelcol.processor.batch.out.input]
 	}
 }
 
