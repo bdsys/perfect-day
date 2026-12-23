@@ -161,11 +161,11 @@ Before step 11, run step 8 again with the **old** `Perfect Day NUC` client's JSO
 
 ## Stage 2: verification (only before strangers use the app)
 
-**On hold until Perfect Day has its own domain** (Andrew, 2026-12-23; tracker row 137). Google saves a change of home page address or authorized domain as draft branding that needs verifying again, so doing it now would mean doing it twice. The public home page (item 1) is being built now anyway.
+**On hold until Perfect Day has its own domain** (Andrew, 2026-12-23; tracker row 137). Google saves a change of home page address or authorized domain as draft branding that needs verifying again, so doing it now would mean doing it twice. The public home page (item 1) is live since 2026-12-23.
 
 Verification removes the warning screen and the 100-user limit. It is not needed for family use. Google's list (<https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification>):
 
-1. **A public home page** on our domain that describes the app and links to the privacy policy. "Your home page must be publicly accessible, and not just accessible to your site's logged-in users." Today `/` sends visitors straight to the sign-in page.
+1. **A public home page** on our domain that describes the app and links to the privacy policy. "Your home page must be publicly accessible, and not just accessible to your site's logged-in users." **Done 2026-12-23** (PR #278): visitors to `/` see it; signed-in people go to their diary. It is `apps/web/src/home`, made to move to a Cloudflare Worker with the new domain (row 137).
 2. **A privacy policy** (`/privacy`, PR #266; check it again against this list before applying) "hosted within the same domain as your application's home page, and linked to on the OAuth consent screen". It must "disclose the manner in which your application accesses, uses, stores, or shares Google user data", and every claim must be true of the running app (row 95's checklist). Event titles and the names of the people on them are sent to Anthropic to write drafts.
 3. **Prove ownership of `andrewlass.com` in Google Search Console**, using an account that is an Owner or Editor of the project.
 4. **Brand verification:** Branding → **Verify Branding**. "The automated brand verification process typically takes a few minutes after you click the Verify Branding button"; a manual review "usually takes 2-3 business days" (<https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification>).
