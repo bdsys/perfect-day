@@ -365,6 +365,23 @@ f=/var/backups/perfect-day/pre-<change>-$(date +%Y%m%d-%H%M%S).sql.gz
 sudo sh -c "umask 077; docker exec perfect-day-postgres-1 sh -c 'pg_dump -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' | gzip > $f"
 ```
 
+**Old dumps delete themselves** (Andrew, 2026-12-22): they are unencrypted copies of the
+whole database. At the end of each nightly backup whose `result` is `ok`,
+`backup-run.sh` deletes the dumps over 30 days old, by the file's modified time.
+
+- Only regular files directly in `/var/backups/perfect-day/` named `pre-*.sql.gz` or
+  `pre-*.dump`. Never `nightly/`, a symlink, or any other file, so **keep to those names**:
+  a dump called anything else stays until you delete it. To keep one for longer, rename it
+  (`keep-….sql.gz`).
+- The newest 3 always stay, whatever their age.
+- `restore.sh`'s safety dumps (`pre-restore-<time>.sql.gz`) follow the same rule and count
+  towards the 3. After a restore you have 30 days to go back to one.
+- After a failed night, a failed NAS copy or a clock that looks wrong, nothing is deleted.
+- `backup.log` names what was deleted. `backup-status.json` has the last clean-up under
+  `dumps` (`checked_at`, `deleted`, `error`). If a dump can't be deleted, `result` stays
+  `ok`, `dumps.error` names it, the Backups card shows a warning, and the next good night
+  tries again. Look at the file: `sudo ls -la /var/backups/perfect-day/; sudo lsattr /var/backups/perfect-day/`.
+
 **Losing the NUC: rebuild on a new machine.** The order matters.
 
 1. Install the OS and run `sudo ./scripts/nuc/00-bootstrap.sh`. **Do not run
@@ -609,7 +626,7 @@ a blank):
 
 | Card | Problem | Warning |
 |---|---|---|
-| Backups | last NAS success over 36 h ago; last result failed or nas_failed; the last drill failed; `backup-status.json` unreadable | last result warning (clock looked wrong); no drill yet or none in 90 days; no offsite copy recorded or none in 90 days |
+| Backups | last NAS success over 36 h ago; last result failed or nas_failed; the last drill failed; `backup-status.json` unreadable | last result warning (clock looked wrong); an old database dump could not be deleted (§ B7); no drill yet or none in 90 days; no offsite copy recorded or none in 90 days |
 | Storage | Garage unhealthy or unreachable; disk free under 10% | disk free under 20% |
 | Site | last deploy failed, or `deploy-status.json` unreadable; API, web or worker not answering, or beat's heartbeat over 15 min old; certificate under 14 days, or its date not set | certificate under 60 days |
 | Scans and AI | its numbers unreadable | failed or partial scans in 24 h; Google connections dropped in 7 days; AI fallbacks this month; the weekly model check warned, is over 8 days old or never ran |
@@ -618,7 +635,7 @@ a blank):
 "Offsite copy taken" on the Backups card records today's date, for the external-drive copy.
 
 **The status folder:** `/var/log/perfect-day/status/` (root only, 0700) holds
-`backup-status.json` (nightly backup, with `nas_nights`), `drill-status.json` (`drill.sh`)
+`backup-status.json` (nightly backup, with `nas_nights` and `dumps`), `drill-status.json` (`drill.sh`)
 and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` only.
 `40-update.sh` creates it and moves the older `backup-status.json` in, leaving a symlink.
 
