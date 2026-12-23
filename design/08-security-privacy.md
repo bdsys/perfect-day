@@ -234,7 +234,8 @@ Design: `docs/superpowers/specs/2026-12-21-row-81-performance-monitoring-design.
   - Span names: the HTTP method and the route template (`GET /v1/diaries/{diary_id}`), never the real path, the query string or any id.
   - HTTP status and duration.
   - Database calls: the database system, the operation and the table, and the query text with every value replaced by `?`. The text is dropped entirely when it can't be cleaned. Normalized SQL text (with no values) does leave the NUC.
-  - Redis: the command name only.
+  - Redis: the command name only, and only a known Redis command; any other first word is dropped. A SQL statement that can't be cleaned keeps its leading word only if it is a SQL command.
+  - Each library's own name and version (`opentelemetry.instrumentation.fastapi`, `next.js`); any other instrumentation name becomes `other`, and none keeps attributes.
   - Outside calls: the host (Google, Open-Meteo, the AI providers, the email service, storage), the status and, for storage, the operation and region.
   - Background jobs: the task name, the queue, the outcome and the duration.
   - Errors: the exception type only, never the message.
