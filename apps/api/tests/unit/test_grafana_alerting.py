@@ -21,7 +21,9 @@ ALERTING = ROOT / "deploy" / "grafana" / "alerting"
 
 
 def _apply_module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("grafana_apply", ROOT / "scripts" / "grafana" / "apply.py")
+    spec = importlib.util.spec_from_file_location(
+        "grafana_apply", ROOT / "scripts" / "grafana" / "apply.py"
+    )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -44,11 +46,15 @@ def test_every_file_parses_and_cross_checks() -> None:
     assert files["rules"]["folderUid"] == "perfect-day"
 
 
-@pytest.mark.parametrize("path", sorted((ROOT / "deploy" / "grafana").rglob("*.json")), ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "path", sorted((ROOT / "deploy" / "grafana").rglob("*.json")), ids=lambda p: p.name
+)
 def test_nothing_personal_or_secret_in_the_files(path: Path) -> None:
     text = path.read_text()
     assert "@" not in text, "no email address in the repo: apply.py fills $ALERT_EMAIL"
-    assert not re.search(r"glsa_|glc_|eyJr|\+1\d{10}|/integrations/v1/", text), "no key, phone number or IRM link"
+    assert not re.search(r"glsa_|glc_|eyJr|\+1\d{10}|/integrations/v1/", text), (
+        "no key, phone number or IRM link"
+    )
 
 
 def test_texts_are_muted_from_nine_at_night_to_nine_in_the_morning_pacific() -> None:
@@ -75,7 +81,9 @@ def test_contact_points_take_their_addresses_at_apply_time() -> None:
 def test_page_alerts_email_always_and_text_by_day_only() -> None:
     routes = _load("policy.json")["routes"]
     page = [r for r in routes if r["object_matchers"] == [["notify", "=", "page"]]]
-    assert [(r["receiver"], r.get("continue", False), r.get("mute_time_intervals", [])) for r in page] == [
+    assert [
+        (r["receiver"], r.get("continue", False), r.get("mute_time_intervals", [])) for r in page
+    ] == [
         ("pd-email", True, []),
         ("pd-text", False, ["night"]),
     ]
@@ -105,7 +113,10 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
     for rule in rules.values():
         assert rule["condition"] == "C"
         assert {q["refId"] for q in rule["data"]} == {"A", "C"}
-        assert rule["annotations"]["summary"] and rule["annotations"]["dashboard"] == "/d/pd-at-a-glance"
+        assert (
+            rule["annotations"]["summary"]
+            and rule["annotations"]["dashboard"] == "/d/pd-at-a-glance"
+        )
 
 
 def test_down_needs_every_probe_failing() -> None:
@@ -129,7 +140,9 @@ def test_fill_replaces_only_known_placeholders() -> None:
     assert apply.fill(value, {"ALERT_EMAIL": "x"}) == {"a": "x", "b": ["$OTHER", "plain"], "c": 3}
 
 
-def test_dry_run_needs_no_token(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_dry_run_needs_no_token(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("GRAFANA_ADMIN_TOKEN", raising=False)
     assert apply.main(["--dry-run"]) == 0
     assert "nothing sent" in capsys.readouterr().out
