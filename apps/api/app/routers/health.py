@@ -22,7 +22,10 @@ async def readiness() -> JSONResponse:
     # never traces a query for the life of the process (12-23).
     from app.core.database import get_engine
 
-    get_engine()
+    try:
+        get_engine()
+    except Exception:  # noqa: S110  # the Postgres check below reports it, safely
+        pass
     with suppress_instrumentation():
         return await _readiness()
 
