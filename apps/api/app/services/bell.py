@@ -6,8 +6,8 @@ and drafts themselves, the person's access right now and when they last looked, 
 comment, a published draft or a lost membership disappears by itself.
 
 Who hears what: a diary's owner about every comment and reaction on its entries since they
-own it; someone who commented about later comments on that entry; owners and editors about drafts
-new to them, one line per diary, never a viewer; nobody about themselves.
+own it; someone who commented about later comments on that entry; owners and editors about
+drafts new to them, one line per diary, never a viewer; nobody about themselves.
 """
 
 from __future__ import annotations
