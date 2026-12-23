@@ -137,6 +137,13 @@ async def _run_hard_deletes() -> None:
             )
 
 
+@celery_app.task(name="app.workers.beat_tasks.erase_deleted")
+def erase_deleted() -> None:
+    from app.workers.erase import erase_deleted as run
+
+    run_sync(run())
+
+
 @celery_app.task(name="app.workers.beat_tasks.sweep_stuck_photo_imports")
 def sweep_stuck_photo_imports() -> None:
     from app.workers.photo_imports import sweep_stuck_imports

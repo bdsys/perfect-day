@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import deletion_state, get_current_user
 from app.core.database import get_db
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
+from app.services import erasing
 from app.services.bell import new_on_own_diaries
 from app.services.diary_slugs import unique_slug
 from app.services.feed import new_counts
@@ -509,6 +510,7 @@ async def restore_diary(
     diary.hard_delete_after = None
     diary.scan_enabled = True
     await db.flush()
+    await erasing.give_trash_time(db, diary.id, datetime.now(tz=UTC))
     # A diary in the trash when migration 0027 ran has no name rule yet. The next
     # scan chooses its past events.
     await sync_name_rule(db, diary)

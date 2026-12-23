@@ -1557,6 +1557,22 @@ class RuleSeriesClaim(Base):
     rule: Mapped[AutoCreationRule] = relationship(back_populates="series_claims")
 
 
+class ErasedHappening(Base):
+    """A calendar event (or a rule's series) whose entry was erased from the trash.
+
+    Only a keyed one-way fingerprint (services/erasing.py): enough to recognise the event
+    when a scan or backfill reads it again, so no rule writes the erased entry anew. It
+    goes with the diary.
+    """
+
+    __tablename__ = "erased_happenings"
+
+    diary_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), primary_key=True
+    )
+    fingerprint: Mapped[str] = mapped_column(Text, primary_key=True)
+
+
 # ---------------------------------------------------------------------------
 # Notifications
 # ---------------------------------------------------------------------------
