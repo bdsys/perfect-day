@@ -85,8 +85,10 @@ def _safe_return_to(value: str | None) -> str:
 
 
 def _redirect(web_base: str, return_to: str, **query: str) -> RedirectResponse:
-    sep = "&" if "?" in return_to else "?"
-    return RedirectResponse(f"{web_base}{return_to}{sep}{urlencode(query)}")
+    # The page reads the result from the query, so it goes before any #fragment.
+    path, hash_mark, fragment = return_to.partition("#")
+    sep = "&" if "?" in path else "?"
+    return RedirectResponse(f"{web_base}{path}{sep}{urlencode(query)}{hash_mark}{fragment}")
 
 
 def _nonce_digest(nonce: str) -> str:
