@@ -146,3 +146,15 @@ def test_dry_run_needs_no_token(
     monkeypatch.delenv("GRAFANA_ADMIN_TOKEN", raising=False)
     assert apply.main(["--dry-run"]) == 0
     assert "nothing sent" in capsys.readouterr().out
+
+
+def test_outside_checks_fit_the_free_tier_and_feed_the_down_rules() -> None:
+    checks = json.loads((ROOT / "deploy" / "grafana" / "synthetic" / "checks.json").read_text())
+    assert {c["job"]: c["target"] for c in checks} == {
+        "website": "https://perfectday.andrewlass.com/",
+        "api": "https://perfectday-api.andrewlass.com/readyz",
+    }
+    for check in checks:
+        assert len(check["probe_names"]) == 2, "two probes, so one probe's trouble is not an outage"
+        assert check["frequency"] == 120_000
+    assert apply.executions_per_month(checks) == 86_400 <= apply.FREE_EXECUTIONS

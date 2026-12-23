@@ -39,6 +39,7 @@ FOLDER_UID = "perfect-day"
 OUR_RECEIVERS = {"pd-email", "pd-text"}
 IRM_INTEGRATION_NAME = "Perfect Day alerts"
 IRM_CHAIN_NAME = "Perfect Day: text Andrew"
+FREE_EXECUTIONS = 100_000  # synthetic API test executions a month, free tier (2026-12-23)
 STEPS = ("dashboards", "mute-timings", "contact-points", "policy", "rules", "checks")
 
 
@@ -143,7 +144,11 @@ def irm_integration_url(grafana: Grafana) -> str:
     chain = find("/api/v1/escalation_chains/", IRM_CHAIN_NAME)
     if chain is None:
         chain = grafana.call(
-            "POST", "/api/v1/escalation_chains/", {"name": IRM_CHAIN_NAME}, base=base, headers=hdr
+            "POST",
+            "/api/v1/escalation_chains/",
+            {"name": IRM_CHAIN_NAME},
+            base=base,
+            headers=hdr,
         )
         andrew = admin_email(grafana)
         users = grafana.call("GET", "/api/v1/users/", base=base, headers=hdr)["results"]
@@ -204,6 +209,8 @@ def plan() -> dict[str, Any]:
                 raise ApplyError(f"policy route uses unknown mute timing {name}")
     if files["rules"]["folderUid"] != FOLDER_UID:
         raise ApplyError("rules must live in the Perfect Day folder")
+    if executions_per_month(files["checks"]) > FREE_EXECUTIONS:
+        raise ApplyError("the checks would cost more than the free tier's synthetic executions")
     return files
 
 
@@ -259,10 +266,31 @@ def apply(grafana: Grafana, files: dict[str, Any], steps: list[str]) -> None:
         apply_checks(grafana, files["checks"])
 
 
+def executions_per_month(checks: list[dict[str, Any]]) -> int:
+    """Synthetic API test executions a 30-day month costs: probes x (43,200 / minutes)."""
+    return sum(len(c["probe_names"]) * 43_200 * 60_000 // c["frequency"] for c in checks)
+
+
 def apply_checks(grafana: Grafana, checks: list[dict[str, Any]]) -> None:
-    raise ApplyError(
-        "Synthetic Monitoring checks: not written yet (the app needs initialising first)"
-    )
+    """Add or update each check (matched by job) through the Synthetic Monitoring data source."""
+    sources = grafana.call("GET", "/api/datasources")
+    uids = [d["uid"] for d in sources if d["type"] == "synthetic-monitoring-datasource"]
+    if len(uids) != 1:
+        raise ApplyError("Synthetic Monitoring is not initialised on the stack")
+    sm = f"/api/datasources/proxy/uid/{uids[0]}/sm"
+    tenant = grafana.call("GET", f"{sm}/tenant")["id"]
+    probes = {p["name"]: p["id"] for p in grafana.call("GET", f"{sm}/probe/list")}
+    existing = {c["job"]: c for c in grafana.call("GET", f"{sm}/check/list")}
+    for check in checks:
+        body = {k: v for k, v in check.items() if k != "probe_names"}
+        body["probes"] = [probes[name] for name in check["probe_names"]]
+        body["tenantId"] = tenant
+        if check["job"] in existing:
+            body["id"] = existing[check["job"]]["id"]
+            grafana.call("POST", f"{sm}/check/update", body)
+        else:
+            grafana.call("POST", f"{sm}/check/add", body)
+        print(f"  check {check['job']}: {check['target']} from {', '.join(check['probe_names'])}")
 
 
 def main(argv: list[str]) -> int:
@@ -289,7 +317,10 @@ def main(argv: list[str]) -> int:
                 print(f"  {step}: {counts[step]}")
             print("dry run: every file checked, nothing sent")
             return 0
-        url, token = os.environ.get("GRAFANA_URL"), os.environ.get("GRAFANA_ADMIN_TOKEN")
+        url, token = (
+            os.environ.get("GRAFANA_URL"),
+            os.environ.get("GRAFANA_ADMIN_TOKEN"),
+        )
         if not url or not token:
             raise ApplyError("set GRAFANA_URL and GRAFANA_ADMIN_TOKEN")
         apply(Grafana(url, token), files, steps)
