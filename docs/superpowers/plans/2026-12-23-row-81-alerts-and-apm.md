@@ -96,7 +96,7 @@
 
 **Files:** Create `deploy/grafana/synthetic-checks.json`, `deploy/grafana/at-a-glance.json`
 
-- Checks `website` (`https://perfectday.andrewlass.com/`) and `api` (`https://perfectday-api.andrewlass.com/readyz`): HTTP, expect 200, every 120 s, two western-US public probes, timeout 10 s. If the Synthetic Monitoring app needs initialising, do it (or hand Andrew the one click).
+- Checks `website` (`https://perfectday.andrewlass.com/`) and `api` (`https://perfectday-api.andrewlass.com/readyz`): HTTP, expect 200, every 120 s, two public probes, Oregon and Northern Virginia (Andrew 2026-12-23), timeout 10 s. If the Synthetic Monitoring app needs initialising, do it (or hand Andrew the one click).
 - Dashboard `pd-at-a-glance`, folder `Perfect Day`: tiles (Website up, API up, NUC sending, Errors today, Slowest page today), outside-check time with 7-day median, table of slowest routes (24 h), table of slowest traces (24 h, TraceQL `{ resource.service.name="api" && kind=server } | select(span.http.route)` sorted by duration), NUC memory and processor; links to Application Observability and the three existing dashboards.
 - [ ] Apply; run every panel query against live data; none empty except ones the README says may be (errors).
 
