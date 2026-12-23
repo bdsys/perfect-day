@@ -33,6 +33,8 @@ EMAIL = "real-visitor-check@example.com"
 DIARY = "Synthetic check"
 ENTRY = "Synthetic check entry"
 TIMEZONE = "America/Los_Angeles"
+# Not the diary's name, so the check's "click the diary" finds one thing on the page.
+DISPLAY_NAME = "Uptime check"
 
 
 @dataclass
@@ -80,13 +82,13 @@ async def seed(client: httpx.AsyncClient, email: str, password: str) -> SeedResu
         if not me.get("ai_agreed_at"):
             await _call(client, "POST", "/v1/auth/ai-agreement", headers=headers)
         quiet = {"notify_comments": False, "notify_reactions": False, "notify_roundup": False}
-        if any(me.get(k) is not False for k in quiet) or me.get("display_name") != DIARY:
+        if any(me.get(k) is not False for k in quiet) or me.get("display_name") != DISPLAY_NAME:
             await _call(
                 client,
                 "PATCH",
                 "/v1/auth/me",
                 headers=headers,
-                json={**quiet, "display_name": DIARY},
+                json={**quiet, "display_name": DISPLAY_NAME},
             )
 
         diaries = (await _call(client, "GET", "/v1/diaries", headers=headers)).json()
