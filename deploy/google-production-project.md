@@ -161,6 +161,8 @@ Before step 11, run step 8 again with the **old** `Perfect Day NUC` client's JSO
 
 ## Stage 2: verification (only before strangers use the app)
 
+**On hold until Perfect Day has its own domain** (Andrew, 2026-12-23; tracker row 137). Google saves a change of home page address or authorized domain as draft branding that needs verifying again, so doing it now would mean doing it twice. The public home page (item 1) is being built now anyway.
+
 Verification removes the warning screen and the 100-user limit. It is not needed for family use. Google's list (<https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification>):
 
 1. **A public home page** on our domain that describes the app and links to the privacy policy. "Your home page must be publicly accessible, and not just accessible to your site's logged-in users." Today `/` sends visitors straight to the sign-in page.
