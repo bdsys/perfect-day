@@ -990,7 +990,12 @@ export const api = {
     async logoutAll(): Promise<void> {
       return apiFetch('/v1/auth/logout-all', { method: 'POST' })
     },
-    async deleteAccount(handovers?: Record<string, string>): Promise<{ deletion_scheduled_for: string; handovers?: Record<string, string> }> {
+    async deleteAccount(handovers?: Record<string, string>): Promise<{
+      deletion_scheduled_for: string
+      handovers?: Record<string, string>
+      /** Row 49: false when the address was never confirmed; they restore by signing in. */
+      restore_link_emailed?: boolean
+    }> {
       return apiFetch('/v1/auth/account', {
         method: 'DELETE',
         ...(handovers ? { body: JSON.stringify({ handovers }) } : {}),
@@ -1001,6 +1006,10 @@ export const api = {
     },
     async restoreAccount(): Promise<void> {
       return apiFetch('/v1/auth/account/restore', { method: 'POST' })
+    },
+    /** Row 49: undo a deletion with the emailed link; signed out, and it signs nobody in. */
+    async restoreByLink(token: string): Promise<void> {
+      await apiFetch('/v1/auth/account/restore-link', { method: 'POST', body: JSON.stringify({ token }) }, false)
     },
     /** Row 112: record the account's agreement to the AI (kept from the first time). */
     async agreeToAi(): Promise<UserProfile> {

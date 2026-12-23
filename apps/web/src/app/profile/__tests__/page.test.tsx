@@ -279,6 +279,21 @@ describe('ProfilePage', () => {
     expect(mockReplace).not.toHaveBeenCalled()
   })
 
+  it('tells the sign-in page when a restore link was emailed (row 49)', async () => {
+    a.auth.deleteAccount.mockResolvedValue({
+      deletion_scheduled_for: '2026-11-24T17:04:00Z', handovers: {}, restore_link_emailed: true,
+    })
+    await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }))
+    fireEvent.change(screen.getByLabelText('Type DELETE to confirm'), { target: { value: 'DELETE' } })
+    const confirm = screen.getByRole('button', { name: 'Delete my account' })
+    await waitFor(() => expect(confirm).toBeEnabled())
+    fireEvent.click(confirm)
+    await waitFor(() =>
+      expect(navigateTo).toHaveBeenCalledWith('/login?deleted=' + encodeURIComponent('2026-11-24T17:04:00Z') + '&emailed=1'),
+    )
+  })
+
   describe('hand-over choice', () => {
     const options = [
       { diary_id: 'd1', diary_name: 'Ava', members: [{ user_id: 'm1', name: 'Mom' }, { user_id: 'm2', name: 'Dad' }] },

@@ -106,7 +106,7 @@ export default function ProfilePage() {
   const [handoverFailed, setHandoverFailed] = useState(false)
   const [handovers, setHandovers] = useState<Record<string, string>>({})
   // Set when the server's record of the hand-over choice differs from what was sent.
-  const [handoverLostUntil, setHandoverLostUntil] = useState<string | null>(null)
+  const [handoverLostSignIn, setHandoverLostSignIn] = useState<string | null>(null)
 
   useEffect(() => {
     if (!authLoading && !user) router.replace('/login')
@@ -329,7 +329,8 @@ export default function ProfilePage() {
     setDeleteError('')
     try {
       const sent = handovers
-      const { deletion_scheduled_for, handovers: recorded } = await api.auth.deleteAccount(Object.keys(sent).length ? sent : undefined)
+      const { deletion_scheduled_for, handovers: recorded, restore_link_emailed } = await api.auth.deleteAccount(Object.keys(sent).length ? sent : undefined)
+      const signIn = '/login?deleted=' + encodeURIComponent(deletion_scheduled_for) + (restore_link_emailed ? '&emailed=1' : '')
       // Not the context logout(): it clears `user`, and this page's signed-out effect would
       // router.replace('/login') and can drop ?deleted= (WebKit). navigateTo reloads the context.
       try {
@@ -343,11 +344,11 @@ export default function ProfilePage() {
       const kept = Object.keys(sent).length === Object.keys(echoed).length
         && Object.entries(sent).every(([d, m]) => echoed[d] === m)
       if (!kept) {
-        setHandoverLostUntil(deletion_scheduled_for)
+        setHandoverLostSignIn(signIn)
         setBusy(null)
         return
       }
-      navigateTo('/login?deleted=' + encodeURIComponent(deletion_scheduled_for))
+      navigateTo(signIn)
     } catch (e: unknown) {
       if (e instanceof ApiError && e.code === 'invalid_handover') {
         // Someone left after the choices loaded: show the current people, pick again.
@@ -555,7 +556,7 @@ export default function ProfilePage() {
         <section className="card profile-section" aria-labelledby="delete-h">
           <h2 id="delete-h">Delete account</h2>
           <p>Your diaries, entries and photos are deleted after 7 days. Log in during those 7 days to undo it.</p>
-          {handoverLostUntil !== null ? (
+          {handoverLostSignIn !== null ? (
             <div style={{ marginTop: '0.75rem' }}>
               <p className="error-message" role="alert">
                 Your choice of who gets your shared diaries didn&apos;t save. Restore your account from the sign-in page and try again.
@@ -563,7 +564,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => navigateTo('/login?deleted=' + encodeURIComponent(handoverLostUntil))}
+                onClick={() => navigateTo(handoverLostSignIn)}
               >
                 Go to sign-in
               </button>
