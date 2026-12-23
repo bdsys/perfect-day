@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
 from app.services.email.templates import (
     Rendered,
     RoundupLine,
     account_restore,
     confirm_email,
     google_only,
+    moment,
     password_reset,
     weekly_roundup,
 )
@@ -46,6 +52,19 @@ def test_account_restore() -> None:
     assert f"\n\n{link}\n\n" in r.text  # on its own line, so mail apps link all of it
     for body in (r.text, r.html):
         assert "December 29 at 9:04 AM PST" in body
+
+
+@pytest.mark.parametrize(
+    ("zone", "want"),
+    [
+        ("America/Los_Angeles", "December 29 at 9:04 AM PST"),
+        ("UTC", "December 29 at 5:04 PM UTC"),
+        ("America/Sao_Paulo", "December 29 at 2:04 PM UTC-03"),
+        ("Pacific/Auckland", "December 30 at 6:04 AM NZDT"),
+    ],
+)
+def test_moment(zone: str, want: str) -> None:
+    assert moment(datetime(2026, 12, 29, 17, 4, tzinfo=UTC).astimezone(ZoneInfo(zone))) == want
 
 
 def test_google_only() -> None:

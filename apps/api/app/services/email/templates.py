@@ -8,6 +8,7 @@ no tracking pixels. Links are full URLs.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from html import escape
 
 FOOTER = "Replies to this address aren't read. To reach us, use Contact on the site."
@@ -48,6 +49,16 @@ def _page(paragraphs: list[str], body_html: str, footer_extra: str = "") -> str:
     )
 
 
+def moment(local: datetime) -> str:
+    """A local time with its zone, for an email read who knows where: "December 29 at
+    9:04 AM PST". A zone with no letters of its own ("-03") reads "UTC-03"."""
+    zone = local.strftime("%Z")
+    if not zone[:1].isalpha():
+        zone = f"UTC{zone}"
+    hour = local.hour % 12 or 12
+    return f"{local:%B} {local.day} at {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'} {zone}"
+
+
 def confirm_email(link: str) -> Rendered:
     paras = [
         "Welcome to Perfect Day. Please confirm your email address.",
@@ -71,6 +82,23 @@ def password_reset(link: str) -> Rendered:
         "Reset your Perfect Day password",
         text,
         _page(paras, _link(link, "Choose a new password")),
+    )
+
+
+def account_restore(link: str, when: str) -> Rendered:
+    """*when* is the deadline as the person would read it (`moment`)."""
+    paras = [
+        f"Your Perfect Day account and everything in it will be deleted on {when}.",
+        "Changed your mind? This link restores your account until then. After that you "
+        "sign in as usual.",
+        "If you didn't delete your account, restore it, then use Forgot password on the "
+        "sign-in page to choose a new password. If you did, there's nothing more to do.",
+    ]
+    text = f"{paras[0]}\n\n{link}\n\n{paras[1]}\n\n{paras[2]}\n\n{FOOTER}\n"
+    return Rendered(
+        "Your Perfect Day account is set to be deleted",
+        text,
+        _page(paras, _link(link, "Restore my account")),
     )
 
 

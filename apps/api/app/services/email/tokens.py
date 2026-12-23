@@ -1,4 +1,5 @@
-"""Single-use link tokens for confirming an address or resetting a password (row 127).
+"""Single-use link tokens for confirming an address, resetting a password (row 127) or
+restoring a deleted account (row 49).
 
 Only `hash_token(raw)` is stored. The raw token lives in the emailed link alone.
 """
@@ -7,6 +8,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 from urllib.parse import quote
@@ -19,7 +21,7 @@ from app.core.security import hash_token
 from app.models import EmailToken, User
 from app.services.email import outbox, templates
 
-Purpose = Literal["confirm", "reset"]
+Purpose = Literal["confirm", "reset", "restore"]
 
 # Where the confirm page may send someone afterwards (rulings R14, R19): an invite only.
 _INVITE_NEXT = re.compile(r"/invite/[A-Za-z0-9_-]+")
@@ -30,30 +32,46 @@ def invite_next(raw: str | None) -> str | None:
     return raw if raw is not None and _INVITE_NEXT.fullmatch(raw) else None
 
 
+# A restore link has none here: it lasts exactly as long as the account's grace period.
 LIFETIME: dict[str, timedelta] = {
     "confirm": timedelta(days=7),
     "reset": timedelta(hours=1),
 }
 
 
-async def issue_token(db: AsyncSession, user: User, purpose: Purpose, now: datetime) -> str:
-    """A new token for *user*. Their older unused tokens of this purpose stop working."""
+async def void_tokens(
+    db: AsyncSession, user_id: uuid.UUID, purpose: Purpose, now: datetime
+) -> None:
+    """Every unused token of this purpose stops working."""
     await db.execute(
         update(EmailToken)
         .where(
-            EmailToken.user_id == user.id,
+            EmailToken.user_id == user_id,
             EmailToken.purpose == purpose,
             EmailToken.used_at.is_(None),
         )
         .values(used_at=now)
     )
+
+
+async def issue_token(
+    db: AsyncSession,
+    user: User,
+    purpose: Purpose,
+    now: datetime,
+    *,
+    expires_at: datetime | None = None,
+) -> str:
+    """A new token for *user*, for LIFETIME[purpose] unless *expires_at* says otherwise.
+    Their older unused tokens of this purpose stop working."""
+    await void_tokens(db, user.id, purpose, now)
     raw = secrets.token_urlsafe(32)
     db.add(
         EmailToken(
             user_id=user.id,
             purpose=purpose,
             token_hash=hash_token(raw),
-            expires_at=now + LIFETIME[purpose],
+            expires_at=expires_at or now + LIFETIME[purpose],
         )
     )
     await db.flush()
