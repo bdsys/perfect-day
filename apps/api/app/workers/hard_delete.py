@@ -251,6 +251,7 @@ async def hard_delete_diary(diary_id: uuid.UUID, *, even_if_not_due: bool = Fals
 async def hard_delete_user(user_id: uuid.UUID) -> None:
     from sqlalchemy import delete, select, update
 
+    from app.core.auth import lock_user
     from app.core.config import get_settings
     from app.core.dependencies import get_s3
     from app.models import (
@@ -307,6 +308,8 @@ async def hard_delete_user(user_id: uuid.UUID) -> None:
         await hard_delete_diary(diary_id, even_if_not_due=True)
 
     async with db_session() as db:
+        # The account before its tokens, the order a token refresh takes them in.
+        await lock_user(db, user_id)
         # Delete user-level data
         await db.execute(delete(Notification).where(Notification.user_id == user_id))
         await db.execute(
