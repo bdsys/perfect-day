@@ -606,7 +606,7 @@ async def test_production_without_key_quiet_when_nothing_waits(
 # Final review, item 9: a link email that failed keeps no link either.
 
 
-@pytest.mark.parametrize("kind", ["confirm_email", "password_reset"])
+@pytest.mark.parametrize("kind", ["confirm_email", "password_reset", "account_restore"])
 async def test_failed_link_email_loses_bodies_with_resend_key(
     db_session, make_user, monkeypatch, kind
 ):

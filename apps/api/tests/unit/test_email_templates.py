@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.services.email.templates import (
     Rendered,
     RoundupLine,
+    account_restore,
     confirm_email,
     google_only,
     password_reset,
@@ -35,6 +36,16 @@ def test_password_reset() -> None:
     assert r.subject == "Reset your Perfect Day password"
     _check_common(r, link)
     assert "an hour" in r.text and "an hour" in r.html
+
+
+def test_account_restore() -> None:
+    link = "https://perfectday.andrewlass.com/restore/xyz"
+    r = account_restore(link, "December 29 at 9:04 AM PST")
+    assert r.subject == "Your Perfect Day account is set to be deleted"
+    _check_common(r, link)
+    assert f"\n\n{link}\n\n" in r.text  # on its own line, so mail apps link all of it
+    for body in (r.text, r.html):
+        assert "December 29 at 9:04 AM PST" in body
 
 
 def test_google_only() -> None:
