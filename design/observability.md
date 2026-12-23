@@ -111,8 +111,12 @@ Nothing is grouped by a person, a diary or a client (`apps/api/tests/unit/test_g
   - "Down" comes from Grafana's Synthetic Monitoring: two outside probes, Oregon and Northern Virginia, every 2 minutes. If the NUC or the home internet is down, the NUC sends nothing, so it cannot report itself down.
   - Texts go through Grafana IRM (free tier: 3 users, texts to US numbers).
   - All of it is kept in `deploy/grafana/` and applied by `scripts/grafana/apply.py`; details in `deploy/grafana/README.md`.
+- **NUC health alerts (row 134, 2026-12-23).** The five above fire only once the site is down; these seven, all email, catch the NUC failing slowly: a disk over 85% full, under 500 MB of memory, the processor over 90 °C, a restart (the watchdog's, or by hand), last night's backup not ok or the NAS copy over 26 hours old, a failed deploy, and background work stopped (the 5-minute "diaries due a scan" task not finished once in 30 minutes: the site stays up while scans, drafts and emails stop, which no other alert sees).
+  - Backup and deploy results reach Grafana as numbers: the NUC's status writers (`scripts/nuc/lib/status.sh`) also write `/var/log/perfect-day/metrics/perfect-day.prom`, results and times only, world-readable for the unprivileged collector; the status files stay root-only. The collector reads it with its textfile collector, plus the processor's temperature and the boot time.
+  - A rule that treats missing data as trouble must return a number when all is well: "Backup problem" first used filtering comparisons, returned nothing with a good backup, and fired (fixed the same day, #272; a test now checks every such rule).
+  - Chosen within Grafana's free plan (Andrew, 2026-12-23: "Not willing to pay for anything yet"): about 35 more series. The free next steps are tracker row 135, ideas that need a paid plan row 136.
 
-**Not built:** the rest of the first plan's conditions: Celery backlog; `process_hard_deletes` or the nightly backup failing; LLM error rate > 5% for 15 min; OAuth refresh failures > 10% for 1 hour; TLS certificate expiry < 14 days; and, without paging, scan failures, deletion spikes, the free-tier quota above 80%, email bounce and complaint rates.
+**Not built:** the rest of the first plan's conditions: Celery backlog (row 134 alerts on no runs at all, not on a backlog); `process_hard_deletes` failing; LLM error rate > 5% for 15 min; OAuth refresh failures > 10% for 1 hour; TLS certificate expiry < 14 days; and, without paging, scan failures, deletion spikes, the free-tier quota above 80%, email bounce and complaint rates.
 
 ## Dashboards
 
