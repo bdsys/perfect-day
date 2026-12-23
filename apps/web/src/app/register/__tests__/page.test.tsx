@@ -64,21 +64,25 @@ describe('sign-up asks for the AI agreement (row 112)', () => {
     const box = screen.getByRole('checkbox')
     expect(box).toBeRequired()
     const label = box.closest('label')!
-    expect(label).toHaveTextContent('We never send our AI partners your photos')
+    expect(label).toHaveTextContent('They are never sent my photos')
     const link = screen.getByRole('link', { name: 'What we do with AI' })
     expect(link).toHaveAttribute('href', '/ai')
     expect(label).toContainElement(link)
   })
 })
 
-it('links to the privacy policy in a new tab, so what was typed is kept (row 35)', () => {
+// Andrew, 2026-12-23: one box for the terms, the privacy policy and the AI.
+it('the one box covers the terms and the privacy policy, opened in new tabs so what was typed is kept (row 35)', () => {
   render(<RegisterPage />)
-  const link = screen.getByRole('link', { name: 'Privacy policy' })
-  expect(link).toHaveAttribute('href', '/privacy')
-  expect(link).toHaveAttribute('target', '_blank')
-  const terms = screen.getByRole('link', { name: 'Terms of service' })
-  expect(terms).toHaveAttribute('href', '/terms')
-  expect(terms).toHaveAttribute('target', '_blank')
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  const label = screen.getByRole('checkbox').closest('label')!
+  expect(label).toHaveTextContent('I’m an adult, and I agree to the Terms of service and Privacy policy.')
+  for (const [name, href] of [['Terms of service', '/terms'], ['Privacy policy', '/privacy'], ['What we do with AI', '/ai']]) {
+    const link = screen.getByRole('link', { name })
+    expect(label).toContainElement(link)
+    expect(link).toHaveAttribute('href', href)
+    expect(link).toHaveAttribute('target', '_blank')
+  }
 })
 
 describe('signing up from an invite (row 127, R19)', () => {

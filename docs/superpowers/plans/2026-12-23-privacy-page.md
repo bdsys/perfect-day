@@ -19,7 +19,15 @@ Added to the approved text after checking the code: guests' photos, messages to 
 
 ## Terms of service (added at Andrew's request, 2026-12-23)
 
-`/terms`, "just in case" Google asks for that link too: same form, same places (footer, sign-in, sign-up, sitemap, markdown copy), text in `apps/web/src/lib/termsPage.ts`. `/privacy` and `/terms` link to each other. Nobody is asked to tick a box for it. A test fails when paid plans start, because the terms need payment rules first.
+`/terms`, "just in case" Google asks for that link too: same form, same places (footer, sign-in, sign-up, sitemap, markdown copy), text in `apps/web/src/lib/termsPage.ts`. `/privacy` and `/terms` link to each other. A test fails when paid plans start, because the terms need payment rules first.
+
+## One agreement at sign-up (Andrew, 2026-12-23)
+
+"Enforce an acceptance on account creation like we do the AI policy. Perhaps combine them into a concise single check box."
+
+- One box: an adult, the terms, the privacy policy, and what the AI is sent (that part stays, because it is the consent to send it). It replaces row 112's text on the sign-up form and on the one-time "Before you start" screen, which every Google sign-up sees.
+- The server already refuses an email sign-up without `ai_agreement: true` and stores the version agreed to. `AI_TERMS_VERSION` moves to 2026-12-23; that version or later means all three were accepted. No migration, and the field keeps its name.
+- People who already have an account are not asked now. Asking again when the pages change, them included, is tracker row 133.
 
 ## Steps
 
