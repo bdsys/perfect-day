@@ -8,7 +8,7 @@ Written 2026-12-14 from Google's own pages, linked under each step. **Decision (
 
 **Deadline:** the current Calendar and Photos connection (made 2026-12-22, 18:30 UTC) expires at about **Tuesday 2026-12-29, 10:30 am Pacific**. If Stage 1 is not done by then, reconnect in Settings before that time; that gives another 7 days.
 
-**Status (2026-12-23): at step 7.** Google wouldn't publish the new project without a privacy policy. The page has been live since 2026-12-23 (PR #266), so next Andrew adds its address in Branding and tries **Publish app** again; see [Roadblock: the privacy policy](#roadblock-the-privacy-policy-2026-12-23). Production still runs on the old project and is not affected.
+**Status (2026-12-23): steps 1–7 are done.** Andrew published the new project and the console says **In production**. Next: PR #236 goes live, then steps 8 and 9 together, at a time when Andrew can reconnect straight away. Production still runs on the old project until step 8. What stood in the way: [the privacy policy](#roadblock-the-privacy-policy-2026-12-23) and [the verification notice](#not-a-roadblock-the-verification-notice-2026-12-23).
 
 ## Roadblock: the privacy policy (2026-12-23)
 
@@ -18,6 +18,14 @@ Written 2026-12-14 from Google's own pages, linked under each step. **Decision (
 - **Fix:** a public page at `https://perfectday.andrewlass.com/privacy`, text approved by Andrew 2026-12-23 ([PR #266](https://github.com/bdsys/perfect-day/pull/266)). It is linked from the footer, sign-in and sign-up, and it and `/ai` link to each other. Terms of service at `/terms` ship in the same PR, in case Google asks for that link next (Andrew, 2026-12-23).
 - **To get past it:** put its address in Branding (step 3), with the terms' address `https://perfectday.andrewlass.com/terms`, save, and try **Publish app** again (step 7).
 - **Keep it true:** Google holds us to what the page says, so a change to what is collected, shared, kept or deleted changes `apps/web/src/lib/privacyPage.ts` in the same release. First one due: PR #252 (trashed entries and deleted photos erased after 30 days).
+
+## Not a roadblock: the verification notice (2026-12-23)
+
+- **What the console says:** "Your app requires verification. When you have finished configuring your information, please submit your app for review." It stays there after publishing. **Don't submit** until Stage 2.
+- **Scope groups (step 5):** `calendar.readonly` and `photospicker.mediaitems.readonly` are both **sensitive**, and neither is restricted, so there is no paid security assessment.
+- **Why we can skip it for now:** apps for "a limited audience (fewer than 100 users)" "can continue using the app without going through verification" (<https://support.google.com/cloud/answer/13464323>). The warning screen and the 100-user limit stay.
+- **Not proven yet:** Google's general page says apps with sensitive scopes "must complete Google's OAuth app verification before being granted access" (<https://support.google.com/cloud/answer/13463073>), and its Photos page asks for the review too (Stage 2, item 6). Step 9 is the proof, for Calendar and for Photos. If Google refuses either, use the [rollback](#rollback).
+- **Logo:** none uploaded. On a published app, a logo needs verification before it shows (<https://support.google.com/cloud/answer/15549049>). One is ready for Stage 2.
 
 ## Publishing and verification are two separate things
 
@@ -166,7 +174,7 @@ Verification removes the warning screen and the 100-user limit. It is not needed
 
 ## Not known (2026-12-14, updated 2026-12-23)
 
-- Whether Google requires any branding field besides the privacy policy link before **Publish app** works (step 7). The privacy policy is confirmed (2026-12-23).
+- Whether Google also requires the terms of service link: both links were ready when publishing worked (2026-12-23).
 - Whether a project can go back from In production to Testing. Google's pages don't describe it.
 - Whether a connection made under Testing keeps its 7-day clock after publishing. Only a community guide says so (<https://github.com/MankhongGarden/google-oauth-nonexpiring-refresh-token>). It doesn't matter for this plan, because the new project means connecting again anyway.
 - What the Google sign-in screen shows (the app name or the domain) before brand verification. Step 9 shows it.
