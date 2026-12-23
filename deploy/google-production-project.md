@@ -6,9 +6,7 @@ Written 2026-12-14 from Google's own pages, linked under each step. **Decision (
 
 **Who does what.** Andrew does the steps in Google's console (Stage 1, steps 1–7). On the NUC (step 8), Claude asks Andrew before each `sudo` step, or Andrew runs them. Never paste the client's JSON file or its secret into a chat.
 
-**Deadline:** the current Calendar and Photos connection (made 2026-12-22, 18:30 UTC) expires at about **Tuesday 2026-12-29, 10:30 am Pacific**. If Stage 1 is not done by then, reconnect in Settings before that time; that gives another 7 days.
-
-**Status (2026-12-23): steps 1–7 are done.** Andrew published the new project and the console says **In production**. Next: PR #236 goes live, then steps 8 and 9 together, at a time when Andrew can reconnect straight away. Production still runs on the old project until step 8. What stood in the way: [the privacy policy](#roadblock-the-privacy-policy-2026-12-23) and [the verification notice](#not-a-roadblock-the-verification-notice-2026-12-23).
+**Status (2026-12-23): steps 1–9 are done. Production runs on the new project** (`perfect-day-518620`), and Andrew has reconnected Calendar and Photos. Results: [step 10](#10-check-that-it-worked-claude-read-only). **Next:** the 8-day check, on or after **Thursday 2026-12-31, 2 pm Pacific**. Keep the old client until it passes. What stood in the way: [the privacy policy](#roadblock-the-privacy-policy-2026-12-23) and [the verification notice](#not-a-roadblock-the-verification-notice-2026-12-23).
 
 ## Roadblock: the privacy policy (2026-12-23)
 
@@ -24,7 +22,7 @@ Written 2026-12-14 from Google's own pages, linked under each step. **Decision (
 - **What the console says:** "Your app requires verification. When you have finished configuring your information, please submit your app for review." It stays there after publishing. **Don't submit** until Stage 2.
 - **Scope groups (step 5):** `calendar.readonly` and `photospicker.mediaitems.readonly` are both **sensitive**, and neither is restricted, so there is no paid security assessment.
 - **Why we can skip it for now:** apps for "a limited audience (fewer than 100 users)" "can continue using the app without going through verification" (<https://support.google.com/cloud/answer/13464323>). The warning screen and the 100-user limit stay.
-- **Not proven yet:** Google's general page says apps with sensitive scopes "must complete Google's OAuth app verification before being granted access" (<https://support.google.com/cloud/answer/13463073>), and its Photos page asks for the review too (Stage 2, item 6). Step 9 is the proof, for Calendar and for Photos. If Google refuses either, use the [rollback](#rollback).
+- **Google's pages disagree, so we tested it:** its general page says apps with sensitive scopes "must complete Google's OAuth app verification before being granted access" (<https://support.google.com/cloud/answer/13463073>), and its Photos page asks for the review too (Stage 2, item 6). Step 9 was the test: on 2026-12-23 Google granted both scopes to the unverified app, and Calendar was read. Picking a photo has not been tried on the new project yet. If Google refuses either later, use the [rollback](#rollback).
 - **Logo:** none uploaded. On a published app, a logo needs verification before it shows (<https://support.google.com/cloud/answer/15549049>). One is ready for Stage 2.
 
 ## Publishing and verification are two separate things
@@ -119,11 +117,12 @@ Same procedure as [`nuc-ops.md` § B-Config](nuc-ops.md#b-config--change-an-exis
 
 ```bash
 # from your PC: copy the new client's JSON over (it holds the client secret)
-scp pd-gcp-oauth-production-client.json andrew@<NUC_IP>:/tmp/
+# (to your home folder there, readable only by you, not to the shared /tmp)
+ssh andrew@<NUC_IP> 'umask 077; cat > ~/pd-gcp-oauth-production-client.json' < pd-gcp-oauth-production-client.json
 # on the NUC:
 cd /opt/perfect-day
-sudo ./scripts/nuc/15-update-config.sh --google-client /tmp/pd-gcp-oauth-production-client.json
-shred -u /tmp/pd-gcp-oauth-production-client.json
+sudo ./scripts/nuc/15-update-config.sh --google-client ~/pd-gcp-oauth-production-client.json
+shred -u ~/pd-gcp-oauth-production-client.json
 sudo ./scripts/nuc/40-update.sh      # the web build bakes in the client ID
 ```
 
@@ -143,7 +142,9 @@ Straight after step 9:
 - The Google connection in the database was updated today, with `calendar.readonly` among the granted scopes, and it is not marked revoked.
 - The next scan on the diary is `success`, and the worker log since step 9 has no `token_refresh_failed`.
 
-**8 or more days after step 9** (the real test; set a reminder):
+**Result, 2026-12-23:** the new client is in `app.env`, the sign-in button and the connect request. Andrew's sign-in opened the existing account. Calendar was connected at 21:45 UTC and Photos at 21:46, both scopes granted, not revoked. The first scan, 21:57 UTC, was `success` with 311 calendar events, the same number as before the switch. No `token_refresh_failed` or "Google token exchange failed" since the reconnect. Not seen by then: a token refresh with the new client (the first is due about 22:46 UTC), and a photo picked from Google Photos.
+
+**8 or more days after step 9** (the real test: on or after 2026-12-31, 2 pm Pacific):
 - Every scan since step 9 is `success`, with none `partial` for "Google Calendar is disconnected".
 - The worker log has no `token_refresh_failed` since step 9.
 
