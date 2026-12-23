@@ -158,3 +158,67 @@ def test_outside_checks_fit_the_free_tier_and_feed_the_down_rules() -> None:
         assert len(check["probe_names"]) == 2, "two probes, so one probe's trouble is not an outage"
         assert check["frequency"] == 120_000
     assert apply.executions_per_month(checks) == 86_400 <= apply.FREE_EXECUTIONS
+
+
+class _FakeIrm:
+    """Just enough of Grafana and the IRM API for ensure_text_rules: who the Admin is,
+    who IRM knows, and Andrew's notification steps. Records every POST."""
+
+    def __init__(self, rules: list[dict[str, Any]], irm_emails: tuple[str, ...]) -> None:
+        self.rules = rules
+        self.irm_emails = irm_emails
+        self.posts: list[dict[str, Any]] = []
+
+    def call(self, method: str, path: str, body: Any = None, **_: Any) -> Any:
+        if path == "/api/org/users":
+            return [
+                {"login": "andrew", "role": "Admin", "email": "admin@example.test"},
+                {"login": "sa-1-claude", "role": "Admin", "email": "sa@example.test"},
+            ]
+        if path == "/api/v1/users/":
+            return {"results": [{"id": f"U{i}", "email": e} for i, e in enumerate(self.irm_emails)]}
+        if path.startswith("/api/v1/personal_notification_rules/") and method == "GET":
+            assert path.endswith("?user_id=U0")
+            return {"results": self.rules}
+        if path == "/api/v1/personal_notification_rules/" and method == "POST":
+            self.posts.append(body)
+            return body
+        raise AssertionError(f"unexpected {method} {path}")
+
+
+def _ensure(fake: _FakeIrm) -> None:
+    apply.ensure_text_rules(fake, "https://irm.example.test/oncall", {"X-Grafana-URL": "x"})
+
+
+def test_text_rules_made_for_normal_and_important_alerts() -> None:
+    # IRM texts nobody when a person has no steps (the first live test, 2026-12-23).
+    fake = _FakeIrm(rules=[], irm_emails=("admin@example.test",))
+    _ensure(fake)
+    assert fake.posts == [
+        {"user_id": "U0", "type": "notify_by_sms", "important": False},
+        {"user_id": "U0", "type": "notify_by_sms", "important": True},
+    ]
+
+
+def test_text_rules_adds_only_the_missing_one() -> None:
+    have = [{"type": "notify_by_sms", "important": False}, {"type": "wait", "important": True}]
+    fake = _FakeIrm(rules=have, irm_emails=("admin@example.test",))
+    _ensure(fake)
+    assert fake.posts == [{"user_id": "U0", "type": "notify_by_sms", "important": True}]
+
+
+def test_text_rules_second_run_changes_nothing() -> None:
+    have = [
+        {"type": "notify_by_sms", "important": False},
+        {"type": "notify_by_sms", "important": True},
+    ]
+    fake = _FakeIrm(rules=have, irm_emails=("admin@example.test",))
+    _ensure(fake)
+    assert fake.posts == []
+
+
+def test_text_rules_refuses_when_the_admin_is_not_in_irm() -> None:
+    fake = _FakeIrm(rules=[], irm_emails=("someone-else@example.test",))
+    with pytest.raises(apply.ApplyError, match="not an IRM user"):
+        _ensure(fake)
+    assert fake.posts == []
