@@ -910,6 +910,13 @@ Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:
 - **Site slow:** open the front page's "Slowest requests" and open the slowest. The timeline shows whether the time went to the database, Redis, photo storage or an outside call. "The NUC" row shows whether memory or processor was short then.
 - **API errors:** the admin panel's Logs page (level error), and the front page's slowest-requests list. A failed request shows its exception type.
 - **NUC silent:** the collector stopped sending. `sudo docker compose --profile telemetry ps` and `... logs --tail=50 telemetry`. If the NUC itself is off, "down" fires as well.
+- **NUC disk filling:** `df -h`, then `sudo du -xh --max-depth=2 /var | sort -h | tail`. Usual suspects: hand-made dumps in `/var/backups/perfect-day/`, Docker's old images (`sudo docker image prune`; keep `:previous`), crash dumps in `/var/crash/`.
+- **NUC memory low:** `free -m` and `sudo docker stats --no-stream`; the components dashboard's "Memory by app". The NUC is shared, so the culprit may not be ours.
+- **NUC running hot:** check the fan and the vents. It slows itself at 100 °C, which shows as "Site slow".
+- **NUC restarted:** if nobody restarted it, the watchdog did (§ B-Watchdog): look for a dump in `/var/crash/` and the previous boot's last lines, `sudo journalctl -b -1 -n 100`.
+- **Backup problem:** the Backups card on the admin panel's home page, or `sudo cat /var/log/perfect-day/status/backup-status.json`, says why; § B7. If that shows last night's run ok, the numbers file is stale or missing: `ls -l /var/log/perfect-day/metrics/` (rewritten on every status write).
+- **Deploy failed:** the newest `/var/log/perfect-day/update-*.log`. Production may be on the old version or half-way: `sudo ./scripts/nuc/50-rollback.sh` goes back one deploy (§ B-Update). Clears with the next good deploy.
+- **Background work stopped:** no scans, drafts or emails. `sudo docker compose --profile nuc ps`: are `worker`, `beat` and `redis` up? Then their lines on the admin panel's Logs page. `sudo docker compose --profile nuc restart worker beat` once the cause is known.
 
 Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.
 
