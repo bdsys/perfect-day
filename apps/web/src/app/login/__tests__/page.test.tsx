@@ -55,6 +55,7 @@ it('links to the privacy policy (row 35)', () => {
   mockSearch = ''
   render(<LoginPage />)
   expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
+  expect(screen.getByRole('link', { name: 'Terms of service' })).toHaveAttribute('href', '/terms')
 })
 
 describe('LoginPage return path', () => {

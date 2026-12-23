@@ -76,6 +76,9 @@ it('links to the privacy policy in a new tab, so what was typed is kept (row 35)
   const link = screen.getByRole('link', { name: 'Privacy policy' })
   expect(link).toHaveAttribute('href', '/privacy')
   expect(link).toHaveAttribute('target', '_blank')
+  const terms = screen.getByRole('link', { name: 'Terms of service' })
+  expect(terms).toHaveAttribute('href', '/terms')
+  expect(terms).toHaveAttribute('target', '_blank')
 })
 
 describe('signing up from an invite (row 127, R19)', () => {

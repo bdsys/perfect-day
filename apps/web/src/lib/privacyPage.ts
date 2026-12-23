@@ -92,6 +92,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     question: 'Changes',
     answer: [
       `We tell you first: a change appears on this page, with its date, before it takes effect. Changes to what the AI is sent, or to who receives your data, also appear on ${AI_LINK}.`,
+      'The rules for using Perfect Day are in the [Terms of service](/terms).',
     ],
   },
 ]

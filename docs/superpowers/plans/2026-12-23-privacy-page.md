@@ -17,6 +17,10 @@
 
 Added to the approved text after checking the code: guests' photos, messages to the developers and invited people's email addresses are collected; place names go to Open-Meteo; a diary handed over, and photos in someone else's diary, stay when an account is deleted (`workers/handover.py`).
 
+## Terms of service (added at Andrew's request, 2026-12-23)
+
+`/terms`, "just in case" Google asks for that link too: same form, same places (footer, sign-in, sign-up, sitemap, markdown copy), text in `apps/web/src/lib/termsPage.ts`. `/privacy` and `/terms` link to each other. Nobody is asked to tick a box for it. A test fails when paid plans start, because the terms need payment rules first.
+
 ## Steps
 
 - [ ] Failing tests: the page, its markdown copy, sitemap, footer, sign-in, sign-up, opening it before the AI agreement
@@ -28,4 +32,4 @@ Added to the approved text after checking the code: guests' photos, messages to 
 
 ## Not included
 
-A public home page and terms of service. Google didn't ask for them to publish; Stage 2 (verification) needs the home page. A lawyer reads this page with `/ai` before a public launch.
+A public home page. Google didn't ask for one to publish; Stage 2 (verification) needs it. A lawyer reads `/privacy` and `/terms` with `/ai` before a public launch.

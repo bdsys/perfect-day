@@ -14,6 +14,7 @@
 import { AI_PAGE_TITLE, AI_SECTIONS, AI_TERMS_VERSION, formatTermsDate, type AiSection } from '@/lib/aiPage'
 import { PLANS, PLAN_ROWS, PLANS_NOTE } from '@/lib/plans'
 import { PRIVACY_PAGE_TITLE, PRIVACY_SECTIONS, PRIVACY_VERSION } from '@/lib/privacyPage'
+import { TERMS_PAGE_TITLE, TERMS_SECTIONS, TERMS_VERSION } from '@/lib/termsPage'
 
 export const MARKDOWN_TYPE = 'text/markdown; charset=utf-8'
 
@@ -114,6 +115,7 @@ the parent publishes it.
 - [Plans](/plans)
 - [What we do with AI](/ai)
 - [Privacy policy](/privacy)
+- [Terms of service](/terms)
 `
 }
 
@@ -166,7 +168,7 @@ ${PLANS_NOTE}
 `
 }
 
-/** A page of questions and answers, as /ai and /privacy show it. */
+/** A page of questions and answers, as /ai, /privacy and /terms show it. */
 function answersPage(title: string, version: string, sections: AiSection[]): string {
   const body = sections.map((s) => `## ${s.question}\n\n${s.answer.join('\n\n').replace(/\n\n- /g, '\n- ')}`)
   return `${frontmatter(`${title} · Perfect Day`)}# ${title}
@@ -183,6 +185,10 @@ function aiPage(): string {
 
 function privacyPage(): string {
   return answersPage(PRIVACY_PAGE_TITLE, PRIVACY_VERSION, PRIVACY_SECTIONS)
+}
+
+function termsPage(): string {
+  return answersPage(TERMS_PAGE_TITLE, TERMS_VERSION, TERMS_SECTIONS)
 }
 
 function signedIn(title: string): string {
@@ -218,6 +224,7 @@ const ROUTES: Route[] = [
   { pattern: '/plans', kind: 'public', title: 'Plans', render: plans },
   { pattern: '/ai', kind: 'public', title: AI_PAGE_TITLE, render: aiPage },
   { pattern: '/privacy', kind: 'public', title: PRIVACY_PAGE_TITLE, render: privacyPage },
+  { pattern: '/terms', kind: 'public', title: TERMS_PAGE_TITLE, render: termsPage },
 
   { pattern: '/p/:token', kind: 'private-link', title: 'Private link' },
   { pattern: '/s/:token', kind: 'private-link', title: 'Private link' },
