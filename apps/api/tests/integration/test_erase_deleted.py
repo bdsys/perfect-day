@@ -9,14 +9,15 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import structlog
 from botocore.exceptions import ClientError
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from structlog.testing import capture_logs
 
 import app.workers.erase as erase
 import app.workers.tasks as tasks
-from app.core.database import get_session_factory
+from app.core.database import get_db, get_session_factory
 from app.models import (
     AdminStatus,
     AiDraftJob,
@@ -67,6 +68,7 @@ def drafts(client):
 
 
 async def _since(db, when: datetime) -> None:
+    await db.execute(delete(AdminStatus))  # the first test in a fresh database has 0063's row
     db.add(AdminStatus(key=erasing.SINCE_KEY, value={"since": when.isoformat()}))
     await db.commit()
 
@@ -155,6 +157,25 @@ class TestWhen:
             *(kept.s3_key, kept.thumbnail_s3_key, kept.display_s3_key),
         }
 
+    async def test_nothing_goes_one_second_early(
+        self, db_session, diary, long_running, s3_client, photos_bucket
+    ):
+        owner = await _owner(db_session, diary)
+        ages = (0, 1, 15, 30 - 1 / 86400)
+        entries = [await _trashed(db_session, diary, d) for d in ages]
+        photos = [await _stored_photo(db_session, s3_client, photos_bucket, owner, d) for d in ages]
+
+        report = await erase_deleted(now=NOW)
+
+        assert (report.entries.erased, report.entries.waiting) == (0, 4)
+        assert (report.photos.erased, report.photos.waiting) == (0, 4)
+        assert all([await _there(db_session, Entry, e.id) for e in entries])
+        assert all([await _there(db_session, Photo, p.id) for p in photos])
+        assert len(_keys(s3_client, photos_bucket, f"{owner.id}/")) == 12
+
+        report = await erase_deleted(now=NOW + timedelta(seconds=2))
+        assert (report.entries.erased, report.photos.erased) == (1, 1)
+
     async def test_older_trash_gets_thirty_days_from_the_release(self, db_session, diary):
         await _since(db_session, ago(29))
         entry = await _trashed(db_session, diary, 300)
@@ -167,6 +188,7 @@ class TestWhen:
         assert not await _there(db_session, Entry, entry.id)
 
     async def test_a_missing_release_date_starts_the_clock_now(self, db_session, diary):
+        await db_session.execute(delete(AdminStatus))
         entry = await _trashed(db_session, diary, 300)
 
         await erase_deleted(now=NOW)
@@ -343,6 +365,37 @@ class TestPhotos:
         assert await _there(db_session, Photo, photo.id)
         assert len(_keys(s3_client, photos_bucket, f"{owner.id}/")) == 3
 
+    @pytest.mark.parametrize("change", ["back_on_an_entry", "cover"])
+    async def test_a_photo_needed_again_at_the_last_moment_keeps_its_files(
+        self, db_engine, db_session, diary, long_running, s3_client, photos_bucket, change
+    ):
+        """On the job's list, then taken into use while the job waits for its row."""
+        owner = await _owner(db_session, diary)
+        entry = await make_entry(db_session, diary)
+        photo = await _stored_photo(db_session, s3_client, photos_bucket, owner)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        async with factory() as other:
+            if change == "back_on_an_entry":
+                await other.execute(
+                    update(Photo).where(Photo.id == photo.id).values(deleted_at=None)
+                )
+                other.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id))
+            else:  # its foreign key alone holds the photo's row
+                await other.execute(
+                    update(Diary).where(Diary.id == diary.id).values(cover_photo_id=photo.id)
+                )
+            await other.flush()
+
+            job = asyncio.create_task(erase_deleted(now=NOW))
+            await _until_someone_waits_for_a_lock()
+            assert len(_keys(s3_client, photos_bucket, f"{owner.id}/")) == 3
+            await other.commit()
+        report = await asyncio.wait_for(job, 20)
+
+        assert (report.photos.skipped, report.photos.erased) == (1, 0)
+        assert await _there(db_session, Photo, photo.id)
+        assert len(_keys(s3_client, photos_bucket, f"{owner.id}/")) == 3
+
     async def test_storage_failing_half_way_is_finished_by_the_next_run(
         self, db_session, diary, long_running, s3_client, photos_bucket
     ):
@@ -358,7 +411,11 @@ class TestPhotos:
                 raise _storage_error()
             real(key)
 
-        with patch.object(photos, "delete_object", second_fails), capture_logs() as logs:
+        with (
+            patch.object(photos, "delete_object", second_fails),
+            capture_logs() as logs,
+            patch.object(erase, "log", structlog.get_logger()),
+        ):
             report = await erase_deleted(now=NOW)
 
         assert (report.photos.failed, report.photos.erased) == (1, 0)
@@ -447,6 +504,39 @@ class TestEntries:
         assert await _there(db_session, Photo, photo.id)
         assert len(_keys(s3_client, photos_bucket, f"{owner.id}/")) == 3
 
+    async def test_a_photo_also_on_another_entry_or_diary_stays_on_it(
+        self, client, db_session, long_running, s3_client, photos_bucket
+    ):
+        """Through the app: one photo on three entries, and the first one is erased."""
+        auth = await register_and_login(client, "erase-shared@example.com")
+        await db_session.execute(update(User).values(subscription_tier="plus"))
+        await db_session.commit()
+        photo_id = await upload_photo(client, auth, jpeg_with_exif())
+        entries = []
+        for name, count in (("One", 2), ("Two", 1)):
+            diary = await client.post(
+                "/v1/diaries", json={"name": name, "timezone": "UTC"}, headers=auth
+            )
+            url = f"/v1/diaries/{diary.json()['id']}/entries"
+            for _ in range(count):
+                made = await client.post(url, json={"entry_date": "2026-01-01"}, headers=auth)
+                entries.append(made.json()["id"])
+                r = await client.post(
+                    f"/v1/entries/{entries[-1]}/photos", json={"photo_id": photo_id}, headers=auth
+                )
+                assert r.status_code == 201, r.text
+        await client.delete(f"/v1/entries/{entries[0]}", headers=auth)
+
+        report = await erase_deleted(now=datetime.now(tz=UTC) + timedelta(days=31))
+
+        assert (report.entries.erased, report.photos.erased) == (1, 0)
+        for entry_id in entries[1:]:
+            shown = (await client.get(f"/v1/entries/{entry_id}", headers=auth)).json()
+            assert [p["id"] for p in shown["photos"]] == [photo_id]
+        photo = await db_session.get(Photo, uuid.UUID(photo_id))
+        files = {k for k in (photo.s3_key, photo.thumbnail_s3_key, photo.display_s3_key) if k}
+        assert files and files <= _keys(s3_client, photos_bucket, f"{photo.user_id}/")
+
     async def test_every_table_that_points_at_an_entry_or_photo_lets_it_go(self, db_session):
         """A new foreign key without ON DELETE would make every erasure fail."""
         rows = await db_session.execute(
@@ -503,6 +593,45 @@ class TestEntries:
 
         assert (report.entries.skipped, report.entries.erased) == (1, 0)
         assert await _there(db_session, Entry, entry.id)
+
+    async def test_the_restore_button_wins_at_the_last_moment(
+        self, client, db_session, long_running
+    ):
+        """The same through the app: Restore has done its work but not saved it yet."""
+        auth = await register_and_login(client, "erase-button@example.com")
+        diary_id = (
+            await client.post("/v1/diaries", json={"name": "D", "timezone": "UTC"}, headers=auth)
+        ).json()["id"]
+        entry = await _trashed(db_session, await db_session.get(Diary, uuid.UUID(diary_id)))
+        reached, go = asyncio.Event(), asyncio.Event()
+
+        async def paused_get_db():
+            async with get_session_factory()() as db:
+                yield db
+                await db.flush()
+                reached.set()
+                await asyncio.wait_for(go.wait(), 20)
+                await db.commit()
+
+        overrides = client._transport.app.dependency_overrides
+        overrides[get_db] = paused_get_db
+        try:
+            restore = asyncio.create_task(
+                client.post(f"/v1/entries/{entry.id}/restore", headers=auth)
+            )
+            await asyncio.wait_for(reached.wait(), 20)
+            job = asyncio.create_task(erase_deleted(now=NOW))
+            await _until_someone_waits_for_a_lock()
+            go.set()
+            assert (await asyncio.wait_for(restore, 20)).status_code == 200
+            report = await asyncio.wait_for(job, 20)
+        finally:
+            go.set()
+            del overrides[get_db]
+
+        assert (report.entries.skipped, report.entries.erased) == (1, 0)
+        shown = await client.get(f"/v1/entries/{entry.id}", headers=auth)
+        assert shown.status_code == 200, shown.text
 
     async def test_a_restore_that_comes_too_late_says_not_found(
         self, client, db_session, long_running
@@ -665,6 +794,19 @@ class TestNotWrittenAgain:
         assert (await _backfill(db_session, diary, [week_later])).entries_created == 0
         assert await _live(db_session, diary) == 0
 
+    async def test_a_single_event_under_a_series_rule_gets_its_own_entry(
+        self, db_session, diary, long_running
+    ):
+        """No series id: a single event, whatever was erased before it."""
+        rule = await _add_rule(db_session, diary, ANYTHING)
+        rule.options = {"recurring": "per_series", "multi_day": "per_day"}
+        await db_session.commit()
+        await _write_and_erase(db_session, diary, _google())
+
+        both = [_google(), _google("g2", "Party at four")]
+        assert (await _backfill(db_session, diary, both)).entries_created == 1
+        assert await db_session.scalar(select(func.count()).select_from(RuleSeriesClaim)) == 0
+
     async def test_the_parent_can_still_pick_it(self, client, db_session, long_running):
         auth = await register_and_login(client, "erase-pick@example.com")
         diary_id = (
@@ -704,7 +846,7 @@ class TestNotWrittenAgain:
 
 async def test_the_log_has_counts_and_no_ids(db_session, diary, long_running):
     entry = await _trashed(db_session, diary, title="A private title")
-    with capture_logs() as logs:
+    with capture_logs() as logs, patch.object(erase, "log", structlog.get_logger()):
         await erase_deleted(now=NOW)
     said = json.dumps(logs, default=str)
     done = next(line for line in logs if line["event"] == "erase_deleted")

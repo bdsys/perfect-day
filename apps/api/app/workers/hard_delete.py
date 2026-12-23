@@ -140,6 +140,16 @@ async def hard_delete_diary(diary_id: uuid.UUID) -> None:
             # several diaries. Only delete the ones no other diary still uses;
             # the rest just lose their entry_photos rows via the entry cascade.
             if photo_ids_in_diary:
+                # Held first, then asked in a statement of its own: a photo being attached
+                # to another diary at this moment is either seen below and stays, or finds
+                # no photo. A new link's foreign key waits for this lock. In id order, so
+                # two deletions can't wait for each other.
+                await db.execute(
+                    select(Photo.id)
+                    .where(Photo.id.in_(photo_ids_in_diary))
+                    .order_by(Photo.id)
+                    .with_for_update()
+                )
                 shared_result = await db.execute(
                     select(EntryPhoto.photo_id)
                     .join(Entry, Entry.id == EntryPhoto.entry_id)

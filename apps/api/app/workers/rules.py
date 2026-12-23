@@ -392,9 +392,7 @@ async def _entry_for_event(
 
     options = rule.options or {}
     recurring_event_id: str | None = payload.get("recurringEventId")
-    per_series = (
-        options.get("recurring", "per_instance") == "per_series" and recurring_event_id is not None
-    )
+    per_series = options.get("recurring", "per_instance") == "per_series"
     spanning = options.get("multi_day") == "spanning"
 
     async def _new_entry(end_date: _date | None) -> uuid.UUID:
@@ -410,7 +408,9 @@ async def _entry_for_event(
         await db.flush()
         return entry.id
 
-    if per_series:
+    # An event without a series id is a single event: the rule gives it an entry of its own,
+    # below. Whether that one was erased, the caller has asked already (erasing.was_erased).
+    if per_series and recurring_event_id is not None:
         # One entry for the whole recurring series, tracked by a claim.
         claim = (
             await db.execute(
