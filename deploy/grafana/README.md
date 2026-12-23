@@ -23,7 +23,9 @@ Fix any panel that stays empty once its source has been sending for a few minute
    to map. Import each file once.
 3. Importing a file again with the same `uid` replaces that dashboard (after a fix here).
 
-Claude's Grafana key is read-only, so Andrew imports them.
+Imported 2026-12-22 by Claude through Grafana's API (`POST /api/dashboards/db`, `overwrite: true`) with the admin service-account key Andrew allowed for this; the Grafana connector itself runs with writes off. Re-import the same way after a fix, or by hand as above.
+
+**Empty is not always broken.** "Error rate (5xx)" and "S3 errors per second" read 0 until the first error (Garage creates its error counter only then). The outgoing-call panels stay empty until the apps first call Google, Open-Meteo, an AI provider or Resend, and "Failed runs per minute" until a task fails.
 
 ## Where the "time by dependency" numbers come from
 
