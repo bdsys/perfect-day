@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
+import { useNearScreen } from '@/lib/useNearScreen'
 import { usePhotoBlob } from '@/lib/usePhotoBlob'
 
 function Picture({ photoId }: { photoId: string }) {
@@ -16,23 +17,10 @@ function Picture({ photoId }: { photoId: string }) {
  * the screen and the swipe reaches it: the server makes each one on request.
  */
 export function FeedPhotos({ photoIds, label }: { photoIds: string[]; label: string }) {
-  const strip = useRef<HTMLDivElement>(null)
-  const [near, setNear] = useState(false)
+  const [strip, near] = useNearScreen<HTMLDivElement>()
   const [shown, setShown] = useState(0)
   const [reached, setReached] = useState(0)
   const [open, setOpen] = useState<number | null>(null)
-
-  useEffect(() => {
-    if (near || !strip.current) return
-    const observer = new IntersectionObserver(
-      (seen) => {
-        if (seen.some((s) => s.isIntersecting)) setNear(true)
-      },
-      { rootMargin: '400px' },
-    )
-    observer.observe(strip.current)
-    return () => observer.disconnect()
-  }, [near])
 
   function onScroll(e: React.UIEvent<HTMLDivElement>) {
     const { scrollLeft, clientWidth } = e.currentTarget

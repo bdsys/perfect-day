@@ -800,6 +800,7 @@ describe('row 100: new drafts', () => {
     ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ newDrafts: 2, writing: 0 })
     render(<DiaryDetailPage />)
     expect(await screen.findByText('2 new drafts to look at.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Review them' })).toHaveAttribute('href', '/diaries/diary-1/review')
     fireEvent.click(screen.getByRole('button', { name: 'Show drafts' }))
     await waitFor(() =>
       expect(api.entries.list as jest.Mock).toHaveBeenLastCalledWith('diary-1', { status: 'draft' }),

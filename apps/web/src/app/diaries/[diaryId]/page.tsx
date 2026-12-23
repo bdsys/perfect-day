@@ -878,6 +878,7 @@ export default function DiaryDetailPage() {
                 <button type="button" className="btn btn-secondary" onClick={() => chooseFilter('draft')}>
                   Show drafts
                 </button>
+                <Link href={`/diaries/${diaryId}/review`} className="btn btn-primary">Review them</Link>
               </>
             )}
           </div>
