@@ -1,6 +1,6 @@
 # Public home page
 
-**Status: approved by Andrew 2026-12-23** ("Design is good"), with his headline. Tracker row 35 (Google wants a public home page), row 137 (it moves to a Cloudflare Worker with the new domain).
+**Status: live since 2026-12-23** (PR #278). Andrew approved the design, wrote the headline, and approved the screenshots. Tracker row 35 (Google wants a public home page), row 137 (it moves to a Cloudflare Worker with the new domain).
 
 ## Why
 
