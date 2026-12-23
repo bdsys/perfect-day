@@ -198,3 +198,5 @@ updates:
 | Trivy | Docker image layers | Any critical CVE |
 
 Trivy runs after the image build step. Findings below critical are reported but do not fail CI.
+
+<!-- throwaway: proves that a documentation-only pull request skips the slow checks -->
