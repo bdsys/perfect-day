@@ -128,7 +128,20 @@ cat > "${WORK}/metrics.json" <<'JSON'
    {"key": "url.full", "value": {"stringValue": "https://x/p/S3CRET"}}]}]}},
   {"name": "http.client.request.duration", "unit": "s",
   "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 0.2, "attributes": [
-   {"key": "server.address", "value": {"stringValue": "www.googleapis.com"}}]}]}}]}]}]}
+   {"key": "server.address", "value": {"stringValue": "www.googleapis.com"}}]}]}},
+  {"name": "http.server.request.body.size", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "http.server.response.body.size", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "table_get_request_duration", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "rpc_duration", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "block_bytes_read", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "api_admin_request_duration", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "redis_commands_latencies_usec", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "redis_latency_percentiles_usec", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "caddy_http_request_size_bytes", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "caddy_http_response_size_bytes", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "caddy_http_response_duration_seconds", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "pg_statio_user_tables_heap_blocks_hit", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "caddy_http_request_duration_seconds", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}}]}]}]}
 JSON
 post /v1/metrics "${WORK}/metrics.json"
 
@@ -178,7 +191,7 @@ done
 python3 - "${WORK}/bodies" <<'PY' || FAILS=$((FAILS + 1))
 import json, sys
 
-spans, points, scopes = [], [], {}
+spans, points, scopes, resources = [], [], {}, []
 for line in open(sys.argv[1]):
     doc = json.loads(line)
     for rs in doc.get("resourceSpans", []):
@@ -187,7 +200,10 @@ for line in open(sys.argv[1]):
             for sp in ss["spans"]:
                 spans.append((res, sp))
                 scopes[sp["name"]] = (ss.get("scope", {}), ss.get("schemaUrl", ""))
+    for rs in doc.get("resourceSpans", []):
+        resources.append({a["key"]: a["value"] for a in rs["resource"].get("attributes", [])})
     for rm in doc.get("resourceMetrics", []):
+        resources.append({a["key"]: a["value"] for a in rm["resource"].get("attributes", [])})
         for sm in rm["scopeMetrics"]:
             scopes["metrics"] = (sm.get("scope", {}), sm.get("schemaUrl", ""))
             for m in sm["metrics"]:
@@ -257,9 +273,18 @@ uns = attrs(by_name["GET /unsubscribe/{token}/x"][0][1])
 check(f"next.span_name scrubbed: {uns}", uns.get("next.span_name") == "render /unsubscribe/{token}")
 
 check(f"metric data points: server keeps http.route only, client keeps its host: {points}", sorted(points, key=lambda p: p[0]) == [
+    ("caddy_http_request_duration_seconds", {}),
     ("http.client.request.duration", {"server.address": {"stringValue": "www.googleapis.com"}}),
     ("http.server.request.duration", {"http.route": {"stringValue": "/v1/diaries/{diary_id}"}}),
 ])
+# Unused metric families are dropped before export (room under the free tier's 10,000
+# series; design 2026-12-23 § 1). Every point name above is the whole exported set.
+dropped = ['http.server.request.body.size', 'http.server.response.body.size', 'table_get_request_duration', 'rpc_duration', 'block_bytes_read', 'api_admin_request_duration', 'redis_commands_latencies_usec', 'redis_latency_percentiles_usec', 'caddy_http_request_size_bytes', 'caddy_http_response_size_bytes', 'caddy_http_response_duration_seconds', 'pg_statio_user_tables_heap_blocks_hit']
+check(f"unused metric families never leave: {sorted({n for n, _ in points} & set(dropped))}",
+      not {n for n, _ in points} & set(dropped))
+# One host id on everything, so Application Observability counts the NUC once.
+check(f"every resource carries grafana.host.id pd-nuc-1 ({len(resources)} resources)",
+      resources and all(r.get("grafana.host.id") == {"stringValue": "pd-nuc-1"} for r in resources))
 sys.exit(1 if fails else 0)
 PY
 
