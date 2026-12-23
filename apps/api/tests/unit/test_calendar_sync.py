@@ -237,7 +237,10 @@ async def test_post_filter_drops_out_of_window_events():
     assert ingest_mock.await_count == 1, (
         f"_ingest_calendar_event awaited {ingest_mock.await_count} times, expected 1"
     )
-    assert ingest_mock.call_args.kwargs == {"queue_evaluation": False}
+    assert ingest_mock.call_args.kwargs == {
+        "calendar_id": "primary",
+        "queue_evaluation": False,
+    }
     ingest_task_mock.delay.assert_not_called()
     call_args = ingest_mock.call_args
     ingested_event = call_args[0][0]
@@ -354,7 +357,10 @@ async def test_post_filter_handles_all_day_events():
     assert ingest_mock.await_count == 1, (
         f"_ingest_calendar_event awaited {ingest_mock.await_count} times, expected 1"
     )
-    assert ingest_mock.call_args.kwargs == {"queue_evaluation": False}
+    assert ingest_mock.call_args.kwargs == {
+        "calendar_id": "primary",
+        "queue_evaluation": False,
+    }
     ingest_task_mock.delay.assert_not_called()
     ingested_event = ingest_mock.call_args[0][0]
     assert ingested_event["id"] == "evt-allday", (
@@ -490,7 +496,7 @@ async def test_cancelled_event_without_a_start_is_cancelled():
         )
 
     # Applied in the scan, before its sweep (row 31); queued only if that fails.
-    cancel_now.assert_awaited_once_with("evt-gone", str(diary_id))
+    cancel_now.assert_awaited_once_with("evt-gone", str(diary_id), calendar_id="primary")
     cancel_task.delay.assert_not_called()
     ingest_task.delay.assert_not_called()
     assert total == 0

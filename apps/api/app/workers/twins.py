@@ -68,9 +68,11 @@ def are_twins(a: _EventLike, b: _EventLike) -> bool:
     return bool(title) and title == _title(pb)
 
 
-def _richness(event: _EventLike) -> tuple[int, int, int]:
+def _richness(event: _EventLike) -> tuple[int, int, int, int]:
     p = event.payload or {}
     return (
+        # Someone else's private event comes without its title (row 56).
+        1 if _title(p) else 0,
         1 if str(p.get("location") or "").strip() else 0,
         len(p.get("attendees") or []),
         len(str(p.get("description") or "")),
@@ -80,8 +82,8 @@ def _richness(event: _EventLike) -> tuple[int, int, int]:
 def collapse[T: _EventLike](events: Sequence[T]) -> list[T]:
     """*events* with each happening once, in their order.
 
-    Of a set of twins the copy with the most details stands for them all (a place, then
-    more guests, then a longer description), at the place of the first one.
+    Of a set of twins the copy with the most details stands for them all (a title, a place,
+    then more guests, then a longer description), at the place of the first one.
     """
     groups: list[list[T]] = []
     for event in events:

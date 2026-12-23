@@ -132,7 +132,11 @@ async def run_backfill(
                     # Rules are run below, for the whole chunk, not queued per event.
                     try:
                         event_id = await _tasks._ingest_calendar_event(
-                            event, diary_id, diary_timezone, queue_evaluation=False
+                            event,
+                            diary_id,
+                            diary_timezone,
+                            calendar_id=calendar_id,
+                            queue_evaluation=False,
                         )
                     except Exception as exc:
                         # Never log the event's text or the error message: both
@@ -191,12 +195,13 @@ async def _fetch_events_range(
     import httpx
 
     from app.workers.calendar_sync import (
-        CALENDAR_LIST_URL,
         MAX_RATE_LIMIT_WAITS,
         _retry_after_seconds,
+        events_url,
+        rate_limited,
     )
 
-    url = CALENDAR_LIST_URL.format(calendarId=calendar_id)
+    url = events_url(calendar_id)
     params: dict = {
         "maxResults": 250,
         "singleEvents": "true",
@@ -214,7 +219,7 @@ async def _fetch_events_range(
                 while True:
                     resp = await client.get(url, headers=headers, params=params)
 
-                    if resp.status_code == 429 and rate_limit_waits < MAX_RATE_LIMIT_WAITS:
+                    if rate_limited(resp) and rate_limit_waits < MAX_RATE_LIMIT_WAITS:
                         rate_limit_waits += 1
                         retry_after = _retry_after_seconds(resp, 2**attempt)
                         log.warning("backfill_rate_limited", retry_after=retry_after)

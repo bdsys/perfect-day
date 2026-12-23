@@ -975,6 +975,11 @@ class Event(TimestampMixin, Base):
     )
     source: Mapped[str] = mapped_column(String(30), nullable=False)
     external_id: Mapped[str | None] = mapped_column(Text)
+    # Which of the owner's Google calendars this copy came from; "primary" is Google's own
+    # name for the main one. One meeting in two calendars is two rows (row 56).
+    calendar_id: Mapped[str] = mapped_column(
+        Text, nullable=False, default="primary", server_default="primary"
+    )
     occurred_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # When the event is over. Rules only create an entry once this has passed.
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -986,9 +991,10 @@ class Event(TimestampMixin, Base):
 
     __table_args__ = (
         Index(
-            "ix_events_diary_source_external_id",
+            "ix_events_diary_source_calendar_external_id",
             "diary_id",
             "source",
+            "calendar_id",
             "external_id",
             unique=True,
             postgresql_where=text("external_id IS NOT NULL"),
@@ -1364,6 +1370,7 @@ class ScanJob(TimestampMixin, Base):
     last_scan_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_scan_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_scan_status: Mapped[str | None] = mapped_column(String(10))
+    # The main calendar's sync token; any other's is on its diary_calendar_filters row.
     last_calendar_cursor: Mapped[str | None] = mapped_column(Text)
     last_photos_cursor: Mapped[str | None] = mapped_column(Text)
     consecutive_failures: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
@@ -1439,6 +1446,11 @@ class BackfillRun(TimestampMixin, Base):
 
 
 class DiaryCalendarFilter(TimestampMixin, Base):
+    """A Google calendar the owner has chosen for the diary, now or before (row 76).
+
+    A diary with no rows reads the owner's main calendar, "primary", and nothing else.
+    """
+
     __tablename__ = "diary_calendar_filters"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -1447,12 +1459,27 @@ class DiaryCalendarFilter(TimestampMixin, Base):
     )
     google_calendar_id: Mapped[str] = mapped_column(Text, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    # As Google lists it. NULL for the main one: its name is the owner's email address.
+    name: Mapped[str | None] = mapped_column(Text)
+    # Google's sync token belongs to one calendar. The main one's is in scan_jobs.
+    sync_token: Mapped[str | None] = mapped_column(Text)
+    last_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Its past events wait for the name rule's choice (workers/name_picks.py). Once made, an
+    # event over by past_until makes a draft from the name rule only if it was chosen.
+    choose_past: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    past_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What went wrong the last time it was read: "gone" (deleted or no longer shared) or "failed".
+    problem: Mapped[str | None] = mapped_column(String(10))
 
     diary: Mapped[Diary] = relationship(back_populates="calendar_filters")
 
     __table_args__ = (
         UniqueConstraint(
             "diary_id", "google_calendar_id", name="uq_diary_calendar_filters_diary_gcal"
+        ),
+        CheckConstraint(
+            "problem IS NULL OR problem IN ('gone','failed')",
+            name="ck_diary_calendar_filters_problem",
         ),
     )
 
