@@ -90,7 +90,7 @@ export default function DiaryDetailPage() {
   // Published first and selected on open (row 93, Andrew 2026-12-07).
   const [statusFilter, setStatusFilter] = useState('published')
   // Row 128: a line in the bell leads to the drafts (?show=drafts). Nothing loads until
-  // they are marked seen; see chooseFilter.
+  // they are marked seen; see openDrafts.
   const searchParams = useSearchParams()
   const [openingDrafts, setOpeningDrafts] = useState(() => searchParams.get('show') === 'drafts')
   // Asking for the drafts again loads them again: newer ones were just marked seen.
@@ -469,23 +469,24 @@ export default function DiaryDetailPage() {
   // Opening the Draft list marks its drafts seen *before* loading it, so a draft that
   // finishes in between is on screen rather than marked seen unseen. A failure to mark
   // still opens the list.
-  const openDrafts = useCallback(async () => {
-    try {
-      await api.entries.markDraftsSeen(diaryId)
-      setDraftSummary((s) => ({ ...s, newDrafts: 0 }))
-      void refreshCount() // the bell's line for them is gone too (row 128)
-    } catch {
-      // The number stays until the next look; the list still opens.
+  const openDrafts = useCallback(() => {
+    const showList = (marked: boolean) => {
+      // Not marked: the number stays until the next look; the list still opens.
+      if (marked) {
+        setDraftSummary((s) => ({ ...s, newDrafts: 0 }))
+        void refreshCount() // the bell's line for them is gone too (row 128)
+      }
+      setDraftsAsked((n) => n + 1)
+      setOpeningDrafts(false)
+      setStatusFilter('draft')
     }
-    setDraftsAsked((n) => n + 1)
-    setOpeningDrafts(false)
-    setStatusFilter('draft')
+    api.entries.markDraftsSeen(diaryId).then(() => showList(true), () => showList(false))
   }, [diaryId, refreshCount])
 
-  const chooseFilter = (f: string) => (f === 'draft' ? void openDrafts() : setStatusFilter(f))
+  const chooseFilter = (f: string) => (f === 'draft' ? openDrafts() : setStatusFilter(f))
 
   useEffect(() => {
-    if (user && openingDrafts) void openDrafts()
+    if (user && openingDrafts) openDrafts()
   }, [user, openingDrafts, openDrafts])
 
   // The bell, tapped while this diary is already open.
@@ -493,7 +494,7 @@ export default function DiaryDetailPage() {
     () =>
       onShowDrafts(diaryId, () => {
         scrollToListRef.current = true
-        void openDrafts()
+        openDrafts()
       }),
     [diaryId, openDrafts],
   )
