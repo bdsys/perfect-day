@@ -17,7 +17,7 @@ from typing import Annotated
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
@@ -73,6 +73,12 @@ async def send_developer_message(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> DeveloperMessageOut:
+    # One message at a time per account, so messages sent at once can't all pass the count.
+    # Held until the commit below.
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext('developer_messages:' || :uid))"),
+        {"uid": str(user.id)},
+    )
     since = datetime.now(UTC) - timedelta(hours=24)
     sent = (
         await db.execute(
