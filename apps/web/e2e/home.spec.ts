@@ -31,6 +31,19 @@ test('a visitor reads the page and can start an account or sign in', async ({ pa
   await expect(page.getByRole('link', { name: '← Diaries' })).toHaveCount(0)
 })
 
+for (const path of ['/login', '/register']) {
+  test(`the logo on ${path} leads to the home page`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 390, height: 800 })
+    await page.goto(path)
+    const logo = page.getByRole('link', { name: 'Perfect Day', exact: true })
+    await expect(logo).toBeVisible()
+    await page.screenshot({ path: info.outputPath(`logo${path.replace('/', '-')}.png`) })
+    await logo.click()
+    await expect(headline(page)).toBeVisible()
+    expect(new URL(page.url()).pathname).toBe('/')
+  })
+}
+
 test('it reads without JavaScript', async ({ browser }) => {
   const page = await (await browser.newContext({ javaScriptEnabled: false })).newPage()
   await page.goto('/')

@@ -847,6 +847,19 @@ input:focus {
 :root[data-signed-in] .home-waiting { display: block; }
 :root[data-signed-in] .home-public { display: none; }
 
+/* The logo above the sign-in and sign-up forms. */
+.brand-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: fit-content;
+  margin: 0 auto 1.25rem;
+  color: var(--text);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
 /* Row 87: the footer on every page. */
 .site-footer {
   max-width: 720px;
