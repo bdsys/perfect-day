@@ -1,4 +1,4 @@
-import { api, setAccessToken, refreshAccessToken, UPLOAD_TIMEOUT_MS, UPLOAD_STALL_MS, type Photo } from "../api";
+import { api, setAccessToken, refreshAccessToken, parseRetryAfter, UPLOAD_TIMEOUT_MS, UPLOAD_STALL_MS, type Photo } from "../api";
 
 const MOCK_TOKEN = "test-token";
 
@@ -133,6 +133,8 @@ describe("api.photos.upload", () => {
     open = jest.fn();
     abort() { this.onabort?.(); }
     setRequestHeader(k: string, v: string) { this.headers[k] = v; }
+    responseHeaders: Record<string, string> = {};
+    getResponseHeader(k: string) { return this.responseHeaders[k] ?? null; }
     send(body: unknown) { this.sent = body; FakeXHR.instances.push(this); }
     respond(status: number, body: unknown) {
       this.status = status; this.responseText = JSON.stringify(body); this.onload?.();
@@ -236,6 +238,92 @@ describe("api.photos.upload", () => {
     });
   });
 
+  describe("sent again, and signed-in state (uploads that finish)", () => {
+    const f = () => new File(["a"], "a.jpg", { type: "image/jpeg" });
+    const token = (sub: string, seconds: number, issued = 1_000_000) =>
+      `h.${btoa(JSON.stringify({ sub, iat: issued, exp: issued + seconds }))}.s`;
+    const refreshAnswers = (answer: () => unknown) => {
+      global.fetch = jest.fn(async () => answer()) as unknown as typeof fetch;
+    };
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    afterEach(() => setAccessToken(MOCK_TOKEN));
+
+    it("sends the pick's id, the same one after a 401", async () => {
+      refreshAnswers(() => ({ ok: true, status: 200, json: async () => ({ access_token: "new-token" }) }));
+      const p = api.photos.upload(f(), undefined, { uploadId: "pick-1" });
+      expect(FakeXHR.instances[0].headers["X-Upload-Id"]).toBe("pick-1");
+      FakeXHR.instances[0].respond(401, {});
+      await tick();
+      expect(FakeXHR.instances[1].headers["X-Upload-Id"]).toBe("pick-1");
+      FakeXHR.instances[1].respond(201, { id: "p1" });
+      await p;
+    });
+
+    it("refreshes a token about to end before sending anything, whatever the phone's clock says", async () => {
+      setAccessToken(token("u1", 30));
+      refreshAnswers(() => ({ ok: true, status: 200, json: async () => ({ access_token: token("u1", 900) }) }));
+      const p = api.photos.upload(f(), undefined, { owner: "u1" });
+      expect(FakeXHR.instances).toHaveLength(0);
+      await tick();
+      expect(FakeXHR.instances).toHaveLength(1);
+      expect(FakeXHR.instances[0].headers["Authorization"]).toBe(`Bearer ${token("u1", 900)}`);
+      FakeXHR.instances[0].respond(201, { id: "p1" });
+      await expect(p).resolves.toEqual({ id: "p1" });
+    });
+
+    it("does not refresh a token with time left", () => {
+      setAccessToken(token("u1", 900));
+      refreshAnswers(() => { throw new Error("not expected"); });
+      void api.photos.upload(f(), undefined, { owner: "u1" });
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(FakeXHR.instances).toHaveLength(1);
+    });
+
+    it("a refresh that can't reach the server is a dropped connection, not a sign-out", async () => {
+      refreshAnswers(() => { throw new TypeError("Failed to fetch"); });
+      const p = api.photos.upload(f());
+      FakeXHR.instances[0].respond(401, {});
+      await expect(p).rejects.toThrow("upload network error");
+    });
+
+    it("a restarting server answering 502 to the refresh is not a sign-out either", async () => {
+      refreshAnswers(() => ({ ok: false, status: 502, json: async () => ({}) }));
+      const p = api.photos.upload(f());
+      FakeXHR.instances[0].respond(401, {});
+      await expect(p).rejects.toThrow("upload network error");
+    });
+
+    it("a refused refresh is a sign-out", async () => {
+      refreshAnswers(() => ({ ok: false, status: 401, json: async () => ({}) }));
+      const p = api.photos.upload(f());
+      FakeXHR.instances[0].respond(401, {});
+      await expect(p).rejects.toMatchObject({ status: 401 });
+    });
+
+    it("never sends a photo under another account than the one that picked it", async () => {
+      setAccessToken(token("u2", 900));
+      await expect(api.photos.upload(f(), undefined, { owner: "u1" })).rejects.toMatchObject({ status: 401 });
+      // Nor after a refresh that turns out to be someone else's.
+      setAccessToken(token("u1", 900));
+      refreshAnswers(() => ({ ok: true, status: 200, json: async () => ({ access_token: token("u2", 900) }) }));
+      const p = api.photos.upload(f(), undefined, { owner: "u1" });
+      FakeXHR.instances[0].respond(401, {});
+      await expect(p).rejects.toMatchObject({ status: 401 });
+      expect(FakeXHR.instances).toHaveLength(1);
+      // Nor signed out.
+      setAccessToken("");
+      await expect(api.photos.upload(f(), undefined, { owner: "u1" })).rejects.toMatchObject({ status: 401 });
+      expect(FakeXHR.instances).toHaveLength(1);
+    });
+
+    it("a 429 carries how long to wait", async () => {
+      const p = api.photos.upload(f());
+      FakeXHR.instances[0].responseHeaders["Retry-After"] = "42";
+      FakeXHR.instances[0].respond(429, { error: { code: "http_error", message: "too_many_uploads" } });
+      await expect(p).rejects.toMatchObject({ status: 429, retryAfter: 42 });
+    });
+  });
+
   it("settles when the XHR is aborted or times out", async () => {
     const f = new File(["a"], "a.jpg", { type: "image/jpeg" });
     const p1 = api.photos.upload(f);
@@ -317,6 +405,22 @@ describe("shared token refresh", () => {
     expect(await refreshAccessToken()).toBe(true);
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
+});
+
+it("a call whose refresh can't reach the server fails as a network error, not as signed out", async () => {
+  global.fetch = jest.fn(async (url: string) => {
+    if (url.endsWith("/v1/auth/refresh")) throw new TypeError("Failed to fetch");
+    return { ok: false, status: 401, json: async () => ({}) };
+  }) as unknown as typeof fetch;
+  await expect(api.photos.attachToEntry("e1", "p1")).rejects.toBeInstanceOf(TypeError);
+});
+
+it("reads Retry-After as seconds or as a date", () => {
+  expect(parseRetryAfter("30")).toBe(30);
+  expect(parseRetryAfter(new Date(Date.now() + 90_000).toUTCString())).toBeGreaterThan(80);
+  expect(parseRetryAfter(new Date(Date.now() - 90_000).toUTCString())).toBe(0);
+  expect(parseRetryAfter("soon")).toBeUndefined();
+  expect(parseRetryAfter(null)).toBeUndefined();
 });
 
 // Row 100: the diary page's "Draft (N)" and "Writing…" come from the AI-status endpoint.
