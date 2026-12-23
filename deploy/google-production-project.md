@@ -15,8 +15,8 @@ Written 2026-12-14 from Google's own pages, linked under each step. **Decision (
 - **What happened:** at step 7, Google's console would not let Andrew take the new project out of Testing without a privacy policy link: "Provide users a link to your public privacy policy". The site had no such page. This plan had expected that it might (step 7).
 - **What Google's pages say:** the home page, privacy policy and terms links "are required for all external production apps" (<https://support.google.com/cloud/answer/15549049>, App Domain). The console asked Andrew only for the privacy policy. The policy has to say what is accessed, used, shared and protected, and how long data is kept and how it is deleted (<https://support.google.com/cloud/answer/13806988>).
 - **Why not link to `/ai`:** that page doesn't say how long data is kept or what deleting does.
-- **Fix:** a public page at `https://perfectday.andrewlass.com/privacy`, text approved by Andrew 2026-12-23 ([PR #266](https://github.com/bdsys/perfect-day/pull/266)). It is linked from the footer, sign-in and sign-up, and it and `/ai` link to each other.
-- **To get past it:** once the page is live, put its address in Branding (step 3), save, and try **Publish app** again (step 7).
+- **Fix:** a public page at `https://perfectday.andrewlass.com/privacy`, text approved by Andrew 2026-12-23 ([PR #266](https://github.com/bdsys/perfect-day/pull/266)). It is linked from the footer, sign-in and sign-up, and it and `/ai` link to each other. Terms of service at `/terms` ship in the same PR, in case Google asks for that link next (Andrew, 2026-12-23).
+- **To get past it:** once the page is live, put its address in Branding (step 3), with the terms' address `https://perfectday.andrewlass.com/terms`, save, and try **Publish app** again (step 7).
 - **Keep it true:** Google holds us to what the page says, so a change to what is collected, shared, kept or deleted changes `apps/web/src/lib/privacyPage.ts` in the same release. First one due: PR #252 (trashed entries and deleted photos erased after 30 days).
 
 ## Publishing and verification are two separate things
@@ -64,7 +64,7 @@ Turn them on before step 5, because Google only lists scopes for APIs that are t
 - **App logo:** leave empty. Google may review a project "before its name and logo are displayed" (<https://support.google.com/cloud/answer/15549945>), and a logo is not needed yet.
 - **Application home page:** `https://perfectday.andrewlass.com`.
 - **Privacy policy link:** `https://perfectday.andrewlass.com/privacy`. Required: Google refused to publish without it (2026-12-23). Enter it only once the page is live.
-- **Terms of service link:** leave empty unless Google refuses to publish without it (see step 7). The site has no such page.
+- **Terms of service link:** `https://perfectday.andrewlass.com/terms`, once it is live (PR #266). Google hasn't asked for it (2026-12-23); it is there in case it does.
 - **Authorized domains:** `andrewlass.com`.
 - **Developer contact information:** your email.
 - **Save.**
@@ -99,7 +99,7 @@ There is no localhost anywhere in this project. Local development keeps using `P
 **Google Auth platform → Audience → Publish app** → confirm.
 
 - **Expect:** the publishing status reads **In production**. Google may say that verification is needed; leave that for Stage 2.
-- **If Publish app is greyed out:** stop, and tell Claude the exact message. Two forum posts from October 2026 report "To publish your app, complete the configuration on the Branding page", with no answer (<https://discuss.google.dev/t/publish-app-disabled-for-a-personal-use-desktop-oauth-app-despite-saved-valid-branding-settings/406258>, <https://discuss.google.dev/t/private-use-desktop-oauth-app-cannot-leave-testing-publish-app-disabled/406968>). Google did ask for a privacy policy (2026-12-23; [roadblock](#roadblock-the-privacy-policy-2026-12-23)). If it also wants a real home page or terms of service, we build those first, then come back to this step. Nothing on the NUC has changed yet, so production keeps working on the old project in the meantime.
+- **If Publish app is greyed out:** stop, and tell Claude the exact message. Two forum posts from October 2026 report "To publish your app, complete the configuration on the Branding page", with no answer (<https://discuss.google.dev/t/publish-app-disabled-for-a-personal-use-desktop-oauth-app-despite-saved-valid-branding-settings/406258>, <https://discuss.google.dev/t/private-use-desktop-oauth-app-cannot-leave-testing-publish-app-disabled/406968>). Google did ask for a privacy policy (2026-12-23; [roadblock](#roadblock-the-privacy-policy-2026-12-23)). Terms of service are ready too, at `/terms`. If it also wants a real home page, we build that first, then come back to this step. Nothing on the NUC has changed yet, so production keeps working on the old project in the meantime.
 
 ### 8. Switch the NUC to the new client (Claude, with Andrew's OK for each sudo step)
 
