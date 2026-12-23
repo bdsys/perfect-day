@@ -84,6 +84,7 @@ that. Andrew's phone number is his own IRM setting, never here.
 | Backup problem | the last nightly backup not ok, or the newest NAS copy over 26 hours old | email |
 | Deploy failed | the last `40-update.sh` run did not finish; clears with the next good deploy | email |
 | Background work stopped | the 5-minute "diaries due a scan" task has not finished once in 30 minutes: worker, beat or Redis stopped | email |
+| Real visitor check failing | signing in, opening the diary and the entry and seeing its photo has failed from both places for 35 minutes (row 135) | email |
 
 The last seven (row 134, 2026-12-23) watch the NUC failing slowly, before the site goes
 down. Backup and deploy results reach Grafana through
@@ -95,7 +96,7 @@ unprivileged collector can read it; the status files themselves stay root-only.
   at 09:00 should text then (Grafana's Alertmanager sends a still-firing alert at the next
   group interval, 5 minutes, once the mute ends). Expected, not yet seen live.
 - Recovery ("resolved") goes by email only.
-- No data: the down, NUC-silent and backup rules treat missing data as trouble; slow,
+- No data: the down, NUC-silent, backup and real-visitor rules treat missing data as trouble; slow,
   errors and the other NUC rules treat it as a quiet night ("NUC silent" covers no host
   numbers at all).
 - Tested 2026-12-23: a test email reached `pd-email`; a temporary always-firing "down" rule
@@ -138,6 +139,30 @@ coast): the home page and the API's `/readyz`, expecting 200 (and, for `/readyz`
 = 86,400 executions a month; the free tier has 100,000, and `apply.py` refuses a change
 that goes over. `basicMetricsOnly` keeps their series few. The check time is
 `probe_duration_seconds`; success is `probe_success` (labels `job` = website or api, `probe`).
+
+### Real-visitor check (row 135, browser)
+
+`deploy/grafana/synthetic/real-visitor.js`, the check `real-visitor` in `checks.json`: every
+15 minutes from Oregon and Northern Virginia, a k6 browser signs in as
+`real-visitor-check@example.com`, opens the diary "Synthetic check" and the entry "Synthetic
+check entry", and waits for its photo; slower than 30 s counts as a failure. 2 probes x
+2,880 = 5,760 browser runs a month, against a separate free allowance of 10,000, which
+`apply.py` also checks. Results: `probe_success{job="real-visitor"}` and
+`probe_duration_seconds`; page timings `probe_browser_web_vital_lcp`, `_ttfb` and the rest,
+by `url` (the test account's diary and entry ids are in it: made-up data).
+
+The account is free tier, made up, never connected to Google (so it never scans or reaches
+the AI), with every email off. Its password is the Synthetic Monitoring secret
+`pd-real-visitor-password` and `/etc/perfect-day/real-visitor.password` on the NUC (root,
+600), never in the repo. Set it, or set it again: `deploy/nuc-ops.md` § Real-visitor check.
+
+Run it against the dev stack (with the account made and seeded there first):
+
+```bash
+docker run --rm --network host -v "$PWD/deploy/grafana/synthetic:/s" \
+  grafana/k6:latest-with-browser run -e BASE=http://localhost:3000 \
+  --secret-source=mock=pd-real-visitor-password=<dev password> /s/real-visitor.js
+```
 
 ## Application Observability
 

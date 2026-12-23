@@ -917,8 +917,29 @@ Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:
 - **Backup problem:** the Backups card on the admin panel's home page, or `sudo cat /var/log/perfect-day/status/backup-status.json`, says why; § B7. If that shows last night's run ok, the numbers file is stale or missing: `ls -l /var/log/perfect-day/metrics/` (rewritten on every status write).
 - **Deploy failed:** the newest `/var/log/perfect-day/update-*.log`. Production may be on the old version or half-way: `sudo ./scripts/nuc/50-rollback.sh` goes back one deploy (§ B-Update). Clears with the next good deploy.
 - **Background work stopped:** no scans, drafts or emails. `sudo docker compose --profile nuc ps`: are `worker`, `beat` and `redis` up? Then their lines on the admin panel's Logs page. `sudo docker compose --profile nuc restart worker beat` once the cause is known.
+- **Real visitor check failing:** a browser could not sign in, open the diary and entry, or see the photo, from either place, for 35 minutes, even though the home page may load. Grafana **Testing & synthetics → Synthetics → real-visitor** shows which step failed, with the run's log. If every step fails at sign-in after a password change, the NUC's copy and Grafana's secret differ: set both again (§ Real-visitor check below).
 
 Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.
+
+### Real-visitor check (row 135)
+
+The test account `real-visitor-check@example.com` (made-up data only; `deploy/grafana/README.md` § Real-visitor check). Its password never goes on a command line or to a terminal. To set it the first time, or to change it:
+
+```bash
+# On the NUC: a new password, readable by root only.
+sudo sh -c 'umask 077; openssl rand -base64 24 > /etc/perfect-day/real-visitor.password'
+# The account (the first time). There is no password change for it: to change the password, delete
+# it for good (`sudo ./scripts/admin.sh users delete --hard --email real-visitor-check@example.com`;
+# the account is gone once the hard-delete job has run), then make it again here and seed it again.
+sudo sh -c './scripts/admin.sh users create --email real-visitor-check@example.com --tier free --password-stdin < /etc/perfect-day/real-visitor.password'
+
+# On the laptop: its diary, then Grafana's copy of the password (GRAFANA_URL and GRAFANA_ADMIN_TOKEN set).
+ssh-nuc 'sudo cat /etc/perfect-day/real-visitor.password' | apps/api/.venv/bin/python scripts/grafana/real_visitor_account.py --api https://perfectday-api.andrewlass.com
+ssh-nuc 'sudo cat /etc/perfect-day/real-visitor.password' | python3 scripts/grafana/apply.py real-visitor-secret
+python3 scripts/grafana/apply.py checks rules dashboards
+```
+
+Seeding again changes nothing. The account's sessions are deleted a week after they expire, like everyone's (the nightly `delete_expired_sessions`).
 
 ### What it does not collect
 
