@@ -124,6 +124,14 @@ def test_any_other_answer_or_none_stays_as_invited(answer):
     assert 'invited: "Ana"' in _format_event_line(1, ev)
 
 
+def test_a_guest_whose_name_is_an_email_address_is_only_counted():
+    ev = _event({"summary": "Play", "attendees": [
+        {"displayName": "bob@example.com", "email": "bob@example.com"}, _guest("Ana")]})
+    line = _format_event_line(1, ev)
+    assert 'invited: "Ana and 1 other"' in line
+    assert "@" not in line
+
+
 def test_word_check_flags_a_guest_who_said_no():
     src = {"summary": "Play", "attendees": [_guest("Ana"), _guest("Bob", "declined")]}
     assert _flagged("Ana and Bob were invited.", src) == ["Bob"]

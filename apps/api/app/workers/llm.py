@@ -168,7 +168,7 @@ def _invited_text(payload: dict) -> str:
     for guest in payload.get("attendees") or []:
         if guest.get("responseStatus") == "declined":
             continue
-        name = (guest.get("displayName") or "").strip()
+        name = strip_for_ai((guest.get("displayName") or "").strip())
         if name:
             names.append(_neutralize_delimiters(name))
         elif (guest.get("email") or "").strip():

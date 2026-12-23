@@ -151,7 +151,7 @@ describe('email, before it ships (row 127)', () => {
   })
 
   it('the terms version is the release date', () => {
-    expect(AI_TERMS_VERSION).toBe('2026-12-22')
+    expect(AI_TERMS_VERSION).toBe('2026-12-23')
   })
 })
 

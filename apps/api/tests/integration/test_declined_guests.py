@@ -109,7 +109,7 @@ async def test_each_event_of_an_entry_keeps_its_own_answers(client, db_session, 
 
 
 async def test_the_owners_own_no_leaves_them_out_and_still_drafts(client, db_session, db_url):
-    # Whether an event the owner declined should make an entry at all is a separate question.
+    # Decided 2026-12-22: an event the owner declined still makes a draft.
     owner_no = {**OWNER, "responseStatus": "declined"}
     entry = await _entry(db_session, _google("evt-1", "Picnic", 12, [GRANDMA, owner_no]))
     provider = _provider(_reply("Grandma was invited to a picnic."))
@@ -131,7 +131,8 @@ async def test_a_late_no_counts_at_the_next_draft(client, db_session, db_url):
     diary_id = (
         await db_session.execute(select(Entry.diary_id).where(Entry.id == entry.id))
     ).scalar_one()
-    await _ingest_calendar_event(PICNIC, diary_id, "UTC")
+    late_no = _google("evt-1", "Picnic", 12, [GRANDMA, UNCLE_NO])
+    await _ingest_calendar_event(late_no, diary_id, "UTC")
     # Nothing rewrites the draft by itself.
     assert "Rupert" in (await _reload(db_session, entry.id)).body_markdown
 
