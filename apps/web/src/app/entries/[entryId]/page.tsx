@@ -382,7 +382,7 @@ function EntryDetailPageInner() {
 
   async function handleDelete() {
     if (!entry) return
-    if (!confirm('Delete this entry? You can restore it within 30 days.')) return
+    if (!confirm('Delete this entry? You can restore it for 30 days, then it’s erased for good.')) return
     setDeleting(true)
     try {
       await api.entries.delete(entry.id)

@@ -215,6 +215,10 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `deleted_at` timestamptz NULL
 - UNIQUE (`user_id`, `source`, `external_id`) WHERE external_id IS NOT NULL AND deleted_at IS NULL  *(`ux_photos_user_source_external_id`; per user, because two people may pick the same Google item)*
 
+### `erased_happenings`
+*(migration 0063)* The calendar events of entries erased from the trash, so no rule writes them again.
+- `diary_id` UUID FK → diaries ON DELETE CASCADE, `fingerprint` text; together the PK  *(HMAC-SHA256 of the event's Google id, or of its start with its iCalUID or title, or of a rule and a series; no text and no date)*
+
 ### `photo_imports`
 *(one Google Photos picker import into an entry, or into the library only; migrations 0013, 0015 and 0036)*
 - `id` UUID PK
@@ -471,7 +475,8 @@ privacy: `design/08-security-privacy.md` § Collected logs.
 - **Soft/hard delete hybrid:**
   - Account: soft on request, hard delete after 7-day grace.
   - Diary: soft on request, hard delete after 30-day grace.
-  - Single entries: soft indefinitely; recoverable from UI.
+  - Single entries: soft on request, recoverable from the UI, erased 30 days after `deleted_at`.
+  - Photos: soft on request, not recoverable from the UI, erased 30 days after `deleted_at`.
 - **`entry_edit_diffs` limitation (PoC):** Only the last LLM generation → published diff is captured per publish event. All intermediate regenerations between two publish events are not stored. This is a known PoC limitation — if fine-tuning data quality matters, we would store all generations. Revisit post-launch.
 - **Slug uniqueness:** UNIQUE per `(owner_user_id, slug)`, not global. Global uniqueness leaks diary existence; per-owner uniqueness is sufficient for URL routing.
 - **Table retention (Celery beat daily job):**

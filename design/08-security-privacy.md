@@ -104,9 +104,23 @@ Admin re-auth: `POST /v1/auth/reauth` verifies password, stores `reauth:{user_id
 
 ## Data deletion flow
 
-### Single entry
+### Single entries and photos (30 days, Andrew 2026-12-22)
 
-Soft delete (`deleted_at`), indefinite. Restoreable from UI. Photos unaffected.
+```
+Day 0:   deleted_at set. An entry goes to the trash and can be restored; its photos stay
+         in the library. A photo leaves the library and every entry at once, and cannot
+         be restored in the app: the 30 days are only for asking for help.
+Day 30:  Celery erase_deleted() (nightly, 08:20 UTC, before the backup):
+           an entry with its events, comments, reactions, weather and AI records;
+           a photo's files (all sizes), then its row.
+```
+
+- `deleted_at` is the only date that counts. Nothing is erased in the first 30 days after the release that brought this in (`admin_status` key `trash_erasing_since`), so older trash got its 30 days too.
+- Each item is locked and looked at again just before; a restore that lands first wins. A photo's files go before its row, so a run that stops half-way is finished by the next one.
+- Never erased: a photo in someone's "Photos sent to you" box or still being copied for them, a live diary's cover, and the entries of a deleted diary, which go or come back with it.
+- An erased entry's calendar events leave a keyed one-way fingerprint (`erased_happenings`: no text, no date), so no scan or backfill writes the entry again. It goes with the diary.
+- Backups still hold what was erased until they expire, within about 4 months (see Backup, below).
+- Logs have counts only. Design: `docs/superpowers/specs/2026-12-22-erase-after-30-days-design.md`.
 
 ### Diary deletion (30-day grace)
 
