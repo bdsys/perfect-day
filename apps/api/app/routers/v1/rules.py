@@ -10,6 +10,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
@@ -369,13 +370,17 @@ async def patch_rule(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    # Row lock: the name rule may be following a new name right now (services/name_rule.py),
+    # or another tab deleting the rule. FOR NO KEY UPDATE: does not wait on rows being
+    # inserted that point at the rule.
+    try:
+        await db.refresh(rule, ["condition"], with_for_update={"key_share": True})
+    except InvalidRequestError:  # deleted since it was loaded above
+        raise HTTPException(status_code=404, detail="not_found") from None
     if body.name is not None:
         rule.name = body.name
     if body.condition is not None:
-        # The edit page sends the conditions every time, so compare. Row lock: the name
-        # rule may be following a new name right now (services/name_rule.py). FOR NO KEY
-        # UPDATE: does not wait on rows being inserted that point at the rule.
-        await db.refresh(rule, ["condition"], with_for_update={"key_share": True})
+        # The edit page sends the conditions every time, so compare.
         condition = clean_condition(body.condition)
         if condition != clean_condition(rule.condition):
             rule.conditions_edited_at = datetime.now(tz=UTC)
@@ -385,8 +390,10 @@ async def patch_rule(
     if body.enabled is not None:
         rule.enabled = body.enabled
 
-    await db.commit()
+    # Read back before the commit lets go of the lock.
+    await db.flush()
     await db.refresh(rule)
+    await db.commit()
     return RuleOut.model_validate(rule)
 
 
