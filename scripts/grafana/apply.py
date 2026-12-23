@@ -179,7 +179,7 @@ def irm_integration_url(grafana: Grafana) -> str:
             base=base,
             headers=hdr,
         )
-    return integration["link"]
+    return str(integration["link"])
 
 
 def plan() -> dict[str, Any]:
