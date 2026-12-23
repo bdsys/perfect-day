@@ -146,7 +146,7 @@ async def test_keeper_comments_by_others(db_session):
 
 
 async def test_own_actions_never_count(db_session):
-    owner = await _person(db_session, "Andrew")
+    owner = await _person(db_session, "Andrew", subscription_tier="family")  # has editors
     editor = await _person(db_session, "Mum")
     diary = await make_diary(db_session, owner)
     await _share(db_session, diary, editor, role="editor")
