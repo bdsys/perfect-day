@@ -1,0 +1,292 @@
+{
+  "title": "perfect-day",
+  "folderUid": "perfect-day",
+  "interval": 60,
+  "rules": [
+    {
+      "uid": "pd-website-down",
+      "title": "Website down",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 300,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "max by (job) (max_over_time(probe_success{job=\"website\"}[3m]))",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "lt",
+                  "params": [
+                    1
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "5m",
+      "noDataState": "Alerting",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "page",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "Perfect Day website is down",
+        "description": "Every outside check of https://perfectday.andrewlass.com/ has failed for 5 minutes. Check the NUC, the home internet and Cloudflare.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-api-down",
+      "title": "API down",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 300,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "max by (job) (max_over_time(probe_success{job=\"api\"}[3m]))",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "lt",
+                  "params": [
+                    1
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "5m",
+      "noDataState": "Alerting",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "page",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "Perfect Day API is down",
+        "description": "Every outside check of https://perfectday-api.andrewlass.com/readyz has failed for 5 minutes. /readyz also fails when the database or photo storage is down.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-slow",
+      "title": "Site slow",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 900,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "avg by (job) (avg_over_time(probe_http_total_duration_seconds{job=~\"website|api\"}[15m])) / on (job) clamp_min(avg by (job) (quantile_over_time(0.5, probe_http_total_duration_seconds{job=~\"website|api\"}[7d])), 0.333)",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    3
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "5m",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "Perfect Day is slower than usual",
+        "description": "The outside checks' average time over 15 minutes is more than 3 times their usual (7-day median), and over 1 second. Open the front page, then the slowest requests.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-api-errors",
+      "title": "API errors",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 900,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "(sum(increase(http_server_request_duration_seconds_count{service_name=\"api\",http_response_status_code=~\"5..\"}[15m])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"api\"}[15m]))) and on () (sum(increase(http_server_request_duration_seconds_count{service_name=\"api\"}[15m])) >= 20)",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0.05
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "Perfect Day API is failing requests",
+        "description": "More than 5% of API requests in the last 15 minutes ended in a server error (at least 20 requests). Open the front page, then the errors in Application Observability.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-nuc-silent",
+      "title": "NUC silent",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "sum(count_over_time(node_memory_MemAvailable_bytes[10m]))",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "lt",
+                  "params": [
+                    1
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "Alerting",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "No numbers from the NUC for 10 minutes",
+        "description": "Grafana has had no host numbers from the NUC's collector for 10 minutes. The NUC may be off or the collector stopped: on the NUC, sudo docker compose --profile telemetry ps.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    }
+  ]
+}

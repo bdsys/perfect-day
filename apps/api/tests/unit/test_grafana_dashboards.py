@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 DASHBOARD_DIR = Path(__file__).resolve().parents[4] / "deploy" / "grafana"
-DASHBOARDS = ("overview.json", "components.json", "tasks.json")
+DASHBOARDS = ("at-a-glance.json", "overview.json", "components.json", "tasks.json")
 ALLOWED_DATASOURCES = {"grafanacloud-prom", "grafanacloud-traces"}
 # The query text keys of the two data source kinds (Prometheus: expr; Tempo: query).
 QUERY_KEYS = ("expr", "query", "rawQuery")
