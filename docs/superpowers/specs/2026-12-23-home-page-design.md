@@ -1,6 +1,6 @@
 # Public home page
 
-**Status: waiting for Andrew's approval.** Tracker row 35 (Google wants a public home page), row 137 (it moves to a Cloudflare Worker with the new domain).
+**Status: approved by Andrew 2026-12-23** ("Design is good"), with his headline. Tracker row 35 (Google wants a public home page), row 137 (it moves to a Cloudflare Worker with the new domain).
 
 ## Why
 
@@ -27,7 +27,7 @@
 Words below are the page's words. Each claim was taken from the page `/` already serves to AI readers (`agentMarkdown.ts`), `/ai`, `/privacy` and `/plans`. The page never says "nobody else can read it": `/ai` says the people who run Perfect Day can read entry text.
 
 1. **Top:** the rainbow and "Perfect Day". On the right, "Sign in".
-2. **Headline:** "Your child's days, written down for you."
+2. **Headline:** "Your best days, automatically recorded and sharable to your closest family and friends" (Andrew's words).
    Under it: "Perfect Day reads your Google Calendar and drafts a short diary entry about what you did. You add the photos, and the family you invite can read it."
    Buttons, side by side: **Create an account**, **Sign in**.
 3. **An example entry,** marked "Example", about a made-up child, drawn in the app's own style, no photo of a real child:
