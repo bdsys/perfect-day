@@ -18,7 +18,65 @@
     "list": []
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "Deploys",
+        "enable": true,
+        "hide": false,
+        "iconColor": "blue",
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "target": {
+          "type": "tags",
+          "tags": [
+            "perfect-day",
+            "deploy"
+          ],
+          "matchAny": false,
+          "limit": 100
+        }
+      },
+      {
+        "name": "Rollbacks",
+        "enable": true,
+        "hide": false,
+        "iconColor": "orange",
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "target": {
+          "type": "tags",
+          "tags": [
+            "perfect-day",
+            "rollback"
+          ],
+          "matchAny": false,
+          "limit": 100
+        }
+      },
+      {
+        "name": "Failed deploys and rollbacks",
+        "enable": true,
+        "hide": false,
+        "iconColor": "red",
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "target": {
+          "type": "tags",
+          "tags": [
+            "deploy-failed",
+            "rollback-failed"
+          ],
+          "matchAny": true,
+          "limit": 100
+        }
+      }
+    ]
   },
   "panels": [
     {
@@ -78,7 +136,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(http_server_request_duration_seconds_count{service_name=\"api\",http_response_status_code=~\"5..\"}[5m])) / sum(rate(http_server_request_duration_seconds_count{service_name=\"api\"}[5m]))",
+          "expr": "(sum(rate(http_server_request_duration_seconds_count{service_name=\"api\",http_response_status_code=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(http_server_request_duration_seconds_count{service_name=\"api\"}[5m])), 1e-9)",
           "range": true,
           "legendFormat": "5xx share",
           "datasource": {

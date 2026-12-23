@@ -1,10 +1,12 @@
-# Grafana dashboards (row 81)
+# Grafana dashboards, alerts and outside checks (row 81)
 
-Three dashboards for the Grafana Cloud stack that the NUC's collector sends to
-(`deploy/nuc-ops.md` § B-Telemetry):
+Everything here is applied to the Grafana Cloud stack by `scripts/grafana/apply.py` (below).
+The NUC's collector sends the data (`deploy/nuc-ops.md` § B-Telemetry). Design of the alerts
+and the front page: `docs/superpowers/specs/2026-12-23-row-81-alerts-and-apm-design.md`.
 
 | File | Shows |
 |---|---|
+| `at-a-glance.json` | **The front page.** Website, API and NUC up or down; server errors, requests and the slowest page in the last 24 hours; outside-check time against its usual; the slowest routes (click one for its slowest requests) and the slowest requests (open one for where the time went); NUC memory and processor. |
 | `overview.json` | Requests per minute, error rate, p50 and p95 by route, time spent in the database, Redis, photo storage (Garage) and outgoing calls (httpx, by host). |
 | `components.json` | PostgreSQL, Redis, Garage, Caddy, the NUC (memory, swap, processor, disk) and each app's own memory and processor time. |
 | `tasks.json` | Celery task duration and failures, by task name. |
@@ -23,17 +25,108 @@ Fix any panel that stays empty once its source has been sending for a few minute
    to map. Import each file once.
 3. Importing a file again with the same `uid` replaces that dashboard (after a fix here).
 
-Claude's Grafana key is read-only, so Andrew imports them.
+Imported 2026-12-22 by Claude through Grafana's API (`POST /api/dashboards/db`, `overwrite: true`) with the admin service-account key Andrew allowed for this; the Grafana connector itself runs with writes off. Re-import the same way after a fix, or by hand as above.
+
+**Empty is not always broken.** "Error rate (5xx)" and "S3 errors per second" read 0 until the first error (Garage creates its error counter only then). The outgoing-call panels stay empty until the apps first call Google, Open-Meteo, an AI provider or Resend, and "Failed runs per minute" until a task fails.
 
 ## Where the "time by dependency" numbers come from
 
 The overview's dependency panels, and the failed-tasks panel, query **traces** in the Tempo
 data source (`grafanacloud-traces`) with TraceQL metrics (`quantile_over_time(duration, …)`,
 `rate()`). The apps send one span per database, Redis, S3 and outgoing call, but no metric
-for them, and Grafana Cloud's span-metrics generator is not known to be switched on, so the
-dashboards don't depend on it. Traces are kept 14 days on the free plan; these panels
+for them, and the dashboards don't depend on Grafana's span metrics (switched on since; they feed
+Application Observability). Traces are kept 14 days on the free plan; these panels
 cannot look further back than that. The average outgoing-call time by host is also there
-from metrics, which keep longer.
+from metrics (also kept 14 days on the free plan).
 
 Nothing here filters or groups by a person, a diary or a client: the apps never send
 those (`apps/api/tests/unit/test_grafana_dashboards.py` checks the queries).
+
+## Apply everything: `scripts/grafana/apply.py`
+
+```
+GRAFANA_URL=https://<stack>.grafana.net GRAFANA_ADMIN_TOKEN=<admin service-account key> \
+ALERT_EMAIL='<address>[;<address>]' python3 scripts/grafana/apply.py [--dry-run] [what ...]
+```
+
+`what` is any of `dashboards mute-timings contact-points policy rules checks` (default all).
+Every object has a fixed uid or name, so running it again changes things in place. It never
+prints the key or the addresses. Without `ALERT_EMAIL` it emails the stack's one human Admin
+user. Grafana Cloud only emails members of the organization: invite an address as a Viewer
+before adding it (found 2026-12-23).
+
+| File | What |
+|---|---|
+| `alerting/rules.json` | Five rules, group `perfect-day`, folder Perfect Day (below). |
+| `alerting/contact-points.json` | `pd-email` (email) and `pd-text` (Grafana IRM, which texts). Addresses and the IRM link are filled in at apply time. |
+| `alerting/policy.json` | Our three routes. The stack's root route (receiver `empty`, which Grafana's own Knowledge-graph rules use) and any other route are kept. |
+| `alerting/mute-timings.json` | `night`: 21:00 to 09:00 `America/Los_Angeles`, on the text route only. |
+| `synthetic/checks.json` | The two outside checks. |
+
+The contact-points step also makes, once, the IRM side: integration "Perfect Day alerts",
+escalation chain "Perfect Day: text Andrew", and Andrew's IRM steps "text me" (normal and
+important). IRM texts nobody if a person has no steps; the first test on 2026-12-23 found
+that. Andrew's phone number is his own IRM setting, never here.
+
+## The alerts (applied 2026-12-23)
+
+| Alert | When | Who hears |
+|---|---|---|
+| Website down | every outside check of `https://perfectday.andrewlass.com/` failing for 5 minutes | email and text |
+| API down | every outside check of the API's `/readyz` failing for 5 minutes: no answer, a 503 (database or Redis down), or an answer without `"storage":"ok"` (photos unreachable) | email and text |
+| Site slow | outside-check time, 15-minute average, over 3 times its 7-day median and over 1 second, for 5 minutes | email |
+| API errors | over 5% of API requests in 15 minutes end in a 5xx, with at least 20 requests | email |
+| NUC silent | no host numbers from the NUC's collector for 10 minutes | email |
+
+- **Texts never between 21:00 and 09:00 Pacific**; email at any hour. A "down" still firing
+  at 09:00 should text then (Grafana's Alertmanager sends a still-firing alert at the next
+  group interval, 5 minutes, once the mute ends). Expected, not yet seen live.
+- Recovery ("resolved") goes by email only.
+- No data: the down and NUC-silent rules treat missing data as trouble; slow and errors
+  treat it as a quiet night.
+- Tested 2026-12-23: a test email reached `pd-email`; a temporary always-firing "down" rule
+  reached IRM and texted Andrew. The test rule was deleted.
+
+## Deploy marks (2026-12-23)
+
+Every chart on the four dashboards draws a line across the time of each deploy (Andrew: "so
+that it's obvious when a deploy to prod may have caused a change"). Hover one for the commit
+and the pull request's title.
+
+| Colour | Layer (dashboard settings, Annotations) | Tags |
+|---|---|---|
+| blue | Deploys | `perfect-day` and `deploy` |
+| orange | Rollbacks | `perfect-day` and `rollback` |
+| red | Failed deploys and rollbacks | `deploy-failed` or `rollback-failed` |
+
+- **Where they come from.** `40-update.sh` and `50-rollback.sh` post one organization
+  annotation at their end (`scripts/nuc/lib/deploy-mark.sh`), from the migrations step (a
+  rollback: its restart) to the end of the smoke test. A deploy that fails before migrations
+  changed nothing in production and leaves no mark. A mark is never a reason for a deploy to
+  fail: no settings file, Grafana down or a refusal all print one line and carry on.
+- **The key.** `/etc/perfect-day/grafana-deploy-mark.env` on the NUC (root, 600) holds
+  `GRAFANA_URL` and `GRAFANA_MARK_TOKEN`, a key of the service account `pd-nuc-deploy-marks`.
+  That account has no basic role and only `fixed:annotations:writer`: create, change and delete
+  organization annotations. Checked 2026-12-23: it is refused dashboards, alert rules and even
+  reading annotations. Make or replace the key (older keys are deleted):
+  `python3 scripts/grafana/apply.py deploy-marker | ssh-nuc 'sudo install -m 600 -o root -g root /dev/stdin /etc/perfect-day/grafana-deploy-mark.env'`.
+  The command refuses to print to a terminal.
+- **Back-filled.** The 9 deploys from 2026-12-22 16:00 UTC (when performance data began) to
+  2026-12-23 19:00 were added from the NUC's deploy logs; their text says so, and they span the
+  whole deploy, not only the restart.
+- **Sent to Grafana:** commit ids, commit or pull-request titles and times. Never anything of a
+  family's.
+
+## Outside checks (Synthetic Monitoring)
+
+Two HTTP checks every 2 minutes from Oregon and Northern Virginia (Andrew: one probe each
+coast): the home page and the API's `/readyz`, expecting 200 (and, for `/readyz`, `"storage":"ok"` in the body: it answers 200 with storage down). 2 checks x 2 probes x 21,600
+= 86,400 executions a month; the free tier has 100,000, and `apply.py` refuses a change
+that goes over. `basicMetricsOnly` keeps their series few. The check time is
+`probe_duration_seconds`; success is `probe_success` (labels `job` = website or api, `probe`).
+
+## Application Observability
+
+Grafana's own APM screens: menu **Observability → Application** (api, web, worker). It
+counts hosts by `grafana.host.id`, which the collector sets to `pd-nuc-1` since 2026-12-23:
+one host, about 744 host hours a month against the free tier's 2,232.

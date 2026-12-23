@@ -886,6 +886,33 @@ sudo docker compose --profile telemetry up -d --no-deps telemetry      # start a
 
 The boot unit (`--profile nuc up -d`) neither starts nor stops the collector, and couldn't: it runs as `perfectday`, who can't read `grafana.env`. Docker brings the collector back itself (`restart: unless-stopped`) and the unit's `down` leaves it alone. A collector you stopped by hand with `docker stop` stays stopped.
 
+### Deploy marks (2026-12-23)
+
+Each deploy and rollback draws a line on the Grafana dashboards: blue for a deploy, orange for a rollback, red for a failure (`deploy/grafana/README.md` § Deploy marks). The deploy prints `Deploy mark: sent (…)`, or why not: `not set up` (no `/etc/perfect-day/grafana-deploy-mark.env`), `not sent (HTTP 401)` (the key was deleted or replaced: make a new one) or `not sent (Grafana did not answer)`. None of these fails the deploy.
+
+Make or replace the key from a machine with the Grafana admin key (it is never shown):
+
+```
+python3 scripts/grafana/apply.py deploy-marker | ssh-nuc 'sudo install -m 600 -o root -g root /dev/stdin /etc/perfect-day/grafana-deploy-mark.env'
+```
+
+Turn the marks off: `sudo rm /etc/perfect-day/grafana-deploy-mark.env`, and delete the service account `pd-nuc-deploy-marks` in Grafana (Administration, Users and access, Service accounts).
+
+### When an alert arrives (2026-12-23)
+
+Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:00 Pacific. What each alert means and how it is set up: `deploy/grafana/README.md`. First open the front page, Grafana **Dashboards → Perfect Day → at a glance**.
+
+- **Website down or API down:** nothing answers from outside.
+  1. Is the NUC on, and reachable at home? `ssh-nuc`.
+  2. `cd /opt/perfect-day && sudo docker compose --profile nuc ps`: every service `Up`?
+  3. `curl -s localhost/readyz` on the NUC: which of postgres, redis and storage is not ok? (Storage down still answers 200; the outside check reads the body.)
+  4. If the NUC is fine, the trouble is the home internet, the FortiGate or Cloudflare (`deploy/cloudflare.md`, `deploy/nuc.md`).
+- **Site slow:** open the front page's "Slowest requests" and open the slowest. The timeline shows whether the time went to the database, Redis, photo storage or an outside call. "The NUC" row shows whether memory or processor was short then.
+- **API errors:** the admin panel's Logs page (level error), and the front page's slowest-requests list. A failed request shows its exception type.
+- **NUC silent:** the collector stopped sending. `sudo docker compose --profile telemetry ps` and `... logs --tail=50 telemetry`. If the NUC itself is off, "down" fires as well.
+
+Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.
+
 ### What it does not collect
 
 - **Host network traffic.** The network numbers need the host's network namespace, which would put the collector's ports on the home network. Each app's traffic shows in its own spans.
