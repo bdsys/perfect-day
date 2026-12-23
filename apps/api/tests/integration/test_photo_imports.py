@@ -483,6 +483,9 @@ async def test_finished_pick_copies_attaches_and_counts(client, db_session):
     assert by_item["g-item-1"].taken_at == CREATED  # no EXIF: Google's createTime
     assert by_item["g-item-3"].taken_at != CREATED  # EXIF wins
     assert fake.downloads == ["g-item-1", "g-item-3"]  # the video is never fetched
+    links = (await db_session.scalars(select(EntryPhoto))).all()
+    assert {link.added_by_user_id for link in links} == {row.user_id}
+    assert all(link.added_at is not None for link in links)
 
     assert fake.deleted == ["sess-1"]
     location.assert_called_once()

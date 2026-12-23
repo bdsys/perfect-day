@@ -249,6 +249,7 @@ async def test_summary_home(client, db_session, owns, shared, home):
     body = (await client.get("/v1/feed/summary", headers=_auth(me))).json()
     assert body == {
         "new_entries": 1 if shared else 0,
+        "new_photo_entries": 0,
         "new_notices": 0,
         "home": home,
         "own_diaries": own_ids,

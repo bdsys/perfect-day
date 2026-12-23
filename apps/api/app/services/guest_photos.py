@@ -586,7 +586,8 @@ async def add_to_entry(
     """Make the waiting photo a normal diary photo of one entry, then delete its copy.
 
     ``added_by`` is the person adding it; a new entry records them (row 100), so it is a
-    new draft for everyone else in the diary.
+    new draft for everyone else in the diary, and so does the photo, so it is new to
+    everyone else on an entry that is already published.
 
     Exactly one of *entry_id* (an entry of this diary) and *entry_date* (a new manual
     draft entry) is given. The photo row is locked first; the owner's plan decides
@@ -649,7 +650,7 @@ async def add_to_entry(
     except UnsupportedPhoto:
         raise HTTPException(status_code=422, detail="unsupported_photo") from None
     del data
-    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, position=None))
+    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, added_by_user_id=added_by))
     gp.status = "added"
     gp.photo_id = photo.id
     gp.added_at = datetime.now(tz=UTC)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -1163,6 +1163,16 @@ class EntryPhoto(Base):
         UUID(as_uuid=True), ForeignKey("photos.id", ondelete="CASCADE"), primary_key=True
     )
     position: Mapped[int | None] = mapped_column(Integer)
+    # When it was put on the entry: later than the entry's publishing makes it new to the
+    # family. Filled for every new row; NULL for photos added before this was recorded.
+    added_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    # Who put it there, so it isn't new to them (the photo itself may belong to the diary's
+    # owner). NULL once that person's account is gone.
+    added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
 
     entry: Mapped[Entry] = relationship(back_populates="entry_photos")
     photo: Mapped[Photo] = relationship(back_populates="entry_photos")

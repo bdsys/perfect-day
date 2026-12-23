@@ -372,7 +372,12 @@ async def attach_photo_to_entry(
         assert owner is not None
         await ensure_photo_room(db, entry_id, owner)
         await lock_live_entry(db, entry_id)
-        ep = EntryPhoto(entry_id=entry_id, photo_id=body.photo_id, position=body.position)
+        ep = EntryPhoto(
+            entry_id=entry_id,
+            photo_id=body.photo_id,
+            position=body.position,
+            added_by_user_id=user.id,
+        )
         db.add(ep)
         await db.flush()
     elif body.position is not None:

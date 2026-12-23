@@ -82,6 +82,7 @@ function OwnCard({ diary: d, plan }: { diary: Diary; plan: MyPlan | null }) {
 /** Someone else's diary: whose, what you can do there now, and what you haven't seen. */
 function SharedCard({ diary: d }: { diary: Diary }) {
   const fresh = d.new_entries ?? 0
+  const photos = d.new_photos ?? 0
   const canEdit = d.role === 'editor'
   return (
     <div className="diary-item">
@@ -94,6 +95,7 @@ function SharedCard({ diary: d }: { diary: Diary }) {
           <span className="diary-card-tags">
             <span className={`access-tag${canEdit ? ' can-edit' : ''}`}>{canEdit ? 'Can edit' : 'Can view'}</span>
             {fresh > 0 && <span className="new-tag">{`${fresh} new ${fresh === 1 ? 'entry' : 'entries'}`}</span>}
+            {photos > 0 && <span className="new-tag">{plural(photos, 'new photo')}</span>}
           </span>
         </span>
       </Link>
