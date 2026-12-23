@@ -4,7 +4,8 @@ Two ways in: signing in and pressing Restore, or the link emailed when the accou
 deleted. Both end in `_undo_deletion`. The link proves only the address: it restores and
 signs nobody in.
 
-Every path locks the user row before its email_tokens rows, as deleting does.
+Every path holds `lock_user`, as the hourly hard delete does, so a restore lands before
+the deadline or is refused (row 54).
 """
 
 from __future__ import annotations
@@ -13,13 +14,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import account_unavailable, deletion_state, end_sessions
+from app.core.auth import account_unavailable, deletion_state, end_sessions, lock_user
 from app.core.config import get_settings
-from app.core.security import hash_token
-from app.models import Diary, EmailToken, User
+from app.models import Diary, User
 from app.services.email import outbox, templates
 from app.services.email.roundup import zone_for
 from app.services.email.tokens import consume_token, issue_token, void_tokens
@@ -28,19 +28,6 @@ log = structlog.get_logger()
 
 # Deleting and restoring over and over must not use up the day's 100 emails.
 EMAILS_PER_DAY = 3
-
-
-async def _lock_user(db: AsyncSession, user_id: uuid.UUID) -> User | None:
-    """The account as it is now, its row held until the commit. The hourly hard delete
-    takes the same lock, so a restore lands before the deadline or is refused (row 54)."""
-    return (
-        await db.execute(
-            select(User)
-            .where(User.id == user_id)
-            .with_for_update(key_share=True)
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one_or_none()
 
 
 async def _undo_deletion(db: AsyncSession, user: User, now: datetime) -> None:
@@ -57,7 +44,7 @@ async def _undo_deletion(db: AsyncSession, user: User, now: datetime) -> None:
 
 async def restore_signed_in(db: AsyncSession, user_id: uuid.UUID) -> None:
     """Restore for the account's signed-in owner; 401 once the deadline has passed."""
-    user = await _lock_user(db, user_id)
+    user = await lock_user(db, user_id)
     now = datetime.now(tz=UTC)
     if user is None or deletion_state(user, now) == "blocked":
         raise account_unavailable()
@@ -66,19 +53,11 @@ async def restore_signed_in(db: AsyncSession, user_id: uuid.UUID) -> None:
 
 async def restore_by_link(db: AsyncSession, raw: str) -> bool:
     """Restore the account the emailed link *raw* is for. False if the link is unknown,
-    used or expired, or the account is no longer waiting to be deleted."""
-    user_id = await db.scalar(
-        select(EmailToken.user_id).where(
-            EmailToken.token_hash == hash_token(raw), EmailToken.purpose == "restore"
-        )
-    )
-    if user_id is None:
-        return False
-    user = await _lock_user(db, user_id)
-    now = datetime.now(tz=UTC)
+    used or expired, or the account is no longer waiting to be deleted; the caller then
+    rolls back."""
+    user = await consume_token(db, raw, "restore", datetime.now(tz=UTC))
+    now = datetime.now(tz=UTC)  # after any wait for the lock
     if user is None or user.is_admin or deletion_state(user, now) != "pending":
-        return False
-    if await consume_token(db, raw, "restore", now) is None:
         return False
     await _undo_deletion(db, user, now)
     # Access tokens from before the deletion last up to 15 minutes: without this, a quick
@@ -100,6 +79,8 @@ async def email_restore_link(db: AsyncSession, user: User, now: datetime) -> boo
     recent = await outbox.queued_since(db, user.id, outbox.RESTORE, now - timedelta(hours=24))
     if recent >= EMAILS_PER_DAY:
         return False
+    # Deleted twice at once: the first email's link is dead already, so it needn't go.
+    await outbox.skip_waiting(db, user.id, outbox.RESTORE)
     raw = await issue_token(db, user, "restore", now, expires_at=deadline)
     link = f"{get_settings().web_base_url.rstrip('/')}/restore/{raw}"
     when = templates.moment(deadline.astimezone(await zone_for(db, user)))

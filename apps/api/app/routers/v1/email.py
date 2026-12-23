@@ -10,10 +10,10 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import deletion_state, get_current_user
+from app.core.auth import deletion_state, get_current_user, lock_user
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import hash_password
@@ -98,6 +98,8 @@ async def confirm_send(
     `next` brings an invitee back to the invite after confirming; anything but an
     invite path is ignored.
     """
+    # Counting and sending are one step per person: requests at once wait here (lock_user).
+    await db.refresh(user, with_for_update={"key_share": True})
     if user.email_verified_at is not None:
         raise _error(status.HTTP_409_CONFLICT, "already_confirmed")
     now = datetime.now(tz=UTC)
@@ -128,10 +130,17 @@ async def forgot(
     A password account gets a reset link; a Google-only account an email saying it
     signs in with Google; no account, nothing. At most 3 an hour per account.
     """
+    email = body.email.lower()
+    # Counting and sending are one step per address. The lock is on the address, not the
+    # account, so requests for an unknown address wait for each other exactly as long.
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext('forgot:' || :email))"), {"email": email}
+    )
     now = datetime.now(tz=UTC)
-    user = (
-        await db.execute(select(User).where(User.email == body.email.lower()))
-    ).scalar_one_or_none()
+    user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+    if user is not None and _may_reset(user, now):
+        # A claim crossing this one ends first, so its "void every link" misses none.
+        user = await lock_user(db, user.id)
     if (
         user is not None
         and _may_reset(user, now)

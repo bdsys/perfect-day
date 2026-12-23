@@ -16,6 +16,7 @@ from urllib.parse import quote
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import lock_user
 from app.core.config import get_settings
 from app.core.security import hash_token
 from app.models import EmailToken, User
@@ -83,8 +84,15 @@ async def consume_token(
 ) -> User | None:
     """Use up *raw* and return its user; None if unknown, wrong purpose, used or expired.
 
-    The row is locked, so two requests with the same token cannot both succeed.
+    The row is locked, so two requests with the same token cannot both succeed. So is the
+    account, first (lock_user has the order): callers sign its sessions out.
     """
+    user_id = await db.scalar(
+        select(EmailToken.user_id).where(
+            EmailToken.token_hash == hash_token(raw), EmailToken.purpose == purpose
+        )
+    )
+    user = await lock_user(db, user_id) if user_id is not None else None
     row = (
         await db.execute(
             select(EmailToken)
@@ -95,7 +103,6 @@ async def consume_token(
     if row is None or row.used_at is not None or row.expires_at <= now:
         return None
     row.used_at = now
-    user = (await db.execute(select(User).where(User.id == row.user_id))).scalar_one_or_none()
     return user
 
 

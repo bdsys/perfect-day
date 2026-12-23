@@ -168,6 +168,19 @@ async def _release_lost_ai_drafts() -> int:
     return released
 
 
+@celery_app.task(name="app.workers.beat_tasks.retry_ai_catch_up")
+def retry_ai_catch_up() -> None:
+    run_sync(_retry_ai_catch_up())
+
+
+async def _retry_ai_catch_up() -> None:
+    from app.services.ai_catch_up import retry_missed
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        await retry_missed(db)
+
+
 @celery_app.task(name="app.workers.beat_tasks.sweep_orphaned_photos")
 def sweep_orphaned_photos() -> None:
     run_sync(_sweep_orphaned_photos())

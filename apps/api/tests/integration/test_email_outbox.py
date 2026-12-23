@@ -611,7 +611,10 @@ async def test_failed_link_email_loses_bodies_with_resend_key(
     db_session, make_user, monkeypatch, kind
 ):
     _with_resend_key(monkeypatch)
-    row = await _row(db_session, await make_user(), kind=kind, next_attempt_at=NOW)
+    u = await make_user()
+    if kind == "account_restore":  # goes only while the account waits to be deleted
+        u.deleted_at, u.hard_delete_after = NOW, NOW + timedelta(days=7)
+    row = await _row(db_session, u, kind=kind, next_attempt_at=NOW)
 
     await send_one(db_session, row.id, FakeSender(SendError("422:bad", retryable=False)), NOW)
 

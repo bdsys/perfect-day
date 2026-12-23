@@ -30,7 +30,7 @@ KIND = "account_restore"
 
 
 def _code(r) -> str:
-    return r.json()["error"]["code"]
+    return r.json()["detail"]["code"]
 
 
 async def _user(db, email: str) -> User:
@@ -97,6 +97,7 @@ async def test_deleting_a_confirmed_account_emails_one_link(client: AsyncClient,
     assert out["restore_link_emailed"] is True
     (mail,) = await _mails(db_session, email)
     raw = _token(mail)
+    parts = (mail.subject, mail.text_body, mail.html_body)
     user = await _user(db_session, email)
     (row,) = (
         await db_session.scalars(
@@ -105,7 +106,7 @@ async def test_deleting_a_confirmed_account_emails_one_link(client: AsyncClient,
     ).all()
     assert row.token_hash == hash_token(raw) and row.used_at is None
     assert row.expires_at == user.hard_delete_after  # stops with the grace period
-    for part in (mail.subject, mail.text_body, mail.html_body):
+    for part in parts:
         assert "Juniper" not in part and "Private Person" not in part
 
 
