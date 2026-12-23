@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Literal
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi import status as http_status
 from fastapi.responses import Response, StreamingResponse
@@ -14,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from starlette.requests import ClientDisconnect
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
@@ -31,7 +33,11 @@ from app.services.photos import MAX_BYTES, make_screen_jpeg, stream_object, stri
 from app.services.read_only import ensure_diary_writable
 
 logger = logging.getLogger(__name__)
+log = structlog.get_logger()
 router = APIRouter(tags=["photos"])
+
+# Not a registered status: what nginx logs when the client closed the connection first.
+CLIENT_CLOSED_REQUEST = 499
 
 
 class PhotoOut(BaseModel):
@@ -81,10 +87,16 @@ async def read_capped_bytearray(request: Request) -> bytearray:
     if declared is not None and declared.isdigit() and int(declared) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="size_exceeds_limit")
     data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > MAX_BYTES:
-            raise HTTPException(status_code=413, detail="size_exceeds_limit")
+    try:
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_BYTES:
+                raise HTTPException(status_code=413, detail="size_exceeds_limit")
+    except ClientDisconnect:
+        # The browser went away (locked phone, closed tab, dead spot): ordinary, so not an
+        # error. Nothing is stored yet, and nobody is left to read the answer.
+        log.info("upload_cancelled", received_bytes=len(data))
+        raise HTTPException(CLIENT_CLOSED_REQUEST, detail="upload_cancelled") from None
     return data
 
 
