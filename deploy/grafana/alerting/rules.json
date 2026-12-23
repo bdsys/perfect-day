@@ -530,7 +530,7 @@
           "datasourceUid": "grafanacloud-prom",
           "model": {
             "refId": "A",
-            "expr": "max(((1 - pd_backup_ok) > 0) or ((time() - pd_backup_last_nas_success_timestamp_seconds) > 93600))",
+            "expr": "max((1 - pd_backup_ok) + ((time() - pd_backup_last_nas_success_timestamp_seconds) > bool 93600))",
             "instant": true,
             "range": false
           }

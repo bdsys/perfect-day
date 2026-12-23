@@ -164,7 +164,18 @@ def test_nuc_health_rules_watch_the_right_numbers() -> None:
         assert rules[uid]["for"] == lasting, uid
     # A copy on the NAS more than 26 hours old: one nightly run missed, with slack.
     assert "pd_backup_last_nas_success_timestamp_seconds" in _query("pd-backup-problem")
-    assert "> 93600" in _query("pd-backup-problem")
+    assert "> bool 93600" in _query("pd-backup-problem")
+
+
+def test_rules_that_alert_on_no_data_return_a_number_when_all_is_well() -> None:
+    # A filtering comparison (`x > 1`) returns nothing when all is well, and to a rule whose
+    # missing data means trouble, nothing is an alert: "Backup problem" fired on its first
+    # evaluation on 2026-12-23 with a good backup. Such rules compare with `bool` instead.
+    for uid, rule in _rules().items():
+        if rule["noDataState"] != "Alerting":
+            continue
+        query = _query(uid)
+        assert not re.search(r"(>|<|==|!=|>=|<=) (?!bool)", query), (uid, query)
 
 
 def test_the_numbers_the_backup_and_deploy_rules_read_are_written_by_the_nuc() -> None:
