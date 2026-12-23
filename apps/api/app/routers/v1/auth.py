@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -8,6 +9,7 @@ import structlog
 from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Request, Response, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
+from opentelemetry import trace
 from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -239,6 +241,20 @@ async def _take_over_unconfirmed(db: AsyncSession, user: User, provider_user_id:
     log.info("google_took_over_unconfirmed_account", user_id=str(user.id))
 
 
+_tracer = trace.get_tracer(__name__)
+
+
+def _check_google_token(token: str, client_id: str) -> dict:
+    """Google's own check of a sign-in token. `requests` is not instrumented, so it gets a
+    span of its own; no attribute but the host it calls."""
+    with _tracer.start_as_current_span(
+        "Google sign-in check",
+        kind=trace.SpanKind.CLIENT,
+        attributes={"server.address": "www.googleapis.com"},
+    ):
+        return google_id_token.verify_oauth2_token(token, google_requests.Request(), client_id)
+
+
 @router.post("/social/google", response_model=TokenResponse)
 async def social_google(
     body: GoogleLoginRequest,
@@ -248,10 +264,11 @@ async def social_google(
 ) -> TokenResponse:
     settings = get_settings()
     try:
-        id_info = google_id_token.verify_oauth2_token(
-            body.id_token,
-            google_requests.Request(),
-            settings.google_client_id,
+        # In a worker thread: google-auth fetches Google's keys with a blocking call, which
+        # on the event loop held every other request for as long as Google took (12-23).
+        # The thread keeps the request's trace context, so the span below is its child.
+        id_info = await asyncio.to_thread(
+            _check_google_token, body.id_token, settings.google_client_id
         )
     except Exception:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid_google_token")
