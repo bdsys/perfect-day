@@ -8,7 +8,7 @@
 
 **Tech Stack:** PostgreSQL 16 triggers, Alembic, SQLAlchemy 2 async, click (`scripts/manage.py`), bash, age, rsync, systemd.
 
-**Spec:** `docs/superpowers/specs/2026-12-22-row-67-deletions-survive-restore-design.md`. **Don't start until Andrew has approved it.** Within it, Task 4's line on the Delete account screen needs decision 2, Task 11 decision 1, and Task 12 decision 3.
+**Spec:** `docs/superpowers/specs/2026-12-22-row-67-deletions-survive-restore-design.md`. **Approved by Andrew on 2026-12-23, all three decisions yes.** Within it, Task 4's line on the Delete account screen needs decision 2, Task 11 decision 1, and Task 12 decision 3.
 
 **Depends on:** `feat/erase-after-30-days` merged first. This plan assumes its job picks entries and photos by `deleted_at` older than 30 days. Check that when starting; if it uses another column, record and restore that column too.
 
@@ -200,7 +200,7 @@ class BadSnapshot(ValueError): ...   # says which file and why, never its conten
 ### Task 4: panel, the family's line, runbook
 
 - [ ] `app/admin/cards.py` `backups_card`: the "Deletion list" line, and a finding when the last copy failed or none for 26 hours. Tests beside the present card tests.
-- [ ] **Needs decision 2.** `apps/web/src/app/profile/page.tsx`, under "Your diaries, entries and photos are deleted after 7 days…": "We keep only a random number and the dates, so a restored backup can't bring your account back." Jest test for the text; check at 360 px, light and dark.
+- [ ] (Decision 2: yes.) `apps/web/src/app/profile/page.tsx`, under "Your diaries, entries and photos are deleted after 7 days…": "We keep only a random number and the dates, so a restored backup can't bring your account back." Jest test for the text; check at 360 px, light and dark.
 - [ ] `deploy/nuc-ops.md` § B7: the new timer and the status file. Keep the check by hand until PR 2.
 - [ ] After deploy, the lead on the NUC: `sudo ./scripts/nuc/30-backup.sh` (an existing key is kept and not shown), then `sudo systemctl start perfect-day-deletions.service`. Check the status file and list `rsync://192.168.1.112/Backups/perfect-day/deletions/`. Delete a throwaway account and see the count rise.
 
@@ -291,7 +291,7 @@ CLI, with the files on stdin: `deletions plan [--keep ID]…` (JSON counts to st
 
 ---
 
-## PR 3 (needs decision 1)
+## PR 3 (decision 1: yes)
 
 ### Task 11: people, links, invitations
 
@@ -299,7 +299,7 @@ CLI, with the files on stdin: `deletions plan [--keep ID]…` (JSON counts to st
 - [ ] In the replay: delete the permission or the invitation, set `revoked_at`.
 - [ ] A member removed and invited again after the night stays out (the safe side), and the plan says so. A diary's recipient, whose permission goes in a hand-over, is not a removal: the diary's own record covers them.
 
-## PR 4 (needs decision 3)
+## PR 4 (decision 3: yes)
 
 ### Task 12: the message after a restore
 

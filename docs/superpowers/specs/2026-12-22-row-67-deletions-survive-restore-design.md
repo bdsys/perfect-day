@@ -1,6 +1,6 @@
 # Deletions survive a restore (tracker row 67)
 
-Status: **draft for Andrew, 2026-12-22. Nothing is built.**
+Status: **approved by Andrew, 2026-12-23** (yes to all three decisions below). Nothing is built yet; it starts once `feat/erase-after-30-days` is merged.
 
 "Andrew" marks what he decided. "Call" marks what Claude filled in and Andrew can change.
 
@@ -14,7 +14,7 @@ Status: **draft for Andrew, 2026-12-22. Nothing is built.**
 
 **The one gap left.** If the server is lost for good, a request made in its last hour or so is lost with it. That person sees the account, diary, entry or photo still there and has to delete it again. An account already erased can't come back this way. If the server still works, there is no gap.
 
-**Three decisions for Andrew** (replying "yes to all" is enough):
+**Three decisions, all answered yes by Andrew on 2026-12-23:**
 
 1. **Should the same protection cover people and links?** Without it, a restore lets someone you removed back into the diary, and a link you turned off works again. *Recommended: yes, as a second step.*
 2. **Add one line to the Delete account screen?** "We keep only a random number and the dates, so a restored backup can't bring your account back." *Recommended: yes. We tell you first.*
@@ -178,7 +178,7 @@ While this runs the triggers are off for that transaction only, so it doesn't re
 The line (call): **what someone took away stays away. What they added or edited is lost.**
 
 - **Step one:** accounts, diaries, hand-overs, entries and photos.
-- **Step two, if Andrew says yes:** people removed from a diary, links turned off, invitations cancelled. `design/00-vision.md` says only people the parent invited can see anything. The same table and triggers do it.
+- **Step two (Andrew: yes, 2026-12-23):** people removed from a diary, links turned off, invitations cancelled. `design/00-vision.md` says only people the parent invited can see anything. The same table and triggers do it.
 - **Not covered:**
   - An entry unpublished after the night is published again.
   - Comments, reactions, guests' answers, wish-list items and profile pictures come back.
