@@ -8,6 +8,8 @@ The AI that writes drafts and suggests rules is the product. Families agree to i
 
 **Live since rows 95 and 112:** the page is `/ai`, rendered from `apps/web/src/lib/aiPage.ts`, which also holds the agreement text. Its "Last changed" date is `AI_TERMS_VERSION`, kept equal in `apps/api/app/core/ai_agreement.py` by a test. Accounts agree once (`users.ai_agreed_at`); Google sign-ups and accounts from before see a one-time screen. The server makes no AI call for a diary whose owner has not agreed: drafts, rule suggestions and the admin compare tool.
 
+**From PR #266 (Andrew, 2026-12-23)** the same box also covers the terms of service (`/terms`, `apps/web/src/lib/termsPage.ts`) and the privacy policy (`/privacy`, `apps/web/src/lib/privacyPage.ts`). An account whose `users.ai_agreement_version` is 2026-12-23 or later accepted all three; an older one accepted only the AI part. Asking again when they change is tracker row 133.
+
 Andrew, 2026-12-15, replacing an earlier "we ask first, for anything new" the same day: "So we can't get user's permission on every singel change or we'll never progress. I want to change the policy to us telling users first. Then we'll be sure to add in UI elements to give users a choice on whether or not their data is sent to third parties when it's needed." And on the sign-up checkbox: "make it a required agreement, AI is the product." The promise is the guiding light for every change ("so we are true to our users").
 
 How to apply it:

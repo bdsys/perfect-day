@@ -6,7 +6,26 @@ Written 2026-12-14 from Google's own pages, linked under each step. **Decision (
 
 **Who does what.** Andrew does the steps in Google's console (Stage 1, steps 1–7). On the NUC (step 8), Claude asks Andrew before each `sudo` step, or Andrew runs them. Never paste the client's JSON file or its secret into a chat.
 
-**Deadline:** the current Calendar connection expires at about **Sunday 2026-12-20, 7:40 pm Pacific** (2026-12-21 03:40 UTC). If Stage 1 is not done by then, reconnect Calendar in the app before that time; that gives another 7 days.
+**Deadline:** the current Calendar and Photos connection (made 2026-12-22, 18:30 UTC) expires at about **Tuesday 2026-12-29, 10:30 am Pacific**. If Stage 1 is not done by then, reconnect in Settings before that time; that gives another 7 days.
+
+**Status (2026-12-23): steps 1–7 are done.** Andrew published the new project and the console says **In production**. Next: PR #236 goes live, then steps 8 and 9 together, at a time when Andrew can reconnect straight away. Production still runs on the old project until step 8. What stood in the way: [the privacy policy](#roadblock-the-privacy-policy-2026-12-23) and [the verification notice](#not-a-roadblock-the-verification-notice-2026-12-23).
+
+## Roadblock: the privacy policy (2026-12-23)
+
+- **What happened:** at step 7, Google's console would not let Andrew take the new project out of Testing without a privacy policy link: "Provide users a link to your public privacy policy". The site had no such page. This plan had expected that it might (step 7).
+- **What Google's pages say:** the home page, privacy policy and terms links "are required for all external production apps" (<https://support.google.com/cloud/answer/15549049>, App Domain). The console asked Andrew only for the privacy policy. The policy has to say what is accessed, used, shared and protected, and how long data is kept and how it is deleted (<https://support.google.com/cloud/answer/13806988>).
+- **Why not link to `/ai`:** that page doesn't say how long data is kept or what deleting does.
+- **Fix:** a public page at `https://perfectday.andrewlass.com/privacy`, text approved by Andrew 2026-12-23 ([PR #266](https://github.com/bdsys/perfect-day/pull/266)). It is linked from the footer, sign-in and sign-up, and it and `/ai` link to each other. Terms of service at `/terms` ship in the same PR, in case Google asks for that link next (Andrew, 2026-12-23).
+- **To get past it:** put its address in Branding (step 3), with the terms' address `https://perfectday.andrewlass.com/terms`, save, and try **Publish app** again (step 7).
+- **Keep it true:** Google holds us to what the page says, so a change to what is collected, shared, kept or deleted changes `apps/web/src/lib/privacyPage.ts` in the same release. First one due: PR #252 (trashed entries and deleted photos erased after 30 days).
+
+## Not a roadblock: the verification notice (2026-12-23)
+
+- **What the console says:** "Your app requires verification. When you have finished configuring your information, please submit your app for review." It stays there after publishing. **Don't submit** until Stage 2.
+- **Scope groups (step 5):** `calendar.readonly` and `photospicker.mediaitems.readonly` are both **sensitive**, and neither is restricted, so there is no paid security assessment.
+- **Why we can skip it for now:** apps for "a limited audience (fewer than 100 users)" "can continue using the app without going through verification" (<https://support.google.com/cloud/answer/13464323>). The warning screen and the 100-user limit stay.
+- **Not proven yet:** Google's general page says apps with sensitive scopes "must complete Google's OAuth app verification before being granted access" (<https://support.google.com/cloud/answer/13463073>), and its Photos page asks for the review too (Stage 2, item 6). Step 9 is the proof, for Calendar and for Photos. If Google refuses either, use the [rollback](#rollback).
+- **Logo:** none uploaded. On a published app, a logo needs verification before it shows (<https://support.google.com/cloud/answer/15549049>). One is ready for Stage 2.
 
 ## Publishing and verification are two separate things
 
@@ -52,7 +71,8 @@ Turn them on before step 5, because Google only lists scopes for APIs that are t
 - **User support email:** the address people using the app may write to. Pick one you are happy for families to see.
 - **App logo:** leave empty. Google may review a project "before its name and logo are displayed" (<https://support.google.com/cloud/answer/15549945>), and a logo is not needed yet.
 - **Application home page:** `https://perfectday.andrewlass.com`.
-- **Privacy policy and terms of service links:** leave empty unless Google refuses to publish without them (see step 7). The site has no such pages yet (row 95).
+- **Privacy policy link:** `https://perfectday.andrewlass.com/privacy`. Required: Google refused to publish without it (2026-12-23). Live since 2026-12-23.
+- **Terms of service link:** `https://perfectday.andrewlass.com/terms`, live since 2026-12-23 (PR #266). Google hasn't asked for it (2026-12-23); it is there in case it does.
 - **Authorized domains:** `andrewlass.com`.
 - **Developer contact information:** your email.
 - **Save.**
@@ -87,9 +107,11 @@ There is no localhost anywhere in this project. Local development keeps using `P
 **Google Auth platform → Audience → Publish app** → confirm.
 
 - **Expect:** the publishing status reads **In production**. Google may say that verification is needed; leave that for Stage 2.
-- **If Publish app is greyed out:** stop, and tell Claude the exact message. Two forum posts from October 2026 report "To publish your app, complete the configuration on the Branding page", with no answer (<https://discuss.google.dev/t/publish-app-disabled-for-a-personal-use-desktop-oauth-app-despite-saved-valid-branding-settings/406258>, <https://discuss.google.dev/t/private-use-desktop-oauth-app-cannot-leave-testing-publish-app-disabled/406968>). If Google wants a privacy policy or a real homepage, we first build a small public home page and privacy page (a code change, overlapping row 95), then come back to this step. Nothing on the NUC has changed yet, so production keeps working on the old project in the meantime.
+- **If Publish app is greyed out:** stop, and tell Claude the exact message. Two forum posts from October 2026 report "To publish your app, complete the configuration on the Branding page", with no answer (<https://discuss.google.dev/t/publish-app-disabled-for-a-personal-use-desktop-oauth-app-despite-saved-valid-branding-settings/406258>, <https://discuss.google.dev/t/private-use-desktop-oauth-app-cannot-leave-testing-publish-app-disabled/406968>). Google did ask for a privacy policy (2026-12-23; [roadblock](#roadblock-the-privacy-policy-2026-12-23)). Terms of service are ready too, at `/terms`. If it also wants a real home page, we build that first, then come back to this step. Nothing on the NUC has changed yet, so production keeps working on the old project in the meantime.
 
 ### 8. Switch the NUC to the new client (Claude, with Andrew's OK for each sudo step)
+
+**First:** PR #236 (PKCE on the connect flow, row 129) is live, so that step 9's reconnect also tests it. Watch the logs for "Google token exchange failed" during step 9.
 
 **From here on, the NUC's Google connection is broken until step 9.** Do steps 8 and 9 together, at a time when Andrew can reconnect straight away. The Calendar and Photos tokens stored on the NUC belong to the old client, so they stop working the moment the client changes.
 
@@ -141,7 +163,7 @@ Before step 11, run step 8 again with the **old** `Perfect Day NUC` client's JSO
 Verification removes the warning screen and the 100-user limit. It is not needed for family use. Google's list (<https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification>):
 
 1. **A public home page** on our domain that describes the app and links to the privacy policy. "Your home page must be publicly accessible, and not just accessible to your site's logged-in users." Today `/` sends visitors straight to the sign-in page.
-2. **A privacy policy** "hosted within the same domain as your application's home page, and linked to on the OAuth consent screen". It must "disclose the manner in which your application accesses, uses, stores, or shares Google user data", and every claim must be true of the running app (row 95's checklist). Event titles and the names of the people on them are sent to Anthropic to write drafts.
+2. **A privacy policy** (`/privacy`, PR #266; check it again against this list before applying) "hosted within the same domain as your application's home page, and linked to on the OAuth consent screen". It must "disclose the manner in which your application accesses, uses, stores, or shares Google user data", and every claim must be true of the running app (row 95's checklist). Event titles and the names of the people on them are sent to Anthropic to write drafts.
 3. **Prove ownership of `andrewlass.com` in Google Search Console**, using an account that is an Owner or Editor of the project.
 4. **Brand verification:** Branding → **Verify Branding**. "The automated brand verification process typically takes a few minutes after you click the Verify Branding button"; a manual review "usually takes 2-3 business days" (<https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification>).
 5. **Data access verification**, in the Verification Center: a written reason for each sensitive scope and why a narrower one won't do, and an unlisted YouTube video, in English, of the consent flow that shows the app name and the client ID in the address bar. Then show what each scope is used for. "The sensitive scope verification process can take up to 10 days to complete."
@@ -150,9 +172,9 @@ Verification removes the warning screen and the 100-user limit. It is not needed
 
 **Cost:** Google's pages ask for a paid outside security assessment only for **restricted** scopes (Gmail, Drive and others; list at <https://support.google.com/cloud/answer/13464325>). We expect none of ours to be restricted; step 5 of Stage 1 confirms it.
 
-## Not known (2026-12-14)
+## Not known (2026-12-14, updated 2026-12-23)
 
-- Which branding fields Google requires before **Publish app** works (step 7).
+- Whether Google also requires the terms of service link: both links were ready when publishing worked (2026-12-23).
 - Whether a project can go back from In production to Testing. Google's pages don't describe it.
 - Whether a connection made under Testing keeps its 7-day clock after publishing. Only a community guide says so (<https://github.com/MankhongGarden/google-oauth-nonexpiring-refresh-token>). It doesn't matter for this plan, because the new project means connecting again anyway.
 - What the Google sign-in screen shows (the app name or the domain) before brand verification. Step 9 shows it.
