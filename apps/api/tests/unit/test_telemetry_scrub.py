@@ -274,3 +274,98 @@ def test_resource_keeps_the_instance_id():
         "service.name": "worker",
         "service.instance.id": "ab" * 16,
     }
+
+
+# --- Hardening (row 81 deferred list): fallbacks and scopes are allowlists too -----------
+
+
+def test_restore_links_are_private():
+    assert scrub_span_name("GET /restore/S3CRET") == "GET /restore/{token}"
+    assert scrub_span_name("GET /Restore/S3CRET/x") == "GET /Restore/{token}/x"
+
+
+def test_sql_fallback_keeps_only_a_known_command():
+    # A statement that fails closed keeps its leading word only if it is a SQL command.
+    assert normalize_sql("Ivy's party") == ""
+    assert normalize_sql("Ivy 1 -- note") == ""
+    assert normalize_sql("begin; select 'x") == "begin"
+    assert normalize_sql("  WITH x AS (SELECT 'Ivy") == "WITH"
+
+
+@pytest.mark.parametrize(
+    "command", ["DEL", "LLEN", "PING", "SADD", "SET", "EXISTS", "SETEX", "LPUSH"]
+)
+def test_redis_known_commands_are_kept(command):
+    # The commands production sent on 2026-12-22.
+    out = scrub_attributes({"db.system": "redis", "db.statement": f"{command} ? ?"})
+    assert out["db.statement"] == command
+
+
+def test_redis_unknown_first_word_is_dropped():
+    out = scrub_attributes({"db.system": "redis", "db.statement": "IVY 203.0.113.9"})
+    assert out == {"db.system": "redis"}
+    out = scrub_attributes({"db.system.name": "redis", "db.query.text": "ratelimit:203.0.113.9"})
+    assert out == {"db.system.name": "redis"}
+
+
+def _scoped(scope):
+    return ReadableSpan(
+        name="GET /r",
+        context=SpanContext(1, 2, False, TraceFlags(1)),
+        resource=Resource({"service.name": "api"}),
+        kind=SpanKind.CLIENT,
+        start_time=1,
+        end_time=2,
+        instrumentation_scope=scope,
+    )
+
+
+def test_known_instrumentation_scope_is_kept_without_attributes():
+    from opentelemetry.sdk.util.instrumentation import InstrumentationScope
+
+    inner = _Memory()
+    scope = InstrumentationScope(
+        "opentelemetry.instrumentation.httpx",
+        "0.59b0",
+        "https://opentelemetry.io/schemas/1.11.0",
+        {"who": "someone@example.com"},
+    )
+    ScrubbingSpanExporter(inner).export([_scoped(scope)])
+    out = inner.spans[0].instrumentation_scope
+    assert (out.name, out.version, out.schema_url) == (
+        "opentelemetry.instrumentation.httpx",
+        "0.59b0",
+        "https://opentelemetry.io/schemas/1.11.0",
+    )
+    assert not out.attributes
+
+
+def test_unknown_instrumentation_scope_is_renamed():
+    from opentelemetry.sdk.util.instrumentation import InstrumentationScope
+
+    inner = _Memory()
+    scope = InstrumentationScope("https://x/p/S3CRET", "Ivy 1", "https://evil/S3CRET")
+    ScrubbingSpanExporter(inner).export([_scoped(scope)])
+    out = inner.spans[0].instrumentation_scope
+    assert (out.name, out.version, out.schema_url) == ("other", "", "")
+
+
+def test_missing_instrumentation_scope_stays_missing():
+    inner = _Memory()
+    ScrubbingSpanExporter(inner).export([_scoped(None)])
+    assert inner.spans[0].instrumentation_scope is None
+
+
+def test_collector_config_mirrors_the_python_lists():
+    """deploy/telemetry/config.alloy repeats these rules in OTTL; they must not drift."""
+    import re
+    from pathlib import Path
+
+    from app.core import telemetry_scrub
+
+    config = (Path(__file__).resolve().parents[4] / "deploy/telemetry/config.alloy").read_text()
+    groups = {frozenset(g.split("|")) for g in re.findall(r"\(\?i:([A-Z|]+)\)", config)}
+    assert groups == {telemetry_scrub.SQL_COMMANDS, telemetry_scrub.REDIS_COMMANDS}
+    prefixes = set(re.findall(r"\(/\(\?:([a-z0-9|/]+)\)/\)", config))
+    assert prefixes == {"p|s|invite|confirm|reset|restore|v1/public"}
+    assert "reset|restore|v1/public)/)" in telemetry_scrub._TOKEN_PATH.pattern
