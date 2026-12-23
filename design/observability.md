@@ -101,17 +101,29 @@ Nothing is grouped by a person, a diary or a client (`apps/api/tests/unit/test_g
 
 ## Alerting
 
-**Built:** the admin panel's home page and its Needs attention box (rows 62, 115), home network only. Row 81 added "Performance data: down" (the collector isn't answering) and "not-sending" (its sent count hasn't moved for 15 minutes).
+**Built:**
 
-**Not built:** Grafana alerting. The first plan's conditions, kept as a starting point: API 5xx rate > 1% for 5 min; `/readyz` failing for 2 min; Celery backlog; `process_hard_deletes` or the nightly backup failing; LLM error rate > 5% for 15 min; OAuth refresh failures > 10% for 1 hour; TLS certificate expiry < 14 days; and, without paging, scan failures, deletion spikes, the free-tier quota above 80%, email bounce and complaint rates.
+- The admin panel's home page and its Needs attention box (rows 62, 115), home network only. Row 81 added "Performance data: down" (the collector isn't answering) and "not-sending" (its sent count hasn't moved for 15 minutes).
+- **Grafana alerting (2026-12-23).** Andrew wanted to know within minutes, without looking, when the site is down or slow.
+  - Website or API down from outside for 5 minutes: email and text.
+  - Slow (3 times the usual and over 1 second), server errors (over 5%), NUC silent (10 minutes): email only.
+  - Texts never between 21:00 and 09:00 Pacific.
+  - "Down" comes from Grafana's Synthetic Monitoring: two outside probes, Oregon and Northern Virginia, every 2 minutes. If the NUC or the home internet is down, the NUC sends nothing, so it cannot report itself down.
+  - Texts go through Grafana IRM (free tier: 3 users, texts to US numbers).
+  - All of it is kept in `deploy/grafana/` and applied by `scripts/grafana/apply.py`; details in `deploy/grafana/README.md`.
+
+**Not built:** the rest of the first plan's conditions: Celery backlog; `process_hard_deletes` or the nightly backup failing; LLM error rate > 5% for 15 min; OAuth refresh failures > 10% for 1 hour; TLS certificate expiry < 14 days; and, without paging, scan failures, deletion spikes, the free-tier quota above 80%, email bounce and complaint rates.
 
 ## Dashboards
 
-Three, in Grafana Cloud's "Perfect Day" folder, from `deploy/grafana/` (imported 2026-12-22; how to re-import: `deploy/grafana/README.md`):
+Four, in Grafana Cloud's "Perfect Day" folder, from `deploy/grafana/` (how to apply: `deploy/grafana/README.md`):
 
+- **At a glance (the front page, 2026-12-23):** up or down for the website, the API and the NUC; errors, requests and the slowest page today; the slowest routes and requests, each opening the request's timeline (database, Redis, photo storage, outside calls). Built because the component dashboards below were hard to read at a few hundred requests a day.
 - **Overview:** requests per minute, 5xx error rate, p50 and p95 by route, and time spent in the database, Redis, photo storage and outgoing calls (from traces).
 - **Components and host:** PostgreSQL, Redis, Garage, Caddy, the NUC, and each app's memory and processor time.
 - **Background tasks:** Celery task duration, runs and failures by task name.
+
+Grafana's own **Application Observability** screens (menu Observability → Application) cover the New Relic-style views: each service's speed, errors and traffic, its slowest operations, and a service map. The collector's `grafana.host.id = pd-nuc-1` makes it count one host.
 
 The first plan's "Product" (entries per day, active users) and "Compliance" dashboards are not built; counting users from logs or traces would need ids that no longer leave the NUC.
 
