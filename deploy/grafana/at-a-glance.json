@@ -488,7 +488,7 @@
       "uid": "grafanacloud-prom"
      },
      "refId": "A",
-     "expr": "avg by (job) (probe_http_total_duration_seconds{job=~\"website|api\"})",
+     "expr": "avg by (job) (probe_duration_seconds{job=~\"website|api\"})",
      "range": true,
      "legendFormat": "{{job}}"
     },
@@ -498,7 +498,7 @@
       "uid": "grafanacloud-prom"
      },
      "refId": "B",
-     "expr": "avg by (job) (quantile_over_time(0.5, probe_http_total_duration_seconds{job=~\"website|api\"}[7d]))",
+     "expr": "avg by (job) (quantile_over_time(0.5, probe_duration_seconds{job=~\"website|api\"}[7d]))",
      "range": true,
      "legendFormat": "{{job}} usual"
     }

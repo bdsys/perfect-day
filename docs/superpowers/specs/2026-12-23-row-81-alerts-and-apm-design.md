@@ -144,5 +144,5 @@ names the NUC; alerts and texts carry counts and timings to Andrew only.
 
 ## Left to the builder
 
-Exact probe locations (two in the western US), panel colours, the alert message text (plain,
+Panel colours, the alert message text (plain,
 says what is wrong and links the front page).

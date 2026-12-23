@@ -166,6 +166,7 @@ def irm_integration_url(grafana: Grafana) -> str:
             base=base,
             headers=hdr,
         )
+    ensure_text_rules(grafana, base, hdr)
     integration = find("/api/v1/integrations/", IRM_INTEGRATION_NAME)
     if integration is None:
         integration = grafana.call(
@@ -185,6 +186,28 @@ def irm_integration_url(grafana: Grafana) -> str:
             headers=hdr,
         )
     return str(integration["link"])
+
+
+def ensure_text_rules(grafana: Grafana, base: str, hdr: dict[str, str]) -> None:
+    """Andrew's IRM notification steps: a text, for normal and important alerts.
+
+    IRM notifies nobody when a person has no steps (found 2026-12-23: the first test alert
+    reached IRM and texted no one). Adds only what is missing; his phone number is his own
+    setting in IRM, never here.
+    """
+    andrew = admin_email(grafana)
+    users = grafana.call("GET", "/api/v1/users/", base=base, headers=hdr)["results"]
+    person = next((u for u in users if u["email"] == andrew), None)
+    if person is None:
+        raise ApplyError("the Admin user is not an IRM user")
+    path = f"/api/v1/personal_notification_rules/?user_id={person['id']}"
+    rules = grafana.call("GET", path, base=base, headers=hdr)["results"]
+    for important in (False, True):
+        if not any(r["type"] == "notify_by_sms" and r["important"] is important for r in rules):
+            body = {"user_id": person["id"], "type": "notify_by_sms", "important": important}
+            grafana.call(
+                "POST", "/api/v1/personal_notification_rules/", body, base=base, headers=hdr
+            )
 
 
 def plan() -> dict[str, Any]:

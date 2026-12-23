@@ -8,8 +8,21 @@
     "basicMetricsOnly": true,
     "alertSensitivity": "none",
     "labels": [],
-    "probe_names": ["Oregon", "NorthVirginia"],
-    "settings": {"http": {"method": "GET", "ipVersion": "V4", "validStatusCodes": [200], "failIfNotSSL": true, "noFollowRedirects": false}}
+    "probe_names": [
+      "Oregon",
+      "NorthVirginia"
+    ],
+    "settings": {
+      "http": {
+        "method": "GET",
+        "ipVersion": "V4",
+        "validStatusCodes": [
+          200
+        ],
+        "failIfNotSSL": true,
+        "noFollowRedirects": false
+      }
+    }
   },
   {
     "job": "api",
@@ -20,7 +33,23 @@
     "basicMetricsOnly": true,
     "alertSensitivity": "none",
     "labels": [],
-    "probe_names": ["Oregon", "NorthVirginia"],
-    "settings": {"http": {"method": "GET", "ipVersion": "V4", "validStatusCodes": [200], "failIfNotSSL": true, "noFollowRedirects": false}}
+    "probe_names": [
+      "Oregon",
+      "NorthVirginia"
+    ],
+    "settings": {
+      "http": {
+        "method": "GET",
+        "ipVersion": "V4",
+        "validStatusCodes": [
+          200
+        ],
+        "failIfNotSSL": true,
+        "noFollowRedirects": false,
+        "failIfBodyNotMatchesRegexp": [
+          "\"storage\":\"ok\""
+        ]
+      }
+    }
   }
 ]

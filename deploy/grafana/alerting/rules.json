@@ -112,7 +112,7 @@
       },
       "annotations": {
         "summary": "Perfect Day API is down",
-        "description": "Every outside check of https://perfectday-api.andrewlass.com/readyz has failed for 5 minutes. /readyz also fails when the database or photo storage is down.",
+        "description": "Every outside check of https://perfectday-api.andrewlass.com/readyz has failed for 5 minutes: no answer, a 503 (database or Redis down), or photo storage not ok.",
         "dashboard": "/d/pd-at-a-glance"
       },
       "isPaused": false
@@ -131,7 +131,7 @@
           "datasourceUid": "grafanacloud-prom",
           "model": {
             "refId": "A",
-            "expr": "avg by (job) (avg_over_time(probe_http_total_duration_seconds{job=~\"website|api\"}[15m])) / on (job) clamp_min(avg by (job) (quantile_over_time(0.5, probe_http_total_duration_seconds{job=~\"website|api\"}[7d])), 0.333)",
+            "expr": "avg by (job) (avg_over_time(probe_duration_seconds{job=~\"website|api\"}[15m])) / on (job) clamp_min(avg by (job) (quantile_over_time(0.5, probe_duration_seconds{job=~\"website|api\"}[7d])), 0.333)",
             "instant": true,
             "range": false
           }
