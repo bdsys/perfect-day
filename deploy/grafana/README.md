@@ -87,6 +87,36 @@ that. Andrew's phone number is his own IRM setting, never here.
 - Tested 2026-12-23: a test email reached `pd-email`; a temporary always-firing "down" rule
   reached IRM and texted Andrew. The test rule was deleted.
 
+## Deploy marks (2026-12-23)
+
+Every chart on the four dashboards draws a line across the time of each deploy (Andrew: "so
+that it's obvious when a deploy to prod may have caused a change"). Hover one for the commit
+and the pull request's title.
+
+| Colour | Layer (dashboard settings, Annotations) | Tags |
+|---|---|---|
+| blue | Deploys | `perfect-day` and `deploy` |
+| orange | Rollbacks | `perfect-day` and `rollback` |
+| red | Failed deploys and rollbacks | `deploy-failed` or `rollback-failed` |
+
+- **Where they come from.** `40-update.sh` and `50-rollback.sh` post one organization
+  annotation at their end (`scripts/nuc/lib/deploy-mark.sh`), from the migrations step (a
+  rollback: its restart) to the end of the smoke test. A deploy that fails before migrations
+  changed nothing in production and leaves no mark. A mark is never a reason for a deploy to
+  fail: no settings file, Grafana down or a refusal all print one line and carry on.
+- **The key.** `/etc/perfect-day/grafana-deploy-mark.env` on the NUC (root, 600) holds
+  `GRAFANA_URL` and `GRAFANA_MARK_TOKEN`, a key of the service account `pd-nuc-deploy-marks`.
+  That account has no basic role and only `fixed:annotations:writer`: create, change and delete
+  organization annotations. Checked 2026-12-23: it is refused dashboards, alert rules and even
+  reading annotations. Make or replace the key (older keys are deleted):
+  `python3 scripts/grafana/apply.py deploy-marker | ssh-nuc 'sudo install -m 600 -o root -g root /dev/stdin /etc/perfect-day/grafana-deploy-mark.env'`.
+  The command refuses to print to a terminal.
+- **Back-filled.** The 9 deploys from 2026-12-22 16:00 UTC (when performance data began) to
+  2026-12-23 19:00 were added from the NUC's deploy logs; their text says so, and they span the
+  whole deploy, not only the restart.
+- **Sent to Grafana:** commit ids, commit or pull-request titles and times. Never anything of a
+  family's.
+
 ## Outside checks (Synthetic Monitoring)
 
 Two HTTP checks every 2 minutes from Oregon and Northern Virginia (Andrew: one probe each
