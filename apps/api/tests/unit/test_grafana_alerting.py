@@ -222,3 +222,94 @@ def test_text_rules_refuses_when_the_admin_is_not_in_irm() -> None:
     with pytest.raises(apply.ApplyError, match="not an IRM user"):
         _ensure(fake)
     assert fake.posts == []
+
+
+class _FakeAccounts:
+    """Just enough of Grafana's service-account and access-control API for
+    deploy_marker_env. `accounts` and `tokens` are what already exists."""
+
+    WRITER = {"uid": "writer-uid", "name": "fixed:annotations:writer"}
+
+    def __init__(
+        self,
+        accounts: list[dict[str, Any]],
+        roles: list[dict[str, Any]] | None = None,
+        tokens: list[dict[str, Any]] | None = None,
+    ) -> None:
+        self.url = "https://stack.grafana.example.test"
+        self.accounts = accounts
+        self.roles = roles or []
+        self.tokens = tokens or []
+        self.calls: list[tuple[str, str, Any]] = []
+
+    def call(self, method: str, path: str, body: Any = None, **_: Any) -> Any:
+        self.calls.append((method, path, body))
+        if method == "GET" and path.startswith("/api/serviceaccounts/search"):
+            return {"serviceAccounts": self.accounts}
+        if method == "POST" and path == "/api/serviceaccounts":
+            account = {"id": 7, "name": body["name"], "role": body["role"]}
+            self.accounts.append(account)
+            return account
+        if method == "PATCH" and path == "/api/serviceaccounts/7":
+            self.accounts[0]["role"] = body["role"]
+            return self.accounts[0]
+        if method == "GET" and path == "/api/access-control/roles":
+            return [{"uid": "reader-uid", "name": "fixed:annotations:reader"}, self.WRITER]
+        if method == "GET" and path == "/api/access-control/users/7/roles":
+            return self.roles
+        if method == "POST" and path == "/api/access-control/users/7/roles":
+            self.roles.append(self.WRITER)
+            return {}
+        if method == "GET" and path == "/api/serviceaccounts/7/tokens":
+            return self.tokens
+        if method == "POST" and path == "/api/serviceaccounts/7/tokens":
+            new = {"id": 99, "name": body["name"], "key": "glsa_new_key"}
+            self.tokens.append({"id": 99, "name": body["name"]})
+            return new
+        if method == "DELETE" and path.startswith("/api/serviceaccounts/7/tokens/"):
+            return {}
+        raise AssertionError(f"unexpected {method} {path}")
+
+
+def test_deploy_marker_makes_an_annotations_only_account() -> None:
+    fake = _FakeAccounts(accounts=[])
+    env = apply.deploy_marker_env(fake)
+    assert (
+        "POST",
+        "/api/serviceaccounts",
+        {"name": "pd-nuc-deploy-marks", "role": "None"},
+    ) in fake.calls
+    assert (
+        "POST",
+        "/api/access-control/users/7/roles",
+        {"roleUid": "writer-uid", "global": False},
+    ) in fake.calls
+    assert (
+        env == "GRAFANA_URL=https://stack.grafana.example.test\nGRAFANA_MARK_TOKEN=glsa_new_key\n"
+    )
+
+
+def test_deploy_marker_rerun_rotates_the_key_and_keeps_the_account() -> None:
+    account = {"id": 7, "name": "pd-nuc-deploy-marks", "role": "None"}
+    fake = _FakeAccounts(
+        accounts=[account], roles=[_FakeAccounts.WRITER], tokens=[{"id": 3, "name": "old"}]
+    )
+    apply.deploy_marker_env(fake)
+    methods = [(m, p) for m, p, _ in fake.calls]
+    assert ("POST", "/api/serviceaccounts") not in methods
+    assert ("POST", "/api/access-control/users/7/roles") not in methods
+    assert ("DELETE", "/api/serviceaccounts/7/tokens/3") in methods
+    assert ("DELETE", "/api/serviceaccounts/7/tokens/99") not in methods
+
+
+def test_deploy_marker_takes_back_any_wider_role() -> None:
+    fake = _FakeAccounts(accounts=[{"id": 7, "name": "pd-nuc-deploy-marks", "role": "Editor"}])
+    apply.deploy_marker_env(fake)
+    assert ("PATCH", "/api/serviceaccounts/7", {"role": "None"}) in fake.calls
+
+
+def test_deploy_marker_never_prints_the_key_to_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(apply.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("GRAFANA_URL", "https://stack.grafana.example.test")
+    monkeypatch.setenv("GRAFANA_ADMIN_TOKEN", "x")
+    assert apply.main(["deploy-marker"]) == 1
