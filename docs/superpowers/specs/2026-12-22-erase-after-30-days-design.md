@@ -49,6 +49,8 @@ Andrew: a photo someone deletes is erased for good 30 days later, and the trash 
 
 A restore takes the same lock as the job, as a diary's does. It lands first and the entry stays, or it waits and gets "not found". Unlike a diary, an overdue entry that is still there can be restored (call): nothing of it has left yet.
 
+**The same gap in a diary's own deletion.** `hard_delete_diary` erases the photos no other diary uses, but asked that without holding them. A photo attached to another diary at that moment lost its files and its row there. It now locks the photos first and asks after, and attaching a photo asks for the same lock: it lands first and the photo stays, or it gets "not found".
+
 **Why files go first.** Storage can't be rolled back. If the run stops between the two, the row is still there, deleted and due, and shown nowhere. The next run deletes the files again, which does no harm, and then the row. All three sizes go, also a size whose row was never updated.
 
 **If storage is down** the run stops after 10 failures in a row. Items are taken in random order, so a few that always fail can't block the others.
@@ -93,5 +95,6 @@ The nightly encrypted copies still hold an erased photo or entry until they expi
 
 - `tests/integration/test_erase_deleted.py`: the 30 days and the release; every use in the table; storage failing half-way and the next run finishing; a restore that holds the lock, and one that comes too late; an event joining at that moment; scan, backfill, applying a rule, copies, moved events and series; the limit; no ids in the logs.
 - `test_migration_0063.py`: up, down, up; no row touched.
+- `test_photo_attach_race.py`: a photo attached to another diary just before, and just after, its own diary is erased.
 - After the deploy: `sudo ./scripts/admin.sh trash erase --dry-run` (nothing due, the rest waiting), and with `--days-ahead 31` (what the first real run would take). The first real erasure is 30 days after the deploy, so there is a month to stop it. The nightly `erase_deleted` log line has the counts.
 - To stop it: roll back. The previous release has no such job.
