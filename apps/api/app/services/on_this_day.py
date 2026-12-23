@@ -69,9 +69,7 @@ def _today(tz_name: str, now: datetime) -> date:
 def _on_or_across(days: Sequence[date]) -> ColumnElement[bool]:
     """The entry is about one of *days*, or runs over it."""
     day = func.unnest(literal(list(days), ARRAY(Date))).column_valued("day")
-    across = exists(
-        select(1).select_from(day).where(day.between(Entry.entry_date, Entry.entry_end_date))
-    )
+    across = exists(select(day).where(day.between(Entry.entry_date, Entry.entry_end_date)))
     return or_(Entry.entry_date.in_(days), and_(Entry.entry_end_date.is_not(None), across))
 
 
