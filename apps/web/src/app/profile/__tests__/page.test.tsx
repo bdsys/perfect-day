@@ -277,6 +277,18 @@ describe('ProfilePage', () => {
       expect(URL.createObjectURL).not.toHaveBeenCalled()
     })
 
+    it('nor when it was leaving while a choice was being saved', async () => {
+      let saved!: () => void
+      a.auth.updateProfile.mockReturnValueOnce(new Promise<void>((ok) => { saved = ok }))
+      const { unmount } = render(<ProfilePage />)
+      await screen.findByText('Plus')
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      fireEvent.click(screen.getByRole('button', { name: 'panda' }))
+      unmount()
+      await act(async () => saved())
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+    })
+
     it('leaving the page lets go of the pictures shown', async () => {
       a.auth.keptAvatars.mockResolvedValue(KEPT)
       const { container, unmount } = render(<ProfilePage />)

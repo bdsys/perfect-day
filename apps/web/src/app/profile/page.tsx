@@ -91,8 +91,9 @@ export default function ProfilePage() {
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const thumbsRef = useRef<Record<string, string>>({})
   const goneReloaded = useRef<Set<string>>(new Set())
-  // Only the latest load counts; leaving the page ends them all.
+  // Only the latest load counts, and none once the page has been left.
   const keptLoad = useRef(0)
+  const left = useRef(false)
   const [keptFailed, setKeptFailed] = useState(false)
   const [iconError, setIconError] = useState('')
   const [unitError, setUnitError] = useState('')
@@ -126,24 +127,29 @@ export default function ProfilePage() {
     void loadKept()
   }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => () => {
-    keptLoad.current++
-    Object.values(thumbsRef.current).forEach((u) => URL.revokeObjectURL(u))
-    thumbsRef.current = {}
+  useEffect(() => {
+    left.current = false
+    return () => {
+      left.current = true
+      Object.values(thumbsRef.current).forEach((u) => URL.revokeObjectURL(u))
+      thumbsRef.current = {}
+    }
   }, [])
 
   async function loadKept() {
+    if (left.current) return
     const mine = ++keptLoad.current
+    const stale = () => left.current || mine !== keptLoad.current
     setKeptFailed(false)
     let list: KeptAvatar[]
     try {
       list = await api.auth.keptAvatars()
     } catch {
       // The row stays as it was; uploading and icons still work.
-      if (mine === keptLoad.current) setKeptFailed(true)
+      if (!stale()) setKeptFailed(true)
       return
     }
-    if (mine !== keptLoad.current) return
+    if (stale()) return
     setKept(list)
     const blobs: Record<string, Blob> = {}
     let gone = false
@@ -165,7 +171,7 @@ export default function ProfilePage() {
       }),
     )
     // Object URLs only from here, in one go: a load that no longer counts makes none.
-    if (mine !== keptLoad.current) return
+    if (stale()) return
     const next: Record<string, string> = {}
     for (const { id } of list) {
       if (thumbsRef.current[id]) next[id] = thumbsRef.current[id]
