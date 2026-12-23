@@ -15,7 +15,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state, get_current_user
@@ -165,6 +165,36 @@ def _verify_state(state: str, secret: str) -> dict:
         return json.loads(data)
     except Exception:
         raise HTTPException(status_code=400, detail="invalid_state")
+
+
+async def _return_unused_grant(
+    db: AsyncSession, google_email: str | None, secret: str, user_id: uuid.UUID
+) -> None:
+    """Nothing was saved from this connect, so give Google its grant back.
+
+    Revoking ends every token this Google account gave us, so it never happens while a
+    working connection could be using the same account. We only save the address, and
+    people can change theirs, so any working connection of this person's counts, as does
+    anyone's with the same address or none saved. If Google sent no address, the grant
+    stays too. The person can always remove it in their Google account.
+    """
+    if not google_email or not secret:
+        return
+    in_use = await db.execute(
+        select(OAuthToken.id)
+        .where(
+            OAuthToken.provider == "google",
+            OAuthToken.revoked_at.is_(None),
+            or_(
+                OAuthToken.user_id == user_id,
+                OAuthToken.google_email.is_(None),
+                func.lower(OAuthToken.google_email) == google_email.lower(),
+            ),
+        )
+        .limit(1)
+    )
+    if in_use.scalar_one_or_none() is None:
+        await revoke_google_secret(secret, user_id=user_id)
 
 
 # ---------------------------------------------------------------------------
@@ -396,7 +426,9 @@ async def _google_callback(
     if PHOTOS_SHORT in granted_scopes:
         granted.add("photos")
     missing = asked_for - granted
+    unused = (db, identity["email"], refresh_token or access_token, user_id)
     if "calendar" in missing:
+        await _return_unused_grant(*unused)
         return _redirect(web_base, return_to, google="partial", missing="calendar")
 
     existing_result = await db.execute(
@@ -406,6 +438,7 @@ async def _google_callback(
 
     # Photos-only connect: nothing to save if the picker permission was not given.
     if "photos" in missing and "calendar" not in asked_for:
+        await _return_unused_grant(*unused)
         return _redirect(web_base, return_to, google="partial", missing="photos")
 
     # One Google account per person: a different account never replaces a
@@ -417,6 +450,7 @@ async def _google_callback(
         # records it below. Otherwise the consenting email must be present
         # and match; a missing one is never treated as a match.
         if stored and stored != (identity["email"] or "").lower():
+            # The new grant stays: this may be the same account under a new address.
             return _redirect(
                 web_base, return_to, google="wrong_account", expected=existing.google_email or ""
             )

@@ -415,9 +415,8 @@ async def test_nothing_saved_and_nothing_connected_revokes_the_new_grant(
     assert _revoked(post) == ["new-refresh"]
 
 
-async def test_wrong_account_revokes_only_the_other_accounts_grant(
-    client: AsyncClient, db_session: AsyncSession
-):
+async def test_wrong_account_keeps_the_grant(client: AsyncClient, db_session: AsyncSession):
+    """It may be the connected account under a new address; revoking would end it."""
     auth = await _register(client, "grant-wrong@example.com")
     await _seed_token(db_session, "grant-wrong@example.com")  # p@gmail.com
     post = _google(SCOPE_CALENDAR, email="other@gmail.com")
@@ -425,7 +424,7 @@ async def test_wrong_account_revokes_only_the_other_accounts_grant(
     r = await _connect(client, auth, post, "calendar", SCOPE_CALENDAR)
 
     assert _query(r)["google"] == "wrong_account"
-    assert _revoked(post) == ["new-refresh"]
+    assert _revoked(post) == []
     assert await _token_count(db_session, "grant-wrong@example.com") == 1
 
 
@@ -441,6 +440,19 @@ async def test_a_working_connection_to_the_same_google_account_is_never_revoked(
     r = await _connect(client, auth, post, scopes, "openid email profile")
 
     assert _query(r) == {"google": "partial", "missing": scopes}
+    assert _revoked(post) == []
+
+
+async def test_a_working_connection_under_another_address_is_never_revoked(
+    client: AsyncClient, db_session: AsyncSession
+):
+    auth = await _register(client, "grant-renamed@example.com")
+    await _seed_token(db_session, "grant-renamed@example.com")
+    post = _google("openid email profile", email="renamed@gmail.com")
+
+    r = await _connect(client, auth, post, "calendar", "openid email profile")
+
+    assert _query(r) == {"google": "partial", "missing": "calendar"}
     assert _revoked(post) == []
 
 
