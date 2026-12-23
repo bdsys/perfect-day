@@ -6,21 +6,23 @@ Budget constraint: free-tier or < $5/mo. Mix of self-hosted and cloud OK.
 
 | Concern | Tool | Tier | Cost |
 |---|---|---|---|
-| Errors / exceptions | Sentry | Free | $0 — **verify quota at provisioning** (historically ~5k errors/mo) |
-| Logs | **Fluent Bit → `perfectday_logs` on the NUC (built, row 115)** | Self-hosted | $0 — read on the admin panel's Logs page; see [01-architecture.md](01-architecture.md) § Logs path |
-| Metrics | Grafana Cloud Prometheus | Free | $0 — **verify quota at provisioning** (historically 10k active series) |
-| Dashboards / alerts | Grafana Cloud | Free | $0 — bundled with Loki+Prom |
-| Uptime / synthetic monitoring | Better Stack | Free | $0 — **verify quota at provisioning** (historically 10 monitors) |
-| Tracing | Deferred | — | $0 — add Grafana Tempo (also free tier) post-launch if needed |
-| Push notification receipts | Expo | Bundled | $0 — polled by Celery; receipts logged (to `perfectday_logs`) |
+| Logs | **Fluent Bit → `perfectday_logs` on the NUC (built, row 115)** | Self-hosted | $0. Read on the admin panel's Logs page; see [01-architecture.md](01-architecture.md) § Logs path |
+| Traces (api, worker, beat, web) | **OpenTelemetry → Grafana Alloy on the NUC → Grafana Cloud Traces (built, row 81)** | Free | $0. Kept 14 days |
+| Metrics | **Same path → Grafana Cloud metrics (built, row 81)** | Free | $0. 10,000 active series included; 4,889 at go-live (2026-12-22) |
+| Errors | **Exception type on the failing span (built, row 81)**, and the full, scrubbed error in the NUC's logs | — | $0. No Sentry: see below |
+| Browser page speed | **Cloudflare Web Analytics (on, row 81)** | Free | $0. No cookies; off on private-link pages |
+| Dashboards | **Grafana Cloud, three dashboards (built, row 81, `deploy/grafana/`)** | Free | $0 |
+| Alerts | The admin panel's Needs attention box (rows 62, 115, 81). Grafana alerting: not set up | — | $0 |
+| Uptime / synthetic monitoring | Better Stack: planned, not built | Free | $0, **verify quota at provisioning** |
+| Push notification receipts | Expo | Bundled | $0. Polled by Celery; receipts logged (to `perfectday_logs`) |
 
-**Total expected cost: $0/mo.**
+**Total cost: $0/mo.**
 
-**What is built (checked 2026-12-17):** logs only (the Logs row). The other rows are the plan: there is no Sentry or Prometheus code in `apps/api` yet. The admin panel's home page (row 62) and its Needs attention box (row 115) stand in for dashboards and alerts for now.
+**What is built (checked 2026-12-22):** logs (row 115), and performance data (row 81: traces, metrics, dashboards, the admin card). The design and its privacy reasoning: `docs/superpowers/specs/2026-12-21-row-81-performance-monitoring-design.md`; what is sent and never sent: `design/08-security-privacy.md` § Performance data; how to set it up, check it and turn it off: `deploy/nuc-ops.md` § B-Telemetry.
 
-If any free tier is exhausted, the first fallback is a Hetzner CX11 VPS (~€4/mo) running self-hosted Loki + Prometheus + Grafana. All tooling is drop-in replaceable — the app emits structured JSON to stdout regardless of which Loki endpoint receives it.
+**Why no Sentry.** Row 81 compared it with Grafana Cloud. Sentry's strength is error text and stack traces with local variables, which here would mean calendar titles, names and places; the app already keeps a scrubbed error in its own logs (row 78). One collector and one service cover traces and metrics for every component, and the collector can be pointed elsewhere without touching the apps.
 
-**Quota re-verification:** check provider free-tier terms quarterly. Free tiers change; the values above reflect the historical baseline.
+**Quota re-verification:** check provider free-tier terms quarterly. Free tiers change. Tracker row 132 holds the first check (memory, series count, metrics retention).
 
 ## Logging
 
@@ -43,7 +45,7 @@ All services (FastAPI, Celery worker, Celery beat) emit **structured JSON to std
 }
 ```
 
-`request_id` is a UUIDv4 generated at request ingress and propagated to all downstream Celery tasks via task `headers`. This is the forward-compatibility hook for adding distributed tracing later.
+`request_id` is a UUIDv4 generated at request ingress and propagated to all downstream Celery tasks via task `headers`. It stays a log field: traces (row 81) carry their own trace ids and are not joined to log lines.
 
 ### PII rules
 
@@ -63,7 +65,7 @@ All services (FastAPI, Celery worker, Celery beat) emit **structured JSON to std
 - HTTP status codes, endpoint paths, latency
 - Error types, Celery task names, queue depths
 
-Use Sentry's `before_send` hook to scrub any PII that accidentally reaches the Sentry SDK.
+Performance data has its own, stricter rules (row 81): an allowlist of attributes in each app (`apps/api/app/core/telemetry_scrub.py`, `apps/web/src/lib/telemetryScrub.ts`) and a delete list in the collector (`deploy/telemetry/config.alloy`). No ids at all leave the NUC there, not even the internal UUIDs that logs may hold.
 
 ### Log levels
 
@@ -77,119 +79,63 @@ Use Sentry's `before_send` hook to scrub any PII that accidentally reaches the S
 
 ## Metrics
 
-FastAPI exposes `/metrics` in Prometheus exposition format. The endpoint is bound to localhost or requires an admin token (not public).
+The apps export OpenTelemetry metrics to the collector; there is no `/metrics` endpoint on the API. Grafana Cloud stores them with Prometheus names (dots become underscores, units and `_total` are appended).
 
-### Standard metrics
-
-| Metric | Type | Labels |
+| Source | Examples | Labels kept |
 |---|---|---|
-| `http_request_duration_seconds` | Histogram | `method`, `route`, `status_code` |
-| `http_requests_total` | Counter | `method`, `route`, `status_code` |
-| `celery_task_duration_seconds` | Histogram | `task_name`, `status` (success/failure) |
-| `celery_tasks_total` | Counter | `task_name`, `status` |
-| `celery_queue_depth` | Gauge | `queue_name` |
-| `db_pool_connections_active` | Gauge | — |
-| `db_pool_connections_idle` | Gauge | — |
-| `storage_upload_bytes_total` | Counter | — |
-| `storage_download_bytes_total` | Counter | — |
+| api (FastAPI) | `http_server_request_duration_seconds` | method, route template, status code |
+| api, worker | `http_client_request_duration_seconds` (outgoing calls) | method, host, status code |
+| api, worker, beat | `process_memory_usage_bytes`, process CPU time | `service_name`, `service_instance_id` |
+| worker | Celery task duration and runs (from spans and metrics) | task name, outcome |
+| PostgreSQL (exporter in the collector) | `pg_up`, connections, transactions, cache hits, deadlocks, size | database. **No per-table row counts** (they would say how many accounts exist) |
+| Redis | `redis_up`, memory, commands, clients, keyspace hits | — |
+| Garage | S3 requests, request time, errors, free space, cluster health | call name |
+| Caddy | requests by status code, request time | status code |
+| The NUC | memory, swap, processor, disk, memory pressure | mount, device. No network numbers and no per-container numbers (the collector has no Docker access and not the NUC's network) |
 
-### Custom metrics
+Nothing is grouped by a person, a diary or a client (`apps/api/tests/unit/test_grafana_dashboards.py` checks the dashboards' queries).
 
-| Metric | Type | Why |
-|---|---|---|
-| `scan_run_total` | Counter | `diary_id`, `status` (success/failure) — track scan reliability per diary |
-| `llm_tokens_input_total` | Counter | `model` — cost tracking |
-| `llm_tokens_output_total` | Counter | `model` — cost tracking |
-| `llm_api_errors_total` | Counter | `error_type` — rate-limit vs. API error differentiation |
-| `magic_link_requests_total` | Counter | — abuse signal |
-| `hard_delete_runs_total` | Counter | `status` — compliance |
-| `backup_runs_total` | Counter | `status` — compliance |
+### Not built (ideas from the first plan)
+
+`scan_run_total`, LLM token counters, `llm_api_errors_total`, `hard_delete_runs_total`, `backup_runs_total`, Celery queue depth. Some of this is on the admin panel already (AI costs, backups, scans). A per-diary label (`diary_id`) would not be allowed now: no ids leave the NUC.
 
 ## Alerting
 
-Alerts fire to the operator (email or PagerDuty-like webhook — configure at deployment time).
+**Built:**
 
-### Page (wake-me-up)
+- The admin panel's home page and its Needs attention box (rows 62, 115), home network only. Row 81 added "Performance data: down" (the collector isn't answering) and "not-sending" (its sent count hasn't moved for 15 minutes).
+- **Grafana alerting (2026-12-23).** Andrew wanted to know within minutes, without looking, when the site is down or slow.
+  - Website or API down from outside for 5 minutes: email and text.
+  - Slow (3 times the usual and over 1 second), server errors (over 5%), NUC silent (10 minutes): email only.
+  - Texts never between 21:00 and 09:00 Pacific.
+  - "Down" comes from Grafana's Synthetic Monitoring: two outside probes, Oregon and Northern Virginia, every 2 minutes. If the NUC or the home internet is down, the NUC sends nothing, so it cannot report itself down.
+  - Texts go through Grafana IRM (free tier: 3 users, texts to US numbers).
+  - All of it is kept in `deploy/grafana/` and applied by `scripts/grafana/apply.py`; details in `deploy/grafana/README.md`.
 
-| Condition | Window | Reason |
-|---|---|---|
-| API 5xx rate > 1% | 5 min | Service degraded |
-| `/readyz` returning non-200 | 2 min | Full outage |
-| Celery queue depth > 100 | 5 min | Worker backlog / consumer failure |
-| `process_hard_deletes` task failure | Any | GDPR compliance — deletions must run |
-| Daily backup task failure | Any | Data loss risk |
-| LLM API error rate > 5% | 15 min | Scan + draft generation broken |
-| OAuth token refresh failure rate > 10% | 1 hour | Integration revoked / API outage |
-| TLS certificate expiry < 14 days | Any | Pre-emptive renewal failure |
-
-### Notify (no page)
-
-| Condition | Reason |
-|---|---|
-| Scan failure for an individual diary | Would page-storm if many diaries fail simultaneously during a Google outage |
-| Account deletion spike (> 5 in 1 hour) | Unusual activity signal |
-| Observability quota > 80% of free tier | Impending tier exhaustion |
-| Email bounce rate > 5% | Deliverability issue |
-| Email spam complaint rate > 0.1% | Deliverability issue |
+**Not built:** the rest of the first plan's conditions: Celery backlog; `process_hard_deletes` or the nightly backup failing; LLM error rate > 5% for 15 min; OAuth refresh failures > 10% for 1 hour; TLS certificate expiry < 14 days; and, without paging, scan failures, deletion spikes, the free-tier quota above 80%, email bounce and complaint rates.
 
 ## Dashboards
 
-Three dashboards in Grafana Cloud:
+Four, in Grafana Cloud's "Perfect Day" folder, from `deploy/grafana/` (how to apply: `deploy/grafana/README.md`):
 
-**Operator (system health)**
-- API request rate + error rate + p95 latency
-- Celery queue depth + task success rate
-- DB pool utilisation
-- Photo store upload/download bytes
-- Recent alerts
+- **At a glance (the front page, 2026-12-23):** up or down for the website, the API and the NUC; errors, requests and the slowest page today; the slowest routes and requests, each opening the request's timeline (database, Redis, photo storage, outside calls). Built because the component dashboards below were hard to read at a few hundred requests a day.
+- **Overview:** requests per minute, 5xx error rate, p50 and p95 by route, and time spent in the database, Redis, photo storage and outgoing calls (from traces).
+- **Components and host:** PostgreSQL, Redis, Garage, Caddy, the NUC, and each app's memory and processor time.
+- **Background tasks:** Celery task duration, runs and failures by task name.
 
-**Product**
-- Entries created per day (auto vs. manual)
-- Scan runs per day (success/failure)
-- LLM cost (tokens × $/token by model)
-- Active users (unique `user_id` in API logs, last 7 days)
+Grafana's own **Application Observability** screens (menu Observability → Application) cover the New Relic-style views: each service's speed, errors and traffic, its slowest operations, and a service map. The collector's `grafana.host.id = pd-nuc-1` makes it count one host.
 
-**Compliance**
-- `process_hard_deletes` runs (success/failure, accounts deleted, diaries deleted)
-- Backup task runs
-- Audit log entry count per day
+The first plan's "Product" (entries per day, active users) and "Compliance" dashboards are not built; counting users from logs or traces would need ids that no longer leave the NUC.
 
-## Tracing (deferred)
+## Tracing
 
-Distributed tracing is deferred for PoC. When added post-launch:
+Built (row 81). OpenTelemetry in api, worker, beat and web, exported to the collector over the compose network:
 
-- Use OpenTelemetry SDK on FastAPI (auto-instrumentation via `opentelemetry-instrumentation-fastapi`).
-- Propagate `traceparent` through Celery tasks via task headers. **This is why `request_id` is propagated from day one** — it's the migration path. When tracing is added, `request_id` becomes the trace ID.
-- Target: Grafana Tempo on the Grafana Cloud free tier.
-- Sampling: 10% in production (cost control); 100% in staging.
-
-## Sentry configuration
-
-```python
-import sentry_sdk
-from sentry_sdk.integrations.fastapi import FastApiIntegration
-from sentry_sdk.integrations.celery import CeleryIntegration
-
-sentry_sdk.init(
-    dsn=settings.sentry_dsn,
-    integrations=[FastApiIntegration(), CeleryIntegration()],
-    traces_sample_rate=0.1,      # stay under free-tier transaction quota
-    profiles_sample_rate=0.0,    # disable profiling (not on free tier)
-    before_send=_scrub_pii,      # remove email, tokens before send
-    environment=settings.env,
-    release=settings.git_sha,    # set by CI at build time
-)
-```
-
-`_scrub_pii` removes any event `extra` or `breadcrumb` keys matching `email`, `token`, `password`, `body_markdown`.
+- **Every trace is kept** (`OTEL_TRACES_SAMPLE_RATIO`, default 1.0), except polling: the web `/healthz` probe and beat's admin heartbeat start no trace.
+- **API → worker:** a task published from a request carries the trace on in its Celery headers.
+- **No trace headers cross the edge.** The API ignores any `traceparent` from outside; neither the API nor the web server sends one to Google, Open-Meteo, the AI providers, Resend or storage. So the web server and the API are separate traces, and a signed-in page view (the browser calls the API itself) is too.
+- Kept 14 days on Grafana Cloud's free plan.
 
 ## Self-hosted fallback
 
-If any Grafana Cloud / Sentry free tier is exhausted:
-
-1. Spin up a Hetzner CX11 (~€4/mo).
-2. Run `docker compose` with Loki + Prometheus + Grafana + Alloy (Grafana's log/metric collector, replaces Promtail).
-3. Update `LOKI_URL` and `PROMETHEUS_URL` env vars; no code changes required.
-4. Keep Sentry on the cloud free tier for error capture (it has the best SDK ecosystem).
-
-The Hetzner option is a config change, not an architecture change.
+If a Grafana Cloud free tier is exhausted, or to leave it: run Grafana, Tempo and Prometheus (or Mimir) somewhere else, such as a small VPS (~€4/mo), and point the NUC's collector at it. Only the endpoint in `/etc/perfect-day/grafana.env` changes (`15-update-config.sh --grafana-cloud`); the apps send to the collector either way, so no app code changes. Logs already stay on the NUC.

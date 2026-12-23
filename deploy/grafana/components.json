@@ -481,7 +481,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(api_s3_error_counter{job=\"garage\"}[5m]))",
+          "expr": "sum(rate(api_s3_error_counter{job=\"garage\"}[5m])) or vector(0)",
           "range": true,
           "legendFormat": "errors",
           "datasource": {

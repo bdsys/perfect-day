@@ -186,7 +186,8 @@ otelcol.processor.attributes "private" {
 // statement repeated for name, http.route, next.route and next.span_name:
 //   - an outgoing fetch named with its URL keeps method and host only;
 //   - no query string; UUIDs become {id};
-//   - the segment after /p/, /s/, /invite/, /confirm/, /reset/ or /v1/public/ (any case)
+//   - the segment after /p/, /s/, /invite/, /confirm/, /reset/, /restore/ or /v1/public/
+//     (any case)
 //     becomes {token}, a route template too, so `[token]` and `{token}` read the same;
 //   - digit-only and 32-hex segments become {id}, a segment with `@` or `%40` {token}.
 //     RE2 has no lookaround, so each of these runs twice: the first pass consumes the `/`
@@ -194,9 +195,11 @@ otelcol.processor.attributes "private" {
 //
 // SQL statements follow normalize_sql in telemetry_scrub.py: only postgresql and sqlite
 // statements are kept, with literals and IN lists turned into ?; Redis keeps its command
-// word; any other system loses its statement. Without a backreference, dollar-quoted
-// strings are not substituted but fail closed: any quote, dollar quote or comment left
-// means only the leading keyword is kept.
+// word if it is a known command (REDIS_COMMANDS), else loses the statement; any other
+// system loses its statement. Without a backreference, dollar-quoted strings are not
+// substituted but fail closed: any quote, dollar quote or comment left means only the
+// leading keyword is kept, if it is a SQL command (SQL_COMMANDS), else the empty string.
+// test_telemetry_scrub.py checks both lists match the Python ones.
 otelcol.processor.transform "private" {
 	error_mode = "propagate"
 
@@ -204,6 +207,9 @@ otelcol.processor.transform "private" {
 		context    = "resource"
 		statements = [
 			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|network\\.peer\\.address|net\\.sock\\.peer\\.addr|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
+			// One host id, so Grafana's Application Observability counts the NUC once
+			// (design 2026-12-23 § 2). It names the box, not a person.
+			`set(attributes["grafana.host.id"], "pd-nuc-1")`,
 		]
 	}
 
@@ -220,7 +226,7 @@ otelcol.processor.transform "private" {
 			`replace_pattern(name, "^(?i)fetch\\s+(\\S+)\\s+[a-z][a-z0-9+.-]*://(?:[^/\\s?#]*@)?([^/\\s?#@]*)[\\s\\S]*$", "fetch ${1} ${2}")`,
 			`replace_pattern(name, "\\?[\\s\\S]*$", "")`,
 			`replace_pattern(name, "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}")`,
-			`replace_pattern(name, "(?i)(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\\s?]+", "${1}{token}")`,
+			`replace_pattern(name, "(?i)(/(?:p|s|invite|confirm|reset|restore|v1/public)/)[^/\\s?]+", "${1}{token}")`,
 			`replace_pattern(name, "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}")`,
 			`replace_pattern(name, "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}")`,
 			`replace_pattern(name, "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}")`,
@@ -228,7 +234,7 @@ otelcol.processor.transform "private" {
 			`replace_pattern(attributes["http.route"], "^(?i)fetch\\s+(\\S+)\\s+[a-z][a-z0-9+.-]*://(?:[^/\\s?#]*@)?([^/\\s?#@]*)[\\s\\S]*$", "fetch ${1} ${2}") where IsString(attributes["http.route"])`,
 			`replace_pattern(attributes["http.route"], "\\?[\\s\\S]*$", "") where IsString(attributes["http.route"])`,
 			`replace_pattern(attributes["http.route"], "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}") where IsString(attributes["http.route"])`,
-			`replace_pattern(attributes["http.route"], "(?i)(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\\s?]+", "${1}{token}") where IsString(attributes["http.route"])`,
+			`replace_pattern(attributes["http.route"], "(?i)(/(?:p|s|invite|confirm|reset|restore|v1/public)/)[^/\\s?]+", "${1}{token}") where IsString(attributes["http.route"])`,
 			`replace_pattern(attributes["http.route"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["http.route"])`,
 			`replace_pattern(attributes["http.route"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["http.route"])`,
 			`replace_pattern(attributes["http.route"], "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}") where IsString(attributes["http.route"])`,
@@ -236,7 +242,7 @@ otelcol.processor.transform "private" {
 			`replace_pattern(attributes["next.route"], "^(?i)fetch\\s+(\\S+)\\s+[a-z][a-z0-9+.-]*://(?:[^/\\s?#]*@)?([^/\\s?#@]*)[\\s\\S]*$", "fetch ${1} ${2}") where IsString(attributes["next.route"])`,
 			`replace_pattern(attributes["next.route"], "\\?[\\s\\S]*$", "") where IsString(attributes["next.route"])`,
 			`replace_pattern(attributes["next.route"], "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}") where IsString(attributes["next.route"])`,
-			`replace_pattern(attributes["next.route"], "(?i)(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\\s?]+", "${1}{token}") where IsString(attributes["next.route"])`,
+			`replace_pattern(attributes["next.route"], "(?i)(/(?:p|s|invite|confirm|reset|restore|v1/public)/)[^/\\s?]+", "${1}{token}") where IsString(attributes["next.route"])`,
 			`replace_pattern(attributes["next.route"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["next.route"])`,
 			`replace_pattern(attributes["next.route"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["next.route"])`,
 			`replace_pattern(attributes["next.route"], "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}") where IsString(attributes["next.route"])`,
@@ -244,7 +250,7 @@ otelcol.processor.transform "private" {
 			`replace_pattern(attributes["next.span_name"], "^(?i)fetch\\s+(\\S+)\\s+[a-z][a-z0-9+.-]*://(?:[^/\\s?#]*@)?([^/\\s?#@]*)[\\s\\S]*$", "fetch ${1} ${2}") where IsString(attributes["next.span_name"])`,
 			`replace_pattern(attributes["next.span_name"], "\\?[\\s\\S]*$", "") where IsString(attributes["next.span_name"])`,
 			`replace_pattern(attributes["next.span_name"], "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "{id}") where IsString(attributes["next.span_name"])`,
-			`replace_pattern(attributes["next.span_name"], "(?i)(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\\s?]+", "${1}{token}") where IsString(attributes["next.span_name"])`,
+			`replace_pattern(attributes["next.span_name"], "(?i)(/(?:p|s|invite|confirm|reset|restore|v1/public)/)[^/\\s?]+", "${1}{token}") where IsString(attributes["next.span_name"])`,
 			`replace_pattern(attributes["next.span_name"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["next.span_name"])`,
 			`replace_pattern(attributes["next.span_name"], "(^|/)(?:[0-9]+|[0-9a-fA-F]{32})(/|$)", "${1}{id}${2}") where IsString(attributes["next.span_name"])`,
 			`replace_pattern(attributes["next.span_name"], "(?i)(^|/)[^/]*(?:@|%40)[^/]*(/|$)", "${1}{token}${2}") where IsString(attributes["next.span_name"])`,
@@ -255,23 +261,37 @@ otelcol.processor.transform "private" {
 			`set(cache["system"], attributes["db.system"])`,
 			`set(cache["system"], attributes["db.system.name"]) where cache["system"] == nil`,
 			`delete_key(attributes, "db.statement") where attributes["db.statement"] != nil and (not IsString(attributes["db.statement"]) or not IsString(cache["system"]) or (cache["system"] != "postgresql" and cache["system"] != "sqlite" and cache["system"] != "redis"))`,
-			`replace_pattern(attributes["db.statement"], "^\\s*(\\S*)[\\s\\S]*$", "${1}") where cache["system"] == "redis"`,
+			`replace_pattern(attributes["db.statement"], "^\\s*(?:((?i:APPEND|BLPOP|BRPOP|BRPOPLPUSH|CLIENT|DBSIZE|DECR|DECRBY|DEL|DISCARD|EVAL|EVALSHA|EXEC|EXISTS|EXPIRE|EXPIREAT|FLUSHDB|GET|GETDEL|GETEX|GETSET|HDEL|HEXISTS|HGET|HGETALL|HINCRBY|HKEYS|HLEN|HMGET|HMSET|HSET|HSETNX|HVALS|INCR|INCRBY|INFO|KEYS|LINDEX|LLEN|LPOP|LPUSH|LRANGE|LREM|LTRIM|MGET|MSET|MULTI|PERSIST|PEXPIRE|PING|PSETEX|PSUBSCRIBE|PTTL|PUBLISH|PUNSUBSCRIBE|RPOP|RPOPLPUSH|RPUSH|SADD|SCAN|SCARD|SCRIPT|SELECT|SET|SETEX|SETNX|SISMEMBER|SMEMBERS|SREM|SUBSCRIBE|TIME|TTL|TYPE|UNLINK|UNSUBSCRIBE|UNWATCH|WATCH|ZADD|ZCARD|ZCOUNT|ZINCRBY|ZRANGE|ZRANGEBYSCORE|ZREM|ZREMRANGEBYSCORE|ZREVRANGE|ZSCORE))(?:\\s[\\s\\S]*)?|[\\s\\S]*)$", "${1}") where cache["system"] == "redis"`,
+			`delete_key(attributes, "db.statement") where cache["system"] == "redis" and attributes["db.statement"] == ""`,
 			`replace_pattern(attributes["db.statement"], "\\b[eE]'(?:[^'\\\\]|\\\\[\\s\\S]|'')*'", "?") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
 			`replace_pattern(attributes["db.statement"], "'(?:[^']|'')*'", "?") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
 			`replace_pattern(attributes["db.statement"], "(^|[^\\w.$])(0[xX][0-9a-fA-F]+|[0-9]+(?:\\.[0-9]+)+|[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?)(\\W|$)", "${1}?${3}") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
 			`replace_pattern(attributes["db.statement"], "(^|[^\\w.$])(0[xX][0-9a-fA-F]+|[0-9]+(?:\\.[0-9]+)+|[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?)(\\W|$)", "${1}?${3}") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
 			`replace_pattern(attributes["db.statement"], "(?i)\\bIN\\s*\\(\\s*\\?(?:\\s*,\\s*\\?)*\\s*\\)", "IN (?)") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
-			`replace_pattern(attributes["db.statement"], "^\\s*([A-Za-z]*)[\\s\\S]*$", "${1}") where (cache["system"] == "postgresql" or cache["system"] == "sqlite") and IsMatch(attributes["db.statement"], "(?i)'|\\$\\$|\\$[A-Za-z_]\\w*\\$|--|/\\*")`,
+			`replace_pattern(attributes["db.statement"], "^\\s*(?:((?i:ABORT|ALTER|ANALYZE|BEGIN|CALL|CLOSE|CLUSTER|COMMENT|COMMIT|COPY|CREATE|DEALLOCATE|DECLARE|DELETE|DISCARD|DO|DROP|END|EXECUTE|EXPLAIN|FETCH|GRANT|INSERT|LISTEN|LOCK|MERGE|NOTIFY|PREPARE|REFRESH|REINDEX|RELEASE|RESET|REVOKE|ROLLBACK|SAVEPOINT|SELECT|SET|SHOW|START|TABLE|TRUNCATE|UNLISTEN|UPDATE|VACUUM|VALUES|WITH))(?:\\W[\\s\\S]*)?|[\\s\\S]*)$", "${1}") where (cache["system"] == "postgresql" or cache["system"] == "sqlite") and IsMatch(attributes["db.statement"], "(?i)'|\\$\\$|\\$[A-Za-z_]\\w*\\$|--|/\\*")`,
 			`set(attributes["db.statement"], Substring(attributes["db.statement"], 0, 2000)) where IsString(attributes["db.statement"]) and Len(attributes["db.statement"]) > 2000`,
 			`delete_key(attributes, "db.query.text") where attributes["db.query.text"] != nil and (not IsString(attributes["db.query.text"]) or not IsString(cache["system"]) or (cache["system"] != "postgresql" and cache["system"] != "sqlite" and cache["system"] != "redis"))`,
-			`replace_pattern(attributes["db.query.text"], "^\\s*(\\S*)[\\s\\S]*$", "${1}") where cache["system"] == "redis"`,
+			`replace_pattern(attributes["db.query.text"], "^\\s*(?:((?i:APPEND|BLPOP|BRPOP|BRPOPLPUSH|CLIENT|DBSIZE|DECR|DECRBY|DEL|DISCARD|EVAL|EVALSHA|EXEC|EXISTS|EXPIRE|EXPIREAT|FLUSHDB|GET|GETDEL|GETEX|GETSET|HDEL|HEXISTS|HGET|HGETALL|HINCRBY|HKEYS|HLEN|HMGET|HMSET|HSET|HSETNX|HVALS|INCR|INCRBY|INFO|KEYS|LINDEX|LLEN|LPOP|LPUSH|LRANGE|LREM|LTRIM|MGET|MSET|MULTI|PERSIST|PEXPIRE|PING|PSETEX|PSUBSCRIBE|PTTL|PUBLISH|PUNSUBSCRIBE|RPOP|RPOPLPUSH|RPUSH|SADD|SCAN|SCARD|SCRIPT|SELECT|SET|SETEX|SETNX|SISMEMBER|SMEMBERS|SREM|SUBSCRIBE|TIME|TTL|TYPE|UNLINK|UNSUBSCRIBE|UNWATCH|WATCH|ZADD|ZCARD|ZCOUNT|ZINCRBY|ZRANGE|ZRANGEBYSCORE|ZREM|ZREMRANGEBYSCORE|ZREVRANGE|ZSCORE))(?:\\s[\\s\\S]*)?|[\\s\\S]*)$", "${1}") where cache["system"] == "redis"`,
+			`delete_key(attributes, "db.query.text") where cache["system"] == "redis" and attributes["db.query.text"] == ""`,
 			`replace_pattern(attributes["db.query.text"], "\\b[eE]'(?:[^'\\\\]|\\\\[\\s\\S]|'')*'", "?") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
 			`replace_pattern(attributes["db.query.text"], "'(?:[^']|'')*'", "?") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
 			`replace_pattern(attributes["db.query.text"], "(^|[^\\w.$])(0[xX][0-9a-fA-F]+|[0-9]+(?:\\.[0-9]+)+|[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?)(\\W|$)", "${1}?${3}") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
 			`replace_pattern(attributes["db.query.text"], "(^|[^\\w.$])(0[xX][0-9a-fA-F]+|[0-9]+(?:\\.[0-9]+)+|[0-9]+\\.?[0-9]*(?:[eE][+-]?[0-9]+)?|\\.[0-9]+(?:[eE][+-]?[0-9]+)?)(\\W|$)", "${1}?${3}") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
 			`replace_pattern(attributes["db.query.text"], "(?i)\\bIN\\s*\\(\\s*\\?(?:\\s*,\\s*\\?)*\\s*\\)", "IN (?)") where cache["system"] == "postgresql" or cache["system"] == "sqlite"`,
-			`replace_pattern(attributes["db.query.text"], "^\\s*([A-Za-z]*)[\\s\\S]*$", "${1}") where (cache["system"] == "postgresql" or cache["system"] == "sqlite") and IsMatch(attributes["db.query.text"], "(?i)'|\\$\\$|\\$[A-Za-z_]\\w*\\$|--|/\\*")`,
+			`replace_pattern(attributes["db.query.text"], "^\\s*(?:((?i:ABORT|ALTER|ANALYZE|BEGIN|CALL|CLOSE|CLUSTER|COMMENT|COMMIT|COPY|CREATE|DEALLOCATE|DECLARE|DELETE|DISCARD|DO|DROP|END|EXECUTE|EXPLAIN|FETCH|GRANT|INSERT|LISTEN|LOCK|MERGE|NOTIFY|PREPARE|REFRESH|REINDEX|RELEASE|RESET|REVOKE|ROLLBACK|SAVEPOINT|SELECT|SET|SHOW|START|TABLE|TRUNCATE|UNLISTEN|UPDATE|VACUUM|VALUES|WITH))(?:\\W[\\s\\S]*)?|[\\s\\S]*)$", "${1}") where (cache["system"] == "postgresql" or cache["system"] == "sqlite") and IsMatch(attributes["db.query.text"], "(?i)'|\\$\\$|\\$[A-Za-z_]\\w*\\$|--|/\\*")`,
 			`set(attributes["db.query.text"], Substring(attributes["db.query.text"], 0, 2000)) where IsString(attributes["db.query.text"]) and Len(attributes["db.query.text"]) > 2000`,
+		]
+	}
+
+	trace_statements {
+		// Instrumentation scopes keep a library's own name, version and schema, never
+		// attributes; any other name becomes "other" (as _scrub_scope and scrubScope).
+		context    = "scope"
+		statements = [
+			`delete_matching_keys(attributes, "^.*$")`,
+			`set(version, "") where not IsMatch(version, "^[0-9A-Za-z.+-]{1,32}$") or not IsMatch(name, "^(?:opentelemetry\\.instrumentation\\.[a-z0-9_]+|next\\.js|@vercel/otel(?:/[a-z-]+)?|@opentelemetry/instrumentation-[a-z0-9-]+)$")`,
+			`set(schema_url, "") where not IsMatch(schema_url, "^https://opentelemetry\\.io/schemas/[0-9.]{1,16}$") or not IsMatch(name, "^(?:opentelemetry\\.instrumentation\\.[a-z0-9_]+|next\\.js|@vercel/otel(?:/[a-z-]+)?|@opentelemetry/instrumentation-[a-z0-9-]+)$")`,
+			`set(name, "other") where not IsMatch(name, "^(?:opentelemetry\\.instrumentation\\.[a-z0-9_]+|next\\.js|@vercel/otel(?:/[a-z-]+)?|@opentelemetry/instrumentation-[a-z0-9-]+)$")`,
 		]
 	}
 
@@ -281,6 +301,18 @@ otelcol.processor.transform "private" {
 		context    = "spanevent"
 		statements = [
 			`keep_keys(attributes, ["exception.type"])`,
+		]
+	}
+
+	metric_statements {
+		// Instrumentation scopes keep a library's own name, version and schema, never
+		// attributes; any other name becomes "other" (as _scrub_scope and scrubScope).
+		context    = "scope"
+		statements = [
+			`delete_matching_keys(attributes, "^.*$")`,
+			`set(version, "") where not IsMatch(version, "^[0-9A-Za-z.+-]{1,32}$") or not IsMatch(name, "^(?:opentelemetry\\.instrumentation\\.[a-z0-9_]+|next\\.js|@vercel/otel(?:/[a-z-]+)?|@opentelemetry/instrumentation-[a-z0-9-]+)$")`,
+			`set(schema_url, "") where not IsMatch(schema_url, "^https://opentelemetry\\.io/schemas/[0-9.]{1,16}$") or not IsMatch(name, "^(?:opentelemetry\\.instrumentation\\.[a-z0-9_]+|next\\.js|@vercel/otel(?:/[a-z-]+)?|@opentelemetry/instrumentation-[a-z0-9-]+)$")`,
+			`set(name, "other") where not IsMatch(name, "^(?:opentelemetry\\.instrumentation\\.[a-z0-9_]+|next\\.js|@vercel/otel(?:/[a-z-]+)?|@opentelemetry/instrumentation-[a-z0-9-]+)$")`,
 		]
 	}
 
@@ -297,12 +329,32 @@ otelcol.processor.transform "private" {
 		context    = "resource"
 		statements = [
 			`delete_matching_keys(attributes, "^(url\\..*|user_agent\\..*|http\\.request\\.header\\..*|http\\.response\\.header\\..*|enduser\\..*|http\\.url|http\\.target|http\\.user_agent|client\\.address|net\\.peer\\.ip|network\\.peer\\.address|net\\.sock\\.peer\\.addr|http\\.client_ip|celery\\.args|celery\\.kwargs|aws\\.s3\\.key|process\\.command_args|process\\.command_line)$")`,
+			`set(attributes["grafana.host.id"], "pd-nuc-1")`,
+		]
+	}
+
+	output {
+		metrics = [otelcol.processor.filter.unused.input]
+		traces  = [otelcol.processor.batch.out.input]
+	}
+}
+
+// Metric families nothing reads (no dashboard, alert or admin page), dropped to stay
+// under the free tier's 10,000 active series (design 2026-12-23 § 1, measured that day):
+// the apps' request and response body sizes, Garage's internal table, RPC, block and
+// admin-API timings, Redis's per-command latency, Caddy's size histograms and its second
+// duration histogram, and PostgreSQL's per-table block counters.
+otelcol.processor.filter "unused" {
+	error_mode = "propagate"
+
+	metrics {
+		metric = [
+			`IsMatch(name, "^(http\\.server\\.(request|response)\\.body\\.size|(table|rpc|block|api_admin)_.*|redis_(commands_latencies_usec|latency_percentiles_usec).*|caddy_http_(request_size_bytes|response_size_bytes|response_duration_seconds).*|pg_statio_user_tables_.*)$")`,
 		]
 	}
 
 	output {
 		metrics = [otelcol.processor.batch.out.input]
-		traces  = [otelcol.processor.batch.out.input]
 	}
 }
 
