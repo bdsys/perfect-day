@@ -14,7 +14,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 from sqlalchemy import delete as sa_delete
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 
 from app.core.security import encrypt_oauth_token
 from app.models import DiaryPermission, EntryPhoto, OAuthToken, Photo, PhotoImport, User
@@ -1281,3 +1281,59 @@ async def test_full_entry_still_counts_a_pick_already_on_it(client, db_session):
 
     row = await _import_row(db_session, again["id"])
     assert (row.status, row.added_count, row.already_there) == ("done", 0, 1)
+
+
+# ---------------------------------------------------------------------------
+# The same import delivered twice: one copy at a time, and a dead one is resumed
+# ---------------------------------------------------------------------------
+
+
+async def test_a_copy_delivered_twice_runs_once(client, db_session):
+    from app.workers.photo_imports import BUSY_RETRY_S, Requeue, run_photo_import
+
+    auth, entry = await _owner_with_entry(client, db_session, "pi-twice")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif())])
+    imp = await _start(client, auth, entry["id"], fake)
+    second: list[Requeue | None] = []
+
+    async def deliver_again(item: PickedItem) -> None:
+        if not second:
+            second.append(None)  # only during the first download
+            second[0] = await run_photo_import(uuid.UUID(imp["id"]))
+
+    fake.on_download = deliver_again
+    await _run_worker(imp["id"], fake)
+
+    assert second == [Requeue(BUSY_RETRY_S)]  # it looks again later, in case the first dies
+    assert fake.downloads == ["g-item-1", "g-item-2"]
+    row = await _import_row(db_session, imp["id"])
+    assert (row.status, row.added_count, row.already_there) == ("done", 2, 0)
+
+
+async def test_a_copy_whose_worker_died_is_resumed(client, db_session, db_engine):
+    from app.workers.photo_imports import _only_copier, run_photo_import
+
+    auth, entry = await _owner_with_entry(client, db_session, "pi-died")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg"))])
+    imp = await _start(client, auth, entry["id"], fake)
+    await _redeliver(db_session, imp["id"])  # "copying", as the dead worker left it
+    import_id = uuid.UUID(imp["id"])
+
+    async with _only_copier(db_session, import_id) as mine:
+        assert mine
+        with _google(fake):
+            assert (await run_photo_import(import_id)) is not None
+        assert fake.downloads == []
+        # The worker is killed: the server drops its connections.
+        async with db_engine.connect() as other:
+            killed = await other.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_locks"
+                    " WHERE locktype = 'advisory' AND pid <> pg_backend_pid()"
+                )
+            )
+            assert killed.scalars().all() == [True]
+        await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert (row.status, row.added_count) == ("done", 1)
