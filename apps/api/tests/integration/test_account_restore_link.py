@@ -88,7 +88,9 @@ async def test_deleting_a_confirmed_account_emails_one_link(client: AsyncClient,
     email = "rl-mail@example.com"
     headers = await register(client, email)
     await set_name(email, "Private Person")
-    await client.post("/v1/diaries", json={"name": "Junipers diary", "timezone": "UTC"}, headers=headers)
+    await client.post(
+        "/v1/diaries", json={"name": "Junipers diary", "timezone": "UTC"}, headers=headers
+    )
 
     out = await _delete(client, headers)
 
@@ -322,9 +324,7 @@ async def test_expired_token_is_refused(client: AsyncClient, db_session):
 async def test_link_does_not_undo_an_admin_block(client: AsyncClient, db_session):
     email = "rl-blocked@example.com"
     _, raw = await _deleted(client, db_session, email)
-    await db_session.execute(
-        update(User).where(User.email == email).values(hard_delete_after=None)
-    )
+    await db_session.execute(update(User).where(User.email == email).values(hard_delete_after=None))
     await db_session.commit()
 
     assert (await _use(client, raw)).status_code == 400

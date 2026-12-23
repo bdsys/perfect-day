@@ -33,8 +33,9 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | POST | `/v1/email/unsubscribe?u=&t=` | Row 127. Turn the weekly round-up off, no sign-in: the mail app's one-click button (RFC 8058) or the unsubscribe page. `t` is an HMAC of the user id. Same answer whether it was on or already off. |
 | GET | `/v1/email/unsubscribe?u=&t=` | Row 127. Changes nothing (a link scanner's visit): `303` to the web page with the button. The access log redacts the query. |
 | POST | `/v1/auth/reauth` | Confirm password to elevate session for sensitive admin actions (15-min window). |
-| DELETE | `/v1/auth/account` | Mark account for deletion; sets `hard_delete_after = now() + 7 days`, revokes every refresh token and the Google grant. Returns 200 `{deletion_scheduled_for}` (the deadline). |
+| DELETE | `/v1/auth/account` | Mark account for deletion; sets `hard_delete_after = now() + 7 days`, revokes every refresh token and the Google grant. Returns 200 `{deletion_scheduled_for, restore_link_emailed}` (the deadline; whether a restore link was emailed, row 49: not to an unconfirmed address, and at most 3 a day). |
 | POST | `/v1/auth/account/restore` | Cancel deletion within grace window (204). Logging in during the window also reaches it: the web app shows one restore screen. Google must be reconnected afterwards. |
+| POST | `/v1/auth/account/restore-link` | Row 49. `{token}` from the emailed link, signed out. Cancels the deletion (204), ends old access tokens and signs nobody in. 400 `token_invalid` for a link that is unknown, used or past the deadline, or an account no longer pending deletion. |
 
 ### Account linking rules
 

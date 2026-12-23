@@ -341,11 +341,11 @@ Guests send photos from an invitation or an "Ask for photos" link. Same paths, n
 
 Cloudflare Web Analytics adds a small script ("beacon") to pages to measure how fast they load. It must not run on a page whose address holds a secret. The Free plan allows 0 Web Analytics rules, so the exclusion is a Configuration Rule (Rules > Configuration Rules, zone `andrewlass.com`, phase `http_config_settings`). It is the zone's only configuration rule.
 
-- **Description:** Perfect Day: no Web Analytics on pages with a secret in the path (private links, emailed confirm/reset links)
+- **Description:** Perfect Day: no Web Analytics on pages with a secret in the path (private links, emailed confirm/reset/restore links)
 - **Expression:**
 
   ```
-  (http.host eq "perfectday.andrewlass.com" and (starts_with(http.request.uri.path, "/p/") or starts_with(http.request.uri.path, "/s/") or starts_with(http.request.uri.path, "/invite/") or starts_with(http.request.uri.path, "/confirm/") or starts_with(http.request.uri.path, "/reset/")))
+  (http.host eq "perfectday.andrewlass.com" and (starts_with(http.request.uri.path, "/p/") or starts_with(http.request.uri.path, "/s/") or starts_with(http.request.uri.path, "/invite/") or starts_with(http.request.uri.path, "/confirm/") or starts_with(http.request.uri.path, "/reset/") or starts_with(http.request.uri.path, "/restore/")))
   ```
 - **Action:** `set_config` with `disable_rum: true`.
 
