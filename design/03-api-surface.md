@@ -131,7 +131,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | POST | `/v1/entries/{id}/unpublish` | Back to draft. |
 | DELETE | `/v1/entries/{id}` | Soft delete. |
 | POST | `/v1/entries/{id}/restore` | Undo soft delete. |
-| POST | `/v1/entries/{id}/regenerate` | Re-run LLM with current events. New `llm_generations` row. |
+| POST | `/v1/entries/{id}/regenerate` | Re-run LLM with current events. New `llm_generations` row. 409 `ai_agreement_required` (`details.yours`) until the diary's owner agrees to the AI (row 112). 60 an hour per account. |
 | POST | `/v1/entries/{id}/merge` | Reserved/optional for PoC. |
 | POST | `/v1/entries/{id}/photos` | Attach photos. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |

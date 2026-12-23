@@ -44,5 +44,11 @@ export function aiButtonState(
 export function aiRefusalMessage(err: unknown): string | null {
   if (!(err instanceof ApiError)) return null
   if (err.status === 429) return 'That was a lot of AI drafts. Wait a while, then try again.'
+  if (err.code === 'ai_agreement_required') {
+    // Row 112: the diary owner's agreement counts, whoever clicks.
+    return err.details?.yours
+      ? "You haven't agreed to the AI yet. Reload the page to read about it and agree, or write this entry yourself."
+      : "The diary's owner hasn't agreed to the AI yet, so it can't write this entry. They'll be asked when they next open Perfect Day. You can still write it yourself."
+  }
   return null
 }

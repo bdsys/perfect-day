@@ -848,9 +848,16 @@ async def regenerate_entry(
 ) -> EntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
     await ensure_diary_writable(db, diary)
+    owner = await db.get(User, diary.owner_user_id)
+    # Row 112: the owner's agreement governs the diary. The worker drops the draft without a
+    # word, so say it here. `yours`: whether the caller is the one who has to agree.
+    if owner is not None and owner.ai_agreed_at is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "ai_agreement_required", "details": {"yours": role is None}},
+        )
     # The owner's quota pays for the draft, whoever clicks. The worker is the authority
     # on spending; this is an early 403 so nothing is queued at 0 left.
-    owner = await db.get(User, diary.owner_user_id)
     if owner is not None:
         usage = await ai_draft_usage(db, owner.id, owner.subscription_tier)
         if usage.left == 0:
