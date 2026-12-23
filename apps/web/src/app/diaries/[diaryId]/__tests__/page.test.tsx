@@ -677,23 +677,11 @@ describe('diary page: guest photos', () => {
     asRole('editor')
     const { unmount } = render(<DiaryDetailPage />)
     expect(await screen.findByRole('link', { name: 'Ask for photos' })).toHaveAttribute('href', '/diaries/diary-1/photo-requests')
-    expect(screen.getByRole('link', { name: 'Photos from guests' })).toHaveAttribute('href', '/diaries/diary-1/guest-photos')
     unmount()
     asRole('viewer')
     render(<DiaryDetailPage />)
     await screen.findByRole('link', { name: 'Invitations' })
     expect(screen.queryByRole('link', { name: 'Ask for photos' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Photos from guests/ })).not.toBeInTheDocument()
-  })
-
-  it('count_shows_only_when_waiting', async () => {
-    asRole('owner', { guest_photos: GP })
-    const { unmount } = render(<DiaryDetailPage />)
-    expect(await screen.findByRole('link', { name: 'Photos from guests (2)' })).toBeInTheDocument()
-    unmount()
-    asRole('owner', { guest_photos: null })
-    render(<DiaryDetailPage />)
-    expect(await screen.findByRole('link', { name: 'Photos from guests' })).toBeInTheDocument()
   })
 
   it('waiting_banner_on_diary_page_and_list', async () => {
@@ -701,7 +689,7 @@ describe('diary page: guest photos', () => {
     const { unmount } = render(<DiaryDetailPage />)
     const status = await screen.findByRole('status')
     expect(status).toHaveTextContent('2 photos from guests are waiting. The first is deleted Sun 3 Jan.')
-    expect(within(status).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/diaries/diary-1/guest-photos')
+    expect(within(status).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/photo-inbox?diary=diary-1')
     unmount()
     asRole('owner', { guest_photos: { waiting: 1, first_delete_after: '2027-01-03' } })
     const second = render(<DiaryDetailPage />)

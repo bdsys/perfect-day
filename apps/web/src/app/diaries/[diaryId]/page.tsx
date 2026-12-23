@@ -554,12 +554,7 @@ export default function DiaryDetailPage() {
             <Link href={`/diaries/${diaryId}/wish-lists`} className="btn btn-secondary">Wish lists</Link>
             <Link href={`/diaries/${diaryId}/invitations`} className="btn btn-secondary">Invitations</Link>
             {!isViewer && (
-              <>
-                <Link href={`/diaries/${diaryId}/photo-requests`} className="btn btn-secondary">Ask for photos</Link>
-                <Link href={`/diaries/${diaryId}/guest-photos`} className="btn btn-secondary">
-                  {diary?.guest_photos ? `Photos from guests (${diary.guest_photos.waiting})` : 'Photos from guests'}
-                </Link>
-              </>
+              <Link href={`/diaries/${diaryId}/photo-requests`} className="btn btn-secondary">Ask for photos</Link>
             )}
             {isMember && (
               <button type="button" className="btn btn-secondary" onClick={handleLeaveDiary} disabled={leaving}>

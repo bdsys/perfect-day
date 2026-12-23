@@ -7,7 +7,7 @@ import uuid
 from datetime import timedelta
 from typing import Literal
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
@@ -38,6 +38,30 @@ def effective_role(stored_role: str, owner_tier: str) -> Literal["editor", "view
     if stored_role == "editor" and limits_for(owner_tier).editors:
         return "editor"
     return "viewer"
+
+
+async def managed_diaries(db: AsyncSession, user_id: uuid.UUID) -> list[tuple[Diary, str]]:
+    """The live diaries the person owns or acts as an editor of, each with its owner's plan.
+
+    The same rule as `_get_diary_or_404` (owner, or `effective_role` "editor"), in one query.
+    """
+    rows = await db.execute(
+        select(Diary, User.subscription_tier, DiaryPermission.role)
+        .join(User, User.id == Diary.owner_user_id)
+        .outerjoin(
+            DiaryPermission,
+            (DiaryPermission.diary_id == Diary.id) & (DiaryPermission.user_id == user_id),
+        )
+        .where(
+            Diary.deleted_at.is_(None),
+            or_(Diary.owner_user_id == user_id, DiaryPermission.role == "editor"),
+        )
+    )
+    return [
+        (diary, tier)
+        for diary, tier, role in rows.all()
+        if diary.owner_user_id == user_id or effective_role(role, tier) == "editor"
+    ]
 
 
 def person_name(user: User) -> str:
