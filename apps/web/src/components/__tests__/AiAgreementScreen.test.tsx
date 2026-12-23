@@ -28,8 +28,15 @@ const button = () => screen.getByRole('button', { name: 'I agree' })
 describe('AiAgreementScreen (row 112)', () => {
   it('shows the agreement, linked to What we do with AI', () => {
     render(<AiAgreementScreen />)
-    expect(screen.getByText(/We never send our AI partners your photos/)).toBeInTheDocument()
+    expect(screen.getByText(/They are never sent my photos/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'What we do with AI' })).toHaveAttribute('href', '/ai')
+  })
+
+  it('covers the terms and the privacy policy with the same box (row 35)', () => {
+    render(<AiAgreementScreen />)
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'Terms of service' })).toHaveAttribute('href', '/terms')
+    expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
   })
 
   it('someone who would rather not agree can delete the account or ask first', () => {
