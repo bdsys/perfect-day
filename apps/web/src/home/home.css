@@ -26,12 +26,12 @@
   margin: 1rem auto 0;
   color: var(--text-muted, #6b6b6b);
   font-size: 1.05rem;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 
 .home-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; margin-top: 1.5rem; }
 .home .home-button {
-  min-width: 11rem;
+  width: 11.75rem;
   padding: 0.7rem 1.25rem;
   border: 1px solid var(--border, #e5e5e0);
   border-radius: 8px;
