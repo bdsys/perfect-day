@@ -128,26 +128,27 @@ it('uploads ten photos three at a time, a row each, and refreshes the library on
   expect(attach).not.toHaveBeenCalled()
 })
 
-it('a dropped connection fails only its rows; Try again sends only those and the rest are not repeated', async () => {
+it('a dropped connection holds back only its rows; Try now sends only those and the rest are not repeated', async () => {
   let online = false
   upload.mockImplementation((f: File) =>
     f.name.startsWith('cut') && !online ? Promise.reject(new Error('upload network error')) : Promise.resolve(photo(f.name)))
   await renderPage()
   await pick([file('a.jpg'), file('cut1.jpg'), file('b.jpg'), file('cut2.jpg')])
-  expect(await screen.findAllByText('The upload didn\'t finish. Check your connection and try again.')).toHaveLength(2)
+  expect(await screen.findAllByText('Interrupted. Trying again soon.')).toHaveLength(2)
   expect(screen.getAllByText('Added')).toHaveLength(2)
   expect(upload).toHaveBeenCalledTimes(4)
-  await waitFor(() => expect(listForUser).toHaveBeenCalledTimes(2))
+  // Not refreshed on a connection that has just dropped: once, when they are all in.
+  expect(listForUser).toHaveBeenCalledTimes(1)
 
   online = true
   // Both taps before either finishes, so the library refreshes once more, not twice.
   await act(async () => {
-    for (const button of screen.getAllByRole('button', { name: 'Try again' })) fireEvent.click(button)
+    for (const button of screen.getAllByRole('button', { name: 'Try now' })) fireEvent.click(button)
   })
   await waitFor(() => expect(screen.getAllByText('Added')).toHaveLength(4))
   expect(upload).toHaveBeenCalledTimes(6)
   expect(upload.mock.calls.slice(4).map(([f]) => (f as File).name).sort()).toEqual(['cut1.jpg', 'cut2.jpg'])
-  await waitFor(() => expect(listForUser).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(listForUser).toHaveBeenCalledTimes(2))
 })
 
 it('a photo over 50 MB or of the wrong type fails on its own row; the others finish', async () => {
