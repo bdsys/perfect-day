@@ -123,6 +123,8 @@ Four, in Grafana Cloud's "Perfect Day" folder, from `deploy/grafana/` (how to ap
 - **Components and host:** PostgreSQL, Redis, Garage, Caddy, the NUC, and each app's memory and processor time.
 - **Background tasks:** Celery task duration, runs and failures by task name.
 
+**Deploy marks (2026-12-23):** every time chart on all four draws a band across each deploy (blue), rollback (orange) or failed one (red), labelled with the commit and the pull request's title, so a change in a chart can be lined up with what shipped (Andrew: "so that it's obvious when a deploy to prod may have caused a change"). The deploy and rollback scripts post them through a key that can only write annotations; nothing of a family's is sent. Live since #263; details in `deploy/grafana/README.md` § Deploy marks.
+
 Grafana's own **Application Observability** screens (menu Observability → Application) cover the New Relic-style views: each service's speed, errors and traffic, its slowest operations, and a service map. The collector's `grafana.host.id = pd-nuc-1` makes it count one host.
 
 The first plan's "Product" (entries per day, active users) and "Compliance" dashboards are not built; counting users from logs or traces would need ids that no longer leave the NUC.
