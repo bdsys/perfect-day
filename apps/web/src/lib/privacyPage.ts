@@ -1,0 +1,97 @@
+/**
+ * The public privacy policy (tracker row 35: Google asks for it before it will publish the
+ * production project). The page and its AI-reader copy (lib/agentMarkdown.ts) render from
+ * here. Text approved by Andrew, 2026-12-23.
+ *
+ * Every sentence must stay true of the code: design/08-security-privacy.md, and for what
+ * deleting does, apps/api/app/workers/hard_delete.py and handover.py. What the AI is sent
+ * and who else receives data is explained in lib/aiPage.ts; the two pages link to each
+ * other. A change here moves PRIVACY_VERSION, the page's "Last changed" date.
+ */
+import { AI_PAGE_TITLE, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
+
+export const PRIVACY_VERSION = '2026-12-23'
+
+export const PRIVACY_PAGE_TITLE = 'Privacy policy'
+
+/** Google's policy, with its Limited Use requirements. */
+export const GOOGLE_USER_DATA_POLICY_URL =
+  'https://developers.google.com/terms/api-services-user-data-policy'
+
+const AI_LINK = `[${AI_PAGE_TITLE}](/ai)`
+
+/** Same form as AI_SECTIONS: plain paragraphs, `[label](url)` links, "- " list items. */
+export const PRIVACY_SECTIONS: AiSection[] = [
+  {
+    question: 'Who we are',
+    answer: [
+      `Perfect Day is run by [Andrew Lass in Everett, Washington](https://www.andrewlass.com). For questions or requests about your data, write to [${REPLY_EMAIL}](mailto:${REPLY_EMAIL}).`,
+    ],
+  },
+  {
+    question: 'What we collect',
+    answer: [
+      '- Your name, email address and profile picture.',
+      '- The entries, photos and comments you add, and messages you send us.',
+      '- The email addresses of people you invite.',
+      '- What guests enter on your invitations and wish lists, and the photos they send you.',
+      '- Server logs, which include IP addresses.',
+    ],
+  },
+  {
+    question: 'What we get from Google',
+    answer: [
+      'If you sign in with Google, we get your name and email address.',
+      'If you connect Google, we read your calendar events (title, time, place, notes and guests), and only the photos you pick. Access is read-only: we never change your calendar or your photos.',
+    ],
+  },
+  {
+    question: 'How we use it',
+    answer: [
+      'To write draft entries, to show your diary to you and the people you invite, and to keep the service working. We don’t sell it, use it for ads, or use it to train AI models.',
+      `Our use of information from Google follows the [Google API Services User Data Policy](${GOOGLE_USER_DATA_POLICY_URL}), including its Limited Use requirements.`,
+    ],
+  },
+  {
+    question: 'Who receives it',
+    answer: [
+      '- Anthropic writes drafts from your events, never your photos.',
+      '- Open-Meteo gets a date and a rough location, or a place’s name, to look up the weather.',
+      '- Resend sends our email.',
+      '- Cloudflare carries the site’s traffic.',
+      '- Grafana gets performance measurements, never what’s in a diary.',
+      `${AI_LINK} says exactly what each one gets.`,
+    ],
+  },
+  {
+    question: 'How we protect it',
+    answer: [
+      'Connections, photos, your Google connection and backups are encrypted. Entry text and comments are not separately encrypted in our database.',
+    ],
+  },
+  {
+    question: 'How long we keep it',
+    answer: ['We keep your data until you delete it. Server logs are kept for 90 days.'],
+  },
+  {
+    question: 'Deleting it',
+    answer: [
+      'You can delete entries, photos, diaries and your account in the app, or ask us by email.',
+      '- An account is erased 7 days after you delete it. A diary you chose to hand to someone else stays with them, and so do your photos in other people’s diaries.',
+      '- A diary is erased 30 days after you delete it.',
+      '- A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.',
+      '- Deleted data leaves our backups within about 4 months.',
+      '- Disconnecting Google ends our access. Entries already made from your calendar stay until you delete them.',
+    ],
+  },
+  {
+    question: 'Children',
+    answer: ['Accounts are for adults. Parents decide what to record about their children.'],
+  },
+  {
+    question: 'Changes',
+    answer: [
+      `We tell you first: a change appears on this page, with its date, before it takes effect. Changes to what the AI is sent, or to who receives your data, also appear on ${AI_LINK}.`,
+    ],
+  },
+]

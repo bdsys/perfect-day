@@ -134,6 +134,9 @@ function LoginForm() {
         <p style={{ marginTop: '1rem', fontSize: '0.875rem', textAlign: 'center', color: 'var(--text-muted)' }}>
           No account? <Link href={`/register${nextQuery}`}>Register</Link>
         </p>
+        <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', textAlign: 'center' }}>
+          <Link href="/privacy">Privacy policy</Link>
+        </p>
       </div>
     </div>
   )

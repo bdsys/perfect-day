@@ -15,6 +15,7 @@ describe('sitemap.xml', () => {
       'https://perfectday.andrewlass.com/register',
       'https://perfectday.andrewlass.com/plans',
       'https://perfectday.andrewlass.com/ai',
+      'https://perfectday.andrewlass.com/privacy',
     ])
     expect(new Set(urls).size).toBe(urls.length)
   })

@@ -143,6 +143,9 @@ function RegisterForm() {
         <p style={{ marginTop: '1rem', fontSize: '0.875rem', textAlign: 'center', color: 'var(--text-muted)' }}>
           Already have an account? <Link href={`/login${nextQuery}`}>Sign in</Link>
         </p>
+        <p style={{ marginTop: '0.5rem', fontSize: '0.875rem', textAlign: 'center' }}>
+          <Link href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</Link>
+        </p>
       </div>
     </div>
   )

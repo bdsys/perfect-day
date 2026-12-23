@@ -51,6 +51,12 @@ describe('LoginPage deletion notice', () => {
   })
 })
 
+it('links to the privacy policy (row 35)', () => {
+  mockSearch = ''
+  render(<LoginPage />)
+  expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
+})
+
 describe('LoginPage return path', () => {
   beforeEach(() => {
     mockPush.mockClear()

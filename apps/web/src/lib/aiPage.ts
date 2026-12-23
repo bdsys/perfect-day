@@ -136,6 +136,12 @@ export const AI_SECTIONS: AiSection[] = [
     ],
   },
   {
+    question: 'Where is the privacy policy?',
+    answer: [
+      'Our [privacy policy](/privacy) says what else we collect, how long we keep it and how to delete it.',
+    ],
+  },
+  {
     question: 'How do I reach you?',
     answer: [
       `Signed in, use [Contact the developers](/contact). We reply by email from ${REPLY_EMAIL}.`,

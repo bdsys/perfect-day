@@ -4,8 +4,8 @@ import { AGREEMENT_LINK_TEXT, AGREEMENT_TEXT } from '@/lib/aiPage'
 
 /**
  * Plain text with `[label](url)` links, as lib/aiPage.ts writes it (rows 95 and 112).
- * A link to one of our own pages ("/...") stays in the app; any other opens in a new tab
- * and sends no referrer.
+ * A link to one of our own pages ("/...") stays in the app; an email address opens the
+ * mail app; any other opens in a new tab and sends no referrer.
  */
 export function AiText({ text }: { text: string }) {
   const parts: ReactNode[] = []
@@ -17,6 +17,8 @@ export function AiText({ text }: { text: string }) {
     parts.push(
       href.startsWith('/') ? (
         <Link key={m.index} href={href}>{label}</Link>
+      ) : href.startsWith('mailto:') ? (
+        <a key={m.index} href={href}>{label}</a>
       ) : (
         <a key={m.index} href={href} target="_blank" rel="noopener noreferrer">{label}</a>
       ),

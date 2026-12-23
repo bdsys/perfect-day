@@ -58,6 +58,11 @@ describe('What we do with AI (row 95)', () => {
     ).toBeInTheDocument()
   })
 
+  it('links to the privacy policy (row 35)', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('link', { name: 'privacy policy' })).toHaveAttribute('href', '/privacy')
+  })
+
   it('says photos are never sent', () => {
     render(<AiPage />)
     expect(screen.getByText(/It is never sent your photos/)).toBeInTheDocument()

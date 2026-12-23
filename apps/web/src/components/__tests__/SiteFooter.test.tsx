@@ -31,6 +31,11 @@ it('links to What we do with AI for everyone', () => {
   expect(screen.getByRole('link', { name: 'What we do with AI' })).toHaveAttribute('href', '/ai')
 })
 
+it('links to the privacy policy for everyone (row 35)', () => {
+  render(<SiteFooter />)
+  expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
+})
+
 it('is a footer landmark', () => {
   render(<SiteFooter />)
   expect(screen.getByRole('contentinfo')).toBeInTheDocument()
