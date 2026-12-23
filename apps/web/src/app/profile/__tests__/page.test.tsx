@@ -560,7 +560,7 @@ describe('Notices (row 122)', () => {
     await renderPage()
     expect(comments()).toBeChecked()
     expect(reactions()).not.toBeChecked()
-    expect(screen.getByText('Diary notifications tell you when a new draft is ready to look at. Off means no notices: comments, reactions and drafts are still where they belong.')).toBeInTheDocument()
+    expect(screen.getByText('Diary notifications tell you when a new draft is ready to look at. Off means no notices. Comments and reactions still show on the entry, and drafts in the diary.')).toBeInTheDocument()
   })
 
   it('each switch saves only its own', async () => {

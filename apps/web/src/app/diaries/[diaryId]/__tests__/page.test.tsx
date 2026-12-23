@@ -900,6 +900,8 @@ describe('row 100: new drafts', () => {
 // Row 128: a line in the bell leads to the diary's Draft list, from anywhere, this page too.
 describe('row 128: opened from the bell', () => {
   const list = api.entries.list as jest.Mock
+  const scroll = jest.fn()
+  beforeEach(() => { Element.prototype.scrollIntoView = scroll })
   const listed = () => list.mock.calls.map(([, f]) => (f as { status?: string }).status ?? 'all')
 
   it('opens on the drafts, marked seen before they load, and never loads Published first', async () => {
@@ -913,6 +915,7 @@ describe('row 128: opened from the bell', () => {
     render(<DiaryDetailPage />)
     expect(await screen.findByText('No drafts waiting for review.')).toBeInTheDocument()
     expect(order).toEqual(['seen', 'list:draft'])
+    expect(scroll).toHaveBeenCalledTimes(1) // past the buttons, which fill a phone's screen
     list.mockReset().mockResolvedValue([])
   })
 
@@ -927,6 +930,7 @@ describe('row 128: opened from the bell', () => {
     render(<DiaryDetailPage />)
     fireEvent.click(await screen.findByRole('button', { name: 'Draft' }))
     await waitFor(() => expect(mockRefreshCount).toHaveBeenCalledTimes(1))
+    expect(scroll).not.toHaveBeenCalled()
   })
 
   it('asked for while the page is open: shows the drafts, and again brings in newer ones', async () => {
@@ -941,12 +945,12 @@ describe('row 128: opened from the bell', () => {
     expect(api.entries.markDraftsSeen).toHaveBeenCalledTimes(2)
   })
 
-  it('someone who may only view now sees Published', async () => {
+  it('someone who may only view now is told nothing about drafts', async () => {
     mockSearch = 'show=drafts'
     ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role: 'viewer', owner_name: 'Sam' })
     render(<DiaryDetailPage />)
-    await screen.findByText('Emma diary')
-    await waitFor(() => expect(listed().at(-1)).toBe('published'))
+    // The API gives a viewer the published entries, whatever the page asks for.
+    expect(await screen.findByText('No entries shared yet.')).toBeInTheDocument()
     expect(screen.queryByText(/draft/i)).toBeNull()
   })
 })
