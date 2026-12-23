@@ -142,7 +142,7 @@ Straight after step 9:
 - The Google connection in the database was updated today, with `calendar.readonly` among the granted scopes, and it is not marked revoked.
 - The next scan on the diary is `success`, and the worker log since step 9 has no `token_refresh_failed`.
 
-**Result, 2026-12-23:** the new client is in `app.env`, the sign-in button and the connect request. Andrew's sign-in opened the existing account. Calendar was connected at 21:45 UTC and Photos at 21:46, both scopes granted, not revoked. The first scan, 21:57 UTC, was `success` with 311 calendar events, the same number as before the switch. No `token_refresh_failed` or "Google token exchange failed" since the reconnect. Not seen by then: a token refresh with the new client (the first is due about 22:46 UTC), and a photo picked from Google Photos.
+**Result, 2026-12-23:** the new client is in `app.env`, the sign-in button and the connect request. Andrew's sign-in opened the existing account. Calendar was connected at 21:45 UTC and Photos at 21:46, both scopes granted, not revoked. The first scan, 21:57 UTC, was `success` with 311 calendar events, the same number as before the switch. No `token_refresh_failed` or "Google token exchange failed" since the reconnect. The first token refresh with the new client worked: 22:59 UTC, renewed for an hour, and the scan that needed it was `success` with 311 events. Not tried yet: picking a photo from Google Photos.
 
 **8 or more days after step 9** (the real test: on or after 2026-12-31, 2 pm Pacific):
 - Every scan since step 9 is `success`, with none `partial` for "Google Calendar is disconnected".
