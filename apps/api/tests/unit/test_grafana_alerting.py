@@ -100,6 +100,7 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         "pd-slow": "email",
         "pd-api-errors": "email",
         "pd-nuc-silent": "email",
+        **dict.fromkeys(NUC_HEALTH, "email"),
     }
     assert rules["pd-website-down"]["for"] == rules["pd-api-down"]["for"] == "5m"
     # Missing data means trouble for checks and host numbers; for traffic it means a quiet night.
@@ -109,6 +110,10 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         "pd-slow": "OK",
         "pd-api-errors": "OK",
         "pd-nuc-silent": "Alerting",
+        # The NUC's own numbers: "NUC silent" already tells of none at all. Backups are the
+        # exception: no backup numbers while the host's still come means the file is gone.
+        **dict.fromkeys(NUC_HEALTH, "OK"),
+        "pd-backup-problem": "Alerting",
     }
     for rule in rules.values():
         assert rule["condition"] == "C"
@@ -117,6 +122,67 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
             rule["annotations"]["summary"]
             and rule["annotations"]["dashboard"] == "/d/pd-at-a-glance"
         )
+
+
+# Row 134: the NUC failing slowly, before the site goes down. Email only.
+NUC_HEALTH = (
+    "pd-disk-filling",
+    "pd-memory-low",
+    "pd-nuc-hot",
+    "pd-nuc-restarted",
+    "pd-backup-problem",
+    "pd-deploy-failed",
+    "pd-worker-stopped",
+)
+
+
+def _query(uid: str) -> str:
+    return next(q for q in _rules()[uid]["data"] if q["refId"] == "A")["model"]["expr"]
+
+
+def _threshold(uid: str) -> tuple[str, float]:
+    cond = next(q for q in _rules()[uid]["data"] if q["refId"] == "C")["model"]
+    evaluator = cond["conditions"][0]["evaluator"]
+    return evaluator["type"], evaluator["params"][0]
+
+
+def test_nuc_health_rules_watch_the_right_numbers() -> None:
+    rules = _rules()
+    expected = {
+        # (what the query must read, comparison, threshold, how long it must last)
+        "pd-disk-filling": ("node_filesystem_avail_bytes", "gt", 0.85, "15m"),
+        "pd-memory-low": ("node_memory_MemAvailable_bytes", "lt", 500_000_000, "15m"),
+        "pd-nuc-hot": ("node_hwmon_temp_celsius", "gt", 90, "10m"),
+        "pd-nuc-restarted": ("node_boot_time_seconds", "lt", 1200, "0s"),
+        "pd-backup-problem": ("pd_backup_ok", "gt", 0, "0s"),
+        "pd-deploy-failed": ("pd_deploy_ok", "lt", 1, "0s"),
+        "pd-worker-stopped": ("flower_task_runtime_seconds_count", "lt", 1, "0s"),
+    }
+    for uid, (metric, kind, value, lasting) in expected.items():
+        assert metric in _query(uid), uid
+        assert _threshold(uid) == (kind, value), uid
+        assert rules[uid]["for"] == lasting, uid
+    # A copy on the NAS more than 26 hours old: one nightly run missed, with slack.
+    assert "pd_backup_last_nas_success_timestamp_seconds" in _query("pd-backup-problem")
+    assert "> 93600" in _query("pd-backup-problem")
+
+
+def test_the_numbers_the_backup_and_deploy_rules_read_are_written_by_the_nuc() -> None:
+    written = (ROOT / "scripts" / "nuc" / "lib" / "status.sh").read_text()
+    for uid in ("pd-backup-problem", "pd-deploy-failed"):
+        for name in re.findall(r"pd_[a-z_]+", _query(uid)):
+            assert f'"{name}"' in written, name
+
+
+def test_the_worker_rule_watches_a_task_beat_runs_every_five_minutes() -> None:
+    # Six runs in the rule's 30 minutes: none at all means beat, the worker or Redis stopped.
+    query = _query("pd-worker-stopped")
+    assert 'task="app.workers.beat_tasks.dispatch_due_scans"' in query and "[30m]" in query
+    assert "or vector(0)" in query  # no runs at all is a zero, not missing data
+    schedule = (ROOT / "apps" / "api" / "app" / "workers" / "celery_app.py").read_text()
+    entry = schedule.split('"dispatch-due-scans": {', 1)[1].split("}", 1)[0]
+    assert '"app.workers.beat_tasks.dispatch_due_scans"' in entry
+    assert '"schedule": 300,' in entry
 
 
 def test_down_needs_every_probe_failing() -> None:
