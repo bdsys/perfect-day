@@ -28,6 +28,7 @@ from app.routers.v1.diaries import _get_diary_or_404
 from app.services.ai_draft_jobs import AiStatus, ai_statuses, diary_ai_statuses
 from app.services.ai_drafts import ai_draft_usage
 from app.services.flagged_words import still_present
+from app.services.photo_order import photos_in_order
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.read_only import ensure_diary_writable
 from app.services.talk import TalkCounts, talk_counts
@@ -257,14 +258,10 @@ def _entry_out_from_orm(
             model=latest.model,
         )
     photos_out = [
-        _photo_out(ep.photo)
+        _photo_out(photo)
         if exact_places
-        else _photo_out(ep.photo).model_copy(update={"lat": None, "lon": None})
-        for ep in sorted(
-            entry.entry_photos,
-            key=lambda ep: (ep.position is None, ep.position or 0),
-        )
-        if ep.photo is not None and ep.photo.deleted_at is None
+        else _photo_out(photo).model_copy(update={"lat": None, "lon": None})
+        for photo in photos_in_order(entry)
     ]
     enrichments_out = [EnrichmentOut.model_validate(e) for e in entry.enrichments]
     suggestion_out: SuggestionOut | None = None
