@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
+import pytest
+
 from app.workers.llm import (
     SYSTEM_PROMPT_EVENTS,
     SYSTEM_PROMPT_HYBRID,
@@ -66,26 +68,76 @@ def test_nameless_attendees_never_send_email():
     ev = _event({"summary": "Play", "attendees": [
         {"displayName": "Ana"}, {"email": "x@y.com"}, {"email": "z@y.com"}]})
     line = _format_event_line(1, ev)
-    assert 'attendees: "Ana and 2 others"' in line
+    assert 'invited: "Ana and 2 others"' in line
     assert "@" not in line
 
 
 def test_one_nameless_attendee_alongside_name():
     ev = _event({"summary": "Play", "attendees": [
         {"displayName": "Ana"}, {"email": "x@y.com"}]})
-    assert 'attendees: "Ana and 1 other"' in _format_event_line(1, ev)
+    assert 'invited: "Ana and 1 other"' in _format_event_line(1, ev)
 
 
 def test_all_nameless_attendees():
     ev = _event({"summary": "Play", "attendees": [{"email": "x@y.com"}]})
     line = _format_event_line(1, ev)
-    assert 'attendees: "1 person"' in line
+    assert 'invited: "1 person"' in line
     assert "@" not in line
 
 
 def test_all_nameless_attendees_plural():
     ev = _event({"summary": "Play", "attendees": [{"email": "x@y.com"}, {"email": "z@y.com"}]})
-    assert 'attendees: "2 people"' in _format_event_line(1, ev)
+    assert 'invited: "2 people"' in _format_event_line(1, ev)
+
+
+# --- Guests: someone who said no is left out; everyone else was invited, not there ---
+
+
+def _guest(name: str = "", answer: str | None = None) -> dict:
+    guest = {"displayName": name, "email": f"{name or 'x'}@example.com".lower()}
+    return guest if answer is None else {**guest, "responseStatus": answer}
+
+
+def test_a_guest_who_said_no_is_left_out_by_name():
+    ev = _event({"summary": "Play", "attendees": [
+        _guest("Ana", "accepted"), _guest("Bob", "declined")]})
+    line = _format_event_line(1, ev)
+    assert 'invited: "Ana"' in line
+    assert "Bob" not in line
+
+
+def test_guests_who_said_no_are_left_out_of_the_count():
+    ev = _event({"summary": "Play", "attendees": [
+        _guest("Ana"), _guest(answer="needsAction"), _guest(answer="declined")]})
+    assert 'invited: "Ana and 1 other"' in _format_event_line(1, ev)
+
+
+def test_an_event_everyone_said_no_to_names_nobody():
+    ev = _event({"summary": "Play", "attendees": [
+        _guest("Bob", "declined"), _guest(answer="declined")]})
+    assert _format_event_line(1, ev).endswith('"Play"</event>')
+
+
+@pytest.mark.parametrize("answer", ["accepted", "tentative", "needsAction", "", None])
+def test_any_other_answer_or_none_stays_as_invited(answer):
+    ev = _event({"summary": "Play", "attendees": [_guest("Ana", answer)]})
+    assert 'invited: "Ana"' in _format_event_line(1, ev)
+
+
+def test_word_check_flags_a_guest_who_said_no():
+    src = {"summary": "Play", "attendees": [_guest("Ana"), _guest("Bob", "declined")]}
+    assert _flagged("Ana and Bob were invited.", src) == ["Bob"]
+
+
+def test_fallback_body_names_no_guests():
+    ev = _event({"summary": "Play", "attendees": [_guest("Ana"), _guest("Bob", "declined")]})
+    title, body = _build_fallback_body([ev], datetime(2026, 5, 1).date())
+    assert "Ana" not in title + body and "Bob" not in title + body
+
+
+def test_prompts_with_events_say_invited_is_not_attendance():
+    for p in (SYSTEM_PROMPT_EVENTS, SYSTEM_PROMPT_HYBRID):
+        assert "asked to come, not people known to have come" in p
 
 
 def test_fallback_body_has_no_markdown():

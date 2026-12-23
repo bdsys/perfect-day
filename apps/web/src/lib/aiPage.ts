@@ -48,7 +48,7 @@ export const AI_SECTIONS: AiSection[] = [
     question: 'What is it sent, and what is it never sent?',
     answer: [
       'To write a draft, the AI is sent:',
-      '- each calendar event’s title, time, place and notes, and the names of the people on it;',
+      '- each calendar event’s title, time, place and notes, and the names of the people invited, except anyone who had already said no;',
       '- the day’s weather;',
       '- your diary’s name for your child, how you are related, and the tone you chose;',
       '- when the entry already has your own writing, that text and the entry’s title.',

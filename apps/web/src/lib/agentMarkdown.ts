@@ -100,8 +100,9 @@ the parent publishes it.
 
 - A diary is private: only the people the parent invites can read it.
 - The AI is sent the facts it writes from: the name of the person the diary is about and how you
-  are related, each event's title, time, place and notes, the names of the people on it, and the
-  day's weather. When it rewrites an entry, it is also sent that entry's title and text.
+  are related, each event's title, time, place and notes, the names of the people invited (except
+  anyone who had already said no), and the day's weather. When it rewrites an entry, it is also
+  sent that entry's title and text.
 - The AI is never sent your photos.
 - The AI is told to use only those facts and not to invent feelings or details.
 - Photos are encrypted by the app before they are stored.

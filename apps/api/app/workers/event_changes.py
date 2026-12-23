@@ -36,7 +36,8 @@ def event_edit_changes(old: dict | None, new: dict) -> list[str]:
     """The fields of a stored event that *new* changes, of those the drafting prompt reads.
 
     Returns a subset of ``["summary", "location", "description", "guests"]`` in that
-    order. Guests compare by name and email only, so an RSVP is not an edit; a missing
+    order. Guests compare by name and email only, so an RSVP is not an edit: a late "no"
+    is stored, and the next draft leaves that guest out (llm.py). A missing
     or null value equals an empty one, so payloads stored by older code don't look edited.
     """
     if old is None:
