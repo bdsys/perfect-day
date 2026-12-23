@@ -18,6 +18,7 @@ import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
 import DeletionNotice from '@/components/DeletionNotice'
 import ComingUp from '@/components/ComingUp'
+import { OnThisDayCard, useOnThisDay } from '@/components/OnThisDayCard'
 import GuestPhotosBanner from '@/components/GuestPhotosBanner'
 import { BACKFILL_LIMIT_NOTE, formatResetDate, limitMessage, readOnlyBanner } from '@/lib/plan'
 
@@ -154,6 +155,9 @@ export default function DiaryDetailPage() {
     if (openedAs === null) return
     api.diaries.entriesSeen(diaryId).then(() => (openedAs === 'member' ? refreshCount() : null)).catch(() => {})
   }, [openedAs, diaryId, refreshCount])
+
+  // Your own diary only (P-1): from diaries shared with you, the Feed shows it.
+  const onThisDay = useOnThisDay(openedAs === 'owner' ? diaryId : null)
 
   // The API returns one page at a time; a full page means there may be more.
   function showFirstPage(page: Entry[]) {
@@ -864,6 +868,7 @@ export default function DiaryDetailPage() {
         )}
 
         <ComingUp diaryId={diaryId} />
+        <OnThisDayCard found={onThisDay} />
 
         {!isViewer && statusFilter !== 'draft' && (draftSummary.newDrafts > 0 || draftSummary.writing > 0) && (
           <div role="status" className="card" style={{ marginBottom: '0.75rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center' }}>

@@ -17,7 +17,13 @@ from app.core.database import get_db
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.bell import mark_own_diary_seen, new_notices
-from app.services.feed import feed_conditions, mark_seen, new_counts, new_entry_ids
+from app.services.feed import (
+    feed_conditions,
+    mark_seen,
+    new_counts,
+    new_entry_ids,
+    shown_photo_ids,
+)
 from app.services.profile import PersonOut, member_out
 from app.services.talk import ReactionOut, reactions_for, talk_counts
 
@@ -138,14 +144,7 @@ async def get_feed(
                 entry_end_date=entry.entry_end_date,
                 title=entry.title,
                 body_markdown=entry.body_markdown,
-                photo_ids=[
-                    ep.photo_id
-                    for ep in sorted(
-                        entry.entry_photos,
-                        key=lambda ep: (ep.position is None, ep.position or 0),
-                    )
-                    if ep.photo is not None and ep.photo.deleted_at is None
-                ],
+                photo_ids=shown_photo_ids(entry),
                 published_at=entry.published_at,
                 reactions=reactions.get(entry.id, []),
                 comment_count=talk[entry.id].comments,

@@ -15,10 +15,13 @@ jest.mock('@/components/FeedCard', () => ({
     <article>{`${entry.id}${isNew ? ' New' : ''}`}</article>
   ),
 }))
-jest.mock('@/lib/api', () => ({ api: { feed: { list: jest.fn(), seen: jest.fn() } } }))
+jest.mock('@/lib/api', () => ({
+  api: { feed: { list: jest.fn(), seen: jest.fn() }, onThisDay: { feed: jest.fn() } },
+}))
 
 const list = api.feed.list as jest.Mock
 const seen = api.feed.seen as jest.Mock
+const onThisDay = api.onThisDay.feed as jest.Mock
 const page = (ids: string[], over = {}) => ({
   entries: ids.map((id) => ({ id })),
   next_cursor: null,
@@ -39,6 +42,7 @@ beforeEach(() => {
   mockFeed = { summary: summary(0), refresh: jest.fn().mockResolvedValue(null) }
   list.mockReset().mockResolvedValue(page(['e2', 'e1'], { new_entry_ids: ['e2'] }))
   seen.mockReset().mockResolvedValue(undefined)
+  onThisDay.mockReset().mockResolvedValue({ kind: 'years', memories: [] })
 })
 
 it('shows the entries in order, marks the new ones, and clears the counter', async () => {
@@ -119,6 +123,31 @@ it('says so when the Feed cannot be loaded, and tries again', async () => {
   expect(screen.queryByRole('alert')).toBeNull()
 })
 
+describe('on this day', () => {
+  const memory = {
+    id: 'm1', diary_id: 'd1', diary_name: 'Nora’s Diary', entry_date: '2025-12-22', entry_end_date: null,
+    title: 'First snow', photo_id: null, years_ago: 1,
+  }
+
+  it('sits above the entries and names the diary', async () => {
+    onThisDay.mockResolvedValue({ kind: 'years', memories: [memory] })
+    render(<FeedPage />)
+    const link = await screen.findByRole('link', { name: 'First snow 1 year ago · Nora’s Diary' })
+    expect(link).toHaveAttribute('href', '/entries/m1')
+    const first = screen.getAllByRole('article')[0]
+    expect(link.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('failing or empty leaves the Feed as it is', async () => {
+    onThisDay.mockRejectedValue(new Error('down'))
+    render(<FeedPage />)
+    await waitFor(() => expect(cards()).toEqual(['e2 New', 'e1']))
+    await act(async () => {})
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
 describe('nothing to show', () => {
   const none = () => list.mockResolvedValue(page([], { has_shared_diaries: false }))
 
@@ -164,4 +193,5 @@ it('signed out goes to sign in', async () => {
   render(<FeedPage />)
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login'))
   expect(list).not.toHaveBeenCalled()
+  expect(onThisDay).not.toHaveBeenCalled()
 })

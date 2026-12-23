@@ -30,6 +30,16 @@ def feed_conditions(user_id: uuid.UUID) -> list[ColumnElement[bool]]:
     ]
 
 
+def shown_photo_ids(entry: Entry) -> list[uuid.UUID]:
+    """The entry's photos in their order, without deleted ones. Needs `entry_photos` and each
+    one's `photo` loaded."""
+    return [
+        ep.photo_id
+        for ep in sorted(entry.entry_photos, key=lambda ep: (ep.position is None, ep.position or 0))
+        if ep.photo is not None and ep.photo.deleted_at is None
+    ]
+
+
 def _new_entries(stmt: Select, user_id: uuid.UUID, now: datetime) -> Select:
     """Narrow *stmt* (a select over Entry) to the entries that are new to the person."""
     return (
