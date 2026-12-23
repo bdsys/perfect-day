@@ -6,17 +6,17 @@ Status: **draft for Andrew, 2026-12-22. Nothing is built.**
 
 ## The short version
 
-**The problem.** If the server dies or its data is damaged, we go back to last night's copy. That copy still holds everything people deleted since. A family who deleted their account would find it back, photos and all, and nobody would tell them.
+**The problem.** If the server dies or its data is damaged, we go back to last night's copy. That copy still holds everything people deleted since. A family who deleted their account would find it back, photos and all, and nobody would tell them. A single photo or entry you deleted comes back the same way.
 
-**What families get.** What you deleted stays deleted, even if we have to go back to an older copy. If you gave your diary to someone, they still have it. If you deleted your account and then changed your mind, you still have it. (Today that person could lose everything after a restore.)
+**What families get.** What you deleted stays deleted, even if we have to go back to an older copy: your account, a diary, an entry or a photo, including those erased for good after 30 days. If you gave your diary to someone, they still have it. If you deleted something and then changed your mind, you still have it. (Today someone who took back an account deletion could lose everything after a restore.)
 
 **How.** The app keeps a small list of deletions: random ID numbers and dates, no names, emails or content. The list is copied to the NAS every hour it changes. A restore reads it, shows what it is about to delete again, and asks before doing it.
 
-**The one gap left.** If the server is lost for good, a request made in its last hour or so is lost with it. That person sees their account or diary still there and has to delete it again. An account already erased can't come back this way. If the server still works, there is no gap.
+**The one gap left.** If the server is lost for good, a request made in its last hour or so is lost with it. That person sees the account, diary, entry or photo still there and has to delete it again. An account already erased can't come back this way. If the server still works, there is no gap.
 
 **Three decisions for Andrew** (replying "yes to all" is enough):
 
-1. **Should the same protection cover smaller things people took away?** Someone you removed from a diary, a link you turned off, an entry or photo you deleted. Without it, a restore lets a removed person back in. *Recommended: yes, as a second step.*
+1. **Should the same protection cover people and links?** Without it, a restore lets someone you removed back into the diary, and a link you turned off works again. *Recommended: yes, as a second step.*
 2. **Add one line to the Delete account screen?** "We keep only a random number and the dates, so a restored backup can't bring your account back." *Recommended: yes. We tell you first.*
 3. **After a restore, should everyone see a message?** "We had to go back to our copy from Tuesday, December 22. Anything you added or changed after that is gone. If you deleted something that day, please check it." *Recommended: yes, for two weeks, with a button to close it.*
 
@@ -52,7 +52,8 @@ Checked against `origin/main` at `7c43f14`. "Tested" means tried on 2026-12-22 w
 
 ## Goals
 
-1. After a production restore, every account and diary is in its last recorded state: active, waiting to be deleted, gone, or owned by whoever received it.
+1. After a production restore, every account, diary, entry and photo is in its last recorded state: active, waiting to be deleted or in the trash, gone, or (a diary) owned by whoever received it.
+   - Andrew, 2026-12-22: deleted photos and trashed entries are erased for good after 30 days (being built, branch `feat/erase-after-30-days`). A restore repeats those erasures too.
 2. Nothing restored is visible to anyone, and no scan or hourly job runs, until that is done.
 3. Nobody loses something they chose to keep.
 4. Whoever runs the restore sees what will be deleted again, by name, and can keep some of it.
@@ -77,14 +78,15 @@ Table `deletion_records`, one row per change:
 | Column | Holds |
 |---|---|
 | `id` | Random ID. How a restore knows which records the night already has |
-| `seq` | A counter, for order. Taken while the account's or diary's row is locked, so changes to one of them never swap |
+| `seq` | A counter, for order. Taken while that row is locked, so changes to one of them never swap |
 | `at` | When |
-| `subject`, `subject_id` | `account` or `diary`, and its ID |
+| `subject`, `subject_id` | `account`, `diary`, `entry` or `photo`, and its ID |
 | `gone` | True when the row itself was deleted |
-| `deleted_at`, `hard_delete_after` | Its deletion state after the change; both empty means active |
+| `deleted_at`, `hard_delete_after` | Its deletion state after the change; both empty means active. Entries and photos have only `deleted_at` |
 | `owner_user_id`, `handover_to_user_id` | Diaries only: who owns it, and who was chosen to get it |
 
 - **When.** On any change to those columns, and on delete. Creating, sharing or editing writes nothing.
+- **Entries and photos that go with their diary or account** are not listed one by one: the diary's or account's own record covers them. Otherwise deleting one account could add thousands of rows.
 - **Same transaction**, so the list and the data never disagree. If the record can't be written, the deletion doesn't happen.
 - **No foreign keys, on purpose.** The record has to outlive the account. It is the one thing that deleting an account does not remove.
 
@@ -99,7 +101,7 @@ Table `deletion_records`, one row per change:
 - **Where.** `/var/backups/perfect-day/deletions/<UTC time>.jsonl.age`, and beside `nightly/` on the NAS, in `deletions/`. The retention code only touches dated folders in `nightly/`, so it never reaches these.
 - **When.** Every hour if the table changed or the last NAS copy failed, and always just before the nightly backup, which shows that it works. It has its own timer and lock.
 - **NAS down.** Files wait on the NUC, and the next run copies all of them.
-- **Never pruned on the NAS (call).** Estimate: about 1,500 records after a year, mostly from the smoke test, at 250 bytes, is under 0.4 MB a file and at most a few hundred MB a year. The NUC keeps the newest 40.
+- **Never pruned on the NAS (call).** Rough estimate: 2,000 records after a year (smoke tests, deleted photos and entries) at 250 bytes is 0.5 MB a file, and a few hundred MB a year in all. The NUC keeps the newest 40.
 - **Watched.** `deletions-status.json` adds a line to the admin panel's Backups card: "Deletion list: 40 records, copied 25 min ago". A failed copy, or none for 26 hours, shows under Needs attention.
 
 Someone on the home network could still delete these files, as with the backups. That is the limit Andrew accepted on 2026-11-18, with the external drive as the cover.
@@ -124,7 +126,7 @@ New steps in bold.
    Names come from the restored database, go to the screen only, and are never saved.
 7. **Apply**, in one transaction (next section).
 8. Start the app. Smoke test.
-9. **Run the existing hard delete now**, then check that nothing marked gone is left.
+9. **Run the existing hard delete and the 30-day erasure now**, then check that nothing marked gone is left.
 
 **If it stops after step 5,** the app stays off (call). Today a failed restore starts it again, which would put deleted accounts back online. The message gives both ways on: `restore.sh <date> --finish` picks up at step 6, or load the safety dump back.
 
@@ -132,16 +134,17 @@ New steps in bold.
 
 ## Applying the list
 
-**Which records.** Those in the files whose `id` isn't in the restored table. No dates are compared, so a wrong clock can't matter. For each account and diary, only the newest counts. Applying the list twice does nothing the second time.
+**Which records.** Those in the files whose `id` isn't in the restored table. No dates are compared, so a wrong clock can't matter. For each account, diary, entry and photo, only the newest counts. Applying the list twice does nothing the second time.
 
 Then, in this order:
 
 1. **Hand-overs.** A diary whose owner changed goes straight to its last owner, using the existing hand-over code but without needing the membership (finding 2). A diary passed from A to B to C goes to C.
 2. **Diaries.** Gone: marked due now. Deleted: its dates go back, scanning off. Restored by its owner: active, scanning on, as the app does. A pending choice of recipient goes back too, with the recipient's view access if the night lacks it.
-3. **Accounts.** Gone: marked due now, so nobody can sign in. Waiting: its dates go back and its Google connection is removed, as when they asked. Cancelled: active.
-4. **Two days' grace (call).** Nothing still waiting is erased in the first 2 days after a restore. A long outage could otherwise run out someone's week, and a cancellation made in the lost hour couldn't be repeated.
-5. **Everyone is signed out (call).** The night holds old sign-ins that people have since ended. Most phones would be signed out anyway, because their newer sign-in isn't in the night.
-6. The records are added to the table, under their own IDs, and the counter moves past them.
+3. **Entries and photos.** Their `deleted_at` goes back, or is cleared if the parent took them out of the trash. That is enough for the erased ones too: their date is more than 30 days old, so the 30-day job erases the row and the file again.
+4. **Accounts.** Gone: marked due now, so nobody can sign in. Waiting: its dates go back and its Google connection is removed, as when they asked. Cancelled: active.
+5. **Two days' grace (call).** Nothing still waiting or in the trash is erased in the first 2 days after a restore. A long outage could otherwise run out someone's week, and a cancellation made in the lost hour couldn't be repeated.
+6. **Everyone is signed out (call).** The night holds old sign-ins that people have since ended. Most phones would be signed out anyway, because their newer sign-in isn't in the night.
+7. The records are added to the table, under their own IDs, and the counter moves past them.
 
 While this runs the triggers are off for that transaction only, so it doesn't record itself.
 
@@ -158,6 +161,9 @@ While this runs the triggers are off for that transaction only, so it doesn't re
 | Asked before the night, cancelled after | Active |
 | Same person deleted, then signed up again with the same email | The old account goes. The new one is lost with the restore, like anything new |
 | Diary deleted, then restored from the trash | Active |
+| Photo or entry deleted after the night, not yet 30 days | Hidden again, with the same date |
+| Photo or entry erased for good after the night | Erased again, file included |
+| Entry in the trash that night, taken out later | Back in the diary. Without this, the 30-day job would erase an entry the parent rescued |
 | Hand-over declined after the night | No recipient; the diary goes with the account |
 | Admin deleted an account by hand | Same as the owner doing it |
 | Request or cancellation in the last hour before the server was lost | Lost; the person does it again. The same goes for an account an admin erased at once with `--hard` in that hour |
@@ -171,8 +177,8 @@ While this runs the triggers are off for that transaction only, so it doesn't re
 
 The line (call): **what someone took away stays away. What they added or edited is lost.**
 
-- **Step one:** accounts, diaries, hand-overs.
-- **Step two, if Andrew says yes:** people removed from a diary, links turned off, invitations cancelled, and entries and photos deleted. Removed people and links matter most: `design/00-vision.md` says only people the parent invited can see anything. The same table and trigger do it. Entries and photos that go because their diary or account goes are not listed one by one.
+- **Step one:** accounts, diaries, hand-overs, entries and photos.
+- **Step two, if Andrew says yes:** people removed from a diary, links turned off, invitations cancelled. `design/00-vision.md` says only people the parent invited can see anything. The same table and triggers do it.
 - **Not covered:**
   - An entry unpublished after the night is published again.
   - Comments, reactions, guests' answers, wish-list items and profile pictures come back.
@@ -214,9 +220,8 @@ Most nights that has nothing to do, so it also rehearses: inside one transaction
 
 ## Found along the way, not part of this
 
-1. **A deleted photo's file is never erased while the account exists.** `DELETE /v1/photos/{id}` hides it (`deleted_at`), and no job removes the file later. It goes with the diary or the account. Needs its own row.
-2. **Copies made by hand are never cleaned up.** `pre-restore-*.sql.gz` and `pre-<change>-*.sql.gz` in `/var/backups/perfect-day/` are unencrypted and outside retention, so someone who deletes their account later stays in them. That breaks the 4-month promise.
-3. **Photos added after the night stay in storage with nothing pointing to them.** The restore adds the night's photos and removes none. Deleting the account clears them, unless the account itself was created after the night.
+1. **Two gaps already being closed** (Andrew said yes to both on 2026-12-22): a deleted photo's file was never erased while the account existed (`feat/erase-after-30-days`), and unencrypted `pre-*.sql.gz` dumps were kept for good (`feat/prune-old-dumps`). The safety dump `restore.sh` makes should be covered by the second one.
+2. **Photos added after the night stay in storage with nothing pointing to them.** The restore adds the night's photos and removes none. Deleting the account clears them, unless the account itself was created after the night.
 
 ## Docs to change with the build
 
