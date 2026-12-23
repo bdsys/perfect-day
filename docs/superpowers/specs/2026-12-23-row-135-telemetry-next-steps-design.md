@@ -62,9 +62,11 @@ Northern Virginia. It signs in as a test account, opens its diary, opens an entr
 for the entry's photo to appear. Any step failing, or the whole run taking over 30 s, counts
 as a failure.
 
-**Test account.** `admin.sh users create` on the NUC, free tier, address on our own domain
-that has no mailbox. Its password is generated on the NUC and stored in the check's
-Synthetic Monitoring secret; it is never printed and never in the repo. One diary named
+**Test account.** `admin.sh users create` on the NUC, free tier, address
+`real-visitor-check@example.com` (a reserved domain that can never receive mail, like the
+smoke test's accounts, and not matched by `purge-smoke`). Its password is generated, sent to
+the NUC and to the check's Synthetic Monitoring secret without being printed or written to
+the repo, and kept on the NUC in a root-only file so it can be set again. One diary named
 "Synthetic check", no Google connection (so it never scans and never reaches the AI), every
 email and phone notice off. One manual entry with one generated picture (shapes, no people).
 I create these once through the API as that account.
@@ -198,6 +200,6 @@ live number. This is the one item without panels, and I'll say so in the write-u
 
 ## Left to the builder
 
-Exact panel layout, the k6 script's steps and pacing, bucket edges beyond those named, the
-timer's retry and backoff, and the test account's exact address. Everything else is decided
+Exact panel layout, the k6 script's steps and pacing, bucket edges beyond those named, and the
+timer's retry and backoff. Everything else is decided
 above.
