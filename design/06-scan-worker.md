@@ -11,6 +11,7 @@ Celery Beat (master scheduler)
   ├── every 5 min:  dispatch_due_scans()
   ├── every 6 hours: sweep_orphaned_photos()
   ├── every 1 hour:  process_hard_deletes()   (account/diary grace expirations)
+  ├── every 10 min:  retry_ai_catch_up()      (drafts skipped before the owner agreed to the AI)
   └── every 1 hour:  cleanup_expired_invites_and_magic_links()
 
 Celery Worker pool

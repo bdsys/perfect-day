@@ -114,7 +114,7 @@ For everyone who can read a published entry, its owner included. A draft, an ent
 | DELETE | `/v1/entries/{id}/reaction` | Take the caller's reaction back. Returns the reactions. |
 | POST | `/v1/entries/{id}/comments` | Body `{body}`, 1 to 2,000 characters of plain text. 201 with the comment. 409 `display_name_required`; 429 over 10 a minute, across entries. |
 | DELETE | `/v1/entries/{id}/comments/{commentId}` | The writer or the diary's owner; 403 for another member. 204. |
-| GET | `/v1/bell` | `{notices: [{kind, entry_id, entry_title, diary_name, names, reactions, at, is_new}], as_of}`, newest first, the last 30 days, at most 50. `kind` is `comment` (on your own diary), `also_commented` (after your comment on someone else's) or `reactions` (one line per entry). Never what a comment says. |
+| GET | `/v1/bell` | `{notices: [{kind, entry_id, entry_title, diary_id, diary_name, drafts, names, reactions, at, is_new}], as_of}`, newest first, the last 30 days, at most 50. `kind` is `comment` (on your own diary), `also_commented` (after your comment on someone else's) `reactions` (one line per entry) or `drafts` (row 128: one line per diary the caller may edit, with `drafts` new to them; no `entry_id`). Never what a comment or a draft says. |
 | POST | `/v1/bell/seen` | Body `{up_to}` (the list's `as_of`): everything up to then is seen. 204. |
 
 Names are display names, or "Someone"; never an email address. In a diary's entry list, a published entry carries `talk: {reactions, comments}` (counts).
@@ -146,8 +146,9 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 |---|---|---|
 | POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. |
 | GET | `/v1/photos` | The caller's own photo library, newest first. `?near=YYYY-MM-DD` sorts by closeness of the photo's date to that day (photos with no date last). |
-| GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. |
+| GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. Sent `private, no-store`: access is checked at every view, and no browser or proxy keeps a copy. |
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
+| GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. |
 | DELETE | `/v1/photos/{id}` | Soft delete (uploader only); no restore; erased for good 30 days later. |
 | POST | `/v1/entries/{id}/photos` | Attach photos to an entry. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |

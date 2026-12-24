@@ -63,4 +63,8 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.')
     expect(text()).toContain('within about 4 months')
   })
+
+  it('says a photo somebody saved is out of our reach', () => {
+    expect(text()).toContain('People you invite can save photos to their own devices. We can’t delete those copies.')
+  })
 })

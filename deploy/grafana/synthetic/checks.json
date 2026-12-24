@@ -51,5 +51,20 @@
         ]
       }
     }
+  },
+  {
+    "job": "real-visitor",
+    "target": "https://perfectday.andrewlass.com/login",
+    "frequency": 900000,
+    "timeout": 60000,
+    "enabled": true,
+    "basicMetricsOnly": true,
+    "alertSensitivity": "none",
+    "labels": [],
+    "probe_names": [
+      "Oregon",
+      "NorthVirginia"
+    ],
+    "script_file": "real-visitor.js"
   }
 ]

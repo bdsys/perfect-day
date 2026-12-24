@@ -82,6 +82,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.',
       '- Deleted data leaves our backups within about 4 months.',
       '- Disconnecting Google ends our access. Entries already made from your calendar stay until you delete them.',
+      '- People you invite can save photos to their own devices. We can’t delete those copies.',
     ],
   },
   {

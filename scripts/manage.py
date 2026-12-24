@@ -168,12 +168,24 @@ def users_list() -> None:
 
 @users.command("create")
 @click.option("--email", required=True, help="User email address.")
-@click.option("--password", required=True, help="Plain-text password (will be hashed).")
+@click.option("--password", default=None, help="Plain-text password (will be hashed).")
+@click.option("--password-stdin", "password_stdin", is_flag=True, default=False,
+              help="Read the password from the first line of stdin instead (row 135), so it "
+              "never reaches the command line or shell history.")
 @click.option("--tier", default="free", show_default=True,
               type=click.Choice(["free", "plus", "family"]), help="Subscription tier.")
 @click.option("--admin", is_flag=True, default=False, help="Grant admin flag.")
-def users_create(email: str, password: str, tier: str, admin: bool) -> None:
+def users_create(
+    email: str, password: str | None, password_stdin: bool, tier: str, admin: bool
+) -> None:
     """Create a new user with email/password auth."""
+    if (password is None) == (not password_stdin):
+        raise click.UsageError("Give exactly one of --password or --password-stdin.")
+    if password_stdin:
+        password = sys.stdin.readline().rstrip("\n")
+        if not password:
+            raise click.UsageError("--password-stdin read an empty line.")
+    assert password is not None
     with _make_session() as db:
         user = _ops(
             admin_ops.create_user, db, email=email, password=password, tier=tier, is_admin=admin
