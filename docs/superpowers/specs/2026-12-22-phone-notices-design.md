@@ -20,6 +20,12 @@ Status: **the feature approved by Andrew 2026-12-22**, knowing that Apple, Googl
 6. **Only what is still news.** The Feed's own rule (`app/services/feed.py`): published, not deleted, in a diary the person can open right now, not published or written by them, not seen since. So opening the Feed cancels a waiting notice, and removal from a diary does too. Also only entries published in the last 24 hours, and after this phone was turned on (calls).
 7. **Tapping opens the Feed** (Lead).
 
+## How it fits what is already there
+
+- **The bell.** The bell's rules about who may see what stand: drafts are only for people who may edit a diary (`sharing.may_edit_diary`), and phone notices never mention drafts. A published entry is for every member, viewer or editor, by the Feed's rule, and so is this notice.
+- **The other switches.** "Diary notifications" is about drafts, "Weekly round-up" about email. This one is separate and per device, because the browser's permission is too. A diary the person has muted sends none.
+- **Photos added later (PR #248).** The Feed may show "4 new photos" on an entry already seen. That is no phone notice: only a new entry is, as for the round-up (call; asked of Andrew).
+
 ## Non-goals
 
 - Notices about drafts, comments or reactions; choosing hours, or a switch per diary.
@@ -73,7 +79,7 @@ Status: **the feature approved by Andrew 2026-12-22**, knowing that Apple, Googl
 
 ## Promise to families
 
-**Touches it:** a third party relays something new. `/ai` gets "Who delivers phone notices?" and a line under "Who else gets anything?", in its own PR (`feat/phone-notices-announce`) that is **deployed first**. The off switch is the feature being off until turned on, Profile → Notices, and signing out. The sign-up agreement does not change.
+**Touches it:** a third party relays something new. `/ai` gets "Who delivers phone notices?" and a line under "Who else gets anything?", in its own PR (`feat/phone-notices-announce`) that is **deployed first**. The off switch is the feature being off until turned on, Profile → Notices, and signing out. `/privacy` says what is kept (the browser's push address) and who receives it, in the same PR. The dates on both pages, `AI_TERMS_VERSION` and `PRIVACY_VERSION`, are set by the lead on the day it ships.
 
 ## Verify
 
@@ -88,4 +94,4 @@ Status: **the feature approved by Andrew 2026-12-22**, knowing that Apple, Googl
 
 ## Docs to change once it works in production
 
-`design/02-data-model.md`, `design/03-api-surface.md`, `design/07-notifications.md`, `design/08-security-privacy.md`, `design/THREATMODEL.md`, `COMPETITION.md` (P: notifications), the tracker.
+`design/02-data-model.md`, `design/03-api-surface.md`, `design/07-notifications.md`, `design/08-security-privacy.md`, `design/THREATMODEL.md`, `design/secrets.md` (`VAPID_PRIVATE_KEY`), `COMPETITION.md` (P: notifications), the tracker.

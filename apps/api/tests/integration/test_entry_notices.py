@@ -154,9 +154,7 @@ async def _phones(db) -> list[str]:
 AGO = timedelta(minutes=11)
 
 
-async def test_family_hear_of_a_new_entry_once_and_only_who_it_is_from(
-    db_session, relay, family
-):
+async def test_family_hear_of_a_new_entry_once_and_only_who_it_is_from(db_session, relay, family):
     dad, _, diary, _, _ = family
     await _phone(db_session, relay, dad, "dads")  # the keeper never hears of their own
     await _publish(db_session, diary, NOW - AGO, published_by_user_id=dad.id)

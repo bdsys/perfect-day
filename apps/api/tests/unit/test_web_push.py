@@ -157,9 +157,7 @@ async def test_what_is_sent(key_set):
     assert scheme == "vapid"
     assert k == web_push.public_key()
     public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), _unb64(k))
-    claims = jwt.decode(
-        token, public, algorithms=["ES256"], audience="https://fcm.googleapis.com"
-    )
+    claims = jwt.decode(token, public, algorithms=["ES256"], audience="https://fcm.googleapis.com")
     assert claims["sub"] == "https://perfectday.example"
     # The same token again: Apple asks not to make new ones all the time.
     assert seen[1].headers["Authorization"] == request.headers["Authorization"]

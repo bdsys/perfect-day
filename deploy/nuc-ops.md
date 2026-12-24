@@ -956,6 +956,24 @@ An app that is stopped (a deploy, a rollback, `docker compose down`) sends what 
 
 `50-rollback.sh` goes back to a release without the collector: it removes the collector, takes the three settings out of `app.env` and leaves `grafana.env` where it is, so the next deploy of a release with the collector turns it on again.
 
+## B-PhoneNotices — notices on family's phones
+
+`40-update.sh` adds `VAPID_PRIVATE_KEY` to `app.env` once and keeps it after; there is nothing to set up. The app works out the public half. Without the key, or with an unusable one, the feature is hidden and nothing is sent.
+
+The worker posts to `fcm.googleapis.com`, `jmt17.google.com`, `updates.push.services.mozilla.com` and `*.push.apple.com` on port 443, so the NUC must be able to reach them.
+
+```bash
+# The key is there once, 64 characters (prints no secret)
+sudo grep -c '^VAPID_PRIVATE_KEY=' /etc/perfect-day/app.env   # 1
+sudo python3 /opt/perfect-day/scripts/nuc/lib/envfile.py get /etc/perfect-day/app.env VAPID_PRIVATE_KEY | tr -d '\n' | wc -c   # 64
+# Any answer but a timeout means the service can be reached
+curl -sS -o /dev/null -m 10 -w '%{http_code}\n' https://web.push.apple.com/
+```
+
+In the worker's logs, `push_send_failed` names the service and the status code, never the phone's address. `code` 403 from every service means the key changed; phones turn themselves on again when their owner next opens the app.
+
+**Turn it off for everyone:** set `VAPID_PRIVATE_KEY` to an empty value with `sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env VAPID_PRIVATE_KEY ""` after noting the old value in the password manager, then restart the app containers. `ensure` leaves an existing line alone, so a deploy doesn't bring it back.
+
 ## B-Watchdog — the NUC restarts itself after a hang
 
 Added 2026-12-05 (Andrew's OK) after the NUC froze at 13:17 UTC with nothing in its logs
