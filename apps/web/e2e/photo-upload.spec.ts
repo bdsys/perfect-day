@@ -176,6 +176,75 @@ test.describe("Photo library (/photos)", () => {
     await expect(grid).toHaveCount(before + names.length, { timeout: 10_000 });
   });
 
+  test("the network drops mid-upload → photos wait, go again by themselves, and none is there twice", async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(90_000);
+    const stored = async () => {
+      const ctx = await playwrightRequest.newContext();
+      const login = await ctx.post(`${API}/v1/auth/login`, { data: { email, password } });
+      const { access_token } = await login.json();
+      const res = await ctx.get(`${API}/v1/photos`, { headers: { Authorization: `Bearer ${access_token}` } });
+      const photos: Array<{ id: string }> = await res.json();
+      await ctx.dispose();
+      return photos.map((p) => p.id);
+    };
+
+    await loginViaUI(page);
+    const initialLoad = page.waitForResponse(
+      (r) => r.url().includes("/v1/photos") && r.request().method() === "GET" && r.ok(),
+    );
+    await page.goto("/photos");
+    await initialLoad;
+    const before = await stored();
+    const bytes = fs.readFileSync(FIXTURE);
+
+    // The first photo reaches the server and is stored, but the network goes before the
+    // answer arrives: the worst case, because sending it again could store it twice. The
+    // rest never leave the phone.
+    let cut = true;
+    let answersLost = 0;
+    let firstId = "";
+    await page.route("**/v1/photos", async (route) => {
+      if (route.request().method() !== "POST" || !cut) return route.fallback();
+      if (answersLost === 0) {
+        answersLost++;
+        const answer = await route.fetch({ postData: bytes });
+        expect(answer.status()).toBe(201);
+        firstId = (await answer.json()).id;
+        await context.setOffline(true);
+      }
+      await route.abort("internetdisconnected");
+    });
+
+    const names = ["lost-answer.jpg", "cut-two.jpg", "cut-three.jpg", "cut-four.jpg"];
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name: "Upload photos" }).click(),
+    ]);
+    await fileChooser.setFiles(names.map((name) => ({ name, mimeType: "image/jpeg", buffer: bytes })));
+
+    const row = (name: string) => page.getByRole("listitem").filter({ hasText: name });
+    for (const name of names) await expect(row(name).getByText(/^No connection\./)).toBeVisible({ timeout: 20_000 });
+    expect(answersLost).toBe(1);
+    // Closing the tab now would lose them, so the browser is told to ask first.
+    const asksFirst = () =>
+      page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
+    expect(await asksFirst()).toBe(true);
+
+    // Nobody touches anything: the network is back, and they finish.
+    cut = false;
+    await context.setOffline(false);
+    for (const name of names) await expect(row(name).getByText("Added")).toBeVisible({ timeout: 30_000 });
+    expect(await asksFirst()).toBe(false);
+
+    const added = (await stored()).filter((id) => !before.includes(id));
+    expect(added).toHaveLength(names.length);
+    expect(added).toContain(firstId);
+    await expect(page.locator("ul.photo-grid > li")).toHaveCount(before.length + names.length, { timeout: 10_000 });
+  });
+
   test("delete photo from library → thumbnail disappears", async ({ page }) => {
     // Upload + delete in Docker can take ~40s; give this test extra budget.
     test.setTimeout(60_000);

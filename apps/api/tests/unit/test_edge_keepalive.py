@@ -69,6 +69,7 @@ def test_caddy_logs_no_link_secrets_in_either_access_log_block() -> None:
     for rules in blocks:
         assert _apply_caddy(rules, "/confirm/abc") == "/confirm/[redacted]"
         assert _apply_caddy(rules, "/reset/abc?x=1") == "/reset/[redacted]?x=1"
+        assert _apply_caddy(rules, "/restore/abc?x=1") == "/restore/[redacted]?x=1"
         assert _apply_caddy(rules, "/unsubscribe?u=1&t=2") == "/unsubscribe?[redacted]"
         api_uri = _apply_caddy(rules, "/v1/email/unsubscribe?u=1&t=2")
         assert api_uri == "/v1/email/unsubscribe?[redacted]"

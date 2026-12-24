@@ -33,8 +33,9 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | POST | `/v1/email/unsubscribe?u=&t=` | Row 127. Turn the weekly round-up off, no sign-in: the mail app's one-click button (RFC 8058) or the unsubscribe page. `t` is an HMAC of the user id. Same answer whether it was on or already off. |
 | GET | `/v1/email/unsubscribe?u=&t=` | Row 127. Changes nothing (a link scanner's visit): `303` to the web page with the button. The access log redacts the query. |
 | POST | `/v1/auth/reauth` | Confirm password to elevate session for sensitive admin actions (15-min window). |
-| DELETE | `/v1/auth/account` | Mark account for deletion; sets `hard_delete_after = now() + 7 days`, revokes every refresh token and the Google grant. Returns 200 `{deletion_scheduled_for}` (the deadline). |
+| DELETE | `/v1/auth/account` | Mark account for deletion; sets `hard_delete_after = now() + 7 days`, revokes every refresh token and the Google grant. Returns 200 `{deletion_scheduled_for, restore_link_emailed}` (the deadline; whether a restore link was emailed, row 49: not to an unconfirmed address, and at most 3 a day). |
 | POST | `/v1/auth/account/restore` | Cancel deletion within grace window (204). Logging in during the window also reaches it: the web app shows one restore screen. Google must be reconnected afterwards. |
+| POST | `/v1/auth/account/restore-link` | Row 49. `{token}` from the emailed link, signed out. Cancels the deletion (204), ends old access tokens and signs nobody in. 400 `token_invalid` for a link that is unknown, used or past the deadline, or an account no longer pending deletion. |
 
 ### Account linking rules
 
@@ -223,7 +224,7 @@ A leaf's `op` is `contains`, `contains_word`, `equals` or `not_contains`. `conta
 
 **PATCH and `conditions_edited`.** The edit page sends `condition` every time, so the server compares it, after tidying, with the stored one. Only a different condition sets `conditions_edited`. Saving a new name, options or `enabled` alone does not.
 
-**Event picker list.** `GET /v1/diaries/{id}/calendar-events` takes `limit` 1 to 1000 (default 50). The picker page asks for 1000, so a busy month shows all its events.
+**Event picker list.** `GET /v1/diaries/{id}/calendar-events` takes `limit` 1 to 1000 (default 50). The picker page asks for 1000, so a busy month shows all its events. `private` is true when the event is marked private in Google, in any of the diary's calendars; one without a title is left out.
 
 **Name rule.** Creating a diary, a PATCH that sends its `subject_name` or `subject_relation` (changed or not), and restoring it make or update the diary's name rule (`services/name_rule.py`). When all is well they change nothing. See [06-scan-worker.md](06-scan-worker.md) § The name rule.
 
@@ -232,6 +233,8 @@ A leaf's `op` is `contains`, `contains_word`, `equals` or `not_contains`. `conta
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/diaries/{id}/scan` | Scan config + last status. |
+| GET | `/v1/diaries/{id}/calendars` | The owner's Google calendars and which the diary reads: `{calendar, max, calendars: [{id, name, main, shared, selected, problem}]}`. Owner only. Asks Google; 503 `google_unavailable`. |
+| PUT | `/v1/diaries/{id}/calendars` | `{calendar_ids}` (1 to 10): read exactly these. Owner only. 422 `calendar_unknown` for an id the owner's account doesn't have, 409 `calendar_not_connected`. Turning one on starts a scan. |
 | POST | `/v1/diaries/{id}/scan/run` | On-demand scan now. Owner only: scans read the owner's Google Calendar (decision 2026-11-12, `design/code-review-2026-11.md`). |
 | GET | `/v1/diaries/{id}/scan/runs` | Scan history. Owner and editors; 403 for viewers (it counts calendar events and drafts). Each run has `triggered_by` (`manual` when started from the API, `beat` when scheduled) and `entries_created`. |
 | POST | `/v1/diaries/{id}/scan/backfill` | Queue backfill. `{from_date, to_date, sources}`. Owner only. `entries_created` counts only entries created during the run. If another scan holds the diary's lock, the backfill waits and retries (60 s, 5 times), then fails with "Another scan was still running. Try the backfill again in a few minutes." An event that cannot be saved, or an event in the dates that the rules cannot be run on, is skipped, and the run's note says how many ("N events couldn't be saved or checked. Run the backfill again to retry them."). |

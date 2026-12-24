@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy import select, update
 
 from app.models import Diary, ScanJob, ScanRun
+from app.workers.calendar_sync import CalendarSync
 from tests.integration.sharing_helpers import register
 from tests.integration.test_calendar_connection import _diary_with_google
 
@@ -49,7 +50,7 @@ async def _runs_after_scan(db_session, diary, triggered_by: str) -> int:
 
     with (
         patch("app.workers.token_refresh.ensure_fresh_access_token", AsyncMock(return_value="tok")),
-        patch("app.workers.calendar_sync.sync_calendar", AsyncMock(return_value=0)),
+        patch("app.workers.calendar_sync.sync_calendar", AsyncMock(return_value=CalendarSync())),
     ):
         await _scan_diary(str(diary.id), triggered_by=triggered_by)
     return await db_session.scalar(

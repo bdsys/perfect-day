@@ -43,7 +43,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     question: 'What we get from Google',
     answer: [
       'If you sign in with Google, we get your name and email address.',
-      'If you connect Google, we read your calendar events (title, time, place, notes and guests), and only the photos you pick. Access is read-only: we never change your calendar or your photos.',
+      'If you connect Google, we read the events in your main calendar and in any other calendar you tick in a diary’s settings (title, time, place, notes and guests), the names of your calendars so that you can choose, and only the photos you pick. A calendar you don’t tick is never read. An event marked private in Google never becomes an entry by itself; you can still pick it yourself. Access is read-only: we never change your calendar or your photos.',
     ],
   },
   {
@@ -79,7 +79,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     question: 'Deleting it',
     answer: [
       'You can delete entries, photos, diaries and your account in the app, or ask us by email.',
-      '- An account is erased 7 days after you delete it. A diary you chose to hand to someone else stays with them, and so do your photos in other people’s diaries.',
+      '- An account is erased 7 days after you delete it. Until then you can undo it by signing in, or with the link we email you, and again the day before, if your address is confirmed. A diary you chose to hand to someone else stays with them, and so do your photos in other people’s diaries.',
       '- A diary is erased 30 days after you delete it.',
       '- A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.',
       '- Deleted data leaves our backups within about 4 months.',

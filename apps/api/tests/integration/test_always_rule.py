@@ -301,7 +301,7 @@ class TestYes:
         await db_session.execute(
             update(Event)
             .where(Event.entry_id == uuid.UUID(entry_id))
-            .values(payload={"summary": "Soccer game"})
+            .values(payload={"summary": "Soccer game", "visibility": "default"})
         )
         await db_session.commit()
         r = await say_yes(client, mine[0], entry_id)

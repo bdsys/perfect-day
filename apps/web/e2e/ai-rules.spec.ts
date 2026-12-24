@@ -52,7 +52,7 @@ async function newDiary(): Promise<string> {
 function seedPublished(diaryId: string, title: string) {
   const start = new Date(Date.now() - 2 * 3600_000).toISOString()
   const end = new Date(Date.now() - 3600_000).toISOString()
-  const payload = JSON.stringify({ summary: title, start: { dateTime: start }, end: { dateTime: end } })
+  const payload = JSON.stringify({ summary: title, visibility: 'default', start: { dateTime: start }, end: { dateTime: end } })
   const entryId = sql(
     `INSERT INTO entries (id, diary_id, entry_date, title, body_markdown, status, created_by) VALUES ` +
       `(gen_random_uuid(), '${diaryId}', CURRENT_DATE, '${title}', 'Text', 'published', 'manual') RETURNING id`,

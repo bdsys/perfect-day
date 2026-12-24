@@ -91,22 +91,29 @@ async def make_event(
     occurred_at: datetime | None = None,
     ends_at: datetime | None = None,
     rules_evaluated_at: datetime | None = None,
+    read: bool = True,
 ) -> Event:
+    """*read*: whether Google has told if it is private, as a scan keeps it."""
     ev = Event(
         diary_id=diary_id if diary_id is not None else getattr(entry, "diary_id", None),
         entry_id=entry.id if entry is not None else None,
         source=source,
         external_id=external_id or uuid.uuid4().hex,
-        payload=payload
-            or {
-                "summary": "Test event",
-                "location": "",
-                "description": "",
-                "start": {},
-                "end": {},
-                "status": "",
-                "attendees": [],
-            },
+        payload={
+            **({"visibility": "default"} if read and source == "google_calendar" else {}),
+            **(
+                payload
+                or {
+                    "summary": "Test event",
+                    "location": "",
+                    "description": "",
+                    "start": {},
+                    "end": {},
+                    "status": "",
+                    "attendees": [],
+                }
+            ),
+        },
         occurred_at=occurred_at or datetime.now(tz=UTC),
         ends_at=ends_at,
         rules_evaluated_at=rules_evaluated_at,

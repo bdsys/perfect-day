@@ -17,6 +17,8 @@ from app.models import Entry, Event, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import EntryOut, _entry_out_from_orm
 from app.services.ai_draft_jobs import ai_statuses
+from app.services.calendar_choice import turned_on
+from app.services.private_events import is_private
 from app.services.read_only import ensure_diary_writable
 from app.workers import twins
 from app.workers.tasks import enqueue_entry_draft, queue_location_refresh
@@ -36,6 +38,7 @@ class CalendarEventSummary(BaseModel):
     end: dict
     attendees: list[dict]
     status: str
+    private: bool  # marked private in Google, this copy or one in another calendar
 
     model_config = {"from_attributes": False}
 
@@ -44,7 +47,7 @@ class CreateFromEventBody(BaseModel):
     event_id: uuid.UUID
 
 
-def _calendar_event_summary(event: Event) -> CalendarEventSummary:
+def _calendar_event_summary(event: Event, *, private: bool) -> CalendarEventSummary:
     p = event.payload or {}
     return CalendarEventSummary(
         id=event.id,
@@ -56,6 +59,7 @@ def _calendar_event_summary(event: Event) -> CalendarEventSummary:
         end=p.get("end", {}),
         attendees=p.get("attendees", []),
         status=p.get("status", ""),
+        private=private,
     )
 
 
@@ -86,6 +90,7 @@ async def list_calendar_events(
         q = q.where(
             Event.entry_id.is_(None),
             or_(Event.ends_at.is_(None), Event.ends_at <= func.now()),
+            turned_on(),
         )
     if from_date:
         q = q.where(Event.occurred_at >= datetime.combine(from_date, datetime.min.time()))
@@ -94,10 +99,24 @@ async def list_calendar_events(
     q = q.order_by(Event.occurred_at.desc(), Event.created_at, Event.id).limit(limit)
 
     events = list((await db.execute(q)).scalars())
+    private = [e for e in events if is_private(e.payload)]
     if not attached:
         # One row per happening (row 101), and none for one already in the diary.
-        events = await _without_twins(db, diary_id, events)
-    return [_calendar_event_summary(e) for e in events]
+        events = [
+            e
+            for e in await _without_twins(db, diary_id, events)
+            # Someone else's private event: Google gives neither title nor details, so there
+            # is nothing to write an entry from.
+            if not (is_private(e.payload) and not (e.payload or {}).get("summary"))
+        ]
+    return [
+        _calendar_event_summary(
+            e,
+            private=is_private(e.payload)
+            or any(is_private(p.payload) and twins.are_twins(e, p) for p in private),
+        )
+        for e in events
+    ]
 
 
 async def _without_twins(db: AsyncSession, diary_id: uuid.UUID, events: list[Event]) -> list[Event]:
@@ -119,12 +138,9 @@ async def _without_twins(db: AsyncSession, diary_id: uuid.UUID, events: list[Eve
             )
         ).scalars()
     )
-    shown: list[Event] = []
-    for event in events:
-        if any(twins.are_twins(event, other) for other in [*in_diary, *shown]):
-            continue
-        shown.append(event)
-    return shown
+    return twins.collapse(
+        [e for e in events if not any(twins.are_twins(e, other) for other in in_diary)]
+    )
 
 
 @router.post(
@@ -153,7 +169,9 @@ async def create_entry_from_event(
     await twins.lock_happening(db, diary_id, occurred_at)
 
     event_result = await db.execute(
-        select(Event).where(Event.id == body.event_id).with_for_update()
+        select(Event)
+        .where(Event.id == body.event_id, or_(Event.entry_id.is_not(None), turned_on()))
+        .with_for_update()
     )
     event = event_result.scalar_one_or_none()
 

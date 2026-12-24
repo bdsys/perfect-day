@@ -120,6 +120,7 @@ NO_NEED: dict[str, set[str]] = {
         "workers/rules.py _entry_for_event",
         "workers/tasks.py _release_from_untouched_draft",
         "workers/tasks.py _edit_should_redraft",
+        "workers/tasks.py _first_draft_waited",
         "workers/tasks.py _evaluate_events",
         "workers/tasks.py enqueue_entry_draft",
         "workers/tasks.py _refresh_diary_locations",

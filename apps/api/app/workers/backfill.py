@@ -22,6 +22,7 @@ class BackfillCounts(NamedTuple):
     events_ingested: int  # events saved
     entries_created: int  # entries made by this backfill, not ones its events joined
     events_failed: int  # events that couldn't be saved or checked
+    calendars_failed: int = 0  # calendars left out, or read only in part
 
 
 def failed_events_message(failed: int) -> str | None:
@@ -31,6 +32,18 @@ def failed_events_message(failed: int) -> str | None:
     if failed == 1:
         return "1 event couldn't be saved or checked. Run the backfill again to retry it."
     return f"{failed} events couldn't be saved or checked. Run the backfill again to retry them."
+
+
+def problems_message(counts: BackfillCounts) -> str | None:
+    """What the person sees when the backfill finished but left something out."""
+    calendars = None
+    if counts.calendars_failed:
+        calendars = (
+            "One of your calendars couldn't be read, so its events are missing. "
+            "Check your calendars in the diary's settings, or run the backfill again."
+        )
+    parts = [p for p in (calendars, failed_events_message(counts.events_failed)) if p]
+    return " ".join(parts) or None
 
 
 def _iter_week_chunks(
@@ -69,7 +82,8 @@ async def run_backfill(
     rule's 30-day limit is lifted inside the backfill's dates.
 
     An event that can't be saved, or that the rules can't be run on, is logged
-    (id and error type only) and skipped.
+    (id and error type only) and skipped. So is a calendar that can't be read, for the rest
+    of the run, unless it is the only one left: then the run fails.
 
     Returns the events saved, the entries this backfill created, and the events
     skipped, except those outside the dates, which the next scan tries again.
@@ -81,7 +95,9 @@ async def run_backfill(
 
     import app.workers.tasks as _tasks
     from app.core.dependencies import get_redis
-    from app.models import BackfillRun, DiaryCalendarFilter, Event
+    from app.models import BackfillRun, Event
+    from app.services.calendar_choice import MAIN_CALENDAR, chosen_rows
+    from app.workers.calendar_sync import token_refused
 
     r = get_redis()
     lock_key = f"scan_lock:{diary_id}"
@@ -93,14 +109,11 @@ async def run_backfill(
     heartbeat_task = asyncio.create_task(_tasks._heartbeat(r, lock_key))
     try:
         async with db_session() as db:
-            filter_result = await db.execute(
-                select(DiaryCalendarFilter).where(
-                    DiaryCalendarFilter.diary_id == diary_id,
-                    DiaryCalendarFilter.enabled.is_(True),
-                )
-            )
-            filters = filter_result.scalars().all()
-            calendar_ids = [f.google_calendar_id for f in filters] if filters else ["primary"]
+            rows = await chosen_rows(db, diary_id)
+        calendar_ids = [row.google_calendar_id for row in rows if row.enabled]
+        if not rows:
+            calendar_ids = [MAIN_CALENDAR]
+        calendars_failed = 0
 
         headers = {"Authorization": f"Bearer {access_token}"}
         total_events = 0
@@ -124,15 +137,28 @@ async def run_backfill(
             time_min = starts.isoformat()
             time_max = ends.isoformat()
 
-            for calendar_id in calendar_ids:
-                events = await _fetch_events_range(calendar_id, headers, time_min, time_max)
+            for calendar_id in list(calendar_ids):
+                try:
+                    events = await _fetch_events_range(calendar_id, headers, time_min, time_max)
+                except Exception as exc:
+                    if len(calendar_ids) == 1 or token_refused(exc):
+                        raise
+                    # Not its id, nor the error's text, which holds it: often an email address.
+                    log.warning("backfill_calendar_failed", error_class=type(exc).__name__)
+                    calendar_ids.remove(calendar_id)
+                    calendars_failed += 1
+                    continue
                 for event in events:
                     if event.get("status") == "cancelled":
                         continue
                     # Rules are run below, for the whole chunk, not queued per event.
                     try:
                         event_id = await _tasks._ingest_calendar_event(
-                            event, diary_id, diary_timezone, queue_evaluation=False
+                            event,
+                            diary_id,
+                            diary_timezone,
+                            calendar_id=calendar_id,
+                            queue_evaluation=False,
                         )
                     except Exception as exc:
                         # Never log the event's text or the error message: both
@@ -173,7 +199,7 @@ async def run_backfill(
                 )
                 failed_events += len(in_dates.all())
 
-        return BackfillCounts(total_events, len(entry_ids), failed_events)
+        return BackfillCounts(total_events, len(entry_ids), failed_events, calendars_failed)
     finally:
         heartbeat_task.cancel()
         await r.delete(lock_key)
@@ -191,12 +217,13 @@ async def _fetch_events_range(
     import httpx
 
     from app.workers.calendar_sync import (
-        CALENDAR_LIST_URL,
         MAX_RATE_LIMIT_WAITS,
         _retry_after_seconds,
+        events_url,
+        rate_limited,
     )
 
-    url = CALENDAR_LIST_URL.format(calendarId=calendar_id)
+    url = events_url(calendar_id)
     params: dict = {
         "maxResults": 250,
         "singleEvents": "true",
@@ -214,7 +241,7 @@ async def _fetch_events_range(
                 while True:
                     resp = await client.get(url, headers=headers, params=params)
 
-                    if resp.status_code == 429 and rate_limit_waits < MAX_RATE_LIMIT_WAITS:
+                    if rate_limited(resp) and rate_limit_waits < MAX_RATE_LIMIT_WAITS:
                         rate_limit_waits += 1
                         retry_after = _retry_after_seconds(resp, 2**attempt)
                         log.warning("backfill_rate_limited", retry_after=retry_after)
