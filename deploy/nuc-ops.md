@@ -938,6 +938,8 @@ Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:
 - **Background work stopped:** no scans, drafts or emails. `sudo docker compose --profile nuc ps`: are `worker`, `beat` and `redis` up? Then their lines on the admin panel's Logs page. `sudo docker compose --profile nuc restart worker beat` once the cause is known.
 - **Real visitor check failing:** a browser could not sign in, open the diary and entry, or see the photo, from either place, for 35 minutes, even though the home page may load. Grafana **Testing & synthetics → Synthetics → real-visitor** shows which step failed, with the run's log. If every step fails at sign-in after a password change, the NUC's copy and Grafana's secret differ: set both again (§ Real-visitor check below).
 
+- **AI failing:** more than half of at least 3 AI calls in the last hour did not answer usably. Overview → **AI** row shows which outcome and which provider. `error` from both providers usually means a provider outage or a key that stopped working (the provider's status page; the admin panel's AI costs page lists each call). `unusable` means the model answered but cut off or declined. Drafts already wait for review, so nothing wrong reaches a family; the entries stay as they were.
+
 Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.
 
 ### Real-visitor check (row 135)

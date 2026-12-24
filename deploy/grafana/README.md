@@ -85,6 +85,7 @@ that. Andrew's phone number is his own IRM setting, never here.
 | Deploy failed | the last `40-update.sh` run did not finish; clears with the next good deploy | email |
 | Background work stopped | the 5-minute "diaries due a scan" task has not finished once in 30 minutes: worker, beat or Redis stopped | email |
 | Real visitor check failing | signing in, opening the diary and the entry and seeing its photo has failed from both places for 35 minutes (row 135) | email |
+| AI failing | at least 3 AI calls in the last hour, and more than half did not answer usably (row 135) | email |
 
 The last seven (row 134, 2026-12-23) watch the NUC failing slowly, before the site goes
 down. Backup and deploy results reach Grafana through
@@ -101,6 +102,32 @@ unprivileged collector can read it; the status files themselves stay root-only.
   numbers at all).
 - Tested 2026-12-23: a test email reached `pd-email`; a temporary always-firing "down" rule
   reached IRM and texted Andrew. The test rule was deleted.
+
+## AI numbers (row 135)
+
+Every AI provider call, retries and failures included, goes through `AiMeter`
+(`apps/api/app/services/ai_meter.py`), which also records it for Grafana
+(`app/services/ai_metrics.py`, meter `perfectday.ai`):
+
+| Series | What | Labels |
+|---|---|---|
+| `pd_ai_calls_total` | calls | provider, model, outcome, kind |
+| `pd_ai_call_duration_seconds` | how long each took (buckets 1 to 120 s) | provider, model, outcome, kind |
+| `pd_ai_tokens_total` | tokens billed | provider, model, kind, direction (`in`, `out`, `cache_write`, `cache_read`) |
+| `pd_ai_cost_usd_total` | cost, when known | provider, model, kind |
+
+- outcome: `answered`, `unusable` (answered but cut off or declined), `error` (the provider
+  said no), `abandoned` (we stopped waiting; cost not known, so none is recorded). kind:
+  `draft` (the worker) or `rule_suggestions` (the API).
+- `model` is the configured model, not the name the reply gives back, so a dated version never
+  makes new series. The `ai_calls` table keeps the exact name.
+- Only those labels get through (a View, and `ALLOWED_AI_METRIC_ATTRIBUTES`): never a prompt,
+  a reply, a diary, an entry or a person (`apps/api/tests/unit/test_ai_metrics.py`).
+- Each process starts its call series at 0 when telemetry starts (the worker's children: drafts;
+  the API: rule suggestions), because `increase()` cannot see a series' first value and AI
+  calls are rare.
+- Money is exact on the admin panel's AI costs page. Overview's AI row is for speed and
+  failures.
 
 ## Deploy marks (2026-12-23)
 

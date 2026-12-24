@@ -103,6 +103,7 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         "pd-nuc-silent": "email",
         **dict.fromkeys(NUC_HEALTH, "email"),
         "pd-real-visitor-failing": "email",
+        "pd-ai-failing": "email",
     }
     assert rules["pd-website-down"]["for"] == rules["pd-api-down"]["for"] == "5m"
     # Missing data means trouble for checks and host numbers; for traffic it means a quiet night.
@@ -120,14 +121,16 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         # new check would otherwise alert at once (final review I1). "Website down" and
         # "API down" tell of the probes themselves going quiet.
         "pd-real-visitor-failing": "OK",
+        # No AI calls in an hour is a quiet hour (row 135).
+        "pd-ai-failing": "OK",
     }
-    for rule in rules.values():
+    # Each email links where to look: At a glance, or Overview's AI row for the AI's rule.
+    dashboards = {"pd-ai-failing": "/d/pd-overview"}
+    for uid, rule in rules.items():
         assert rule["condition"] == "C"
         assert {q["refId"] for q in rule["data"]} == {"A", "C"}
-        assert (
-            rule["annotations"]["summary"]
-            and rule["annotations"]["dashboard"] == "/d/pd-at-a-glance"
-        )
+        assert rule["annotations"]["summary"]
+        assert rule["annotations"]["dashboard"] == dashboards.get(uid, "/d/pd-at-a-glance")
 
 
 # Row 134: the NUC failing slowly, before the site goes down. Email only.
@@ -498,3 +501,13 @@ def test_the_check_password_goes_to_a_secret_only_synthetic_monitoring_reads(
 def test_the_secret_step_refuses_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     assert apply.main(["real-visitor-secret"]) == 1
+
+
+def test_ai_failing_rule_needs_three_calls_and_half_failing() -> None:
+    rule = _rules()["pd-ai-failing"]
+    query = next(q for q in rule["data"] if q["refId"] == "A")["model"]["expr"]
+    assert 'outcome!="answered"' in query and ">= 3" in query and "or vector(0)" in query
+    assert _threshold("pd-ai-failing") == ("gt", 0.5)
+    assert rule["labels"] == {"notify": "email", "app": "perfect-day"}
+    assert rule["noDataState"] == "OK" and rule["for"] == "0s"
+    assert rule["annotations"]["dashboard"] == "/d/pd-overview"
