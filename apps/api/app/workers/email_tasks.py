@@ -111,7 +111,7 @@ def send_roundups() -> None:
 
 
 async def _send_roundups(now: datetime | None = None) -> None:
-    """Queue the weekly round-up for everyone whose Sunday 09:00 hour it is. Only
+    """Queue the weekly round-up for everyone whose Saturday 09:00 hour it is. Only
     enqueues (and marks it sent); `dispatch_email` sends within a minute."""
     from app.services.email.roundup import due_user_ids, queue_roundup
     from app.workers.utils import db_session
