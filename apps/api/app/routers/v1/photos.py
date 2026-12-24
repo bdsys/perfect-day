@@ -25,6 +25,7 @@ from app.core.photo_crypto import (
     iter_decrypt_stream,
     unwrap_dek,
 )
+from app.middleware.rate_limit import PHOTO_COPY_LIMIT, PHOTO_UPLOAD_LIMIT, limiter
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
 from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
 from app.services.photo_limits import ensure_photo_room
@@ -101,6 +102,7 @@ async def read_capped_body(request: Request) -> bytes:
 
 
 @router.post("/photos", response_model=PhotoOut, status_code=201)
+@limiter.limit(PHOTO_UPLOAD_LIMIT)
 async def upload_photo(
     request: Request,
     user: User = Depends(get_current_user),
@@ -475,7 +477,9 @@ async def get_photo_metadata(
 
 
 @router.get("/photos/{photo_id}/copy")
+@limiter.shared_limit(PHOTO_COPY_LIMIT, scope="photo-copy")
 async def get_photo_copy(
+    request: Request,
     photo_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),

@@ -7,6 +7,7 @@ Spec: docs/superpowers/specs/2026-11-11-code-review-decisions-design.md section 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -14,7 +15,7 @@ from datetime import UTC, date, datetime
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import app.workers.llm as worker_llm
@@ -767,3 +768,40 @@ class TestPublishedEntries:
         assert "suggestion" not in one.json()
         assert ["suggestion" in e for e in listed.json()] == [False]
         assert owners.json()["suggestion"] is not None
+
+
+async def test_text_finished_while_publishing_never_lands_on_the_published_entry(
+    client: AsyncClient, db_session: AsyncSession, db_url: str
+):
+    """The publish isn't committed yet when the AI's text is ready: the worker waits for it."""
+    entry = await _entry_with_picnic(db_session, body="Read by the parent.", body_source="llm")
+
+    async def publish_uncommitted() -> None:
+        await db_session.execute(
+            update(Entry).where(Entry.id == entry.id).values(status="published")
+        )
+
+    provider = _provider(_reply("Nobody read this."), before_reply=publish_uncommitted)
+    draft = asyncio.create_task(_run_draft(db_url, entry.id, provider))
+    engine = create_async_engine(db_url)
+    try:
+        async with engine.connect() as watcher, asyncio.timeout(10):
+            while not draft.done():
+                waiting = await watcher.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity"
+                        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                    )
+                )
+                await watcher.rollback()  # pg_stat_activity is fixed for a transaction
+                if waiting:
+                    break
+                await asyncio.sleep(0.02)
+    finally:
+        await engine.dispose()
+    await db_session.commit()
+    await draft
+
+    provider.generate.assert_awaited_once()
+    after = await _reload(db_session, entry.id)
+    assert (after.status, after.body_markdown) == ("published", "Read by the parent.")

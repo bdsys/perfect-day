@@ -152,7 +152,22 @@ describe('email, before it ships (row 127)', () => {
   })
 
   it('the terms version is the release date', () => {
-    expect(AI_TERMS_VERSION).toBe('2026-12-23')
+    expect(AI_TERMS_VERSION).toBe('2026-12-24')
+  })
+})
+
+describe('phone notices, before they ship', () => {
+  const text = () => document.body.textContent!.replace(/\s+/g, ' ')
+
+  it('names who delivers them, what they learn, and the off switch', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { level: 2, name: 'Who delivers phone notices?' })).toBeInTheDocument()
+    expect(text()).toContain('Apple, Google or Mozilla, only if you turn on phone notices')
+    expect(text()).toContain('The company behind your browser delivers it: Apple, Google or Mozilla.')
+    expect(text()).toContain('We encrypt the notice so that only your browser can read it.')
+    expect(text()).toContain('never the diary’s name, the entry’s title or words, or a photo')
+    expect(text()).toContain('Notices are off until you turn them on')
+    expect(text()).toContain('turn them off again in Profile, under Notices')
   })
 })
 

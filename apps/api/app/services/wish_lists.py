@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.security import hash_token
+from app.core.text import InputModel
 from app.models import Diary, User, WishList, WishListClaim, WishListItem
 from app.services.profile import member_name
 from app.services.public_links import active_link, link_token
@@ -57,26 +58,26 @@ ItemName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1,
 Note = Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
-class WishListCreate(BaseModel):
+class WishListCreate(InputModel):
     title: Title
     list_date: date
     pasted_list_url: Url = None
 
 
-class WishListPatch(BaseModel):
+class WishListPatch(InputModel):
     title: Title | None = None
     list_date: date | None = None
     pasted_list_url: Url = None
 
 
-class ItemCreate(BaseModel):
+class ItemCreate(InputModel):
     name: ItemName
     url: Url = None
     note: Note = None
     many: bool = False
 
 
-class ItemPatch(BaseModel):
+class ItemPatch(InputModel):
     name: ItemName | None = None
     url: Url = None
     note: Note = None

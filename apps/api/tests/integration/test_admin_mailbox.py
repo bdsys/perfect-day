@@ -404,3 +404,109 @@ async def test_delete_signed_out_goes_to_sign_in(admin_client, sync_engine):
 
     assert r.headers["location"].endswith("/login")
     assert _exists(sync_engine, mid)
+
+
+# --- Done and its audit line are saved together; the Done list is paged ---
+
+
+async def test_done_is_not_saved_when_its_audit_line_cant_be(
+    admin_client, sync_engine, monkeypatch
+):
+    from app.admin import audit
+
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "together@example.com")
+    mid = _message(sync_engine, fam)
+    csrf = await admin_sign_in(admin_client)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("audit log unavailable")
+
+    monkeypatch.setattr(audit, "record", broken)
+    with pytest.raises(RuntimeError, match="audit log unavailable"):
+        await admin_client.post(f"/mailbox/{mid}/done", data={"csrf": csrf})
+
+    assert _done_at(sync_engine, mid) is None
+
+
+def _done_messages(sync_engine, user_id, count: int, **kw) -> None:
+    """Done #1 is the newest."""
+    with Session(sync_engine) as db:
+        db.add_all(
+            DeveloperMessage(
+                id=uuid.uuid4(), user_id=user_id, callback_email="me@example.org",
+                body=f"Done #{i}.", created_at=NOW - timedelta(days=1),
+                done_at=kw.get("done_at", NOW - timedelta(minutes=i)),
+            )
+            for i in range(1, count + 1)
+        )  # fmt: skip
+        db.commit()
+
+
+def _shown(html: str) -> list[int]:
+    return [int(n) for n in re.findall(r"Done #(\d+)\.", html)]
+
+
+async def test_the_done_list_is_paged_newest_first(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "many@example.com")
+    _done_messages(sync_engine, fam, 45)
+    _message(sync_engine, fam, body="Still open")
+    await admin_sign_in(admin_client)
+
+    first = (await admin_client.get("/mailbox")).text
+    assert _shown(first) == list(range(1, 21))
+    assert '<a href="/mailbox?page=2#done">Older</a>' in first
+    assert ">Newer</a>" not in first
+
+    second = (await admin_client.get("/mailbox?page=2")).text
+    assert _shown(second) == list(range(21, 41))
+    assert '<a href="/mailbox?page=1#done">Newer</a>' in second
+    assert '<a href="/mailbox?page=3#done">Older</a>' in second
+    assert "Still open" in second  # every page still shows what's waiting
+
+    last = (await admin_client.get("/mailbox?page=3")).text
+    assert _shown(last) == list(range(41, 46))
+    assert ">Older</a>" not in last
+
+
+async def test_messages_done_at_the_same_moment_are_each_shown_once(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "same@example.com")
+    _done_messages(sync_engine, fam, 30, done_at=NOW)
+    await admin_sign_in(admin_client)
+
+    pages = [(await admin_client.get(f"/mailbox?page={n}")).text for n in (1, 2)]
+
+    assert sorted(n for html in pages for n in _shown(html)) == list(range(1, 31))
+
+
+async def test_a_short_done_list_has_no_page_links(admin_client, sync_engine):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "few@example.com")
+    _done_messages(sync_engine, fam, 20)
+    await admin_sign_in(admin_client)
+
+    html = (await admin_client.get("/mailbox")).text
+
+    assert _shown(html) == list(range(1, 21))
+    assert ">Older</a>" not in html
+    assert ">Newer</a>" not in html
+
+
+@pytest.mark.parametrize(
+    ("page", "first_shown"),
+    [("0", 1), ("-4", 1), ("abc", 1), ("", 1), ("99", 21), ("9" * 30, 21), ("9" * 5000, 1)],
+)
+async def test_a_page_that_isnt_there_shows_the_nearest(
+    admin_client, sync_engine, page, first_shown
+):
+    make_admin(sync_engine)
+    fam = _family(sync_engine, "odd@example.com")
+    _done_messages(sync_engine, fam, 25)
+    await admin_sign_in(admin_client)
+
+    r = await admin_client.get("/mailbox", params={"page": page})
+
+    assert r.status_code == 200
+    assert _shown(r.text)[0] == first_shown

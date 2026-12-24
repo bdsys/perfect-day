@@ -85,6 +85,37 @@ async def test_the_nightly_job_runs(client, db_session, monkeypatch):
     assert (await db_session.get(DeveloperMessage, mid)).sender_ip is None
 
 
+async def test_the_nightly_job_runs_with_a_very_large_setting(client, db_session, monkeypatch):
+    """The sweep shares LOG_RETENTION_DAYS, so it stopped with the same error."""
+    from app.core.config import get_settings
+
+    @asynccontextmanager
+    async def worker_session():
+        yield db_session
+        await db_session.commit()
+
+    monkeypatch.setattr("app.workers.utils.db_session", worker_session)
+    monkeypatch.setattr(get_settings(), "log_retention_days", 10**30)
+    user = User(id=uuid.uuid4(), email="century@example.com")
+    db_session.add(user)
+    await db_session.flush()
+    message = DeveloperMessage(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        callback_email="me@example.org",
+        body="Hi",
+        created_at=datetime.now(UTC) - timedelta(days=400),
+        sender_ip="203.0.113.7",
+    )
+    db_session.add(message)
+    await db_session.commit()
+
+    await beat_tasks._clear_old_message_ips()
+
+    await db_session.refresh(message)
+    assert message.sender_ip == "203.0.113.7"
+
+
 def test_the_sweep_is_scheduled():
     entry = celery_app.conf.beat_schedule["clear-old-message-ips"]
     assert entry["task"] == "app.workers.beat_tasks.clear_old_message_ips"
