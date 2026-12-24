@@ -60,6 +60,7 @@ FORBIDDEN = [
     GOOGLE_TOKEN,
     "testclient",
     "127.0.0.1",
+    "SEARCHEDWORD",
 ]
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 # Normalized SQL uses `?` for its placeholders: the one place a `?` is not a query string.
@@ -210,6 +211,12 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
     await raw.aclose()
     assert r.status_code == 500, r.text
 
+    # A search: the words travel in the body and reach the database as parameters.
+    r = await traced.post(
+        f"/v1/diaries/{did}/entries/search", json={"q": f"SEARCHEDWORD {TITLE}"}, headers=headers
+    )
+    assert r.status_code == 200, r.text
+
     # A Celery task given the same values, failing with them; and the same task queued
     # (the publish is stopped at the broker's door).
     inner = AsyncMock(side_effect=RuntimeError(f"{TITLE} at {PLACE}, {EMAIL}"))
@@ -272,6 +279,7 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
         s.kind == SpanKind.SERVER and (s.attributes or {}).get("http.response.status_code") == 404
         for s in spans
     ), names
+    assert "POST /v1/diaries/{diary_id}/entries/search" in names
     redis = [s for s in spans if (s.attributes or {}).get("db.system") == "redis"]
     assert redis, names
     assert any((s.attributes or {}).get("rpc.service") == "S3" for s in spans), names

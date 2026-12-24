@@ -1,0 +1,107 @@
+'use client'
+
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import Link from 'next/link'
+import { api, type EntrySearchResult } from '@/lib/api'
+import { formatDateRange } from '@/lib/date'
+
+const MIN_CHARS = 2
+const MAX_CHARS = 200 // the API refuses more
+const DEBOUNCE_MS = 300
+
+// The search a result was opened from, so coming back to the diary shows it again. What
+// someone looks for is private: it is kept in this tab's memory only, never in the address
+// (which is logged) or the browser's storage, and is gone on a reload or sign-out.
+let remembered: { diaryId: string; query: string } | null = null
+
+export function rememberedSearch(diaryId: string): string {
+  return remembered?.diaryId === diaryId ? remembered.query : ''
+}
+
+export function forgetSearch(): void {
+  remembered = null
+}
+
+interface Props {
+  diaryId: string
+  query: string
+  onQuery: (query: string) => void
+  /** The diary's usual list, shown while nothing is searched for */
+  children: ReactNode
+}
+
+/** The search box of a diary (backlog P-5). The server decides what this person may find. */
+export function EntrySearch({ diaryId, query, onQuery, children }: Props) {
+  const words = query.trim()
+  const searching = words.length >= MIN_CHARS
+  // What was last answered, and for which words; anything else on screen would be stale.
+  const [answer, setAnswer] = useState<{ words: string; result: EntrySearchResult | null } | null>(null)
+  const box = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!searching) return
+    let stale = false
+    const timer = setTimeout(() => {
+      api.entries.search(diaryId, words)
+        .then((result) => { if (!stale) setAnswer({ words, result }) })
+        .catch(() => { if (!stale) setAnswer({ words, result: null }) })
+    }, DEBOUNCE_MS)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [diaryId, words, searching])
+
+  const current = answer?.words === words ? answer : null
+  // While the next answer is on its way, the last results stay, so the page doesn't jump.
+  const result = answer?.result
+
+  return (
+    <>
+      {/* On a phone, Enter puts the keyboard away; the results are already there. */}
+      <form role="search" onSubmit={(e) => { e.preventDefault(); box.current?.blur() }} style={{ marginBottom: '1rem' }}>
+        <input
+          ref={box}
+          type="search"
+          className="entry-search"
+          aria-label="Search this diary"
+          placeholder="Search this diary"
+          autoComplete="off"
+          enterKeyHint="search"
+          maxLength={MAX_CHARS}
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+        />
+      </form>
+      {!searching ? children : (
+        <>
+          {current && !current.result ? (
+            <p className="error-message" role="alert">Search isn&apos;t working right now. Try again in a minute.</p>
+          ) : (
+            <p role="status" className="month-note" style={{ marginBottom: '0.75rem' }}>
+              {!current?.result ? 'Searching…'
+                : current.result.more ? `The newest ${current.result.entries.length} are shown. Add another word to narrow it down.`
+                : current.result.entries.length === 0 ? 'No entries found'
+                : `${current.result.entries.length} ${current.result.entries.length === 1 ? 'entry' : 'entries'} found`}
+            </p>
+          )}
+          {result?.entries.map((e) => (
+            <Link
+              key={e.id}
+              href={`/entries/${e.id}`}
+              onClick={() => { remembered = { diaryId, query } }}
+              style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}
+            >
+              <div className={`entry-card ${e.status}`}>
+                <div className="entry-date">{formatDateRange(e.entry_date, e.entry_end_date)}</div>
+                <div className="entry-title">{e.title || '(no title yet)'}</div>
+                {e.snippet && <div className="entry-preview" style={{ overflowWrap: 'anywhere' }}>{e.snippet}</div>}
+                {e.status === 'draft' && <span className="status-badge status-draft">draft</span>}
+              </div>
+            </Link>
+          ))}
+        </>
+      )}
+    </>
+  )
+}

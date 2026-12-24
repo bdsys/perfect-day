@@ -10,7 +10,7 @@
  */
 import { AI_PAGE_TITLE, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
-export const PRIVACY_VERSION = '2026-12-23'
+export const PRIVACY_VERSION = '2026-12-24'
 
 export const PRIVACY_PAGE_TITLE = 'Privacy policy'
 
@@ -35,6 +35,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- The entries, photos and comments you add, and messages you send us.',
       '- The email addresses of people you invite.',
       '- What guests enter on your invitations and wish lists, and the photos they send you.',
+      '- If you turn on phone notices, the address your browser gives us for sending them. It goes when you turn them off, sign out or delete your account.',
       '- Server logs, which include IP addresses.',
     ],
   },
@@ -58,6 +59,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- Anthropic writes drafts from your events, never your photos.',
       '- Open-Meteo gets a date and a rough location, or a place’s name, to look up the weather.',
       '- Resend sends our email.',
+      '- Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on. We encrypt them, so it can’t read them.',
       '- Cloudflare carries the site’s traffic.',
       '- Grafana gets performance measurements, never what’s in a diary.',
       `${AI_LINK} says exactly what each one gets.`,
