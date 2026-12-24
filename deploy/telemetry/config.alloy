@@ -73,7 +73,19 @@ prometheus.exporter.unix "host" {
 	// No netdev: /proc/net follows the reader's own network, and this container's is not
 	// the NUC's (it would need the host's network and process namespaces, which would put
 	// the receiver on the home network). Each app's traffic shows in its own spans.
-	set_collectors = ["cpu", "meminfo", "loadavg", "filesystem", "diskstats", "pressure", "vmstat"]
+	// Row 134: hwmon for the processor's temperature, stat for the boot time (a reboot
+	// alerts) and textfile for the backup and deploy results the NUC's scripts write
+	// (scripts/nuc/lib/status.sh: numbers only, the one world-readable file there).
+	set_collectors = ["cpu", "meminfo", "loadavg", "filesystem", "diskstats", "pressure", "vmstat", "hwmon", "stat", "textfile"]
+
+	hwmon {
+		// The processor's own sensors (package and cores); not the board's ACPI zones.
+		chip_include = ".*coretemp.*"
+	}
+
+	textfile {
+		directory = "/host/root/var/log/perfect-day/metrics"
+	}
 
 	filesystem {
 		// Docker's own layers and the kernel's file systems are noise.
@@ -99,6 +111,17 @@ discovery.relabel "sources" {
 		action        = "keep"
 		source_labels = ["job"]
 		regex         = coalesce(sys.env("PD_TELEMETRY_SOURCES"), ".+")
+	}
+
+	// The host exporter names its target after this container, which gets a new name on
+	// every restart: one NUC showed as three hosts in a day (row 134). The NUC's name, as
+	// the apps' host.name.
+	rule {
+		action        = "replace"
+		source_labels = ["job"]
+		regex         = "integrations/unix"
+		target_label  = "instance"
+		replacement   = "pd-nuc-1"
 	}
 }
 

@@ -209,7 +209,7 @@ class TestHardDeleteScope:
         s3_client.put_object(Bucket=photos_bucket, Key=shared.s3_key, Body=b"full")
         s3_client.put_object(Bucket=photos_bucket, Key=shared.thumbnail_s3_key, Body=b"thumb")
 
-        await hard_delete_diary(doomed.id)
+        await hard_delete_diary(doomed.id, even_if_not_due=True)
 
         photo_ids = (await db_session.execute(select(Photo.id))).scalars().all()
         assert photo_ids == [shared.id]
@@ -233,7 +233,7 @@ class TestHardDeleteScope:
         await db_session.commit()
         s3_client.put_object(Bucket=photos_bucket, Key=solo.s3_key, Body=b"full")
 
-        await hard_delete_diary(doomed.id)
+        await hard_delete_diary(doomed.id, even_if_not_due=True)
 
         assert (await db_session.execute(select(Photo.id))).scalars().all() == []
         keys = {

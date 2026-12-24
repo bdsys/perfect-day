@@ -121,7 +121,7 @@ async def test_hard_delete_removes_display_object(
     await db_session.commit()
     s3_client.put_object(Bucket=photos_bucket, Key=photo.display_s3_key, Body=b"d")
 
-    await hard_delete_diary(diary.id)
+    await hard_delete_diary(diary.id, even_if_not_due=True)
 
     keys = {
         o["Key"] for o in s3_client.list_objects_v2(Bucket=photos_bucket).get("Contents", [])

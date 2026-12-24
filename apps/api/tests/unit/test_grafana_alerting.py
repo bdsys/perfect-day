@@ -7,6 +7,7 @@ errors email only. Nothing personal (addresses, numbers, keys) is kept in these 
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import re
@@ -100,6 +101,8 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         "pd-slow": "email",
         "pd-api-errors": "email",
         "pd-nuc-silent": "email",
+        **dict.fromkeys(NUC_HEALTH, "email"),
+        "pd-real-visitor-failing": "email",
     }
     assert rules["pd-website-down"]["for"] == rules["pd-api-down"]["for"] == "5m"
     # Missing data means trouble for checks and host numbers; for traffic it means a quiet night.
@@ -109,6 +112,14 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         "pd-slow": "OK",
         "pd-api-errors": "OK",
         "pd-nuc-silent": "Alerting",
+        # The NUC's own numbers: "NUC silent" already tells of none at all. Backups are the
+        # exception: no backup numbers while the host's still come means the file is gone.
+        **dict.fromkeys(NUC_HEALTH, "OK"),
+        "pd-backup-problem": "Alerting",
+        # A failed run still reports probe_success 0, so no data only means no run yet: a
+        # new check would otherwise alert at once (final review I1). "Website down" and
+        # "API down" tell of the probes themselves going quiet.
+        "pd-real-visitor-failing": "OK",
     }
     for rule in rules.values():
         assert rule["condition"] == "C"
@@ -117,6 +128,78 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
             rule["annotations"]["summary"]
             and rule["annotations"]["dashboard"] == "/d/pd-at-a-glance"
         )
+
+
+# Row 134: the NUC failing slowly, before the site goes down. Email only.
+NUC_HEALTH = (
+    "pd-disk-filling",
+    "pd-memory-low",
+    "pd-nuc-hot",
+    "pd-nuc-restarted",
+    "pd-backup-problem",
+    "pd-deploy-failed",
+    "pd-worker-stopped",
+)
+
+
+def _query(uid: str) -> str:
+    return next(q for q in _rules()[uid]["data"] if q["refId"] == "A")["model"]["expr"]
+
+
+def _threshold(uid: str) -> tuple[str, float]:
+    cond = next(q for q in _rules()[uid]["data"] if q["refId"] == "C")["model"]
+    evaluator = cond["conditions"][0]["evaluator"]
+    return evaluator["type"], evaluator["params"][0]
+
+
+def test_nuc_health_rules_watch_the_right_numbers() -> None:
+    rules = _rules()
+    expected = {
+        # (what the query must read, comparison, threshold, how long it must last)
+        "pd-disk-filling": ("node_filesystem_avail_bytes", "gt", 0.85, "15m"),
+        "pd-memory-low": ("node_memory_MemAvailable_bytes", "lt", 500_000_000, "15m"),
+        "pd-nuc-hot": ("node_hwmon_temp_celsius", "gt", 90, "10m"),
+        "pd-nuc-restarted": ("node_boot_time_seconds", "lt", 1200, "0s"),
+        "pd-backup-problem": ("pd_backup_ok", "gt", 0, "0s"),
+        "pd-deploy-failed": ("pd_deploy_ok", "lt", 1, "0s"),
+        "pd-worker-stopped": ("flower_task_runtime_seconds_count", "lt", 1, "0s"),
+    }
+    for uid, (metric, kind, value, lasting) in expected.items():
+        assert metric in _query(uid), uid
+        assert _threshold(uid) == (kind, value), uid
+        assert rules[uid]["for"] == lasting, uid
+    # A copy on the NAS more than 26 hours old: one nightly run missed, with slack.
+    assert "pd_backup_last_nas_success_timestamp_seconds" in _query("pd-backup-problem")
+    assert "> bool 93600" in _query("pd-backup-problem")
+
+
+def test_rules_that_alert_on_no_data_return_a_number_when_all_is_well() -> None:
+    # A filtering comparison (`x > 1`) returns nothing when all is well, and to a rule whose
+    # missing data means trouble, nothing is an alert: "Backup problem" fired on its first
+    # evaluation on 2026-12-23 with a good backup. Such rules compare with `bool` instead.
+    for uid, rule in _rules().items():
+        if rule["noDataState"] != "Alerting":
+            continue
+        query = _query(uid)
+        assert not re.search(r"(>|<|==|!=|>=|<=) (?!bool)", query), (uid, query)
+
+
+def test_the_numbers_the_backup_and_deploy_rules_read_are_written_by_the_nuc() -> None:
+    written = (ROOT / "scripts" / "nuc" / "lib" / "status.sh").read_text()
+    for uid in ("pd-backup-problem", "pd-deploy-failed"):
+        for name in re.findall(r"pd_[a-z_]+", _query(uid)):
+            assert f'"{name}"' in written, name
+
+
+def test_the_worker_rule_watches_a_task_beat_runs_every_five_minutes() -> None:
+    # Six runs in the rule's 30 minutes: none at all means beat, the worker or Redis stopped.
+    query = _query("pd-worker-stopped")
+    assert 'task="app.workers.beat_tasks.dispatch_due_scans"' in query and "[30m]" in query
+    assert "or vector(0)" in query  # no runs at all is a zero, not missing data
+    schedule = (ROOT / "apps" / "api" / "app" / "workers" / "celery_app.py").read_text()
+    entry = schedule.split('"dispatch-due-scans": {', 1)[1].split("}", 1)[0]
+    assert '"app.workers.beat_tasks.dispatch_due_scans"' in entry
+    assert '"schedule": 300,' in entry
 
 
 def test_down_needs_every_probe_failing() -> None:
@@ -148,8 +231,15 @@ def test_dry_run_needs_no_token(
     assert "nothing sent" in capsys.readouterr().out
 
 
+SYNTHETIC = ROOT / "deploy" / "grafana" / "synthetic"
+
+
+def _checks() -> list[dict[str, Any]]:
+    return json.loads((SYNTHETIC / "checks.json").read_text())
+
+
 def test_outside_checks_fit_the_free_tier_and_feed_the_down_rules() -> None:
-    checks = json.loads((ROOT / "deploy" / "grafana" / "synthetic" / "checks.json").read_text())
+    checks = [c for c in _checks() if "script_file" not in c]
     assert {c["job"]: c["target"] for c in checks} == {
         "website": "https://perfectday.andrewlass.com/",
         "api": "https://perfectday-api.andrewlass.com/readyz",
@@ -158,3 +248,253 @@ def test_outside_checks_fit_the_free_tier_and_feed_the_down_rules() -> None:
         assert len(check["probe_names"]) == 2, "two probes, so one probe's trouble is not an outage"
         assert check["frequency"] == 120_000
     assert apply.executions_per_month(checks) == 86_400 <= apply.FREE_EXECUTIONS
+    # The browser check is billed separately: it adds nothing to the API runs.
+    assert apply.executions_per_month(_checks()) == 86_400
+
+
+# --- The real-visitor browser check (row 135) ------------------------------------------
+
+
+def _real_visitor() -> dict[str, Any]:
+    return next(c for c in _checks() if c["job"] == "real-visitor")
+
+
+def test_browser_check_runs_fit_the_free_allowance() -> None:
+    assert apply.browser_executions_per_month(_checks()) == 5_760 <= apply.FREE_BROWSER_EXECUTIONS
+
+
+def test_real_visitor_check_is_a_browser_check_from_both_probes() -> None:
+    check = _real_visitor()
+    assert check["target"] == "https://perfectday.andrewlass.com/login"
+    assert check["probe_names"] == ["Oregon", "NorthVirginia"]
+    assert (check["frequency"], check["timeout"]) == (900_000, 60_000)
+    body = apply.check_body(check, SYNTHETIC)
+    assert "probe_names" not in body and "script_file" not in body
+    script = base64.b64decode(body["settings"]["browser"]["script"]).decode()
+    assert script == (SYNTHETIC / "real-visitor.js").read_text()
+
+
+def test_the_script_signs_in_with_the_secret_and_waits_for_the_photo() -> None:
+    script = (SYNTHETIC / "real-visitor.js").read_text()
+    assert "secrets.get('pd-real-visitor-password')" in script
+    assert "'real-visitor-check@example.com'" in script
+    assert "ul.photo-grid img.thumbnail" in script
+    assert "LIMIT_MS = 30000" in script
+    # It signs out afterwards, through the account menu, so each run's session is ended
+    # rather than left for 30 days (final review I3).
+    assert "getByRole('button', { name: 'Account menu' })" in script
+    assert "getByRole('menuitem', { name: 'Sign out' })" in script
+    # The test account's address is the only address in it: no real person's.
+    assert re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", script) == ["real-visitor-check@example.com"]
+
+
+def test_real_visitor_rule_waits_for_both_probes_for_35_minutes() -> None:
+    rule = _rules()["pd-real-visitor-failing"]
+    assert _query("pd-real-visitor-failing") == (
+        'max by (job) (max_over_time(probe_success{job="real-visitor"}[35m]))'
+    )
+    assert _threshold("pd-real-visitor-failing") == ("lt", 1)
+    assert rule["for"] == "0s"
+    assert rule["labels"] == {"notify": "email", "app": "perfect-day"}
+
+
+class _FakeIrm:
+    """Just enough of Grafana and the IRM API for ensure_text_rules: who the Admin is,
+    who IRM knows, and Andrew's notification steps. Records every POST."""
+
+    def __init__(self, rules: list[dict[str, Any]], irm_emails: tuple[str, ...]) -> None:
+        self.rules = rules
+        self.irm_emails = irm_emails
+        self.posts: list[dict[str, Any]] = []
+
+    def call(self, method: str, path: str, body: Any = None, **_: Any) -> Any:
+        if path == "/api/org/users":
+            return [
+                {"login": "andrew", "role": "Admin", "email": "admin@example.test"},
+                {"login": "sa-1-claude", "role": "Admin", "email": "sa@example.test"},
+            ]
+        if path == "/api/v1/users/":
+            return {"results": [{"id": f"U{i}", "email": e} for i, e in enumerate(self.irm_emails)]}
+        if path.startswith("/api/v1/personal_notification_rules/") and method == "GET":
+            assert path.endswith("?user_id=U0")
+            return {"results": self.rules}
+        if path == "/api/v1/personal_notification_rules/" and method == "POST":
+            self.posts.append(body)
+            return body
+        raise AssertionError(f"unexpected {method} {path}")
+
+
+def _ensure(fake: _FakeIrm) -> None:
+    apply.ensure_text_rules(fake, "https://irm.example.test/oncall", {"X-Grafana-URL": "x"})
+
+
+def test_text_rules_made_for_normal_and_important_alerts() -> None:
+    # IRM texts nobody when a person has no steps (the first live test, 2026-12-23).
+    fake = _FakeIrm(rules=[], irm_emails=("admin@example.test",))
+    _ensure(fake)
+    assert fake.posts == [
+        {"user_id": "U0", "type": "notify_by_sms", "important": False},
+        {"user_id": "U0", "type": "notify_by_sms", "important": True},
+    ]
+
+
+def test_text_rules_adds_only_the_missing_one() -> None:
+    have = [{"type": "notify_by_sms", "important": False}, {"type": "wait", "important": True}]
+    fake = _FakeIrm(rules=have, irm_emails=("admin@example.test",))
+    _ensure(fake)
+    assert fake.posts == [{"user_id": "U0", "type": "notify_by_sms", "important": True}]
+
+
+def test_text_rules_second_run_changes_nothing() -> None:
+    have = [
+        {"type": "notify_by_sms", "important": False},
+        {"type": "notify_by_sms", "important": True},
+    ]
+    fake = _FakeIrm(rules=have, irm_emails=("admin@example.test",))
+    _ensure(fake)
+    assert fake.posts == []
+
+
+def test_text_rules_refuses_when_the_admin_is_not_in_irm() -> None:
+    fake = _FakeIrm(rules=[], irm_emails=("someone-else@example.test",))
+    with pytest.raises(apply.ApplyError, match="not an IRM user"):
+        _ensure(fake)
+    assert fake.posts == []
+
+
+class _FakeAccounts:
+    """Just enough of Grafana's service-account and access-control API for
+    deploy_marker_env. `accounts` and `tokens` are what already exists."""
+
+    WRITER = {"uid": "writer-uid", "name": "fixed:annotations:writer"}
+
+    def __init__(
+        self,
+        accounts: list[dict[str, Any]],
+        roles: list[dict[str, Any]] | None = None,
+        tokens: list[dict[str, Any]] | None = None,
+    ) -> None:
+        self.url = "https://stack.grafana.example.test"
+        self.accounts = accounts
+        self.roles = roles or []
+        self.tokens = tokens or []
+        self.calls: list[tuple[str, str, Any]] = []
+
+    def call(self, method: str, path: str, body: Any = None, **_: Any) -> Any:
+        self.calls.append((method, path, body))
+        if method == "GET" and path.startswith("/api/serviceaccounts/search"):
+            return {"serviceAccounts": self.accounts}
+        if method == "POST" and path == "/api/serviceaccounts":
+            account = {"id": 7, "name": body["name"], "role": body["role"]}
+            self.accounts.append(account)
+            return account
+        if method == "PATCH" and path == "/api/serviceaccounts/7":
+            self.accounts[0]["role"] = body["role"]
+            return self.accounts[0]
+        if method == "GET" and path == "/api/access-control/roles":
+            return [{"uid": "reader-uid", "name": "fixed:annotations:reader"}, self.WRITER]
+        if method == "GET" and path == "/api/access-control/users/7/roles":
+            return self.roles
+        if method == "POST" and path == "/api/access-control/users/7/roles":
+            self.roles.append(self.WRITER)
+            return {}
+        if method == "GET" and path == "/api/serviceaccounts/7/tokens":
+            return self.tokens
+        if method == "POST" and path == "/api/serviceaccounts/7/tokens":
+            new = {"id": 99, "name": body["name"], "key": "glsa_new_key"}
+            self.tokens.append({"id": 99, "name": body["name"]})
+            return new
+        if method == "DELETE" and path.startswith("/api/serviceaccounts/7/tokens/"):
+            return {}
+        raise AssertionError(f"unexpected {method} {path}")
+
+
+def test_deploy_marker_makes_an_annotations_only_account() -> None:
+    fake = _FakeAccounts(accounts=[])
+    env = apply.deploy_marker_env(fake)
+    assert (
+        "POST",
+        "/api/serviceaccounts",
+        {"name": "pd-nuc-deploy-marks", "role": "None"},
+    ) in fake.calls
+    assert (
+        "POST",
+        "/api/access-control/users/7/roles",
+        {"roleUid": "writer-uid", "global": False},
+    ) in fake.calls
+    assert (
+        env == "GRAFANA_URL=https://stack.grafana.example.test\nGRAFANA_MARK_TOKEN=glsa_new_key\n"
+    )
+
+
+def test_deploy_marker_rerun_rotates_the_key_and_keeps_the_account() -> None:
+    account = {"id": 7, "name": "pd-nuc-deploy-marks", "role": "None"}
+    fake = _FakeAccounts(
+        accounts=[account], roles=[_FakeAccounts.WRITER], tokens=[{"id": 3, "name": "old"}]
+    )
+    apply.deploy_marker_env(fake)
+    methods = [(m, p) for m, p, _ in fake.calls]
+    assert ("POST", "/api/serviceaccounts") not in methods
+    assert ("POST", "/api/access-control/users/7/roles") not in methods
+    assert ("DELETE", "/api/serviceaccounts/7/tokens/3") in methods
+    assert ("DELETE", "/api/serviceaccounts/7/tokens/99") not in methods
+
+
+def test_deploy_marker_takes_back_any_wider_role() -> None:
+    fake = _FakeAccounts(accounts=[{"id": 7, "name": "pd-nuc-deploy-marks", "role": "Editor"}])
+    apply.deploy_marker_env(fake)
+    assert ("PATCH", "/api/serviceaccounts/7", {"role": "None"}) in fake.calls
+
+
+def test_deploy_marker_never_prints_the_key_to_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(apply.sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("GRAFANA_URL", "https://stack.grafana.example.test")
+    monkeypatch.setenv("GRAFANA_ADMIN_TOKEN", "x")
+    assert apply.main(["deploy-marker"]) == 1
+
+
+class _FakeSecrets:
+    """Just enough of Grafana for put_secret: its namespace, and secure values by name."""
+
+    def __init__(self, existing: bool) -> None:
+        self.existing = existing
+        self.sent: list[tuple[str, str, Any]] = []
+
+    def call(self, method: str, path: str, body: Any = None, **kw: Any) -> Any:
+        if path == "/api/frontend/settings":
+            return {"namespace": "stacks-1"}
+        self.sent.append((method, path, body))
+        if method == "GET":
+            if not self.existing:
+                assert kw.get("ok_missing")
+                return None
+            return {"metadata": {"name": "pd-real-visitor-password", "resourceVersion": "7"}}
+        return {}
+
+
+@pytest.mark.parametrize("existing", [False, True], ids=["new", "replaced"])
+def test_the_check_password_goes_to_a_secret_only_synthetic_monitoring_reads(
+    existing: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeSecrets(existing)
+
+    apply.put_secret(fake, "pd-real-visitor-password", "s3cret-value")  # type: ignore[arg-type]
+
+    method, path, body = fake.sent[-1]
+    base = "/apis/secret.grafana.app/v1beta1/namespaces/stacks-1/securevalues"
+    if existing:
+        assert (method, path) == ("PUT", f"{base}/pd-real-visitor-password")
+        assert body["metadata"]["resourceVersion"] == "7"
+    else:
+        assert (method, path) == ("POST", base)
+    assert body["metadata"]["name"] == "pd-real-visitor-password"
+    assert body["spec"]["value"] == "s3cret-value"
+    assert body["spec"]["decrypters"] == ["synthetic-monitoring"]
+    out = capsys.readouterr().out
+    assert "s3cret-value" not in out
+    assert out == f"  the check's password: {'replaced' if existing else 'stored'} in Grafana\n"
+
+
+def test_the_secret_step_refuses_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    assert apply.main(["real-visitor-secret"]) == 1
