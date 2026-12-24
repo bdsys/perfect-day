@@ -112,6 +112,8 @@ async def test_feed_pages_without_repeats_or_gaps(client, db_session, family):
 
 async def test_feed_hides_private_fields(client, db_session, family):
     owner, member, diary = family
+    diary.subject_relation = "child"
+    diary.birth_date = date(2023, 3, 14)
     e = await _published(
         db_session,
         diary,
@@ -135,7 +137,9 @@ async def test_feed_hides_private_fields(client, db_session, family):
     assert set(entry) == {
         "id", "diary_id", "diary_name", "owner", "entry_date", "entry_end_date",
         "title", "body_markdown", "photo_ids", "published_at", "reactions", "comment_count",
+        "child_age",
     }  # fmt: skip
+    assert entry["child_age"]  # the age is for the family; the birth date below is not
     assert entry["owner"] == {
         "id": str(owner.id),
         "name": "Sam",
@@ -145,6 +149,7 @@ async def test_feed_hides_private_fields(client, db_session, family):
     assert entry["photo_ids"] == [str(first.id), str(second.id)]
     assert "@" not in r.text
     assert "47.6" not in r.text
+    assert "2023-03-14" not in r.text
 
 
 async def test_removed_member_gets_nothing_on_the_next_page(client, db_session, family):
