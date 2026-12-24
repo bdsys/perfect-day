@@ -920,6 +920,14 @@ describe('row 128: opened from the bell', () => {
     list.mockReset().mockResolvedValue([])
   })
 
+  it('offers to review the drafts there, where the card with the same button never shows', async () => {
+    mockSearch = 'show=drafts'
+    list.mockResolvedValue([{ id: 'e1', status: 'draft', entry_date: '2026-11-01', entry_end_date: null, title: 'Pool', body_markdown: 'b', events: [] }])
+    render(<DiaryDetailPage />)
+    expect(await screen.findByRole('link', { name: 'Review them' })).toHaveAttribute('href', '/diaries/diary-1/review')
+    list.mockReset().mockResolvedValue([])
+  })
+
   it('still opens on the drafts when marking them seen fails', async () => {
     mockSearch = 'show=drafts'
     ;(api.entries.markDraftsSeen as jest.Mock).mockRejectedValue(new Error('down'))

@@ -22,7 +22,7 @@ The app writes the drafts, but publishing them is still a chore: open the diary,
 5. **A draft the AI is still writing** shows as such and turns into the draft when it is ready, without a reload.
 6. **After the last one: "All caught up."** (call), and only after asking the server, so a draft that arrived meanwhile is shown instead.
 7. **Opening the page counts as having seen the drafts**, the rule of tracker row 100: the diary's "new drafts" card and "Draft (3)" clear for that person.
-8. **The way in** is a link in the diary page's existing "new drafts" card.
+8. **The ways in** are a "Review them" button in the diary page's "new drafts" card, and the same button above its Draft list (call). The card goes away once the drafts were seen, and the bell's "new drafts" line (row 128) opens the Draft list, so without the second button someone who came from the bell, or stopped halfway, would never find this page.
 
 ## Non-goals
 
@@ -95,4 +95,4 @@ The place and weather are left out of the fingerprint: the worker fills them in 
 ## Left for later
 
 - The entry page's Publish doesn't send the fingerprint yet, so a page left open there can still publish text that changed. The API is ready for it.
-- The bell's "new drafts" line (row 128) opens the Draft list. It could open this page.
+- The bell's "new drafts" line (row 128) opens the Draft list, one tap away from this page. It could open this page directly.

@@ -932,6 +932,13 @@ export default function DiaryDetailPage() {
           ))}
         </div>}
 
+        {/* The card above is gone once the drafts were seen, and never shows for someone the bell brought here. */}
+        {!isViewer && statusFilter === 'draft' && entries.length > 0 && (
+          <p style={{ marginBottom: '1rem' }}>
+            <Link href={`/diaries/${diaryId}/review`} className="btn btn-primary">Review them</Link>
+          </p>
+        )}
+
         {entries.length === 0 ? (
           <div className="empty-state">
             {/* An empty Published list doesn't mean an empty diary: drafts may be waiting (row 93). */}

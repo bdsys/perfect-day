@@ -44,7 +44,9 @@ test('review drafts: read, publish, refuse a changed one, trash and undo, edit a
   await page.fill('#password', password)
   await page.click('button[type=submit]')
   await page.waitForURL(/\/diaries$/, { timeout: 15_000 })
-  await page.goto(`/diaries/${diaryId}/review`)
+  await page.goto(`/diaries/${diaryId}?show=drafts`) // where the bell's line leads
+  await page.getByRole('link', { name: 'Review them' }).click()
+  await page.waitForURL(/\/review$/)
 
   // 1. Oldest day first, in full, with the photo and who will see it.
   const cards = page.getByRole('article')
