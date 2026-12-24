@@ -2,7 +2,7 @@
  * E2E: send photos to another parent (tracker row 72). The owner makes a one-person link
  * from an entry's photos. Signed out, the link names the sender and the count and shows no
  * picture. The first account to open it (here, one created through the link) gets its own
- * copy in "Photos sent to you"; anyone after that is told the photos were already opened, and
+ * copy in their photo inbox; anyone after that is told the photos were already opened, and
  * the owner sees that the link was opened.
  *
  * Setup goes through the API; the link is read from the page, never the clipboard. The
@@ -84,12 +84,12 @@ test('send photos: one person gets them, signed in first', async ({ browser, pag
   )).toBeVisible()
   await expect(guestPage.locator('img')).toHaveCount(0)
 
-  // 3. Create an account through the link: back on the link, then in Photos sent to you.
+  // 3. Create an account through the link: back on the link, then in the photo inbox.
   const jane = unique('jane')
   await guestPage.getByRole('link', { name: 'Create an account' }).click()
   await guestPage.waitForURL(/\/register/)
   await register(guestPage, jane, sharePath)
-  await guestPage.waitForURL(/\/shared/, { timeout: 15_000 })
+  await guestPage.waitForURL(/\/photo-inbox/, { timeout: 15_000 })
   await expect(guestPage.getByText('From Andrew')).toBeVisible()
   await expect(guestPage.getByRole('button', { name: 'Download' })).toBeVisible({ timeout: 30_000 })
   await expect(guestPage.getByRole('img', { name: 'Photo from Andrew' })).toBeVisible({ timeout: 15_000 })

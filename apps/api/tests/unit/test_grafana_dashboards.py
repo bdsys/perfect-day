@@ -123,3 +123,39 @@ def test_every_dashboard_draws_the_deploy_marks(name: str) -> None:
 def test_deploy_marks_read_only_grafanas_own_annotations(name: str) -> None:
     for mark in _load(name)["annotations"]["list"]:
         assert mark["datasource"]["uid"] == "-- Grafana --", mark["name"]
+
+
+def _exprs(panel: dict[str, Any]) -> str:
+    return " ".join(t.get("expr", "") for t in panel.get("targets", []))
+
+
+def test_at_a_glance_shows_the_real_visitor_check() -> None:
+    """Row 135: whether signing in and seeing a photo works, by place, and how long it took."""
+    panels = {p.get("title"): p for p in _panels(_load("at-a-glance.json"))}
+    assert panels["Sign-in to photo"]["type"] == "row"
+    works, took = panels["Sign-in to photo works"], panels["Sign-in to photo, time taken"]
+    # The check runs every 15 minutes, and Grafana looks back only 5 for a last value: each
+    # query holds the last run for 16 minutes, so the panels have no gaps (final review I2).
+    assert _exprs(works) == (
+        'max by (probe) (last_over_time(probe_success{job="real-visitor"}[16m]))'
+    )
+    assert _exprs(took) == (
+        'max by (probe) (last_over_time(probe_duration_seconds{job="real-visitor"}[16m]))'
+    )
+    steps = took["fieldConfig"]["defaults"]["thresholds"]["steps"]
+    assert [(s["color"], s["value"]) for s in steps] == [
+        ("green", None),
+        ("orange", 20),
+        ("red", 30),
+    ]
+
+
+@pytest.mark.parametrize("name", ["at-a-glance.json", "overview.json"])
+def test_panels_never_overlap(name: str) -> None:
+    taken: set[tuple[int, int]] = set()
+    for panel in _panels(_load(name)):
+        g = panel["gridPos"]
+        xs, ys = range(g["x"], g["x"] + g["w"]), range(g["y"], g["y"] + g["h"])
+        cells = {(x, y) for x in xs for y in ys}
+        assert not cells & taken, f"{panel.get('title')} overlaps another panel"
+        taken |= cells

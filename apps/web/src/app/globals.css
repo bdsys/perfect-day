@@ -209,12 +209,19 @@ button:disabled {
 }
 
 .avatar-btn {
+  position: relative;
   background: none;
   border: 0;
   padding: 0;
   cursor: pointer;
   border-radius: 50%;
   display: block;
+}
+
+.avatar-btn .count-badge {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.35rem;
 }
 
 .avatar-btn:focus-visible,
