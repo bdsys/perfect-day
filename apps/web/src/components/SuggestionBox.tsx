@@ -1,5 +1,6 @@
 'use client'
 
+import { useId } from 'react'
 import type { Suggestion } from '@/lib/api'
 
 const SOURCE_LABEL: Record<Suggestion['body_source'], string> = {
@@ -37,9 +38,10 @@ export function SuggestionBox({
   onDismiss: () => void
 }) {
   const flagged = suggestion.flagged_tokens
+  const headingId = useId()
   return (
     <section
-      aria-labelledby="suggestion-heading"
+      aria-labelledby={headingId}
       style={{
         marginTop: '1rem',
         background: 'var(--suggest-bg)',
@@ -56,7 +58,7 @@ export function SuggestionBox({
           <path d="M12 20h9" />
           <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
         </svg>
-        <h2 id="suggestion-heading" style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--suggest-heading)' }}>
+        <h2 id={headingId} style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--suggest-heading)' }}>
           The AI suggests a new version
         </h2>
         <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>

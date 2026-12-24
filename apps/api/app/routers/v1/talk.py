@@ -13,9 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.middleware.rate_limit import COMMENT_LIMIT, limiter
 from app.models import Diary, Entry, EntryComment, EntryReaction, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services.entry_access import can_see, is_finished
 from app.services.profile import need_a_name
 from app.services.talk import (
     COMMENT_MAX_CHARS,
@@ -32,7 +34,7 @@ router = APIRouter(prefix="/entries/{entry_id}", tags=["talk"])
 
 
 def _clean_body(body: str) -> str:
-    body = body.replace("\x00", "").strip()  # Postgres can't store a null character
+    body = body.strip()
     if not 1 <= len(body) <= COMMENT_MAX_CHARS:
         raise ValueError(f"a comment must be 1 to {COMMENT_MAX_CHARS} characters")
     return body
@@ -42,25 +44,29 @@ class ReactionIn(BaseModel):
     kind: ReactionKind
 
 
-class CommentIn(BaseModel):
+class CommentIn(InputModel):
     body: Annotated[str, AfterValidator(_clean_body)]
 
 
-async def _published_entry(
+async def _finished_entry(
     entry_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> tuple[uuid.UUID, Diary]:
-    """The entry and its diary, for anyone in the diary. Only a published entry can be
-    talked about: for anything else this is the same 404 as for an outsider."""
-    diary_id = await db.scalar(
-        select(Entry.diary_id).where(
-            Entry.id == entry_id, Entry.deleted_at.is_(None), Entry.status == "published"
+    """The entry and its diary, for anyone who can see it. A draft can't be talked about: for
+    that, and an entry they can't see, this is the same 404 as for an outsider."""
+    found = (
+        await db.execute(
+            select(Entry.diary_id, Entry.status).where(
+                Entry.id == entry_id, Entry.deleted_at.is_(None)
+            )
         )
-    )
-    if diary_id is None:
+    ).one_or_none()
+    if found is None or not is_finished(found.status):
         raise HTTPException(status_code=404, detail="not_found")
-    diary, _ = await _get_diary_or_404(diary_id, user, db)
+    diary, role = await _get_diary_or_404(found.diary_id, user, db)
+    if not can_see(role, found.status):
+        raise HTTPException(status_code=404, detail="not_found")
     return entry_id, diary
 
 
@@ -80,7 +86,7 @@ async def _comment_or(
 @router.get("/talk", response_model=TalkOut)
 async def get_talk(
     before: uuid.UUID | None = None,
-    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TalkOut:
@@ -102,7 +108,7 @@ async def get_talk(
 @router.put("/reaction", response_model=list[ReactionOut])
 async def put_reaction(
     body: ReactionIn,
-    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ReactionOut]:
@@ -120,7 +126,7 @@ async def put_reaction(
 
 @router.delete("/reaction", response_model=list[ReactionOut])
 async def delete_reaction(
-    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ReactionOut]:
@@ -139,7 +145,7 @@ async def delete_reaction(
 async def post_comment(
     request: Request,
     body: CommentIn,
-    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CommentOut:
@@ -154,7 +160,7 @@ async def post_comment(
 @router.delete("/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_comment(
     comment_id: uuid.UUID,
-    target: tuple[uuid.UUID, Diary] = Depends(_published_entry),
+    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:

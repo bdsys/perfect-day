@@ -193,6 +193,28 @@ describe('entry page: plan limits', () => {
     expect(screen.getByRole('button', { name: /AI drafts: 3 of 5 left/ })).toBeInTheDocument()
   })
 
+  it('too many regenerates in an hour says to wait, not "HTTP 429"', async () => {
+    get.mockResolvedValue(withPlan(freePlan(), { events: [{ id: 'ev' }] as never }))
+    ;(api.entries.regenerate as jest.Mock).mockRejectedValue(new ApiError(429, 'HTTP 429'))
+    render(<EntryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /create event description with ai/i }))
+    expect(await screen.findByText('That was a lot of AI drafts. Wait a while, then try again.')).toBeInTheDocument()
+    expect(screen.queryByText(/429/)).toBeNull()
+  })
+
+  it.each([
+    ['an editor', false, "The diary's owner hasn't agreed to the AI yet, so it can't write this entry. They'll be asked when they next open Perfect Day. You can still write it yourself."],
+    ['the owner', true, "You haven't agreed to the AI yet. Reload the page to read about it and agree, or write this entry yourself."],
+  ])('regenerate without the owner\'s agreement to the AI: what %s reads', async (_who, yours, text) => {
+    get.mockResolvedValue(withPlan(freePlan(), { events: [{ id: 'ev' }] as never }))
+    ;(api.entries.regenerate as jest.Mock).mockRejectedValue(
+      new ApiError(409, 'ai_agreement_required', 'ai_agreement_required', { yours }),
+    )
+    render(<EntryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /create event description with ai/i }))
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+
   it('an action response with plan null does not blank the badge or re-enable controls', async () => {
     get.mockResolvedValue(withPlan(freePlan({ ai_drafts_left: 0 }), { events: [{ id: 'ev' }] as never }))
     ;(api.entries.publish as jest.Mock).mockResolvedValue(withPlan(null, { status: 'published', events: [{ id: 'ev' }] as never }))
@@ -746,5 +768,37 @@ describe('telling the server a person looked at the diary', () => {
     listForEntry.mockResolvedValue([])
     await act(async () => { render(<EntryDetailPage />) })
     expect(mockLooked).not.toHaveBeenCalled()
+  })
+})
+
+describe('entry page: opened from the drafts to review', () => {
+  const search = useSearchParams() as unknown as URLSearchParams
+  const { push } = jest.requireMock('next/navigation').useRouter()
+  beforeEach(() => {
+    search.set('from', 'review')
+    ;(api.integrations.list as jest.Mock).mockResolvedValue([])
+    listForEntry.mockResolvedValue([])
+  })
+  afterEach(() => search.delete('from'))
+
+  it('opens a draft ready to edit, and Save goes back to its place in the list', async () => {
+    get.mockResolvedValue(entry([]))
+    ;(api.entries as unknown as Record<string, jest.Mock>).patch = jest.fn().mockResolvedValue(entry([]))
+    render(<EntryDetailPage />)
+    expect(await screen.findByLabelText('Body')).toHaveValue('Body')
+    expect(screen.getByRole('link', { name: '← Drafts to review' })).toHaveAttribute('href', '/diaries/d1/review#draft-e1')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+    expect(push).toHaveBeenCalledWith('/diaries/d1/review#draft-e1')
+  })
+
+  it.each([
+    ['published', { status: 'published' }],
+    ['being written by the AI', { ai_status: 'writing' }],
+    ['read-only', { plan: freePlan({ read_only: true }) }],
+  ])('does not open the form when the entry is %s', async (_, over) => {
+    get.mockResolvedValue({ ...entry([]), ...over } as Entry)
+    render(<EntryDetailPage />)
+    expect(await screen.findByRole('link', { name: '← Drafts to review' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Body')).not.toBeInTheDocument()
   })
 })

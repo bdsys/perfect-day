@@ -17,7 +17,12 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Diary, DiaryPermission, Entry
-from app.services.feed import FEED_PAGE, feed_conditions
+from app.services.feed import FEED_PAGE, feed_conditions, last_news_at
+
+# Migration 0066 gave this day to everyone already in a diary: looks from before the feature
+# existed don't count, and "not yet" beside someone who reads the diary would be wrong. So
+# nothing is said about them until they look again.
+BEFORE_COUNTING = date.min
 
 LastLooked = Literal["today", "this_week", "this_month", "before_this_month", "not_yet"]
 
@@ -32,7 +37,9 @@ def diary_day(timezone: str, now: datetime) -> date:
     return now.astimezone(zone).date()
 
 
-def last_looked_label(looked_on: date | None, today: date) -> LastLooked:
+def last_looked_label(looked_on: date | None, today: date) -> LastLooked | None:
+    if looked_on == BEFORE_COUNTING:
+        return None
     if looked_on is None:
         return "not_yet"
     days_ago = (today - looked_on).days
@@ -70,12 +77,13 @@ async def record_look(
 async def record_feed_look(db: AsyncSession, user_id: uuid.UUID, *, up_to: datetime) -> None:
     """The person saw the Feed's first page as it was at *up_to*: the diaries with an entry
     on it, not every diary shared with them."""
+    news_at = last_news_at()  # the Feed's own order
     page = (
         select(Entry.diary_id)
         .join(Diary, Diary.id == Entry.diary_id)
         .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
-        .where(*feed_conditions(user_id), Entry.published_at <= up_to)
-        .order_by(Entry.published_at.desc(), Entry.id.desc())
+        .where(*feed_conditions(user_id), news_at <= up_to)
+        .order_by(news_at.desc(), Entry.id.desc())
         .limit(FEED_PAGE)
         .subquery()
     )

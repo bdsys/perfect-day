@@ -114,6 +114,12 @@ describe('the page says what it can and cannot promise (review, 2026-12-16)', ()
     expect(text()).toContain('map coordinates, rounded to about 1 km')
   })
 
+  it('says the names of the people invited are sent, but not of anyone who had said no', () => {
+    render(<AiPage />)
+    expect(text()).toContain('the names of the people invited, except anyone who had already said no;')
+    expect(text()).not.toContain('names of the people on it')
+  })
+
   it('says email addresses are never sent, even typed into an event', () => {
     render(<AiPage />)
     expect(text()).toContain('anyone’s email address, even one typed into an event')
@@ -152,7 +158,22 @@ describe('email, before it ships (row 127)', () => {
   })
 
   it('the terms version is the release date', () => {
-    expect(AI_TERMS_VERSION).toBe('2026-12-23')
+    expect(AI_TERMS_VERSION).toBe('2026-12-24')
+  })
+})
+
+describe('phone notices, before they ship', () => {
+  const text = () => document.body.textContent!.replace(/\s+/g, ' ')
+
+  it('names who delivers them, what they learn, and the off switch', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { level: 2, name: 'Who delivers phone notices?' })).toBeInTheDocument()
+    expect(text()).toContain('Apple, Google or Mozilla, only if you turn on phone notices')
+    expect(text()).toContain('The company behind your browser delivers it: Apple, Google or Mozilla.')
+    expect(text()).toContain('We encrypt the notice so that only your browser can read it.')
+    expect(text()).toContain('never the diary’s name, the entry’s title or words, or a photo')
+    expect(text()).toContain('Notices are off until you turn them on')
+    expect(text()).toContain('turn them off again in Profile, under Notices')
   })
 })
 

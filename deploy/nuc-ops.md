@@ -365,6 +365,23 @@ f=/var/backups/perfect-day/pre-<change>-$(date +%Y%m%d-%H%M%S).sql.gz
 sudo sh -c "umask 077; docker exec perfect-day-postgres-1 sh -c 'pg_dump -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' | gzip > $f"
 ```
 
+**Old dumps delete themselves** (Andrew, 2026-12-22): they are unencrypted copies of the
+whole database. At the end of each nightly backup whose `result` is `ok`,
+`backup-run.sh` deletes the dumps over 30 days old, by the file's modified time.
+
+- Only regular files directly in `/var/backups/perfect-day/` named `pre-*.sql.gz` or
+  `pre-*.dump`. Never `nightly/`, a symlink, or any other file, so **keep to those names**:
+  a dump called anything else stays until you delete it. To keep one for longer, rename it
+  (`keep-….sql.gz`).
+- The newest 3 always stay, whatever their age.
+- `restore.sh`'s safety dumps (`pre-restore-<time>.sql.gz`) follow the same rule and count
+  towards the 3. After a restore you have 30 days to go back to one.
+- After a failed night, a failed NAS copy or a clock that looks wrong, nothing is deleted.
+- `backup.log` names what was deleted. `backup-status.json` has the last clean-up under
+  `dumps` (`checked_at`, `deleted`, `error`). If a dump can't be deleted, `result` stays
+  `ok`, `dumps.error` names it, the Backups card shows a warning, and the next good night
+  tries again. Look at the file: `sudo ls -la /var/backups/perfect-day/; sudo lsattr /var/backups/perfect-day/`.
+
 **Losing the NUC: rebuild on a new machine.** The order matters.
 
 1. Install the OS and run `sudo ./scripts/nuc/00-bootstrap.sh`. **Do not run
@@ -570,7 +587,8 @@ the Anthropic Console's bill now and then.
 the menu; the home page says "N new messages" while any are open). Each shows the
 account, when it was sent, the text and the callback email: click it to reply from
 pd@bdsys.net in your own email app, then press Done. Done messages move to a second list
-and are kept until you delete them or the family's account is deleted.
+and are kept until you delete them or the family's account is deleted; the page shows 20 at a
+time, with **Older** for the rest.
 
 An open message also shows the account as it is now (Google Calendar connection, entries,
 shares, each diary's last scan and its error), and every message shows the browser,
@@ -609,7 +627,7 @@ a blank):
 
 | Card | Problem | Warning |
 |---|---|---|
-| Backups | last NAS success over 36 h ago; last result failed or nas_failed; the last drill failed; `backup-status.json` unreadable | last result warning (clock looked wrong); no drill yet or none in 90 days; no offsite copy recorded or none in 90 days |
+| Backups | last NAS success over 36 h ago; last result failed or nas_failed; the last drill failed; `backup-status.json` unreadable | last result warning (clock looked wrong); an old database dump could not be deleted (§ B7); no drill yet or none in 90 days; no offsite copy recorded or none in 90 days |
 | Storage | Garage unhealthy or unreachable; disk free under 10% | disk free under 20% |
 | Site | last deploy failed, or `deploy-status.json` unreadable; API, web or worker not answering, or beat's heartbeat over 15 min old; certificate under 14 days, or its date not set | certificate under 60 days |
 | Scans and AI | its numbers unreadable | failed or partial scans in 24 h; Google connections dropped in 7 days; AI fallbacks this month; the weekly model check warned, is over 8 days old or never ran |
@@ -618,7 +636,7 @@ a blank):
 "Offsite copy taken" on the Backups card records today's date, for the external-drive copy.
 
 **The status folder:** `/var/log/perfect-day/status/` (root only, 0700) holds
-`backup-status.json` (nightly backup, with `nas_nights`), `drill-status.json` (`drill.sh`)
+`backup-status.json` (nightly backup, with `nas_nights` and `dumps`), `drill-status.json` (`drill.sh`)
 and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` only.
 `40-update.sh` creates it and moves the older `backup-status.json` in, leaving a symlink.
 
@@ -650,7 +668,8 @@ sudo docker compose --profile nuc up -d --no-deps worker beat
 ```
 
 The worker prunes at 04:30 UTC. A value below 1 is refused (90 kept; the worker logs
-`log_retention_days_refused`).
+`log_retention_days_refused`). A value above 36500 (100 years) counts as 36500
+(`log_retention_days_capped`).
 
 **Check it:**
 
@@ -756,7 +775,7 @@ Turn it off on the card. To take the settings out too, remove both with `sudo py
 
 ## B-Email — sending email through Resend (row 127)
 
-Perfect Day sends three kinds of email: confirm your email (new accounts), password reset, and the weekly round-up (Sunday morning, a link and counts only). They go through Resend's API from `Perfect Day <no-reply@perfectday.andrewlass.com>`. Design: `docs/superpowers/specs/2026-12-20-email-design.md`.
+Perfect Day sends three kinds of email: confirm your email (new accounts), password reset, and the weekly round-up (Saturday morning, a link and counts only). They go through Resend's API from `Perfect Day <no-reply@perfectday.andrewlass.com>`. Design: `docs/superpowers/specs/2026-12-20-email-design.md`.
 
 ### First deploy of this release (row 127)
 
@@ -976,6 +995,24 @@ An app that is stopped (a deploy, a rollback, `docker compose down`) sends what 
 ### Rollback
 
 `50-rollback.sh` goes back to a release without the collector: it removes the collector, takes the three settings out of `app.env` and leaves `grafana.env` where it is, so the next deploy of a release with the collector turns it on again.
+
+## B-PhoneNotices — notices on family's phones
+
+`40-update.sh` adds `VAPID_PRIVATE_KEY` to `app.env` once and keeps it after; there is nothing to set up. The app works out the public half. Without the key, or with an unusable one, the feature is hidden and nothing is sent.
+
+The worker posts to `fcm.googleapis.com`, `jmt17.google.com`, `updates.push.services.mozilla.com` and `*.push.apple.com` on port 443, so the NUC must be able to reach them.
+
+```bash
+# The key is there once, 64 characters (prints no secret)
+sudo grep -c '^VAPID_PRIVATE_KEY=' /etc/perfect-day/app.env   # 1
+sudo python3 /opt/perfect-day/scripts/nuc/lib/envfile.py get /etc/perfect-day/app.env VAPID_PRIVATE_KEY | tr -d '\n' | wc -c   # 64
+# Any answer but a timeout means the service can be reached
+curl -sS -o /dev/null -m 10 -w '%{http_code}\n' https://web.push.apple.com/
+```
+
+In the worker's logs, `push_send_failed` names the service and the status code, never the phone's address. `code` 403 from every service means the key changed; phones turn themselves on again when their owner next opens the app.
+
+**Turn it off for everyone:** set `VAPID_PRIVATE_KEY` to an empty value with `sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env VAPID_PRIVATE_KEY ""` after noting the old value in the password manager, then restart the app containers. `ensure` leaves an existing line alone, so a deploy doesn't bring it back.
 
 ## B-Watchdog — the NUC restarts itself after a hang
 

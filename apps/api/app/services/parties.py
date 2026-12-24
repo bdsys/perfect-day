@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.security import hash_token
+from app.core.text import InputModel
 from app.models import (
     Diary,
     GuestPhoto,
@@ -52,7 +53,7 @@ MAX_NAME_LENGTH = 60
 Place = Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=300)]
 
 
-class PartyCreate(BaseModel):
+class PartyCreate(InputModel):
     title: Title
     party_date: date
     start_time: time
@@ -65,7 +66,7 @@ class PartyCreate(BaseModel):
     no_gifts: bool = False
 
 
-class PartyPatch(BaseModel):
+class PartyPatch(InputModel):
     title: Title | None = None
     party_date: date | None = None
     start_time: time | None = None
@@ -82,7 +83,7 @@ MAX_FOOD_NOTE = 500
 MAX_PEOPLE = 20
 
 
-class RsvpIn(BaseModel):
+class RsvpIn(InputModel):
     """An answer. Rules that need their own error code are checked in `check_rsvp`."""
 
     answer: Literal["yes", "no", "maybe"]

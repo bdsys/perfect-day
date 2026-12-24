@@ -1,6 +1,6 @@
 """The weekly round-up email (row 127).
 
-Sunday 09:00-11:59 in the person's time zone (R22), one email per person covering every diary
+Saturday 09:00-11:59 in the person's time zone (R22), one email per person covering every diary
 they keep or follow, and only when something is new. It names keepers and counts things:
 never a diary's name, an entry's title, text or place, or a photo (Resend keeps a copy of
 every email for 30 days).
@@ -44,16 +44,17 @@ from app.models import (
 )
 from app.services.email.outbox import ROUNDUP, enqueue
 from app.services.email.templates import Rendered, RoundupLine, weekly_roundup
+from app.services.entry_access import finished_for
 from app.services.feed import new_entries
 from app.services.profile import member_name
 from app.services.sharing import may_edit_diary
 
 DEFAULT_ZONE = "America/Los_Angeles"
-SEND_DAY = 6  # Sunday (datetime.weekday)
-# 09:00-11:59: a beat down for a Sunday-morning deploy costs a late email, not the week.
+SEND_DAY = 5  # Saturday (datetime.weekday); Andrew, 2026-12-24: no email on a Sunday
+# 09:00-11:59: a beat down for a Saturday-morning deploy costs a late email, not the week.
 SEND_HOURS = range(9, 12)
 WEEK = timedelta(days=7)
-# Not 7: when the clocks go forward, next Sunday's 09:00 comes 6 days 23 hours later.
+# Not 7: when the clocks go forward, next Saturday's 09:00 comes 6 days 23 hours later.
 # Also what keeps it to one email across the three-hour window.
 RESEND_GAP = timedelta(days=6)
 # A display name is anyone's to choose: one that looks like a link, or runs on, is "Someone".
@@ -105,7 +106,7 @@ def _sending_hour(local: datetime) -> bool:
 
 
 def _sending_hour_somewhere(now: datetime) -> bool:
-    """Whether it is Sunday 09:00-11:59 in any time zone (UTC-12 to UTC+14, quarter hours)."""
+    """Whether it is Saturday 09:00-11:59 in any time zone (UTC-12 to UTC+14, quarter hours)."""
     return any(
         _sending_hour(now + timedelta(minutes=m)) for m in range(-12 * 60, 14 * 60 + 1, 15)
     )
@@ -121,7 +122,7 @@ def _still_due(user: User, now: datetime) -> bool:
 
 
 async def due_user_ids(db: AsyncSession, now: datetime) -> list[uuid.UUID]:
-    """People whose local time is Sunday 09:00-11:59, with the round-up on, not pending
+    """People whose local time is Saturday 09:00-11:59, with the round-up on, not pending
     deletion or blocked, not the admin panel's login, and not sent one in the last 6 days."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
@@ -267,8 +268,10 @@ async def lines_for(db: AsyncSession, user: User, now: datetime) -> list[Roundup
             select(Entry.diary_id, func.count())
             .select_from(EntryComment)
             .join(Entry, Entry.id == EntryComment.entry_id)
+            .join(Diary, Diary.id == Entry.diary_id)
             .where(
                 Entry.diary_id.in_(kept),
+                finished_for(uid),
                 Entry.deleted_at.is_(None),
                 EntryComment.created_at > since,
                 EntryComment.created_at <= now,

@@ -3,7 +3,7 @@ import type { FeedEntry } from '@/lib/api'
 import { FeedCard } from '@/components/FeedCard'
 
 jest.mock('@/components/FeedPhotos', () => ({
-  FeedPhotos: ({ photoIds }: { photoIds: string[] }) => <p>{`photos ${photoIds.join()}`}</p>,
+  FeedPhotos: ({ photoIds, day }: { photoIds: string[]; day: string }) => <p>{`photos ${photoIds.join()} of ${day}`}</p>,
 }))
 jest.mock('@/components/EntryTalk', () => ({
   EntryTalk: ({ entryId, start }: { entryId: string; start: unknown }) => <p>{`talk ${entryId} ${JSON.stringify(start)}`}</p>,
@@ -20,6 +20,7 @@ const entry: FeedEntry = {
   body_markdown: 'A morning at the park.',
   photo_ids: ['a', 'b'],
   published_at: '2026-12-13T10:00:00Z',
+  just_us: false,
   reactions: [],
   comment_count: 0,
 }
@@ -30,7 +31,7 @@ it('shows whose day it was, the photos and the story', () => {
   card()
   expect(screen.getByRole('link', { name: 'Nora’s Diary' })).toHaveAttribute('href', '/diaries/d1')
   expect(screen.getByText(/^Sam · .*12/)).toBeInTheDocument()
-  expect(screen.getByText('photos a,b')).toBeInTheDocument()
+  expect(screen.getByText('photos a,b of 2026-12-12')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Swings' })).toHaveAttribute('href', '/entries/e1')
   expect(screen.getByText('A morning at the park.')).toBeInTheDocument()
   expect(screen.queryByText('New')).toBeNull()
@@ -46,6 +47,14 @@ it('can be reacted to and commented on (row 122)', () => {
 it('says New when it is', () => {
   card({}, true)
   expect(screen.getByText('New')).toBeInTheDocument()
+})
+
+it('says how many photos were added since it was seen', () => {
+  const { rerender } = render(<FeedCard entry={entry} isNew newPhotos={4} />)
+  expect(screen.getByText('4 new photos')).toBeInTheDocument()
+  expect(screen.queryByText('New')).toBeNull()
+  rerender(<FeedCard entry={entry} isNew newPhotos={1} />)
+  expect(screen.getByText('1 new photo')).toBeInTheDocument()
 })
 
 it('an entry with no title, story or photos still shows', () => {
@@ -70,10 +79,20 @@ it('a longer one stops, and Read more opens the rest', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Read more' }))
   expect(screen.getByText(/end$/)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Read more' })).toBeNull()
+  // The button is gone, so the keyboard goes on from the story, not from the top of the page.
+  expect(screen.getByText(/end$/)).toHaveFocus()
 })
 
 it('many short lines stop after six', () => {
   card({ body_markdown: 'l1\nl2\nl3\nl4\nl5\nl6\nl7' })
   expect(screen.getByText(/l6…$/)).toBeInTheDocument()
   expect(screen.queryByText(/l7/)).toBeNull()
+})
+
+it('marks an entry that only the owner and editors see', () => {
+  const { unmount } = card()
+  expect(screen.queryByText('Just for us')).toBeNull()
+  unmount()
+  card({ just_us: true })
+  expect(screen.getByText('Just for us')).toHaveClass('status-badge')
 })

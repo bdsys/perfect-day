@@ -1,6 +1,8 @@
 """Integration tests for photo upload, encryption, and attachment."""
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
 from tests.integration.photo_helpers import read_fixture, register_and_login, upload_photo
@@ -359,3 +361,33 @@ async def test_list_user_photos_excludes_unfinalized(client, db_session):
     r = await client.get("/v1/photos", headers=headers)
     assert r.status_code == 200, r.text
     assert r.json() == []
+
+
+# ---------------------------------------------------------------------------
+# Faster photo pages: what may be kept, and by whom
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["thumb", "screen", "full", "original"])
+async def test_no_copy_of_a_photo_may_be_kept(client, kind):
+    headers = await register_and_login(client, "keep@example.com")
+    pid = await upload_photo(client, headers, read_fixture("sample.jpg"))
+
+    r = await client.get(f"/v1/photos/{pid}?kind={kind}", headers=headers)
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "private, no-store"
+
+
+@pytest.mark.asyncio
+async def test_browser_remembers_the_permission_check_for_two_hours(client):
+    r = await client.options(
+        f"/v1/photos/{uuid.uuid4()}?kind=thumb",
+        headers={
+            "Origin": "http://localhost:3000",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "authorization",
+        },
+    )
+    assert r.status_code == 200
+    assert r.headers["access-control-max-age"] == "7200"

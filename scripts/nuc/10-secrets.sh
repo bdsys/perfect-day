@@ -161,6 +161,8 @@ LOGS_PRUNER_PASSWORD=$(keep_or_generate LOGS_PRUNER_PASSWORD hex32)
 # The performance collector's read-only database account (row 81, deploy/logs/monitor.sql).
 # Hex, as it goes into a connection URL.
 PD_MONITOR_PASSWORD=$(keep_or_generate PD_MONITOR_PASSWORD hex32)
+# Phone notices: the private half of our key pair for the browsers' push services.
+VAPID_PRIVATE_KEY=$(keep_or_generate VAPID_PRIVATE_KEY hex32)
 
 # The photo store's address. Kept as it is (an install may point somewhere else on
 # purpose); a new install gets Garage.
@@ -221,6 +223,7 @@ LOG_RETENTION_DAYS=90
 # collector runs only once Grafana Cloud is set up (15-update-config.sh --grafana-cloud,
 # then 40-update.sh); its key is in grafana.env, never here.
 PD_MONITOR_PASSWORD=${PD_MONITOR_PASSWORD}
+VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY}
 
 # JWT / crypto
 SECRET_KEY=${SECRET_KEY}

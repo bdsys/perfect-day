@@ -113,7 +113,7 @@ async function openAs(page: Page, who: Who, url: string) {
       body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: who.id, email: who.email, display_name: null }),
     }),
   )
-  await page.route(`${API}/v1/geocode?**`, (route) =>
+  await page.route(`${API}/v1/geocode`, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([MUKILTEO]) }),
   )
   await page.goto(url)
@@ -177,6 +177,28 @@ test.describe('Entry place', () => {
       `UPDATE entries SET status = 'published', published_at = now() WHERE id = '${id}'`,
     )
     await expect(page.getByRole('button', { name: 'Edit location' })).toHaveCount(0)
+  })
+
+  test('a viewer reads the entry and its card without the calendar event behind it', async ({ page }) => {
+    const id = await newEntry() // three words of text: the page must not need events to open it
+    sql(
+      `INSERT INTO events (id, diary_id, entry_id, source, external_id, occurred_at, payload) VALUES ` +
+        `(gen_random_uuid(), '${shared.diaryId}', '${id}', 'google_calendar', 'hidden-${id}', ` +
+        `'2026-05-16T16:07:00Z', '{"summary": "Zorbing lesson"}')`,
+    )
+    sql(`UPDATE entries SET status = 'published', published_at = now(), title = 'A big ball' WHERE id = '${id}'`)
+
+    await openAs(page, shared.viewer, `/entries/${id}`)
+    await expect(page.getByText('We went out.')).toBeVisible()
+    await expect(page.getByText('Zorbing lesson')).toHaveCount(0)
+
+    const listUrl = `${API}/v1/diaries/${shared.diaryId}/entries`
+    const sent = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().split('?')[0] === listUrl)
+    await page.goto(`/diaries/${shared.diaryId}`)
+    expect(await (await sent).text()).not.toContain('Zorbing')
+    const card = page.getByRole('link').filter({ hasText: 'A big ball' })
+    await expect(card).toBeVisible()
+    await expect(card).not.toContainText(/\d+ event/)
   })
 })
 

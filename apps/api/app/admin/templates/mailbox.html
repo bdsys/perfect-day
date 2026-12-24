@@ -33,6 +33,7 @@
   </form>
 </section>
 {% endfor %}
+<div id="done">
 <h2>Done</h2>
 {% if not done %}<p>None yet.</p>{% endif %}
 {% for m in done %}
@@ -43,4 +44,6 @@
   <p><a href="/mailbox/{{ m.id }}/delete">Delete</a></p>
 </section>
 {% endfor %}
+{% if newer or older %}<p>{% if newer %}<a href="/mailbox?page={{ newer }}#done">Newer</a>{% endif %}{% if newer and older %} · {% endif %}{% if older %}<a href="/mailbox?page={{ older }}#done">Older</a>{% endif %}</p>{% endif %}
+</div>
 {% endblock %}

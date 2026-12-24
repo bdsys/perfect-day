@@ -65,7 +65,7 @@ Neither can be fixed in place: if opening one entry moved it, the other new entr
 - Use `entries_seen_at` as it is. No migration, but wrong in the two ways above.
 - Record it when the server sends an entry. No new call, but reading would then write, and a failed write would stop someone reading.
 
-**People already in a diary (call).** The migration fills the day from `entries_seen_at`. Someone who joined before that was kept (before 2026-12-19) and hasn't been seen since gets the day they joined, because accepting an invite opens the diary. Left empty, everybody would wrongly say "Not yet" on the first day. The effect: on that first day the owner sees a coarse word for a look that happened before the feature existed. `/privacy` says so.
+**People already in a diary (Andrew, 2026-12-24: looks from before it existed don't count).** The migration marks them with the day `0001-01-01`, and the Sharing page says nothing about them until they look again: "Not yet" would be wrong beside someone who reads the diary. Until OK in their browser, the Feed shows them the sentence new people see on the invite page. `/privacy` says that earlier looks don't count.
 
 **On Free the day is still kept (call).** Otherwise everyone would wrongly say "Not yet" on the day the owner upgrades. The exact time was already kept on every plan.
 

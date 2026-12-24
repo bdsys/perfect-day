@@ -36,6 +36,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- The email addresses of people you invite.',
       '- The day you last looked at a diary someone shares with you.',
       '- What guests enter on your invitations and wish lists, and the photos they send you.',
+      '- If you turn on phone notices, the address your browser gives us for sending them. It goes when you turn them off, sign out or delete your account.',
       '- Server logs, which include IP addresses.',
     ],
   },
@@ -56,7 +57,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
   {
     question: 'Who can see when you last looked at a diary',
     answer: [
-      'Starting in December 2026, the person who keeps a diary may see roughly when you last looked at it: “Today”, “This week”, “Earlier this month”, “Not this month” or “Not yet”. This includes looks from before then. They never see the time, or what you looked at.',
+      'Starting in December 2026, the person who keeps a diary may see roughly when you last looked at it: “Today”, “This week”, “Earlier this month”, “Not this month” or “Not yet”. Looks from before it started don’t count. They never see the time, or what you looked at.',
       'Nobody else in the diary sees it, and it is never sent to the AI or put in an email. It is deleted when you leave the diary.',
     ],
   },
@@ -66,6 +67,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- Anthropic writes drafts from your events, never your photos.',
       '- Open-Meteo gets a date and a rough location, or a place’s name, to look up the weather.',
       '- Resend sends our email.',
+      '- Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on. We encrypt them, so it can’t read them.',
       '- Cloudflare carries the site’s traffic.',
       '- Grafana gets performance measurements, never what’s in a diary.',
       `${AI_LINK} says exactly what each one gets.`,
@@ -87,9 +89,10 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       'You can delete entries, photos, diaries and your account in the app, or ask us by email.',
       '- An account is erased 7 days after you delete it. A diary you chose to hand to someone else stays with them, and so do your photos in other people’s diaries.',
       '- A diary is erased 30 days after you delete it.',
-      '- A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.',
+      '- A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.',
       '- Deleted data leaves our backups within about 4 months.',
       '- Disconnecting Google ends our access. Entries already made from your calendar stay until you delete them.',
+      '- People you invite can save photos to their own devices. We can’t delete those copies.',
     ],
   },
   {

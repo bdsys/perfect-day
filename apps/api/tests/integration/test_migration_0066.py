@@ -1,5 +1,5 @@
-"""Migration 0066: the day each person last looked, filled in for people already in a diary,
-so nobody who reads it starts at "not yet"."""
+"""Migration 0066: the day each person last looked. Nothing is counted from before it, and
+people already in a diary are marked so, so nobody who reads it starts at "not yet"."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def scratch_db_url(db_url_sync):
     admin.dispose()
 
 
-def test_fills_the_day_for_existing_people(scratch_db_url):
+def test_people_already_in_a_diary_start_uncounted(scratch_db_url):
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", scratch_db_url)
     engine = sa.create_engine(scratch_db_url)
@@ -72,20 +72,16 @@ def test_fills_the_day_for_existing_people(scratch_db_url):
         }
         joined, seen = "2026-11-25T12:00:00Z", "2026-12-21T07:30:00Z"
         with engine.begin() as conn:
-            expected = {
-                # The diary's own day: 23:30 the evening before in Los Angeles.
-                person(conn, "America/Los_Angeles", joined, seen): date(2026, 12, 20),
-                person(conn, "UTC", joined, seen): date(2026, 12, 21),
-                # An unknown zone name counts as UTC and doesn't stop the migration.
-                person(conn, "Not/AZone", joined, seen): date(2026, 12, 21),
-                # Joined before looks were kept, not seen since: the day they joined.
-                person(conn, "UTC", joined, None): date(2026, 11, 25),
-                # Joined after, and never opened it.
-                person(conn, "UTC", "2026-12-20T12:00:00Z", None): None,
-            }
+            seen_before = person(conn, "America/Los_Angeles", joined, seen)
+            never_seen = person(conn, "UTC", joined, None)
         command.upgrade(cfg, "0066")
-        with engine.connect() as conn:
+        with engine.begin() as conn:
+            joined_after = person(conn, "UTC", "2026-12-27T12:00:00Z", None)
             rows = conn.execute(sa.text("SELECT id, last_looked_on FROM diary_permissions"))
-            assert {i: day for i, day in rows.all()} == expected
+            assert {i: day for i, day in rows.all()} == {
+                seen_before: date.min,
+                never_seen: date.min,
+                joined_after: None,
+            }
     finally:
         engine.dispose()

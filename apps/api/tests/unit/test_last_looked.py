@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from app.services.last_looked import diary_day, last_looked_label
+from app.services.last_looked import BEFORE_COUNTING, diary_day, last_looked_label
 from app.services.tier import PLAN_LIMITS
 
 
@@ -14,6 +14,8 @@ from app.services.tier import PLAN_LIMITS
     ("looked", "today", "label"),
     [
         (None, date(2026, 12, 22), "not_yet"),
+        # In the diary since before looks were counted: nothing is said until they look.
+        (BEFORE_COUNTING, date(2026, 12, 22), None),
         (date(2026, 12, 22), date(2026, 12, 22), "today"),
         (date(2026, 12, 21), date(2026, 12, 22), "this_week"),
         (date(2026, 12, 16), date(2026, 12, 22), "this_week"),
@@ -28,7 +30,7 @@ from app.services.tier import PLAN_LIMITS
         (date(2026, 12, 23), date(2026, 12, 22), "today"),
     ],
 )
-def test_label(looked: date | None, today: date, label: str) -> None:
+def test_label(looked: date | None, today: date, label: str | None) -> None:
     assert last_looked_label(looked, today) == label
 
 

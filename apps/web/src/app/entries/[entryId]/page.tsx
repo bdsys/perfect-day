@@ -5,19 +5,23 @@ import AppHeader from '@/components/AppHeader'
 import { EntryTalk } from '@/components/EntryTalk'
 import { PeoplePictures } from '@/components/PersonAvatar'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { api, type Entry, type OwnerPlan, type TemperatureUnit } from '@/lib/api'
+import { api, ApiError, type Audience, type Entry, type OwnerPlan, type TemperatureUnit } from '@/lib/api'
+import { STATUS_LABELS } from '@/lib/entryAudience'
 import { formatEventTime } from '@/lib/eventTime'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
 import { AddPhotos } from '@/components/AddPhotos'
+import { EntryAudience } from '@/components/EntryAudience'
 import SendPhotos from '@/components/SendPhotos'
 import { AlwaysAddCard } from '@/components/AlwaysAddCard'
 import { useAuth } from '@/lib/auth-context'
 import { StatusPanel } from '@/components/StatusPanel'
 import { usePolling } from '@/lib/usePolling'
 import { useLatest } from '@/lib/useLatest'
+import { useOnReturn } from '@/lib/useOnReturn'
 import { formatDateRange } from '@/lib/date'
 import { WeatherBadge } from '@/components/WeatherBadge'
+import { WordsToCheck } from '@/components/WordsToCheck'
 import { SuggestionBox } from '@/components/SuggestionBox'
 import { EntryPlace } from '@/components/EntryPlace'
 import { GooglePhotosPick } from '@/components/GooglePhotosPick'
@@ -27,7 +31,7 @@ import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
 import { aiEntryNote, aiLimitNote, formatResetDate, limitMessage, readOnlyBanner } from '@/lib/plan'
 import { EVENT_REMOVED_NOTE, showEventRemovedNote } from '@/lib/entryNotes'
-import { AI_BUTTON_LABELS, NEEDS_MORE_INPUT, aiButtonState } from '@/lib/aiButton'
+import { AI_BUTTON_LABELS, NEEDS_MORE_INPUT, aiButtonState, aiRefusalMessage } from '@/lib/aiButton'
 
 const MAX_POLL_FAILURES = 5
 const AI_STATUS_POLL_MS = 3000
@@ -63,6 +67,11 @@ function planDetails(plan: OwnerPlan & { ai_drafts_limit: number }) {
   ]
 }
 
+/** This entry's place on the page that shows the diary's waiting drafts. */
+function reviewHref(entry: Entry): string {
+  return `/diaries/${entry.diary_id}/review#draft-${entry.id}`
+}
+
 export default function EntryDetailPage() {
   return (
     <Suspense fallback={<div className="loading">Loading…</div>}>
@@ -77,6 +86,8 @@ function EntryDetailPageInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const fromPick = searchParams.get('fromPick') === '1'
+  // Opened from the page that shows the waiting drafts: go back there, to the same draft.
+  const fromReview = searchParams.get('from') === 'review'
 
   const [entry, setEntry] = useState<Entry | null>(null)
   // Only GET /entries/{id} carries the plan; action responses have plan: null.
@@ -105,6 +116,7 @@ function EntryDetailPageInner() {
   const [editDateError, setEditDateError] = useState('')
 
   const [publishing, setPublishing] = useState(false)
+  const [justUs, setJustUs] = useState(false)
   const [pollingRegen, setPollingRegen] = useState(false)
   const [regenStartedAt, setRegenStartedAt] = useState<string | null>(null)
   const [regenStartedGenAt, setRegenStartedGenAt] = useState<string | null>(null)
@@ -150,6 +162,11 @@ function EntryDetailPageInner() {
         setEditBody(e.body_markdown ?? '')
         setEditEntryDate(e.entry_date)
         setEditEntryEndDate(e.entry_end_date ?? '')
+        // Edit was already pressed there. Not while the AI writes: its text would land mid-edit.
+        if (fromReview && e.can_edit && e.status === 'draft' && !e.ai_status && !e.plan?.read_only) {
+          setEditBase({ title: e.title ?? '', body: e.body_markdown ?? '' })
+          setEditing(true)
+        }
         // If we arrived from the picker, auto-start polling for LLM body
         if (fromPick && !e.body_markdown) {
           setRegenStartedAt(e.updated_at)
@@ -159,7 +176,22 @@ function EntryDetailPageInner() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
-  }, [user, entryId, fromPick])
+  }, [user, entryId, fromPick, fromReview])
+
+  // Back on this page: the entry may be gone, or not for this person any more. What someone
+  // is typing stays; the API refuses it if they may no longer save.
+  useOnReturn(() => {
+    if (!entry || editing) return
+    api.entries.get(entry.id)
+      .then((e) => {
+        if (e.status !== entry.status || e.can_edit !== entry.can_edit) setEntry(e)
+      })
+      .catch((e: unknown) => {
+        if (!(e instanceof ApiError) || e.status !== 404) return
+        setEntry(null)
+        setError('Entry not found.')
+      })
+  })
 
   // On screen now: the diary's owner may see roughly when a person last looked. If this
   // fails, only that is out of date.
@@ -215,6 +247,7 @@ function EntryDetailPageInner() {
       })
       setEntry(updated)
       setEditing(false)
+      if (fromReview) router.push(reviewHref(updated))
     } catch (e: unknown) {
       setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Save failed'))
     } finally {
@@ -226,10 +259,23 @@ function EntryDetailPageInner() {
     if (!entry) return
     setPublishing(true)
     try {
-      const updated = await api.entries.publish(entry.id)
+      const updated = await api.entries.publish(entry.id, justUs ? 'us' : 'everyone')
       setEntry(updated)
     } catch (e: unknown) {
       setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Publish failed'))
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  async function handleAudience(audience: Audience) {
+    if (!entry) return
+    setPublishing(true)
+    try {
+      setEntry(await api.entries.setAudience(entry.id, audience))
+      setError('')
+    } catch (e: unknown) {
+      setError(limitMessage(e, plan) ?? 'That was not changed. Try again.')
     } finally {
       setPublishing(false)
     }
@@ -242,6 +288,12 @@ function EntryDetailPageInner() {
       const updated = await api.entries.unpublish(entry.id)
       setEntry(updated)
     } catch (e: unknown) {
+      if (e instanceof ApiError && e.message === 'just_us') {
+        // The other parent did this while the page was open.
+        setError('This entry is “Just for us” now, so it can’t go back to a draft.')
+        refreshAfterImport()
+        return
+      }
       setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Unpublish failed'))
     } finally {
       setPublishing(false)
@@ -264,7 +316,7 @@ function EntryDetailPageInner() {
       setPollingRegen(true)
       setError('')
     } catch (e: unknown) {
-      setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Regenerate failed'))
+      setError(limitMessage(e, plan) ?? aiRefusalMessage(e) ?? (e instanceof Error ? e.message : 'Regenerate failed'))
     }
   }
 
@@ -389,11 +441,11 @@ function EntryDetailPageInner() {
 
   async function handleDelete() {
     if (!entry) return
-    if (!confirm('Delete this entry? You can restore it within 30 days.')) return
+    if (!confirm('Delete this entry? You can restore it for 30 days, then it’s erased for good.')) return
     setDeleting(true)
     try {
       await api.entries.delete(entry.id)
-      router.push(`/diaries/${entry.diary_id}`)
+      router.push(fromReview ? `/diaries/${entry.diary_id}/review` : `/diaries/${entry.diary_id}`)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Delete failed')
       setDeleting(false)
@@ -415,7 +467,7 @@ function EntryDetailPageInner() {
 
   return (
     <>
-      <AppHeader back={{ href: diaryHref, label: '← Diary' }} />
+      <AppHeader back={fromReview ? { href: reviewHref(entry), label: '← Drafts to review' } : { href: diaryHref, label: '← Diary' }} />
 
       <div className="container" style={{ paddingTop: '1.5rem', maxWidth: 720 }}>
         {error && <p className="error-message" style={{ marginBottom: '1rem' }}>{error}</p>}
@@ -439,7 +491,7 @@ function EntryDetailPageInner() {
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
-          {entry.can_edit && <span className={`status-badge status-${entry.status}`}>{entry.status}</span>}
+          {entry.can_edit && <span className={`status-badge status-${entry.status}`}>{STATUS_LABELS[entry.status]}</span>}
           <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>{formatDateRange(entry.entry_date, entry.entry_end_date)}</span>
           <WeatherBadge enrichments={entry.enrichments ?? []} unit={unit} />
         </div>
@@ -546,21 +598,7 @@ function EntryDetailPageInner() {
 
             {showEventRemovedNote(entry) && <LimitNote>{EVENT_REMOVED_NOTE}</LimitNote>}
 
-            {entry.status === 'draft' && entry.flagged_tokens && entry.flagged_tokens.length > 0 && (
-              <div style={{
-                background: 'var(--draft-bg)',
-                border: '1px solid var(--warn-border)',
-                borderRadius: 6,
-                padding: '0.75rem 1rem',
-                marginBottom: '1rem',
-                fontSize: '0.875rem',
-                color: 'var(--draft-text)',
-              }}>
-                <strong>⚠ Verify before publishing:</strong> This draft mentions{' '}
-                <strong>{entry.flagged_tokens.join(', ')}</strong>. Make sure these match
-                what actually happened before publishing.
-              </div>
-            )}
+            {entry.status === 'draft' && <WordsToCheck words={entry.flagged_tokens} />}
 
             {entry.last_generation?.error === 'ai_draft_limit' && aiOut && plan && (
               <LimitNote>{aiEntryNote(plan.resets_on)}</LimitNote>
@@ -684,7 +722,8 @@ function EntryDetailPageInner() {
                     </li>
                   ))}
                 </ul>
-                {entry.can_edit && (
+                {/* A private entry sends nothing out of the family. */}
+                {entry.can_edit && entry.status !== 'just_us' && (
                   <SendPhotos
                     entryId={entry.id}
                     photoIds={entry.photos.map((p) => p.id)}
@@ -701,14 +740,15 @@ function EntryDetailPageInner() {
                 index={lightboxIndex}
                 onIndexChange={setLightboxIndex}
                 onClose={() => setLightboxIndex(null)}
+                day={entry.entry_date}
               />
             )}
 
             {/* What people say, in its own section: never part of the entry (row 122). */}
-            {entry.status === 'published' && (
+            {entry.status !== 'draft' && (
               <section id="comments" className="entry-talk">
                 <PeoplePictures>
-                  <EntryTalk key={entry.id} entryId={entry.id} alwaysOpen />
+                  <EntryTalk key={entry.id} entryId={entry.id} justUs={entry.status === 'just_us'} alwaysOpen />
                 </PeoplePictures>
               </section>
             )}
@@ -761,9 +801,9 @@ function EntryDetailPageInner() {
               </button>
               {entry.status === 'draft' ? (
                 <button className="btn btn-primary" onClick={handlePublish} disabled={publishing || readOnly}>
-                  {publishing ? 'Publishing…' : 'Publish'}
+                  {publishing ? 'Publishing…' : justUs ? 'Publish just for us' : 'Publish'}
                 </button>
-              ) : (
+              ) : entry.status === 'published' && (
                 <button className="btn btn-secondary" onClick={handleUnpublish} disabled={publishing || readOnly}>
                   {publishing ? 'Unpublishing…' : 'Unpublish'}
                 </button>
@@ -781,6 +821,15 @@ function EntryDetailPageInner() {
                 {deleting ? 'Deleting…' : 'Delete'}
               </button>
             </div>}
+            {entry.can_edit && (
+              <EntryAudience
+                status={entry.status}
+                justUs={justUs}
+                onJustUs={setJustUs}
+                onChange={handleAudience}
+                disabled={publishing || readOnly}
+              />
+            )}
             {aiOut && plan && <LimitNote id="ai-limit-note">{aiLimitNote(plan.resets_on)}</LimitNote>}
           </>
         )}

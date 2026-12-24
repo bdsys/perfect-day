@@ -36,26 +36,42 @@ const CATCH_UP_MS = [2000, 5000, 10000]
  */
 // What to call a place that has coordinates but no name, by where it came from.
 // A photo place has no label of its own: it shows only once its town is known (row 89).
-const UNNAMED_PLACE: Record<Exclude<NonNullable<Entry['location']>['source'], 'photo'>, string> = {
+const UNNAMED_PLACE: Record<Exclude<NonNullable<Entry['location']>['source'], 'photo' | null>, string> = {
   home: 'Home',
   event: 'From the event',
   parent: 'Your place',
 }
 
-/** "Everett, Washington (From a photo)"; null while a photo place has no town yet (row 89). */
+/**
+ * "Everett, Washington (From a photo)"; null while a photo place has no town yet (row 89), and
+ * for an unnamed place whose source a viewer isn't told.
+ */
 function placeLine(location: NonNullable<Entry['location']>): string | null {
+  if (location.source === null) return location.name
   if (location.source !== 'photo') return location.name ?? UNNAMED_PLACE[location.source]
   if (!location.name) return null
   const note = location.far ? 'From a photo; closest location found, further than 25 km away' : 'From a photo'
   return `${location.name} (${note})`
 }
 
+/** Where it happened, with the credits its source asks for. Nothing without a place to show. */
+export function PlaceLine({ entry }: { entry: Entry }) {
+  const line = entry.location ? placeLine(entry.location) : null
+  if (!line) return null
+  const hasWeather = (entry.enrichments ?? []).some((e) => e.kind === 'weather')
+  return (
+    <>
+      <span data-testid="entry-place">📍 {line}</span>
+      {entry.location?.source === 'photo' && <GeoNamesCredit />}
+      {!hasWeather && <OpenMeteoCredit />}
+    </>
+  )
+}
+
 export function EntryPlace({ entry, onUpdated, readOnly = false }: Props) {
   const [editingPlace, setEditingPlace] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const hasWeather = (entry.enrichments ?? []).some((e) => e.kind === 'weather')
-  const line = entry.location ? placeLine(entry.location) : null
   const [catchUpRound, setCatchUpRound] = useState(0)
   const [catchingUp, setCatchingUp] = useState(false)
   const entryId = useRef(entry.id)
@@ -94,9 +110,7 @@ export function EntryPlace({ entry, onUpdated, readOnly = false }: Props) {
   return (
     <div style={{ margin: '0.25rem 0 0.75rem', fontSize: '0.875rem', color: 'var(--text-muted)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-        {line && <span data-testid="entry-place">📍 {line}</span>}
-        {line && entry.location?.source === 'photo' && <GeoNamesCredit />}
-        {line && !hasWeather && <OpenMeteoCredit />}
+        <PlaceLine entry={entry} />
         {catchingUp && <span>Updating the place and weather…</span>}
         {entry.can_edit && (
           <button

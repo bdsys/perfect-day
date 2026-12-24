@@ -9,9 +9,9 @@ import pytest
 from sqlalchemy import select, update
 
 from app.core.security import create_access_token
-from app.models import DiaryPermission, User
-from app.services.last_looked import diary_day, record_look
-from tests.fixtures.factories import make_diary, make_entry, make_user
+from app.models import DiaryPermission, EntryPhoto, User
+from app.services.last_looked import BEFORE_COUNTING, diary_day, record_look
+from tests.fixtures.factories import make_diary, make_entry, make_photo, make_user
 from tests.integration.sharing_helpers import accept, invite, make_shared_diary, register
 
 ZONE = "America/New_York"  # make_diary's default
@@ -100,6 +100,31 @@ async def test_the_feed_counts_only_for_diaries_on_its_first_page(client, db_ses
     assert await _said(client, owner, diary) == {str(member.id): "today"}
     assert await _said(client, owner, quiet) == {str(member.id): "not_yet"}
     assert await _said(client, owner, empty) == {str(member.id): "not_yet"}
+
+
+async def test_new_photos_bring_a_diary_onto_the_first_page(client, db_session, family):
+    """The Feed's own order: photos added since put an old entry back on top."""
+    owner, member, diary = family
+    quiet = await make_diary(db_session, owner, name="Quiet")
+    await _share(db_session, quiet, member)
+    for n in range(10):
+        await _published(db_session, diary, timedelta(hours=n + 1))
+    old = await _published(db_session, quiet, timedelta(days=30))
+    photo = await make_photo(db_session, user=owner)
+    db_session.add(EntryPhoto(entry_id=old.id, photo_id=photo.id, added_at=datetime.now(UTC)))
+    await db_session.commit()
+    feed = (await client.get("/v1/feed", headers=_auth(member))).json()
+    assert feed["entries"][0]["id"] == str(old.id)
+    await client.post("/v1/feed/seen", json={"up_to": feed["as_of"]}, headers=_auth(member))
+    assert await _said(client, owner, quiet) == {str(member.id): "today"}
+
+
+async def test_someone_from_before_is_not_called_not_yet(client, db_session, family):
+    owner, member, diary = family
+    await _set_day(db_session, diary, member, BEFORE_COUNTING)
+    assert await _said(client, owner, diary) == {str(member.id): None}
+    await client.post(f"/v1/diaries/{diary.id}/looked", headers=_auth(member))
+    assert await _said(client, owner, diary) == {str(member.id): "today"}
 
 
 async def test_only_the_person_who_looked(client, db_session, family):

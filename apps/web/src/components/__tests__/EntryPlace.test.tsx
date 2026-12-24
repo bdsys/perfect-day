@@ -74,6 +74,20 @@ describe('EntryPlace label for an unnamed place (TR-24)', () => {
   })
 })
 
+describe('EntryPlace for a viewer, who is not told a place came from an event', () => {
+  const place = (name: string | null) => entry({ can_edit: false, location: { name, lat: null, lon: null, source: null } })
+
+  it('names the place', () => {
+    render(<EntryPlace entry={place('Everett, Washington')} onUpdated={jest.fn()} />)
+    expect(screen.getByTestId('entry-place')).toHaveTextContent('📍 Everett, Washington')
+  })
+
+  it('shows no place line without a name', () => {
+    render(<EntryPlace entry={place(null)} onUpdated={jest.fn()} />)
+    expect(screen.queryByTestId('entry-place')).toBeNull()
+  })
+})
+
 describe('EntryPlace refused save', () => {
   it('shows mapped copy for a tier_limit, never the raw code', async () => {
     patch.mockReset()

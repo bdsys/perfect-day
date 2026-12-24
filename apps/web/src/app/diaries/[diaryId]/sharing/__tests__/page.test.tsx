@@ -86,6 +86,13 @@ describe('SharingPage', () => {
     expect(screen.queryByRole('button', { name: 'Make invite link' })).not.toBeInTheDocument()
   })
 
+  it('says a saved photo cannot be taken back, before inviting', async () => {
+    render(<SharingPage />)
+    expect(
+      await screen.findByText("People you invite can save your photos, and a saved copy can't be taken back."),
+    ).toBeInTheDocument()
+  })
+
   it('hides the Role select off Family and shows it on Family', async () => {
     const { unmount } = render(<SharingPage />)
     await screen.findByLabelText('Email')

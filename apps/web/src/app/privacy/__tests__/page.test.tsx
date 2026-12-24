@@ -46,6 +46,7 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('The day you last looked at a diary someone shares with you.')
     // The words of lib/lastLooked.ts.
     expect(text()).toContain('“Today”, “This week”, “Earlier this month”, “Not this month” or “Not yet”')
+    expect(text()).toContain('Looks from before it started don’t count.')
     expect(text()).toContain('Nobody else in the diary sees it')
     expect(text()).toContain('It is deleted when you leave the diary.')
   })
@@ -54,6 +55,12 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     for (const name of ['Anthropic', 'Open-Meteo', 'Resend', 'Cloudflare', 'Grafana']) {
       expect(text()).toContain(name)
     }
+  })
+
+  it('covers phone notices, before they ship: what is kept, who delivers it, how it ends', () => {
+    expect(text()).toContain('the address your browser gives us for sending them')
+    expect(text()).toContain('It goes when you turn them off, sign out or delete your account.')
+    expect(text()).toContain('Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on.')
   })
 
   // Andrew, 2026-12-23: the two pages point at each other.
@@ -68,7 +75,11 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('erased 7 days after you delete it')
     expect(text()).toContain('erased 30 days after you delete it')
     // PR #252 erases these after 30 days: change the text and this line together.
-    expect(text()).toContain('A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.')
+    expect(text()).toContain('A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.')
     expect(text()).toContain('within about 4 months')
+  })
+
+  it('says a photo somebody saved is out of our reach', () => {
+    expect(text()).toContain('People you invite can save photos to their own devices. We can’t delete those copies.')
   })
 })

@@ -7,14 +7,16 @@ Spec: docs/superpowers/specs/2026-11-11-code-review-decisions-design.md section 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
+import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import app.workers.llm as worker_llm
@@ -620,7 +622,8 @@ class TestViewers:
         )
         dismiss = await client.delete(f"/v1/entries/{entry['id']}/suggestion", headers=viewer_auth)
 
-        assert (accept.status_code, dismiss.status_code) == (403, 403)
+        # 404: a viewer isn't told that the draft exists.
+        assert (accept.status_code, dismiss.status_code) == (404, 404)
         after = await _reload(db_session, uuid.UUID(entry["id"]))
         assert after.suggested_body_markdown is not None
 
@@ -672,20 +675,23 @@ class TestPublishAndEdits:
 class TestPublishedEntries:
     """Regenerate on a published entry (Andrew, 2026-11-12): Edit works there, so does this."""
 
-    async def _published(self, db: AsyncSession, **kw) -> Entry:
+    async def _published(self, db: AsyncSession, status: str = "published", **kw) -> Entry:
         entry = await _entry_with_picnic(db, **kw)
-        entry.status = "published"
+        entry.status = status
         entry.published_at = datetime.now(UTC)
         await db.commit()
         return entry
 
-    async def test_regenerate_suggests_and_leaves_the_published_text(self, db_session, db_url):
-        entry = await self._published(db_session, body="Our day.", body_source="user")
+    @pytest.mark.parametrize("status", ["published", "just_us"])
+    async def test_regenerate_suggests_and_leaves_the_published_text(
+        self, db_session, db_url, status
+    ):
+        entry = await self._published(db_session, status, body="Our day.", body_source="user")
 
         await _run_draft(db_url, entry.id, _provider(_reply("A new take.")), trigger="regenerate")
 
         after = await _reload(db_session, entry.id)
-        assert (after.status, after.body_markdown) == ("published", "Our day.")
+        assert (after.status, after.body_markdown) == (status, "Our day.")
         assert after.suggested_body_markdown == "A new take."
 
     async def test_an_empty_published_entry_still_gets_a_suggestion_not_new_text(
@@ -699,8 +705,11 @@ class TestPublishedEntries:
         assert after.body_markdown is None
         assert after.suggested_body_markdown == "A new take."
 
-    async def test_a_background_redraft_never_touches_a_published_entry(self, db_session, db_url):
-        entry = await self._published(db_session, body="Our day.")
+    @pytest.mark.parametrize("status", ["published", "just_us"])
+    async def test_a_background_redraft_never_touches_a_published_entry(
+        self, db_session, db_url, status
+    ):
+        entry = await self._published(db_session, status, body="Our day.")
         provider = _provider(_reply("A new take."))
 
         await _run_draft(db_url, entry.id, provider)
@@ -710,13 +719,14 @@ class TestPublishedEntries:
         assert after.suggested_body_markdown is None
         assert provider.generate.call_count == 0
 
+    @pytest.mark.parametrize("status", ["published", "just_us"])
     async def test_a_draft_published_while_the_ai_works_still_gets_its_suggestion(
-        self, db_session, db_url
+        self, db_session, db_url, status
     ):
         entry = await _entry_with_picnic(db_session, body="Our day.", body_source="user")
 
         async def parent_publishes_meanwhile():
-            await _set_columns(db_session, str(entry.id), status="published",
+            await _set_columns(db_session, str(entry.id), status=status,
                                published_at=datetime.now(UTC))
 
         await _run_draft(
@@ -726,7 +736,7 @@ class TestPublishedEntries:
         )
 
         after = await _reload(db_session, entry.id)
-        assert (after.status, after.body_markdown) == ("published", "Our day.")
+        assert (after.status, after.body_markdown) == (status, "Our day.")
         assert after.suggested_body_markdown == "A new take."
 
     async def test_accepting_on_a_published_entry_adds_no_warnings(self, client, db_session):
@@ -764,6 +774,43 @@ class TestPublishedEntries:
         owners = await client.get(f"/v1/entries/{entry['id']}", headers=auth)
 
         assert one.status_code == 200
-        assert one.json()["suggestion"] is None
-        assert [e["suggestion"] for e in listed.json()] == [None]
+        assert "suggestion" not in one.json()
+        assert ["suggestion" in e for e in listed.json()] == [False]
         assert owners.json()["suggestion"] is not None
+
+
+async def test_text_finished_while_publishing_never_lands_on_the_published_entry(
+    client: AsyncClient, db_session: AsyncSession, db_url: str
+):
+    """The publish isn't committed yet when the AI's text is ready: the worker waits for it."""
+    entry = await _entry_with_picnic(db_session, body="Read by the parent.", body_source="llm")
+
+    async def publish_uncommitted() -> None:
+        await db_session.execute(
+            update(Entry).where(Entry.id == entry.id).values(status="published")
+        )
+
+    provider = _provider(_reply("Nobody read this."), before_reply=publish_uncommitted)
+    draft = asyncio.create_task(_run_draft(db_url, entry.id, provider))
+    engine = create_async_engine(db_url)
+    try:
+        async with engine.connect() as watcher, asyncio.timeout(10):
+            while not draft.done():
+                waiting = await watcher.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity"
+                        " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                    )
+                )
+                await watcher.rollback()  # pg_stat_activity is fixed for a transaction
+                if waiting:
+                    break
+                await asyncio.sleep(0.02)
+    finally:
+        await engine.dispose()
+    await db_session.commit()
+    await draft
+
+    provider.generate.assert_awaited_once()
+    after = await _reload(db_session, entry.id)
+    assert (after.status, after.body_markdown) == ("published", "Read by the parent.")
