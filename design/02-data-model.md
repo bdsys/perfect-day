@@ -361,7 +361,7 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `expo_push_tokens` text[] NOT NULL DEFAULT `'{}'`  *(multi-device)*
 - `quiet_hours_start` time NOT NULL DEFAULT `'20:00'`  *(in user's timezone)*
 - `quiet_hours_end` time NOT NULL DEFAULT `'07:00'`
-- `timezone` text NULL  *(an IANA name; the web app saves the browser's at sign-in, row 127. The round-up's Sunday 09:00 is read in it; else the first diary's zone, else America/Los_Angeles)*
+- `timezone` text NULL  *(an IANA name; the web app saves the browser's at sign-in, row 127. The round-up's Saturday 09:00 is read in it; else the first diary's zone, else America/Los_Angeles)*
 - `kinds_disabled` text[] NOT NULL DEFAULT `'{}'`  *(per-kind opt-out)*
 - `email_digest_only` boolean NOT NULL DEFAULT false  *(batch to daily 09:00 when true)*
 

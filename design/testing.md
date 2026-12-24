@@ -35,7 +35,7 @@ What to test at integration level:
 - AES-256-GCM round-trip with every chunk-size boundary (see below)
 - Account-linking `link_required` flow (social login against existing email)
 - Soft-delete → restore → hard-delete cascade (diary + entries + photos + stored objects)
-- Refresh-token family revocation: normal rotation, grace-window retry, theft-signal revocation
+- Refresh-token family revocation: normal rotation, grace-window retry, lost answer, theft-signal revocation
 - Auth middleware rejection of soft-deleted accounts
 - Tier enforcement end-to-end (create diary, hit limit, get 403)
 - `process_hard_deletes` Celery beat task

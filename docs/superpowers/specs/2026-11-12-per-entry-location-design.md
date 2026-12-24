@@ -115,7 +115,7 @@ The source is stored with the place (`parent`, `photo`, `event` or `home`), so t
 - `EntryOut` gains `location` (`{name, lat, lon, source}` or null) and `tz_override`.
 - `PATCH /v1/entries/{id}`: `location` (`{name, lat, lon}`, or `null` for "use automatic location") and `tz_override` (IANA name or `null`). Editors only, as for other edits. An unknown time zone is a 422.
 - `PATCH /v1/diaries/{id}`: `location` the same way, owner only, as today for diary settings.
-- `GET /v1/geocode?q=...`: city search for the boxes; signed-in users only; rate-limited; returns up to 5 results `{name, admin1, country, lat, lon, timezone}`. It proxies Open-Meteo, so the browser never calls Open-Meteo directly.
+- `GET /v1/geocode?q=...` (since 2026-12-24 `POST /v1/geocode` with `{q}`, so the town stays out of the access logs): city search for the boxes; signed-in users only; rate-limited; returns up to 5 results `{name, admin1, country, lat, lon, timezone}`. It proxies Open-Meteo, so the browser never calls Open-Meteo directly.
 - `_resolve_lat_lon` in `workers/enrichments.py` reads the entry's place first.
 
 ## Privacy

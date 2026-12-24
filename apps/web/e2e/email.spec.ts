@@ -8,7 +8,7 @@
  *   and the other browser is signed out;
  * - deleting an account mails a link that restores it: opening it changes nothing, the
  *   button does, and the person then signs in as usual (row 49);
- * - the Sunday round-up is built for a keeper and a viewer, names no diary, and its
+ * - the Saturday round-up is built for a keeper and a viewer, names no diary, and its
  *   unsubscribe link turns the Profile switch off.
  */
 
@@ -289,7 +289,7 @@ test.describe('Email', () => {
     await post(ctx, `/v1/entries/${entryId}/comments`, gma, { body: comment })
     await ctx.dispose()
 
-    // Sunday 09:00 comes for both.
+    // Saturday 09:00 comes for both.
     expect(queueRoundup(ownerId)).toBe(true)
     expect(queueRoundup(gmaId)).toBe(true)
 

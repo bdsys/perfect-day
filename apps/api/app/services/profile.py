@@ -50,7 +50,7 @@ class UserProfile(BaseModel):
     notify_reactions: bool = True
     # Row 128: whether the bell tells them about new drafts.
     notify_diary: bool = True
-    # Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in (None until set).
+    # Row 127: the weekly round-up, and the zone its Saturday 09:00 is read in (None until set).
     notify_roundup: bool = True
     time_zone: str | None = None
     # R23: unconfirmed and a confirm link is out (unused, unexpired), so "we sent a link"
