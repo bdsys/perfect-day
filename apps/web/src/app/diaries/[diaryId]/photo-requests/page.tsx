@@ -85,7 +85,7 @@ export default function PhotoRequestsPage() {
   }
 
   async function turnOff(r: PhotoRequest) {
-    if (!window.confirm("People with the link won't be able to open it any more. Photos already sent stay in Photos from guests.")) return
+    if (!window.confirm("People with the link won't be able to open it any more. Photos already sent stay in your photo inbox.")) return
     setError('')
     setBusy(true)
     try {

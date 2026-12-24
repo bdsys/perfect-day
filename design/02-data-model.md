@@ -39,6 +39,7 @@ users ──┬──< social_identities
 - `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`, never overwritten. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
 - `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed)*
 - `notify_comments`, `notify_reactions` boolean NOT NULL DEFAULT true  *(row 122, migration 0045: whether the bell and the Diaries page tell this person about comments, and about reactions)*
+- `notify_diary` boolean NOT NULL DEFAULT true  *(row 128, migration 0052: "Diary notifications", whether the bell tells this person about new drafts)*
 - `bell_seen_at` timestamptz NULL  *(row 122: when they last opened the bell. It only moves forward.)*
 - `notify_roundup` boolean NOT NULL DEFAULT true  *(row 127, migration 0047: the weekly round-up email; off from Profile or one click in the email)*
 - `roundup_sent_at` timestamptz NULL  *(row 127: when the last round-up was queued; the next waits at least 6 days)*

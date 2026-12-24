@@ -5,10 +5,11 @@ they keep or follow, and only when something is new. It names keepers and counts
 never a diary's name, an entry's title, text or place, or a photo (Resend keeps a copy of
 every email for 30 days).
 
-- Keeper (owner or editor): drafts made in the last 7 days that are still drafts, and
-  comments made in the last 7 days by other people on the diary's entries.
-- Family (viewer): published entries new to them by the Feed's rule (row 121), and those
-  entries' photos.
+- Keeper (owner, or an editor while the owner's plan allows editors): drafts made in the last
+  7 days that are still drafts, and comments made in the last 7 days by other people on the
+  diary's entries.
+- Family (everyone else in the diary): published entries new to them by the Feed's rule (row
+  121), and those entries' photos.
 - What the person did themselves never counts.
 """
 
@@ -45,7 +46,7 @@ from app.services.email.outbox import ROUNDUP, enqueue
 from app.services.email.templates import Rendered, RoundupLine, weekly_roundup
 from app.services.feed import new_entries
 from app.services.profile import member_name
-from app.services.sharing import effective_role
+from app.services.sharing import may_edit_diary
 
 DEFAULT_ZONE = "America/Los_Angeles"
 SEND_DAY = 6  # Sunday (datetime.weekday)
@@ -231,9 +232,8 @@ async def lines_for(db: AsyncSession, user: User, now: datetime) -> list[Roundup
     )
     shared = (
         await db.execute(
-            select(Diary.id, Diary.owner_user_id, DiaryPermission.role, User.subscription_tier)
+            select(Diary.id, Diary.owner_user_id, may_edit_diary(uid))
             .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
-            .join(User, User.id == Diary.owner_user_id)
             .where(
                 DiaryPermission.user_id == uid,
                 Diary.deleted_at.is_(None),
@@ -241,11 +241,9 @@ async def lines_for(db: AsyncSession, user: User, now: datetime) -> list[Roundup
             )
         )
     ).all()
-    owner_of = {diary_id: owner_id for diary_id, owner_id, _, _ in shared}
-    # An editor whose owner's plan has no editors is a follower: drafts aren't theirs to know of.
-    kept = owned | {
-        diary_id for diary_id, _, role, tier in shared if effective_role(role, tier) == "editor"
-    }
+    owner_of = {diary_id: owner_id for diary_id, owner_id, _ in shared}
+    # What they can do now, not the stored role: an editor whose owner left Family views.
+    kept = owned | {diary_id for diary_id, _, may_edit in shared if may_edit}
 
     drafts: dict[uuid.UUID, int] = {}
     comments: dict[uuid.UUID, int] = {}
@@ -279,7 +277,7 @@ async def lines_for(db: AsyncSession, user: User, now: datetime) -> list[Roundup
             .group_by(Entry.diary_id),
         )
 
-    viewer = Diary.id.not_in(kept)
+    viewer = ~may_edit_diary(uid)
     new_per_diary = new_entries(select(Entry.diary_id, func.count()), uid, now).where(viewer)
     entries = await _per_diary(db, new_per_diary.group_by(Entry.diary_id))
     photos: dict[uuid.UUID, int] = {}

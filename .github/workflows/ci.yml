@@ -18,10 +18,41 @@ concurrency:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # Is this a pull request that changes only markdown? Then the slow jobs below are skipped
+  # (Andrew, 2026-12-23). GitHub counts a job skipped by its `if` as passed, so the merge
+  # rule on main still works: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks
+  # `!cancelled()` and `!= 'true'` make them run if this job fails or says nothing.
+  # Unit tests and Security scan are quick and always run, and so does everything on main.
+  # ---------------------------------------------------------------------------
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    outputs:
+      docs_only: ${{ steps.check.outputs.docs_only }}
+    steps:
+      # A pull request's checkout is its merge with main; depth 2 brings main's side too.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Only documentation?
+        id: check
+        run: |
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+            cat "$RUNNER_TEMP/changed.txt"
+            docs_only="$(bash scripts/ci/docs-only.sh < "$RUNNER_TEMP/changed.txt")"
+          fi
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
   # Lint: ruff + eslint + tsc + mypy
   # ---------------------------------------------------------------------------
   lint:
     name: Lint
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -29,11 +60,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Signed-in pulls: Docker Hub refused GitHub's runners anonymously on
-      # 2026-12-16 ("too many failed login attempts for username or IP address").
-      # Skipped when the secrets are missing (forks), so pulls fall back to anonymous.
+      # Docker Hub's pull limit failed many runs on 2026-12-23 ("toomanyrequests").
+      - name: Pull Docker Hub images from Google's copy first
+        run: ./scripts/ci/pull-from-mirror.sh postgres:16-alpine python:3.12-alpine caddy:2-alpine
+
+      # For what the copy doesn't have. Signed in, because Docker Hub refused GitHub's
+      # runners anonymously on 2026-12-16 ("too many failed login attempts for username or
+      # IP address"). Skipped when the secrets are missing (forks). Docker Hub refusing the
+      # sign-in is no reason to stop: most pulls no longer need it.
       - name: Log in to Docker Hub
         if: env.DOCKERHUB_USERNAME != ''
+        continue-on-error: true
         uses: docker/login-action@v4
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
@@ -123,6 +160,8 @@ jobs:
   # ---------------------------------------------------------------------------
   test-integration:
     name: Integration tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -130,11 +169,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Signed-in pulls: Docker Hub refused GitHub's runners anonymously on
-      # 2026-12-16 ("too many failed login attempts for username or IP address").
-      # Skipped when the secrets are missing (forks), so pulls fall back to anonymous.
+      # Docker Hub's pull limit failed many runs on 2026-12-23 ("toomanyrequests").
+      - name: Pull Docker Hub images from Google's copy first
+        run: ./scripts/ci/pull-from-mirror.sh postgres:16-alpine redis:7-alpine testcontainers/ryuk:0.8.1 dxflrs/garage:v2.6.0
+
+      # For what the copy doesn't have. Signed in, because Docker Hub refused GitHub's
+      # runners anonymously on 2026-12-16 ("too many failed login attempts for username or
+      # IP address"). Skipped when the secrets are missing (forks). Docker Hub refusing the
+      # sign-in is no reason to stop: most pulls no longer need it.
       - name: Log in to Docker Hub
         if: env.DOCKERHUB_USERNAME != ''
+        continue-on-error: true
         uses: docker/login-action@v4
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
@@ -170,6 +215,8 @@ jobs:
   # ---------------------------------------------------------------------------
   test-web:
     name: Web build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -265,6 +312,8 @@ jobs:
   # ---------------------------------------------------------------------------
   docker-build:
     name: Docker build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -272,11 +321,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Signed-in pulls: Docker Hub refused GitHub's runners anonymously on
-      # 2026-12-16 ("too many failed login attempts for username or IP address").
-      # Skipped when the secrets are missing (forks), so pulls fall back to anonymous.
+      # For what the copy doesn't have. Signed in, because Docker Hub refused GitHub's
+      # runners anonymously on 2026-12-16 ("too many failed login attempts for username or
+      # IP address"). Skipped when the secrets are missing (forks). Docker Hub refusing the
+      # sign-in is no reason to stop: most pulls no longer need it.
       - name: Log in to Docker Hub
         if: env.DOCKERHUB_USERNAME != ''
+        continue-on-error: true
         uses: docker/login-action@v4
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
@@ -284,6 +335,13 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
+        with:
+          # Google's copy of Docker Hub first: Docker Hub's pull limit failed many runs on
+          # 2026-12-23. The builder itself is an image from there too.
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Build API image
         uses: docker/build-push-action@v7

@@ -25,6 +25,10 @@ PD_KEEP_NEWEST=30
 # 3, not 12 (Andrew, 2026-11-20): a deleted account's data then leaves the backups
 # within about 4 months (row 51's follow-up in POC_PHASE2_TODO.md).
 PD_KEEP_MONTHS=3
+# Hand-made dumps (pre-*.sql.gz, pre-*.dump) older than this go (Andrew, 2026-12-22),
+# but the newest few stay whatever their age.
+PD_DUMP_KEEP_DAYS=30
+PD_DUMP_KEEP_NEWEST=3
 
 backup_log() { echo "[backup $(date -u +%FT%TZ)] $*"; }
 
@@ -230,6 +234,53 @@ backup_prune_local() {
     done
 }
 
+# backup_prune_dumps <now, epoch seconds>: deletes the unencrypted dumps made by hand
+# before a deploy, and restore.sh's pre-restore-* safety dumps, once they are older than
+# PD_DUMP_KEEP_DAYS. Only regular files named pre-*.sql.gz or pre-*.dump directly in
+# PD_BACKUP_ROOT: never a symlink, a folder, nightly/ or any other file. The newest
+# PD_DUMP_KEEP_NEWEST always stay. Call it only after a wholly good night.
+# Sets DUMPS_DELETED, DUMPS_ERROR (empty when all went well) and DUMPS_CHECKED for
+# backup_write_status; returns 1 if there was an error.
+backup_prune_dumps() {
+    local now="$1" list rest mtime name i=0
+    local -a deleted=() stuck=()
+    DUMPS_DELETED=0
+    DUMPS_ERROR=""
+    DUMPS_CHECKED="$(date -u +%FT%TZ)"
+    # NUL-separated "<mtime> <name>", newest first: a name may hold spaces or newlines.
+    if ! list="$(mktemp)" || ! (
+        set -o pipefail
+        find "${PD_BACKUP_ROOT}/" -maxdepth 1 -type f \( -name 'pre-*.sql.gz' -o -name 'pre-*.dump' \) \
+            -printf '%T@ %f\0' | LC_ALL=C sort -z -k1,1nr > "${list}"
+    ); then
+        rm -f "${list}"
+        DUMPS_ERROR="could not list the old dumps in ${PD_BACKUP_ROOT}"
+        backup_log "WARNING: ${DUMPS_ERROR}"
+        return 1
+    fi
+    while IFS= read -r -d '' rest; do
+        i=$((i + 1))
+        [ "${i}" -gt "${PD_DUMP_KEEP_NEWEST}" ] || continue
+        mtime="${rest%% *}"; mtime="${mtime%.*}"; name="${rest#* }"
+        [ $((now - mtime)) -gt $((PD_DUMP_KEEP_DAYS * 86400)) ] || continue
+        if rm -f -- "${PD_BACKUP_ROOT:?}/${name}"; then
+            deleted+=("$(printf '%q' "${name}")")
+        else
+            stuck+=("$(printf '%q' "${name}")")
+        fi
+    done < "${list}"
+    rm -f "${list}"
+    DUMPS_DELETED="${#deleted[@]}"
+    if [ "${#deleted[@]}" -gt 0 ]; then
+        backup_log "deleted ${#deleted[@]} old dump(s), over ${PD_DUMP_KEEP_DAYS} days: ${deleted[*]}"
+    fi
+    if [ "${#stuck[@]}" -gt 0 ]; then
+        DUMPS_ERROR="could not delete ${#stuck[@]} old dump(s): ${stuck[*]}"
+        backup_log "WARNING: ${DUMPS_ERROR}"
+        return 1
+    fi
+}
+
 # backup_sync_nas <today> [--no-delete]: copies the local nightly folders to the NAS
 # (adding and updating, never deleting), then applies the keep rule to everything
 # the NAS holds, local and NAS nights together, and deletes only the NAS folders
@@ -284,8 +335,10 @@ backup_sync_nas() {
 
 # backup_write_status <result> [error]: updates backup-status.json atomically,
 # keeping the last success times and NAS night count from earlier runs. Uses the
-# globals NIGHT, LOCAL_OK and NAS_OK set by backup-run.sh, and NAS_NIGHTS set by
-# backup_sync_nas.
+# globals NIGHT, LOCAL_OK and NAS_OK set by backup-run.sh, NAS_NIGHTS set by
+# backup_sync_nas, and DUMPS_* set by backup_prune_dumps (without them, "dumps" stays
+# as the last run that got that far left it). A dump that could not be deleted never
+# changes the result: the backup itself is good.
 backup_write_status() {
     local result="$1" error="${2:-}" now; now="$(date -u +%FT%TZ)"
     local prev='{}'
@@ -298,10 +351,15 @@ backup_write_status() {
     jq -n --argjson prev "${prev}" --arg result "${result}" --arg error "${error}" --arg now "${now}" \
         --arg night "${NIGHT:-}" --argjson sizes "${sizes}" \
         --arg local_ok "${LOCAL_OK:-0}" --arg nas_ok "${NAS_OK:-0}" --arg nas_nights "${NAS_NIGHTS:-}" \
+        --arg d_checked "${DUMPS_CHECKED:-}" --arg d_deleted "${DUMPS_DELETED:-0}" --arg d_error "${DUMPS_ERROR:-}" \
         '{last_attempt: $now, result: $result, error: (if $error == "" then null else $error end),
           night: $night, sizes: $sizes,
           last_local_success: (if $local_ok == "1" then $now else $prev.last_local_success end),
           last_nas_success: (if $nas_ok == "1" then $now else $prev.last_nas_success end),
-          nas_nights: (if $nas_nights == "" then $prev.nas_nights else ($nas_nights|tonumber) end)}' > "${tmp}"
+          nas_nights: (if $nas_nights == "" then $prev.nas_nights else ($nas_nights|tonumber) end),
+          dumps: (if $d_checked == "" then $prev.dumps else
+            {checked_at: $d_checked, deleted: ($d_deleted|tonumber),
+             error: (if $d_error == "" then null else $d_error end)} end)}' > "${tmp}"
     mv "${tmp}" "${PD_STATUS}"
+    status_metrics_write
 }

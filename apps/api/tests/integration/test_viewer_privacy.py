@@ -172,6 +172,7 @@ def _leaks(response) -> list[str]:
 # Read by the picture tests (test_shared_photos.py), or not about a diary and on the internet.
 NOT_READ_HERE = {
     "/v1/photos/{photo_id}",  # the image itself: needs the photo store
+    "/v1/photos/{photo_id}/copy",  # the same, to save
     "/v1/geocode",  # calls Open-Meteo
     "/v1/integrations/google/authorize",
     "/v1/integrations/google/callback",
