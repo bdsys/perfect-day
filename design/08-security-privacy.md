@@ -157,9 +157,12 @@ Day 0:   deleted_at set, hard_delete_after = now() + 7d.
          Immediately: revoke all refresh_tokens. Revoke the Google token at
          Google and delete the oauth_tokens rows, so restoring within the
          7 days needs a Google reconnect.
-         Disable all scans. Confirmation email + restore link sent.
-         Shared-diary members notified: "export your content now."
-Day 6:   deletion_grace notification (last chance).
+         Disable all scans. Email with a restore link sent, if the address is
+         confirmed (row 49; § Email).
+         Shared-diary members notified: "export your content now." (Not built;
+         they see a notice in the app.)
+Day 6:   "Last chance" email with a restore link, if the address is confirmed
+         (row 49; § Email).
 Day 7:   Celery process_hard_deletes():
            Hard delete all owned diaries (cascade per diary flow above).
            Delete the account's signed-in wish-list claims on other people's
@@ -168,7 +171,8 @@ Day 7:   Celery process_hard_deletes():
            (user_id ON DELETE CASCADE; guest RSVPs carry no account and stay
            with the invitation).
            Delete notifications, notification_preferences, social_identities,
-           oauth_tokens, magic_link_tokens, refresh_tokens.
+           oauth_tokens, magic_link_tokens, refresh_tokens, email_tokens,
+           email_outbox (the last two by cascade).
            Scrub the object store: delete everything under {user_id}/* prefix.
            Anonymize audit_log rows (null user_id, preserve action/timestamp).
            Hard delete users row.
@@ -348,8 +352,9 @@ Promise to families: touched, though nothing leaves Perfect Day. The contact for
 How it works: [07-notifications.md](07-notifications.md) § Email. What it means for families' data:
 
 - **Who receives what.** Resend, and Amazon SES, which delivers some of its mail, receive the recipient's address, the subject and the body: a link, counts, and the display name of the person who keeps a diary they follow. Never a diary's name, an entry, a photo or a child's name. Resend keeps each email 30 days, in the US, with no setting to turn that off (<https://resend.com/security/gdpr.md>).
-- **Promise to families: touched.** Resend is a new third party, so `/ai` named it ("Who sends our email?") before the release, and the page's date moved to 2026-12-21. Confirm and reset emails go only when someone asks for them. The round-up can be turned off in Profile and from every round-up.
+- **Promise to families: touched.** Resend is a new third party, so `/ai` named it ("Who sends our email?") before the release, and the page's date moved to 2026-12-21. Confirm and reset emails go only when someone asks for them, and the restore email only when they delete their account (added to `/ai` with row 49). The round-up can be turned off in Profile and from every round-up.
 - **Link tokens.** Confirm and reset links carry a random token; only its hash is stored (`email_tokens`). Single use; a confirm link lasts 7 days, a reset link 1 hour, and a new one voids the older unused ones. An email that holds such a link has its body cleared once it is sent or fails.
+- **Restore link (row 49).** Deleting an account emails its confirmed address a link that undoes the deletion. It is stored and cleared like the other link tokens, works once, and stops at the account's `hard_delete_after`; restoring either way, or deleting again, voids it. The last-chance email the day before carries a second link; the first keeps working, because its email says so, and restoring ends both. Opening it changes nothing (mail scanners open links): the page's button restores. It signs nobody in and ends access tokens from before the deletion. It can't undo an admin's block. An unconfirmed address gets none, because it may be a stranger's: that owner restores by signing in. The email holds a date and the link, never a name or a diary. The path `/restore/{token}` is redacted like `/reset/` (Caddy, telemetry), and Cloudflare's Web Analytics is kept off it.
 - **Taking an account back.** A password reset, or a Google sign-in for an address held by an *unconfirmed* password account, ends every session of that account at once (refresh tokens revoked, session version raised, as described under the token table above), voids every unused link and confirms the address. A Google sign-in for a confirmed account, an admin account or a blocked one still gets `409 link_required`. Andrew, 2026-12-20: a takeover keeps the account's diary access; revisit if it ever becomes a problem (the place to change it is `app/services/email/claim.py`).
 - **No account lookup.** `POST /v1/auth/password/forgot` answers the same whether the address has a password account, a Google-only account or none.
 - **Unsubscribe links** carry the person's id and an HMAC of it (a key derived from `MASTER_SECRET`), so they work without signing in and can't be made for someone else. `GET` changes nothing; only `POST` turns the round-up off. The access log redacts the link's query.

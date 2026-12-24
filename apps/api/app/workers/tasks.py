@@ -340,9 +340,15 @@ async def _heartbeat(r, lock_key: str) -> None:
 
 
 @celery_app.task(name="app.workers.tasks.ingest_calendar_event", bind=True, max_retries=3)
-def ingest_calendar_event(self, event_data: dict, diary_id: str, diary_timezone: str) -> str | None:
+def ingest_calendar_event(
+    self, event_data: dict, diary_id: str, diary_timezone: str, calendar_id: str = "primary"
+) -> str | None:
     """Upsert a single calendar event; return its event id string, or None."""
-    return run_sync(_ingest_calendar_event(event_data, uuid.UUID(diary_id), diary_timezone))
+    return run_sync(
+        _ingest_calendar_event(
+            event_data, uuid.UUID(diary_id), diary_timezone, calendar_id=calendar_id
+        )
+    )
 
 
 async def _ingest_calendar_event(
@@ -350,9 +356,14 @@ async def _ingest_calendar_event(
     diary_id: uuid.UUID,
     diary_timezone: str,
     *,
+    calendar_id: str = "primary",
     queue_evaluation: bool = True,
 ) -> str | None:
     """Ingest one Google Calendar event; store with entry_id=NULL.
+
+    Each calendar's copy of a meeting is its own row (row 56): it is compared only with what
+    that calendar said before, so two copies that differ never look like an edit. Which one
+    speaks for the happening is decided where it is read (twins.collapse).
 
     Returns the event's UUID string, or None if the date could not be parsed.
     A new event that is already over has its rule evaluation queued, unless
@@ -400,6 +411,7 @@ async def _ingest_calendar_event(
             select(Event).where(
                 Event.diary_id == diary_id,
                 Event.source == source,
+                Event.calendar_id == calendar_id,
                 Event.external_id == external_id,
             )
         )
@@ -435,6 +447,7 @@ async def _ingest_calendar_event(
                 diary_id=diary_id,
                 entry_id=None,
                 source=source,
+                calendar_id=calendar_id,
                 external_id=external_id,
                 occurred_at=occurred_at,
                 ends_at=ends_at,
@@ -487,36 +500,50 @@ async def _ingest_calendar_event(
 
 
 @celery_app.task(name="app.workers.tasks.cancel_calendar_event", bind=True, max_retries=3)
-def cancel_calendar_event(self, external_id: str, diary_id: str) -> None:
+def cancel_calendar_event(
+    self, external_id: str, diary_id: str, calendar_id: str = "primary"
+) -> None:
     """Apply a cancellation reported by Google Calendar."""
     try:
-        run_sync(_cancel_calendar_event(external_id, diary_id))
+        run_sync(_cancel_calendar_event(external_id, diary_id, calendar_id=calendar_id))
     except Exception as exc:
         raise self.retry(exc=exc)
 
 
-async def _cancel_calendar_event(external_id: str, diary_id: str) -> None:
-    """Remove a cancelled event; its entry follows only if nobody has touched it."""
+async def _cancel_calendar_event(
+    external_id: str, diary_id: str, *, calendar_id: str = "primary"
+) -> None:
+    """Remove a cancelled event; its entry follows only if nobody has touched it.
+
+    Google also reports this when an event is moved to another calendar. Its copy there takes
+    over the entry first, so the entry has an event and the copy makes no second one.
+    """
     from sqlalchemy import select
 
     from app.models import Event
+    from app.workers import twins
     from app.workers.event_changes import release_event_from_entry
     from app.workers.utils import db_session
 
+    this_copy = (
+        Event.diary_id == uuid.UUID(diary_id),
+        Event.source == "google_calendar",
+        Event.calendar_id == calendar_id,
+        Event.external_id == external_id,
+    )
     async with db_session() as db:
+        # The happening before the event, the order rule evaluation locks in.
+        occurred_at = (
+            await db.execute(select(Event.occurred_at).where(*this_copy))
+        ).scalar_one_or_none()
+        await twins.lock_happening(db, uuid.UUID(diary_id), occurred_at)
         event = (
-            await db.execute(
-                select(Event)
-                .where(
-                    Event.diary_id == uuid.UUID(diary_id),
-                    Event.source == "google_calendar",
-                    Event.external_id == external_id,
-                )
-                .with_for_update()
-            )
+            await db.execute(select(Event).where(*this_copy).with_for_update())
         ).scalar_one_or_none()
         if event is None:
             return  # never stored, or already removed
+        if event.entry_id is not None:
+            await twins.join_copies(db, event, event.entry_id)
         entry_to_redraft = await release_event_from_entry(db, event, photos_count_as_touched=True)
         await db.delete(event)
 

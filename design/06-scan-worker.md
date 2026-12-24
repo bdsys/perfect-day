@@ -39,10 +39,11 @@ scan_diary(diary_id):
      next_scan_after > now() (backoff still active).
   3. Open scan_runs row (status=running).
   4. For each enabled source (silently skipped if scope absent per OAuth doc):
-       a. Calendar via incremental sync (last_calendar_cursor / Google syncToken).
-          Normalize each event into events row (source='google_calendar',
-          external_id=google_event_id) with payload jsonb. Update cursor on
-          success. Filtered by diary_calendar_filters.
+       a. Each calendar the diary reads (diary_calendar_filters; none: the main
+          one) via incremental sync, with its own Google syncToken. Normalize each
+          event into events row (source='google_calendar', calendar_id,
+          external_id=google_event_id) with payload jsonb. Then apply the
+          cancellations of all of them, then save the tokens.
        b. Photos via Google Photos API mediaItems list, date-range + metadata-first
           filter. New photos: insert photos row + queue ingest_photo
           (download bytes, thumbnail, upload to Garage). Update last_photos_cursor.
@@ -81,7 +82,7 @@ Entries come from three places: auto-creation rules, the event picker, and manua
 
 A rule that matches but does not decide creates no series claim. There is no ordering control in the UI.
 
-**Cancellations** (`cancel_calendar_event`). Google reports a deleted event as `status: cancelled`, in an incremental sync with only its id. The event row is always deleted. What happens to its entry:
+**Cancellations** (`cancel_calendar_event`). Google reports a deleted event as `status: cancelled`, in an incremental sync with only its id. An event moved to another calendar arrives the same way, plus a new event there: if a copy of the happening is stored, it takes the entry over first (row 56). The event row is always deleted. What happens to its entry:
 
 | Entry | Result |
 |---|---|
@@ -147,7 +148,7 @@ The end may differ: the copy a parent typed often ends at another time than the 
 | Rules (`evaluate_event_against_rules`) | A copy of an event that is on a live entry joins that entry, whatever the rules say, and queues no draft. An event that gets an entry takes along its copies that have none and are over (one checked earlier that no rule matched). When a copy joins, the entry's place is looked up again: this copy may be the one with the address. A copy of one whose entry is in the trash makes no entry: the parent already threw that happening out. It stays in the picker. The same once that entry has been erased from the trash (after 30 days): its events, their copies and a series' one entry are recognised by fingerprint (`services/erasing.py`). |
 | Picker list | One row per happening; none for a happening already on a live entry. |
 | Picking (`POST .../entries/from-event`) | The new entry takes the picked event's unattached copies that are over too, and still asks "Always add ...?" (`always_rule.py` counts them as one event). Picking a copy of a happening already on a live entry attaches it there and returns that entry (201, no draft). |
-| Drafting, fallback body, entry page | Each happening counted once (`collapse`). The copy with the most details stands for the others: one with a place, then more guests, then a longer description. |
+| Drafting, fallback body, entry page | Each happening counted once (`collapse`). The copy with the most details stands for the others: one with a title (a private event in someone else's calendar has none), then a place, then more guests, then a longer description. |
 | Name rule's past picks (`pick_past_matches`) | A copy of a chosen event goes with it and takes no spot, then or at a later choice (`_free_spots` counts happenings). An unattached match whose copy is on an entry, live or in the trash, takes none. Copies on separate drafts the rule made take one between them. |
 | End of each scan (`merge_twin_drafts`) | Duplicate drafts made before this change are merged (below). |
 

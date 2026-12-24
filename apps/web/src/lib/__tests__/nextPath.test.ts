@@ -33,10 +33,10 @@ describe('safeNext', () => {
 })
 
 describe('SECRET_PATH (row 81)', () => {
-  it.each(['/p/x', '/s/x', '/invite/x', '/confirm/x', '/reset/x', '/s/abc?x=1'])('matches %p', (p) => {
+  it.each(['/p/x', '/s/x', '/invite/x', '/confirm/x', '/reset/x', '/restore/x', '/s/abc?x=1'])('matches %p', (p) => {
     expect(SECRET_PATH.test(p)).toBe(true)
   })
-  it.each(['/shared', '/settings', '/photos', '/unsubscribe', '/', '/diaries', '/p', '/sx/abc'])('does not match %p', (p) => {
+  it.each(['/shared', '/settings', '/photos', '/unsubscribe', '/', '/diaries', '/p', '/sx/abc', '/diaries/restore'])('does not match %p', (p) => {
     expect(SECRET_PATH.test(p)).toBe(false)
   })
 })

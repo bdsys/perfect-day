@@ -43,7 +43,7 @@ from app.models import (
     SocialIdentity,
     User,
 )
-from app.services import ai_catch_up
+from app.services import account_restore, ai_catch_up
 from app.services.email.claim import claim_account
 from app.services.email.tokens import invite_next, send_confirm
 from app.services.google_revoke import revoke_and_forget_google
@@ -591,6 +591,8 @@ class AccountDeletionOut(BaseModel):
     deletion_scheduled_for: datetime
     # What was recorded, so the page can tell a request body lost on the way here.
     handovers: dict[uuid.UUID, uuid.UUID] = {}
+    # Row 49: false when none was sent (an unconfirmed address), so the page doesn't say so.
+    restore_link_emailed: bool = False
 
 
 class AccountDeletionIn(BaseModel):
@@ -714,8 +716,13 @@ async def delete_account(
     ).scalar_one_or_none()
     if token is not None:
         await revoke_and_forget_google(db, token, user_id=user.id)
+    emailed = await account_restore.email_restore_link(db, user, now)
     response.delete_cookie(REFRESH_COOKIE, path="/v1/auth")
-    return AccountDeletionOut(deletion_scheduled_for=deadline, handovers=dict(handovers))
+    return AccountDeletionOut(
+        deletion_scheduled_for=deadline,
+        handovers=dict(handovers),
+        restore_link_emailed=emailed,
+    )
 
 
 @router.post("/account/restore", status_code=status.HTTP_204_NO_CONTENT)
@@ -724,21 +731,24 @@ async def restore_account(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     # The dependency refused blocked accounts, but the deadline may pass before this
-    # runs (row 54). Lock the row, as the hourly hard delete does, and check again: a
-    # restore either lands before the deadline or is refused, never both restored and
-    # then deleted.
-    result = await db.execute(
-        select(User)
-        .where(User.id == user.id)
-        .with_for_update(key_share=True)
-        .execution_options(populate_existing=True)
-    )
-    fresh_user = result.scalar_one()
-    if deletion_state(fresh_user) == "blocked":
-        raise account_unavailable()
-    fresh_user.deleted_at = None
-    fresh_user.hard_delete_after = None
-    # Restoring means nothing changes: any hand-over choice goes with the deletion.
-    await db.execute(
-        update(Diary).where(Diary.owner_user_id == user.id).values(handover_to_user_id=None)
-    )
+    # runs (row 54), so the account is locked and checked again.
+    await account_restore.restore_signed_in(db, user.id)
+
+
+class RestoreLinkIn(InputModel):
+    token: str
+
+
+@router.post("/account/restore-link", status_code=status.HTTP_204_NO_CONTENT)
+@auth_limiter.limit(_AUTH_RATE_LIMIT)
+async def restore_account_by_link(
+    request: Request,
+    body: RestoreLinkIn,
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """Row 49: undo the deletion with the emailed link, signed out. POST only, because mail
+    scanners open links. It signs nobody in: the person then signs in as usual."""
+    if not await account_restore.restore_by_link(db, body.token):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail={"code": "token_invalid"}
+        )

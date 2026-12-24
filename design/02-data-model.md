@@ -171,7 +171,8 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `external_id` text NULL  *(provider's id; for dedup)*
 - `occurred_at` timestamptz NULL  *(used for ordering events within an entry)*
 - `payload` jsonb NOT NULL  *(provider-specific normalized data)*
-- UNIQUE (`source`, `external_id`) WHERE external_id IS NOT NULL
+- `calendar_id` text NOT NULL DEFAULT 'primary'  *(which of the owner's Google calendars this copy came from; `primary` is Google's name for the main one; row 56, migration 0050)*
+- UNIQUE (`diary_id`, `source`, `calendar_id`, `external_id`) WHERE external_id IS NOT NULL  *(one meeting in two calendars is two rows, so the copies never overwrite each other)*
 - INDEX `ix_events_entry_id` (`entry_id`)  *(migration 0057: an entry's events, on every entry page and AI draft)*
 
 ### `places`
@@ -292,7 +293,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `last_scan_started_at` timestamptz NULL
 - `last_scan_completed_at` timestamptz NULL
 - `last_scan_status` text NULL  *(`success | partial | failed`)*
-- `last_calendar_cursor` text NULL  *(Google syncToken)*
+- `last_calendar_cursor` text NULL  *(the main calendar's Google syncToken; any other's is on its `diary_calendar_filters` row)*
 - `last_photos_cursor` text NULL
 - `consecutive_failures` int NOT NULL DEFAULT 0
 - `next_scan_after` timestamptz NULL  *(backoff control)*
@@ -332,6 +333,10 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `diary_id` UUID FK → diaries
 - `google_calendar_id` text NOT NULL
 - `enabled` boolean NOT NULL DEFAULT true
+- `name` text NULL  *(as Google lists it; NULL for the main calendar, whose name is an email address)*
+- `sync_token` text NULL  *(this calendar's Google syncToken; the main one's is in `scan_jobs`)*
+- `last_read_at` timestamptz NULL, `problem` text NULL  *(`gone | failed` at the last read)*
+- `choose_past` boolean NOT NULL DEFAULT false, `past_until` timestamptz NULL  *(the name rule's choice among its past events; see [06-scan-worker.md](06-scan-worker.md))*
 - UNIQUE (`diary_id`, `google_calendar_id`)
 
 ### `auto_creation_rules`
@@ -394,9 +399,9 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `id` UUID PK  *(also Resend's `Idempotency-Key`)*
 - `user_id` UUID FK → users ON DELETE CASCADE
 - `to_address` text NOT NULL
-- `kind` text NOT NULL  *(`confirm_email | password_reset | weekly_roundup`, check `ck_email_outbox_kind`)*
+- `kind` text NOT NULL  *(`confirm_email | password_reset | weekly_roundup | account_restore` (the last: migration 0051), check `ck_email_outbox_kind`)*
 - `subject` text NOT NULL
-- `text_body`, `html_body` text NULL  *(cleared once a confirm or reset email is sent or fails; other bodies after 7 days)*
+- `text_body`, `html_body` text NULL  *(cleared once a confirm, reset or restore email is sent or fails; other bodies after 7 days)*
 - `headers` jsonb NOT NULL DEFAULT `'{}'`  *(the round-up's `List-Unsubscribe` pair)*
 - `status` text NOT NULL DEFAULT `'pending'`  *(`pending | sent | failed | skipped`, check `ck_email_outbox_status`)*
 - `attempts` int NOT NULL DEFAULT 0
@@ -414,13 +419,13 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - Days over 30 days old are deleted by `prune_email_outbox`.
 
 ### `email_tokens`
-*(row 127, migration 0047)* Single-use link tokens for confirming an address or resetting a password.
+*(row 127, migration 0047)* Single-use link tokens for confirming an address, resetting a password or restoring a deleted account (row 49).
 - `id` UUID PK
 - `user_id` UUID FK → users ON DELETE CASCADE  *(index `ix_email_tokens_user_purpose` with `purpose`)*
-- `purpose` text NOT NULL  *(`confirm | reset`, check `ck_email_tokens_purpose`)*
+- `purpose` text NOT NULL  *(`confirm | reset | restore` (the last: migration 0051), check `ck_email_tokens_purpose`)*
 - `token_hash` text UNIQUE NOT NULL  *(the raw token is only in the emailed link)*
-- `expires_at` timestamptz NOT NULL  *(confirm 7 days, reset 1 hour)*
-- `used_at` timestamptz NULL  *(also set when a newer token, a reset or a takeover voids it)*
+- `expires_at` timestamptz NOT NULL  *(confirm 7 days, reset 1 hour, restore: the account's `hard_delete_after`)*
+- `used_at` timestamptz NULL  *(also set when a newer token, a reset, a takeover or, for a restore link, any restore voids it; the last-chance email's link leaves the first one working)*
 - `created_at` timestamptz NOT NULL DEFAULT now()
 
 ### `refresh_tokens`
