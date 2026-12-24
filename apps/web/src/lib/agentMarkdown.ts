@@ -238,7 +238,6 @@ const ROUTES: Route[] = [
   { pattern: '/diaries/restore', kind: 'signed-in', title: 'Restore a diary' },
   { pattern: '/diaries/:id', kind: 'signed-in', title: 'Diary' },
   { pattern: '/diaries/:id/calendar-pick', kind: 'signed-in', title: 'Pick calendar events' },
-  { pattern: '/diaries/:id/guest-photos', kind: 'signed-in', title: 'Guest photos' },
   { pattern: '/diaries/:id/invitations', kind: 'signed-in', title: 'Invitations' },
   { pattern: '/diaries/:id/invitations/:id', kind: 'signed-in', title: 'Invitation' },
   { pattern: '/diaries/:id/photo-requests', kind: 'signed-in', title: 'Photo requests' },
@@ -253,10 +252,10 @@ const ROUTES: Route[] = [
   { pattern: '/feed', kind: 'signed-in', title: 'Feed' },
   { pattern: '/google-photos/open', kind: 'signed-in', title: 'Google Photos' },
   { pattern: '/contact', kind: 'signed-in', title: 'Contact the developers' },
+  { pattern: '/photo-inbox', kind: 'signed-in', title: 'Photo inbox' },
   { pattern: '/photos', kind: 'signed-in', title: 'Photos' },
   { pattern: '/profile', kind: 'signed-in', title: 'Profile' },
   { pattern: '/rules/:id', kind: 'signed-in', title: 'Edit rule' },
-  { pattern: '/shared', kind: 'signed-in', title: 'Photos sent to you' },
 ]
 
 export const ROUTE_PATTERNS = ROUTES.map((r) => r.pattern)

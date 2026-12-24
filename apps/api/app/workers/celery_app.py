@@ -79,6 +79,12 @@ def create_celery() -> Celery:
                 "task": "app.workers.beat_tasks.release_lost_ai_drafts",
                 "schedule": timedelta(minutes=10),
             },
+            # Row 112: drafts skipped before someone agreed to the AI, if the queue was
+            # down when they agreed. Most runs find nobody and stop.
+            "retry-ai-catch-up": {
+                "task": "app.workers.beat_tasks.retry_ai_catch_up",
+                "schedule": timedelta(minutes=10),
+            },
             "clear-old-food-notes": {
                 "task": "app.workers.beat_tasks.clear_old_food_notes",
                 # A clock time, not an interval: frequent deploys restart beat.
