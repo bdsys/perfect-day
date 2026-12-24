@@ -490,7 +490,9 @@ def test_the_check_password_goes_to_a_secret_only_synthetic_monitoring_reads(
     assert body["metadata"]["name"] == "pd-real-visitor-password"
     assert body["spec"]["value"] == "s3cret-value"
     assert body["spec"]["decrypters"] == ["synthetic-monitoring"]
-    assert "s3cret-value" not in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "s3cret-value" not in out
+    assert out == f"  the check's password: {'replaced' if existing else 'stored'} in Grafana\n"
 
 
 def test_the_secret_step_refuses_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -385,12 +385,14 @@ def put_secret(grafana: Grafana, name: str, value: str) -> None:
         },
     }
     current = grafana.call("GET", f"{base}/{name}", ok_missing=True)
+    # Fixed words only: CodeQL reads anything derived from the secret's name as the secret.
     if current is None:
         grafana.call("POST", base, body)
+        print("  the check's password: stored in Grafana")
     else:
         body["metadata"]["resourceVersion"] = current["metadata"]["resourceVersion"]
         grafana.call("PUT", f"{base}/{name}", body)
-    print(f"  secret {name}: {'replaced' if current else 'created'}")
+        print("  the check's password: replaced in Grafana")
 
 
 def apply_checks(grafana: Grafana, checks: list[dict[str, Any]]) -> None:
