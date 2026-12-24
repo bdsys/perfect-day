@@ -24,8 +24,10 @@ export const CONFIRM_EVERYONE =
 export function stillThere<T extends { id: string }>(shown: T[], page: T[], hasMore: boolean): T[] {
   const there = new Set(page.map((e) => e.id))
   const last = page.at(-1)
-  const lastIndex = hasMore && last ? shown.findIndex((e) => e.id === last.id) : -1
-  const reach = lastIndex === -1 ? shown.length : lastIndex
+  const lastIndex = last ? shown.findIndex((e) => e.id === last.id) : -1
+  // The page can end with one that is new here, such as an entry just added for an earlier day.
+  const lastKnown = lastIndex === -1 ? shown.findLastIndex((e) => there.has(e.id)) : lastIndex
+  const reach = hasMore ? lastKnown : shown.length
   const kept = shown.filter((e, i) => there.has(e.id) || i > reach)
   return kept.length === shown.length ? shown : kept
 }
