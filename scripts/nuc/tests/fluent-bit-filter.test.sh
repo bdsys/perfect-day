@@ -93,6 +93,9 @@ s = open(p).read().replace("      format: json_lines\n      json_date_key: false
 open(p, "w").write(s)
 PY
 
+# Fetched before anything is timed: on a machine without it, the download ate the wait below
+# and every case had "no output" (CI, 2026-12-23).
+docker image inspect "${IMAGE}" >/dev/null 2>&1 || docker pull -q "${IMAGE}" >/dev/null || true
 NAME="fb-filter-test-$$"
 timeout 60 docker run --rm --name "${NAME}" \
     -v "${ROOT}/deploy/fluent-bit/perfect-day.lua:/fb/perfect-day.lua:ro" \
