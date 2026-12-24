@@ -330,7 +330,7 @@ describe("row 112: the AI agreement", () => {
   // Row 127: pages opened from an email's link work for anyone, agreed or not.
   it.each([
     "/ai", "/privacy", "/terms", "/", "/plans", "/login", "/register", "/p/abc", "/s/abc", "/profile", "/contact",
-    "/forgot", "/unsubscribe", "/confirm/abc", "/reset/abc",
+    "/forgot", "/unsubscribe", "/confirm/abc", "/reset/abc", "/restore/abc",
   ])(
     "%s opens without agreeing",
     async (path) => {
@@ -343,7 +343,7 @@ describe("row 112: the AI agreement", () => {
     },
   );
 
-  it.each(["/aircraft", "/profile/x", "/contacts", "/p", "/diaries/x", "/confirmed", "/resets", "/forgot/x"])("%s is covered", async (path) => {
+  it.each(["/aircraft", "/profile/x", "/contacts", "/p", "/diaries/x", "/confirmed", "/resets", "/restore", "/diaries/restore", "/forgot/x"])("%s is covered", async (path) => {
     mockPathname = path;
     me.mockResolvedValue(profile({ ai_agreed_at: null }));
     render(page());

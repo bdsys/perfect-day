@@ -775,7 +775,7 @@ Turn it off on the card. To take the settings out too, remove both with `sudo py
 
 ## B-Email — sending email through Resend (row 127)
 
-Perfect Day sends three kinds of email: confirm your email (new accounts), password reset, and the weekly round-up (Saturday morning, a link and counts only). They go through Resend's API from `Perfect Day <no-reply@perfectday.andrewlass.com>`. Design: `docs/superpowers/specs/2026-12-20-email-design.md`.
+Perfect Day sends four kinds of email: confirm your email (new accounts), password reset, a link to restore a deleted account (row 49; again the day before it is gone, both shown as `account_restore`), and the weekly round-up (Saturday morning, a link and counts only). They go through Resend's API from `Perfect Day <no-reply@perfectday.andrewlass.com>`. Design: `docs/superpowers/specs/2026-12-20-email-design.md`.
 
 ### First deploy of this release (row 127)
 
@@ -827,9 +827,9 @@ Done 2026-12-21 (Andrew). `perfect-day-poc`, made in the old § A4: in SendGrid,
 
 ### What the Email card says
 
-- **Sent today: N of 100**: emails sent since 00:00 UTC, including mail to accounts deleted since (the count is kept apart from the emails); Resend's free plan allows 100 a day. From 90 the round-ups wait until the next day ("Round-ups are waiting until tomorrow"); confirm and reset emails still go.
+- **Sent today: N of 100**: emails sent since 00:00 UTC, including mail to accounts deleted since (the count is kept apart from the emails); Resend's free plan allows 100 a day. From 90 the round-ups wait until the next day ("Round-ups are waiting until tomorrow"); confirm, reset and restore emails still go.
 - **Failed, last 24 h**: emails that gave up (after 1 min, 5 min, 30 min and 2 h retries, a round-up then every 2 h for a day, or at once for an error a retry can't fix). Each failed email in the newest 10 says why, in plain words with what to do, then its code: Resend's (`401:…` a refused key or sender, `422:…` an address or field it won't take, `5xx:…` a problem on Resend's side), `network`, or `error:<type>` for an error in the app. The Needs attention line names the latest failure's reason and time and links to the worker's log at that moment; every failed try is there as `email_send_failed` (code, kind, try, whether it gave up; never the address), and a crash outside the sender also as `email_dispatch_failed`. Emails to accounts deleted since are gone from this count. Any failure turns the card to warning. A wrong or removed key fails every email at once with `401` or `403`: make a new key and set it (below).
-- The newest 10 emails: kind, the address masked, status (`pending`, `sent`, `failed`, `skipped`) and when. `skipped` is a round-up its person turned off, or an account asked to be deleted, before it went, or an address at a test domain such as `example.com` (`reserved_domain`: the deploy's smoke test signs up there, PR #221); none of these is sent. Never a subject or a body.
+- The newest 10 emails: kind, the address masked, status (`pending`, `sent`, `failed`, `skipped`) and when. `skipped` is a round-up its person turned off, or an account asked to be deleted, before it went, a restore link whose account was restored before it went, or an address at a test domain such as `example.com` (`reserved_domain`: the deploy's smoke test signs up there, PR #221); none of these is sent. Never a subject or a body.
 - **Waiting**: emails not sent yet, and when the oldest was queued. When none is due yet, it adds the next try's time (UTC): an email in a retry's backoff, a round-up held by the cap, or a Resend limit (the worker logs `email_limit_hit`; the per-second limit clears within a minute, the daily or monthly quota holds every email until midnight UTC). None of these is a problem by itself. Under Needs attention, "N emails due and not sent, the oldest for X" (`email-waiting`) is: emails whose time has come and that still haven't gone after 10 minutes. That is no key (see the worker log line above), or a stopped worker or beat (the Logs page).
 
 ### Change or remove the key

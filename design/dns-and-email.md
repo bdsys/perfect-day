@@ -82,15 +82,13 @@ Perfect Day receives no mail. Resend's receiving was skipped (Andrew, 2026-12-20
 
 ## Email templates
 
-Templates are code, not the provider's: `apps/api/app/services/email/templates.py` renders each email's subject, plain text and a small HTML body with inline styles and no outside images. What is sent today: `07-notifications.md` § Email (confirm your email, password reset, weekly round-up).
+Templates are code, not the provider's: `apps/api/app/services/email/templates.py` renders each email's subject, plain text and a small HTML body with inline styles and no outside images. What is sent today: `07-notifications.md` § Email (confirm your email, password reset, restore a deleted account, last chance to restore it, weekly round-up).
 
 Planned, not built:
 
 | Template | Trigger | Content |
 |---|---|---|
 | Magic link | `POST /v1/auth/magic-link/request` | One-time sign-in link (15-min TTL) |
-| Account deletion grace | Account marked for deletion | "Your account will be deleted in 7 days" + restore link |
-| Account deletion restore window closing | Day 6 of 7-day grace | "Last chance to restore" |
 | Diary deletion grace | Diary marked for deletion | "Your diary will be deleted in 30 days" + restore link |
 | Diary deletion restore window closing | Day 28 of 30-day grace | "Last chance to restore" |
 | Shared diary invite | `POST /v1/diaries/{id}/invitations` | Invite link |

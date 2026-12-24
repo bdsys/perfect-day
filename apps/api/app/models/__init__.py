@@ -1864,7 +1864,7 @@ class EmailOutbox(Base):
     __tablename__ = "email_outbox"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('confirm_email','password_reset','weekly_roundup')",
+            "kind IN ('confirm_email','password_reset','weekly_roundup','account_restore')",
             name="ck_email_outbox_kind",
         ),
         CheckConstraint(
@@ -1911,13 +1911,13 @@ class EmailDailySends(Base):
 
 
 class EmailToken(Base):
-    """A single-use link token for confirming an address or resetting a password (row 127).
-    Only the hash is stored.
+    """A single-use link token for confirming an address, resetting a password (row 127)
+    or restoring a deleted account (row 49). Only the hash is stored.
     """
 
     __tablename__ = "email_tokens"
     __table_args__ = (
-        CheckConstraint("purpose IN ('confirm','reset')", name="ck_email_tokens_purpose"),
+        CheckConstraint("purpose IN ('confirm','reset','restore')", name="ck_email_tokens_purpose"),
         Index("ix_email_tokens_user_purpose", "user_id", "purpose"),
     )
 
