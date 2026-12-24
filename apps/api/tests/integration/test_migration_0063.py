@@ -41,7 +41,7 @@ def test_records_when_it_ran_touches_no_row_and_goes_back(scratch_db_url):
         with engine.connect() as conn:
             return conn.scalar(sa.text("SELECT deleted_at FROM photos"))
 
-    command.upgrade(cfg, "0049")
+    command.upgrade(cfg, "0052")
     with engine.begin() as conn:
         conn.execute(
             sa.text(
@@ -60,7 +60,7 @@ def test_records_when_it_ran_touches_no_row_and_goes_back(scratch_db_url):
     assert deleted_at() == before
     assert "erased_happenings" in sa.inspect(engine).get_table_names()
 
-    command.downgrade(cfg, "0049")
+    command.downgrade(cfg, "0052")
     assert since() is None
     assert "erased_happenings" not in sa.inspect(engine).get_table_names()
     assert deleted_at() == before

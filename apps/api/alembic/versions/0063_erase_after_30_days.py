@@ -11,7 +11,7 @@ The previous release ignores both, so rolling the app back needs no downgrade. (
 doesn't have the job, so nothing is erased while it runs.)
 
 Revision ID: 0063
-Revises: 0049
+Revises: 0052
 Create Date: 2026-12-22
 """
 
@@ -23,7 +23,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "0063"
-down_revision = "0049"
+down_revision = "0052"
 branch_labels = None
 depends_on = None
 
