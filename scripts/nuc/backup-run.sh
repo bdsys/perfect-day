@@ -6,7 +6,10 @@
 # Dumps the database, exports the photo objects, saves /etc/perfect-day; encrypts
 # all three with the backup key, checks them, keeps them under
 # /var/backups/perfect-day/nightly/YYYY-MM-DD/ (30 nightly + 3 monthly) and copies
-# new nights to the NAS, where the same keep rule is applied to all it holds.
+# new nights to the NAS, where the same keep rule is applied to all it holds. After a
+# wholly good night it also deletes hand-made dumps (pre-*.sql.gz, pre-*.dump) over 30
+# days old, always keeping the newest 3; a failure there shows under "dumps" in the
+# status and does not change the result or the exit code.
 # Result: /var/log/perfect-day/status/backup-status.json (the admin panel reads it,
 # row 62); /var/log/perfect-day/backup-status.json is a symlink to it.
 # Exit codes: 0 ok, 1 failed (nothing pruned or copied), 2 kept locally but the NAS
@@ -112,4 +115,9 @@ if [ -n "${RETENTION_SKIP}" ]; then
 fi
 backup_write_status ok
 FINISHED=1
+
+# Last, and only after a wholly good night: the old hand-made dumps. The good result is
+# already written, so nothing that goes wrong here can turn it into a failure.
+backup_prune_dumps "$(date +%s)" || true
+backup_write_status ok || backup_log "WARNING: could not record the old-dump result"
 backup_log "done"

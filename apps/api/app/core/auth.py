@@ -39,10 +39,29 @@ def deletion_state(user: User, now: datetime | None = None) -> DeletionState:
     return "blocked"
 
 
+async def lock_user(db: AsyncSession, user_id: uuid.UUID) -> User | None:
+    """The account as it is now, its row held until the commit.
+
+    Whatever hands out a session (sign-in, refresh) and whatever ends them all (a reset,
+    a Google claim, "Sign out of all devices", account deletion) takes this lock, so one
+    waits for the other and no session slips past. Lock order: the user row first, then
+    its refresh_tokens, email_tokens and outbox rows. FOR NO KEY UPDATE, so rows being
+    inserted that point at the account don't wait.
+    """
+    return (
+        await db.execute(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+
+
 def end_sessions(user: User) -> None:
     """Refuse every access token handed out so far: raise the session version they carry.
-    Callers also revoke the refresh tokens; tokens issued after this, in the same request,
-    carry the new version."""
+    Callers hold `lock_user` and also revoke the refresh tokens; tokens issued after this,
+    in the same request, carry the new version."""
     user.session_version += 1
 
 

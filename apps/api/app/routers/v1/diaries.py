@@ -481,14 +481,17 @@ async def restore_diary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> DiaryOut:
-    # Fetch even soft-deleted diaries for restore
+    # Fetch even soft-deleted diaries for restore. Locked, as the hourly hard delete locks
+    # it: a restore lands before the deadline or is refused, never saved and then erased.
     result = await db.execute(
-        select(Diary).where(Diary.id == diary_id, Diary.owner_user_id == user.id)
+        select(Diary)
+        .where(Diary.id == diary_id, Diary.owner_user_id == user.id)
+        .with_for_update(key_share=True)
     )
     diary = result.scalar_one_or_none()
     if diary is None:
         raise HTTPException(status_code=404, detail="not_found")
-    if diary.hard_delete_after and diary.hard_delete_after < datetime.now(tz=UTC):
+    if diary.hard_delete_after and diary.hard_delete_after <= datetime.now(tz=UTC):
         raise HTTPException(status_code=410, detail="grace_period_expired")
     # Check tier limit before restoring
     limit = limits_for(user.subscription_tier).diaries

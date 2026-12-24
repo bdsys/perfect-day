@@ -53,23 +53,23 @@ describe('ShareLanding', () => {
     expect(screen.getByText("This link isn't working any more.")).toBeInTheDocument()
   })
 
-  it('signed_in_claims_and_goes_to_shared', async () => {
+  it('signed_in_claims_and_goes_to_the_inbox', async () => {
     mockClaim.mockResolvedValue({ received: 3, of: 3 })
     render(<ShareLanding token="tok" initial={open} />)
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/shared'))
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/photo-inbox'))
     expect(mockClaim).toHaveBeenCalledWith('tok')
   })
 
-  it('a_partial_claim_tells_shared_what_arrived', async () => {
+  it('a_partial_claim_tells_the_inbox_what_arrived', async () => {
     mockClaim.mockResolvedValue({ received: 2, of: 3 })
     render(<ShareLanding token="tok" initial={open} />)
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/shared?got=2&of=3'))
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/photo-inbox?got=2&of=3'))
   })
 
-  it('already_yours_goes_to_shared', async () => {
+  it('already_yours_goes_to_the_inbox', async () => {
     mockClaim.mockRejectedValue(fail(409, 'already_yours'))
     render(<ShareLanding token="tok" initial={{ ...open, state: 'opened' }} />)
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/shared'))
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/photo-inbox'))
   })
 
   it.each([
@@ -77,7 +77,7 @@ describe('ShareLanding', () => {
     ['own_link', 409, 'This is your link. Send it to the person you want to have these photos.'],
     ['link_inactive', 404, "This link isn't working any more."],
     ['nothing_left', 409, "These photos aren't available any more."],
-    ['box_full', 409, 'Your “Photos sent to you” box is full. Add or delete some photos first.'],
+    ['box_full', 409, 'Your photo inbox is full. Add or delete some photos first.'],
   ])('signed in, %s shows its words', async (code, status, text) => {
     mockClaim.mockRejectedValue(fail(status, code))
     render(<ShareLanding token="tok" initial={open} />)
@@ -88,6 +88,6 @@ describe('ShareLanding', () => {
   it('a_full_box_offers_the_way_to_it', async () => {
     mockClaim.mockRejectedValue(fail(409, 'box_full'))
     render(<ShareLanding token="tok" initial={open} />)
-    expect(await screen.findByRole('link', { name: 'Open Photos sent to you' })).toHaveAttribute('href', '/shared')
+    expect(await screen.findByRole('link', { name: 'Open your photo inbox' })).toHaveAttribute('href', '/photo-inbox')
   })
 })
