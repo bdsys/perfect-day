@@ -12,6 +12,8 @@ import { StatusPanel } from '@/components/StatusPanel'
 import { AiStatusBadge } from '@/components/AiStatusBadge'
 import { usePolling } from '@/lib/usePolling'
 import { formatDateRange } from '@/lib/date'
+import { STATUS_LABELS, stillThere } from '@/lib/entryAudience'
+import { useOnReturn } from '@/lib/useOnReturn'
 import { navigateTo } from '@/lib/navigate'
 import { countsLine, onShowDrafts } from '@/lib/talk'
 import { useResetOnBfcacheRestore } from '@/lib/useResetOnBfcacheRestore'
@@ -19,6 +21,7 @@ import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
 import DeletionNotice from '@/components/DeletionNotice'
 import ComingUp from '@/components/ComingUp'
+import { OnThisDayCard, useOnThisDay } from '@/components/OnThisDayCard'
 import GuestPhotosBanner from '@/components/GuestPhotosBanner'
 import { BACKFILL_LIMIT_NOTE, formatResetDate, limitMessage, readOnlyBanner } from '@/lib/plan'
 
@@ -45,7 +48,7 @@ function EntryCard({ entry, aiStalled, showStatus }: { entry: Entry; aiStalled: 
           preview && <div className="entry-preview">{preview}{entry.body_markdown && entry.body_markdown.length > 120 ? '…' : ''}</div>
         )}
         <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          {showStatus && <span className={`status-badge status-${entry.status}`}>{entry.status}</span>}
+          {showStatus && <span className={`status-badge status-${entry.status}`}>{STATUS_LABELS[entry.status]}</span>}
           <AiStatusBadge status={entry.ai_status ?? null} stalled={aiStalled} />
           {entry.events && entry.events.length > 0 && (
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>• {entry.events.length} event{entry.events.length !== 1 ? 's' : ''}</span>
@@ -167,11 +170,25 @@ export default function DiaryDetailPage() {
     api.diaries.entriesSeen(diaryId).then(() => (openedAs === 'member' ? refreshCount() : null)).catch(() => {})
   }, [openedAs, diaryId, refreshCount])
 
+  // Your own diary only (P-1): from diaries shared with you, the Feed shows it.
+  const onThisDay = useOnThisDay(openedAs === 'owner' ? diaryId : null)
+
   // The API returns one page at a time; a full page means there may be more.
   function showFirstPage(page: Entry[]) {
     setEntries(page)
     setHasMoreEntries(page.length === ENTRIES_PAGE_SIZE)
   }
+
+  const firstPage = () => api.entries.list(diaryId, statusFilter ? { status: statusFilter } : {})
+
+  // Back on this page: take away what is no longer for this person.
+  useOnReturn(() => {
+    if (!user || openingDrafts || entries.length === 0) return
+    firstPage().then(
+      (page) => setEntries((shown) => stillThere(shown, page, page.length === ENTRIES_PAGE_SIZE)),
+      () => {},
+    )
+  })
 
   async function handleLoadMore() {
     const last = entries[entries.length - 1]
@@ -185,6 +202,11 @@ export default function DiaryDetailPage() {
       setEntries((current) => [...current, ...older])
       setHasMoreEntries(older.length === ENTRIES_PAGE_SIZE)
     } catch (e: unknown) {
+      if (e instanceof ApiError && e.message === 'invalid_cursor') {
+        // The last entry on screen is gone, so there is no "older than that": start again.
+        await firstPage().then(showFirstPage, () => setError('Failed to load older entries'))
+        return
+      }
       setError(e instanceof Error ? e.message : 'Failed to load older entries')
     } finally {
       setLoadingMore(false)
@@ -916,6 +938,7 @@ export default function DiaryDetailPage() {
         )}
 
         <EntrySearch diaryId={diaryId} query={query} onQuery={setQuery}>
+        <OnThisDayCard found={onThisDay} />
         <div ref={listTopRef} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem', scrollMarginTop: '4.5rem' }}>
           {/* Published first (row 93, Andrew 2026-12-06), and selected on open (2026-12-07). */}
           {!isViewer && ['published', 'draft', ''].map((f) => (

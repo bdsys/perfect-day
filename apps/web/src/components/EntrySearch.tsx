@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { api, type EntrySearchResult } from '@/lib/api'
 import { formatDateRange } from '@/lib/date'
+import { STATUS_LABELS } from '@/lib/entryAudience'
+import { useOnReturn } from '@/lib/useOnReturn'
 
 const MIN_CHARS = 2
 const MAX_CHARS = 200 // the API refuses more
@@ -52,6 +54,15 @@ export function EntrySearch({ diaryId, query, onQuery, children }: Props) {
     }
   }, [diaryId, words, searching])
 
+  // Back on this page: a result may be gone, or not for this person any more.
+  useOnReturn(() => {
+    if (!searching) return
+    api.entries.search(diaryId, words).then(
+      (result) => setAnswer((cur) => (cur?.words === words ? { words, result } : cur)),
+      () => {},
+    )
+  })
+
   const current = answer?.words === words ? answer : null
   // While the next answer is on its way, the last results stay, so the page doesn't jump.
   const result = answer?.result
@@ -97,6 +108,7 @@ export function EntrySearch({ diaryId, query, onQuery, children }: Props) {
                 <div className="entry-title">{e.title || '(no title yet)'}</div>
                 {e.snippet && <div className="entry-preview" style={{ overflowWrap: 'anywhere' }}>{e.snippet}</div>}
                 {e.status === 'draft' && <span className="status-badge status-draft">draft</span>}
+                {e.status === 'just_us' && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
               </div>
             </Link>
           ))}

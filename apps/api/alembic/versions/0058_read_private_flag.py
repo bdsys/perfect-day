@@ -12,8 +12,9 @@ Until then an event without the flag makes no draft: it may be private
 (services/private_events.py).
 
 Going back needs nothing: the release before ignores the flag, and its next scan is a full
-read too. Coming forward again does: clear the tokens by hand, as below, because what the
-older release stored has no flag and this doesn't run twice.
+read too. Nor does coming forward again: this doesn't run twice, but a scan notices the events
+the older release stored without the flag, and reads their calendar whole
+(workers/calendar_sync.py).
 
 Revision ID: 0058
 Revises: 0050

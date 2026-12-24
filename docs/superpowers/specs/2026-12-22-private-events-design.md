@@ -44,7 +44,7 @@ The vision's four tests (`design/00-vision.md`):
 
 - **A lost Google connection:** events already stored that end from then on make no drafts until the owner reconnects. Then those of the last 90 days get their turn (30 days for the name rule).
 - **Events older than 90 days** at the first read stay unmarked. They have already been through the rules. "Apply to past days" skips them until a backfill has read them again, and rule suggestions don't use them as examples.
-- **After a rollback and a new upgrade** the older release has stored events without the mark and 0058 doesn't run again. Clear the tokens by hand (PR #288, Rollback), or those events wait for ever.
+- **After a rollback and a new upgrade** the older release has stored events without the mark and 0058 doesn't run again. The next scan notices them (`calendar_sync._never_asked_about`: any of the last 90 days or the next 90) and reads their calendar whole once, instead of only what changed. One that Google no longer has is marked `unknown`, so the calendar isn't read whole at every scan; it stays held back and can be picked by hand.
 
 A full read now also asks Google for deleted events (`showDeleted`). Without that, an event deleted between the last scan and the upgrade would stay stored for ever, as could already happen when a token expired.
 

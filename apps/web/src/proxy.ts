@@ -23,7 +23,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Pages only: not Next's own files, the icon, or route handlers such as /version and
+  // Pages only: not Next's own files, the icons, the service worker, or route handlers such as /version and
   // /healthz (whose request must stay one untraced span: lib/telemetryConfig.ts).
-  matcher: ['/((?!_next/|api/|version$|healthz$|favicon\\.ico$|apple-icon\\.png$|icon\\.).*)'],
+  matcher: ['/((?!_next/|api/|version$|healthz$|favicon\\.ico$|apple-icon\\.png$|icon[.-]|manifest\\.webmanifest$|sw\\.js$).*)'],
 }

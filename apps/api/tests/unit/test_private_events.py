@@ -38,6 +38,7 @@ def test_no_rule_matches_a_private_event(condition):
         ("google_calendar", {}, True),
         ("google_calendar", None, True),
         ("google_calendar", {"visibility": None}, True),
+        ("google_calendar", {"visibility": "unknown"}, True),  # no longer in Google
         ("google_calendar", {"visibility": "default"}, False),
         ("google_calendar", {"visibility": "private"}, False),
         ("other", {}, False),

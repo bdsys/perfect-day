@@ -54,6 +54,20 @@ it('changes nothing until it is saved, then sends every ticked calendar', async 
   expect(saveButton()).toBeDisabled()
 })
 
+it('says what goes when one is unticked, before it is saved', async () => {
+  get.mockResolvedValue(choices([main, { ...family, selected: true }, { ...boss, selected: true }]))
+  await show()
+  expect(screen.queryByText(/we delete the events/)).not.toBeInTheDocument()
+  fireEvent.click(box(/Family/))
+  expect(screen.getByText(/we delete the events we read from the calendar you unticked, except those in your entries/)).toBeInTheDocument()
+  expect(set).not.toHaveBeenCalled()
+  fireEvent.click(box(/Boss/))
+  expect(screen.getByText(/from the calendars you unticked/)).toBeInTheDocument()
+  fireEvent.click(box(/Family/))
+  fireEvent.click(box(/Boss/))
+  expect(screen.queryByText(/we delete the events/)).not.toBeInTheDocument()
+})
+
 it('says that nothing is read while Auto-scan is off', async () => {
   set.mockResolvedValue(choices([main, { ...family, selected: true }, boss]))
   await show(false)

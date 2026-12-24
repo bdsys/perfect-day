@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
 
 import httpx
@@ -14,6 +14,9 @@ import structlog
 from app.core.redact import safe_error_text
 from app.services.calendar_choice import MAIN_CALENDAR
 from app.workers.utils import db_session
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 log = structlog.get_logger()
 
@@ -111,7 +114,12 @@ async def sync_calendar(
     ``scan_jobs.last_calendar_cursor``, any other's is on its filter row. Cancellations wait
     until every calendar's events are stored, so an event moved from one calendar to another
     is there to take over the entry. The tokens are saved last: if this stops halfway, the
-    next scan reads the same changes again.
+    next scan reads the same changes again. A calendar the owner turned off meanwhile is not
+    saved as read, nor is one turned off and on again: some of what was stored is gone.
+
+    A calendar with stored events that Google was never asked about (whether they are private:
+    services/private_events.py) is read whole, whatever its token. An older release stores
+    such events, so this is how the app gets over a rollback by itself.
 
     A calendar that can't be read doesn't stop the others; what is wrong is kept on its row
     for the settings page. When none could be read, or Google refuses the owner's token,
@@ -125,7 +133,7 @@ async def sync_calendar(
 
     from app.models import ScanJob
     from app.services.calendar_choice import chosen_rows
-    from app.workers.rules import NAME_RULE_DAYS, oldest_first
+    from app.workers.rules import oldest_first
 
     async with db_session() as db:
         job_result = await db.execute(select(ScanJob).where(ScanJob.diary_id == diary_id))
@@ -137,8 +145,12 @@ async def sync_calendar(
         }
         if not rows or MAIN_CALENDAR in tokens:
             tokens[MAIN_CALENDAR] = scan_job.last_calendar_cursor if scan_job else None
+        began_as = {row.google_calendar_id: row.updated_at for row in rows}
         waiting = {row.google_calendar_id for row in rows if row.enabled and row.choose_past}
         newest_first = not await oldest_first(db, diary_id)
+        if not windowed:
+            for calendar_id in await _never_asked_about(db, diary_id) & tokens.keys():
+                tokens[calendar_id] = None
 
     total_events = 0
     headers = {"Authorization": f"Bearer {access_token}"}
@@ -187,45 +199,116 @@ async def sync_calendar(
         for _, event in in_window:
             total_events += 1
             await _store(event, diary_id, diary_timezone, calendar_id)
+        if stored_token is None and not windowed:
+            told = {event["id"] for _, event in in_window if event.get("id")}
+            await _not_in_google(diary_id, calendar_id, told, time_min, time_max)
         read[calendar_id] = new_sync_token
 
     for external_id, calendar_id in cancelled:
         await _cancel(external_id, diary_id, calendar_id)
 
-    await _save_outcome(diary_id, read, problems, windowed=windowed)
+    changed = await _save_outcome(diary_id, read, problems, began_as, windowed=windowed)
     if error is not None and not read:
         raise error
 
     # A short window may not hold the newest events there are to choose from.
-    whole = (past_days or DEFAULT_SCAN_PAST_DAYS) >= NAME_RULE_DAYS
+    whole = (past_days or DEFAULT_SCAN_PAST_DAYS) >= DEFAULT_SCAN_PAST_DAYS
     kinds = list(problems.values())
     return CalendarSync(
         events=total_events,
         read=frozenset(read),
         gone=kinds.count("gone"),
         failed=kinds.count("failed"),
-        to_choose=frozenset(waiting & read.keys()) if whole else frozenset(),
+        to_choose=frozenset(waiting & read.keys() - changed) if whole else frozenset(),
     )
+
+
+async def _never_asked_about(db: AsyncSession, diary_id: uuid.UUID) -> set[str]:
+    """Calendars with such events among those a whole read brings."""
+    from sqlalchemy import select
+
+    from app.models import Event
+    from app.services.private_events import never_asked
+
+    time_min, time_max = _scan_window()
+    found = await db.execute(
+        select(Event.calendar_id)
+        .where(
+            Event.diary_id == diary_id,
+            Event.occurred_at.between(time_min, time_max),
+            never_asked(),
+        )
+        .distinct()
+    )
+    return set(found.scalars())
+
+
+async def _not_in_google(
+    diary_id: uuid.UUID, calendar_id: str, told: set[str], time_min: datetime, time_max: datetime
+) -> None:
+    """After a whole read: mark the stored events it should have brought and didn't.
+
+    Without this they would have the calendar read whole at every scan. One in *told* that
+    couldn't be stored is left as it is, and asked about again.
+    """
+    from sqlalchemy import func, literal, update
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.models import Event
+    from app.services.private_events import UNKNOWN, never_asked
+
+    async with db_session() as db:
+        await db.execute(
+            update(Event)
+            .where(
+                Event.diary_id == diary_id,
+                Event.calendar_id == calendar_id,
+                Event.occurred_at.between(time_min, time_max),
+                never_asked(),
+                func.coalesce(Event.external_id, "").not_in(told),
+            )
+            .values(
+                payload=Event.payload.op("||", return_type=JSONB())(
+                    literal({"visibility": UNKNOWN}, JSONB())
+                )
+            )
+            .execution_options(synchronize_session=False)
+        )
 
 
 async def _save_outcome(
     diary_id: uuid.UUID,
     read: dict[str, str | None],
     problems: dict[str, Problem],
+    began_as: dict[str, datetime],
     *,
     windowed: bool,
-) -> None:
-    """Keep each calendar's new token, when it was read and what went wrong."""
-    from sqlalchemy import update
+) -> set[str]:
+    """Keep each calendar's new token, when it was read and what went wrong.
+
+    Returns those the owner has saved a choice about since the scan began, when their rows
+    were last changed at *began_as*. Their next scan reads them whole.
+    """
+    from sqlalchemy import select, update
 
     from app.models import DiaryCalendarFilter, ScanJob
+    from app.services.calendar_choice import forget_turned_off
 
     now = datetime.now(tz=UTC)
     async with db_session() as db:
+        # Held, so a choice saved right now waits for this, or is seen here.
+        held = await db.execute(
+            select(DiaryCalendarFilter.google_calendar_id, DiaryCalendarFilter.updated_at)
+            .where(DiaryCalendarFilter.diary_id == diary_id)
+            .order_by(DiaryCalendarFilter.id)
+            .with_for_update(key_share=True)
+        )
+        now_is = {calendar_id: updated_at for calendar_id, updated_at in held}
+        changed = {id_ for id_ in read if now_is.get(id_) != began_as.get(id_)}
         for calendar_id in [*read, *problems]:
             values: dict[str, object] = {"problem": problems.get(calendar_id)}
             token = read.get(calendar_id)
-            if calendar_id in read and not windowed:
+            if calendar_id in read and calendar_id not in changed and not windowed:
                 values["last_read_at"] = now
                 if token and calendar_id == MAIN_CALENDAR:
                     await db.execute(
@@ -245,6 +328,8 @@ async def _save_outcome(
                 )
                 .values(**values)
             )
+        await forget_turned_off(db, diary_id)
+    return changed
 
 
 def _in_window(

@@ -10,10 +10,12 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.models import AutoCreationRule, Diary, Entry, Event, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import _get_entry_or_404
@@ -51,12 +53,12 @@ _VALID_GROUP_OPS = {"AND", "OR"}
 # ---------------------------------------------------------------------------
 
 
-class RuleOptions(BaseModel):
+class RuleOptions(InputModel):
     recurring: str = "per_instance"  # "per_instance" | "per_series"
     multi_day: str = "per_day"  # "per_day" | "spanning"
 
 
-class RuleCreate(BaseModel):
+class RuleCreate(InputModel):
     name: str
     condition: dict  # validated as condition tree
     options: RuleOptions = Field(default_factory=RuleOptions)
@@ -65,7 +67,7 @@ class RuleCreate(BaseModel):
     source: Literal["user", "ai"] = "user"
 
 
-class RulePatch(BaseModel):
+class RulePatch(InputModel):
     name: str | None = None
     condition: dict | None = None
     options: RuleOptions | None = None
@@ -88,7 +90,7 @@ class RuleOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class PreviewBody(BaseModel):
+class PreviewBody(InputModel):
     condition: dict
     options: RuleOptions = Field(default_factory=RuleOptions)
 
@@ -108,7 +110,7 @@ class AlwaysAskOut(BaseModel):
     title: str | None  # None: nothing to ask
 
 
-class AlwaysRuleBody(BaseModel):
+class AlwaysRuleBody(InputModel):
     title: str  # the title the owner was shown
 
 
@@ -370,13 +372,17 @@ async def patch_rule(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    # Row lock: the name rule may be following a new name right now (services/name_rule.py),
+    # or another tab deleting the rule. FOR NO KEY UPDATE: does not wait on rows being
+    # inserted that point at the rule.
+    try:
+        await db.refresh(rule, ["condition"], with_for_update={"key_share": True})
+    except InvalidRequestError:  # deleted since it was loaded above
+        raise HTTPException(status_code=404, detail="not_found") from None
     if body.name is not None:
         rule.name = body.name
     if body.condition is not None:
-        # The edit page sends the conditions every time, so compare. Row lock: the name
-        # rule may be following a new name right now (services/name_rule.py). FOR NO KEY
-        # UPDATE: does not wait on rows being inserted that point at the rule.
-        await db.refresh(rule, ["condition"], with_for_update={"key_share": True})
+        # The edit page sends the conditions every time, so compare.
         condition = clean_condition(body.condition)
         if condition != clean_condition(rule.condition):
             rule.conditions_edited_at = datetime.now(tz=UTC)
@@ -386,8 +392,10 @@ async def patch_rule(
     if body.enabled is not None:
         rule.enabled = body.enabled
 
-    await db.commit()
+    # Read back before the commit lets go of the lock.
+    await db.flush()
     await db.refresh(rule)
+    await db.commit()
     return RuleOut.model_validate(rule)
 
 

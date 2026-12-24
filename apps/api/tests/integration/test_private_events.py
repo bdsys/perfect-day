@@ -460,6 +460,88 @@ class TestStoredBeforeTheMarkWasKept:
         assert entry.body_markdown == before
 
 
+class TestAfterARollbackAndANewUpgrade:
+    """The older release stored events without a mark and kept the sync tokens, and migration
+    0058 doesn't run again. The next scan notices, with nobody doing anything."""
+
+    async def _over(self, mine, external_id: str, days: float) -> None:  # noqa: F811
+        await mine.db.execute(
+            update(Event)
+            .where(Event.external_id == external_id)
+            .values(occurred_at=_ago(days + 0.04), ends_at=_ago(days))
+        )
+        await mine.db.commit()
+
+    async def test_the_calendar_is_read_whole_once(self, mine):  # noqa: F811
+        await mine.name_rule(**SCANNED)
+        await mine.scan({MAIN: [event(-1, id_="swim"), event(-2, id_="gone")]})
+        await _forget(mine, "swim", "gone")
+        await self._over(mine, "swim", 1)
+        await self._over(mine, "gone", 2)
+
+        # Deleted in Google meanwhile: "gone" doesn't come, and must not be asked for for ever.
+        await mine.scan({MAIN: [event(1, id_="swim")]})
+        assert mine.asked == [(MAIN, None)]
+        assert await mine.drafted() == {"swim"}
+        assert await _marks(mine) == {"swim": "default", "gone": "unknown"}
+
+        await mine.scan({MAIN: []})
+        assert mine.asked == [(MAIN, "token of primary")]
+        assert await mine.drafted() == {"swim"}
+        # Nobody knows if it was private: a person can still pick it.
+        assert await _picker(mine) == [(SWIM, False)]
+
+        # Google has it after all.
+        await mine.scan({MAIN: [event(2, id_="gone")]})
+        assert await mine.drafted() == {"swim", "gone"}
+
+    async def test_only_the_calendar_it_is_in(self, mine):  # noqa: F811
+        await _two_calendars(mine)
+        await mine.scan({MAIN: [event(1)], FAMILY: [event(2)]})
+        await _forget(mine, "day-2")
+        await mine.scan({MAIN: [], FAMILY: [event(2)]})
+        assert mine.asked == [(MAIN, "token of primary"), (FAMILY, None)]
+
+    async def test_a_private_one_still_makes_no_draft(self, mine):  # noqa: F811
+        await mine.name_rule(**SCANNED)
+        await mine.scan({MAIN: [event(-1, id_="secret")]})
+        await _forget(mine, "secret")
+        await self._over(mine, "secret", 1)
+        await mine.scan({MAIN: [private(1, id_="secret")]})
+        assert await mine.drafted() == set()
+
+    async def test_a_read_that_fails_is_tried_again(self, mine):  # noqa: F811
+        await mine.scan({MAIN: [event(1)]})
+        await _forget(mine, "day-1")
+        await mine.scan({MAIN: RuntimeError("no answer")})
+        assert await _marks(mine) == {"day-1": None}
+        await mine.scan({MAIN: [event(1)]})
+        assert mine.asked == [(MAIN, None)]
+        assert await _marks(mine) == {"day-1": "default"}
+
+    async def test_one_that_could_not_be_stored_is_asked_for_again(self, mine):  # noqa: F811
+        await mine.scan({MAIN: [event(1)]})
+        await _forget(mine, "day-1")
+        failing = AsyncMock(side_effect=RuntimeError("no"))
+        with (
+            patch("app.workers.tasks._ingest_calendar_event", failing),
+            patch("app.workers.tasks.ingest_calendar_event.delay"),
+        ):
+            await mine.scan({MAIN: [event(1)]})
+        assert await _marks(mine) == {"day-1": None}
+
+    async def test_what_a_scan_does_not_read_changes_nothing(self, mine):  # noqa: F811
+        """An event from before the 90 days, and a scan of a short window."""
+        await mine.scan({MAIN: [event(1), event(2)]})
+        await _forget(mine, "day-1")
+        await self._over(mine, "day-1", 120)
+        await mine.scan({MAIN: []})
+        assert mine.asked == [(MAIN, "token of primary")]
+        await _forget(mine, "day-2")
+        await mine.scan({MAIN: []}, past_days=1)
+        assert await _marks(mine) == {"day-1": None, "day-2": None}
+
+
 async def test_a_copy_off_the_entry_keeps_it_from_the_ai(mine, db_url):  # noqa: F811
     """The entry was made first; the calendar with the private copy was ticked later."""
     await mine.name_rule(**SCANNED)

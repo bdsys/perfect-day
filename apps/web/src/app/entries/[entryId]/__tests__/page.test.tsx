@@ -191,6 +191,28 @@ describe('entry page: plan limits', () => {
     expect(screen.getByRole('button', { name: /AI drafts: 3 of 5 left/ })).toBeInTheDocument()
   })
 
+  it('too many regenerates in an hour says to wait, not "HTTP 429"', async () => {
+    get.mockResolvedValue(withPlan(freePlan(), { events: [{ id: 'ev' }] as never }))
+    ;(api.entries.regenerate as jest.Mock).mockRejectedValue(new ApiError(429, 'HTTP 429'))
+    render(<EntryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /create event description with ai/i }))
+    expect(await screen.findByText('That was a lot of AI drafts. Wait a while, then try again.')).toBeInTheDocument()
+    expect(screen.queryByText(/429/)).toBeNull()
+  })
+
+  it.each([
+    ['an editor', false, "The diary's owner hasn't agreed to the AI yet, so it can't write this entry. They'll be asked when they next open Perfect Day. You can still write it yourself."],
+    ['the owner', true, "You haven't agreed to the AI yet. Reload the page to read about it and agree, or write this entry yourself."],
+  ])('regenerate without the owner\'s agreement to the AI: what %s reads', async (_who, yours, text) => {
+    get.mockResolvedValue(withPlan(freePlan(), { events: [{ id: 'ev' }] as never }))
+    ;(api.entries.regenerate as jest.Mock).mockRejectedValue(
+      new ApiError(409, 'ai_agreement_required', 'ai_agreement_required', { yours }),
+    )
+    render(<EntryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /create event description with ai/i }))
+    expect(await screen.findByText(text)).toBeInTheDocument()
+  })
+
   it('an action response with plan null does not blank the badge or re-enable controls', async () => {
     get.mockResolvedValue(withPlan(freePlan({ ai_drafts_left: 0 }), { events: [{ id: 'ev' }] as never }))
     ;(api.entries.publish as jest.Mock).mockResolvedValue(withPlan(null, { status: 'published', events: [{ id: 'ev' }] as never }))

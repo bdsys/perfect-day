@@ -112,7 +112,7 @@ it('publishes the version on screen, folds the card and stays with it', async ()
   await press('a', 'Publish')
   // The next card moved under the thumb: a second tap must not publish it unread.
   expect(card('b').getByRole('button', { name: 'Publish' })).toBeDisabled()
-  expect(e.publish).toHaveBeenCalledWith('a', 'v-a')
+  expect(e.publish).toHaveBeenCalledWith('a', 'everyone', 'v-a')
   expect(card('a').getByText(/^Published:/)).toBeInTheDocument()
   expect(screen.queryByText('Story a')).not.toBeInTheDocument()
   expect(document.getElementById('draft-a')).toHaveFocus()
@@ -130,7 +130,7 @@ it('a draft that changed is not published: the new version is shown and publishe
   expect(screen.getByText(/changed while you were reading/)).toBeInTheDocument()
   e.publish.mockResolvedValueOnce(draft('a', { status: 'published' }))
   await press('a', 'Publish')
-  expect(e.publish).toHaveBeenLastCalledWith('a', 'v2')
+  expect(e.publish).toHaveBeenLastCalledWith('a', 'everyone', 'v2')
 })
 
 it('"Not this one" goes to the trash and Undo brings it back', async () => {
@@ -144,10 +144,10 @@ it('"Not this one" goes to the trash and Undo brings it back', async () => {
   expect(screen.getByText('Story a')).toBeInTheDocument()
 })
 
-it('"Not this one" on an entry someone just published leaves it published', async () => {
+it.each(['published', 'just_us'] as const)('"Not this one" on an entry someone just made %s leaves it', async (status) => {
   await open([draft('a'), draft('b')])
   e.discardDraft.mockRejectedValue(new ApiError(409, 'not_a_draft', 'not_a_draft'))
-  e.get.mockResolvedValue(draft('a', { status: 'published' }))
+  e.get.mockResolvedValue(draft('a', { status }))
   await press('a', 'Not this one')
   expect(card('a').getByText(/^Published:/)).toBeInTheDocument()
 })
@@ -246,7 +246,7 @@ it("shows the AI's suggestion, which publishing would discard, and takes it", as
   await press('a', 'Accept')
   e.publish.mockResolvedValue(draft('a', { status: 'published' }))
   await press('a', 'Publish')
-  expect(e.publish).toHaveBeenCalledWith('a', 'v2')
+  expect(e.publish).toHaveBeenCalledWith('a', 'everyone', 'v2')
 })
 
 describe('while the AI writes', () => {

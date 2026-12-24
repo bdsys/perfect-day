@@ -1,9 +1,9 @@
-"""Which past events the name rule makes drafts from: the newest few, chosen once.
+"""Which past events a rule makes drafts from: the newest few, chosen once.
 
 Without this a new diary's first calendar scan, a new name, or a calendar ticked later (row
 76) makes a draft for every matching event of the last 30 days.
-PlanLimits.name_rule_past_drafts says how many it may make; rules.name_rule_may_take says
-what the choice allows.
+PlanLimits.name_rule_past_drafts says how many it may make; rules.may_take says what the
+choice allows. A rule the owner wrote has this limit for a calendar ticked later only.
 """
 
 from __future__ import annotations
@@ -15,14 +15,19 @@ from typing import TYPE_CHECKING
 from sqlalchemy import and_, exists, func, or_, select, update
 
 from app.models import AutoCreationRule, Diary, DiaryCalendarFilter, EntryRuleMatch, Event, User
+from app.services import erasing
 from app.services.calendar_choice import turned_on
 from app.services.private_events import is_private, is_unread
 from app.services.tier import limits_for
+from app.workers.calendar_sync import DEFAULT_SCAN_PAST_DAYS
 from app.workers.rules import NAME_RULE_DAYS, match_event
 from app.workers.twins import are_twins, collapse
+from app.workers.tz_utils import google_event_to_entry_date
 from app.workers.utils import db_session
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Hashable
+
     from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -123,20 +128,7 @@ async def pick_from_new_calendars(diary_id: uuid.UUID, calendar_ids: frozenset[s
         return
     async with db_session() as db:
         rule = await _locked_rule(db, diary_id)
-        calendars = list(
-            (
-                await db.execute(
-                    select(DiaryCalendarFilter)
-                    .where(
-                        DiaryCalendarFilter.diary_id == diary_id,
-                        DiaryCalendarFilter.google_calendar_id.in_(calendar_ids),
-                        DiaryCalendarFilter.enabled.is_(True),
-                        DiaryCalendarFilter.choose_past.is_(True),
-                    )
-                    .with_for_update()
-                )
-            ).scalars()
-        )
+        calendars = await _new_calendars(db, diary_id, calendar_ids)
         if not calendars:
             return
         now = datetime.now(tz=UTC)
@@ -158,6 +150,109 @@ async def pick_from_new_calendars(diary_id: uuid.UUID, calendar_ids: frozenset[s
         for calendar in calendars:
             calendar.choose_past = False
             calendar.past_until = now
+
+
+async def _new_calendars(
+    db: AsyncSession, diary_id: uuid.UUID, calendar_ids: frozenset[str]
+) -> list[DiaryCalendarFilter]:
+    """Those of *calendar_ids* whose past waits for its choice, locked."""
+    result = await db.execute(
+        select(DiaryCalendarFilter)
+        .where(
+            DiaryCalendarFilter.diary_id == diary_id,
+            DiaryCalendarFilter.google_calendar_id.in_(calendar_ids),
+            DiaryCalendarFilter.enabled.is_(True),
+            DiaryCalendarFilter.choose_past.is_(True),
+        )
+        .order_by(DiaryCalendarFilter.id)
+        .with_for_update()
+    )
+    return list(result.scalars())
+
+
+async def pick_for_own_rules(diary_id: uuid.UUID, calendar_ids: frozenset[str]) -> None:
+    """Choose which past events of calendars just ticked the rules the owner wrote may use.
+
+    For each rule and each calendar, the newest that make as many drafts as the plan's number
+    (Andrew, 2026-12-24: a weekly event must not make a draft for every week of the past).
+    "Apply to past days" on the rule still takes them all. What the rule had chosen from that
+    calendar before counts, so ticking it again and again adds none.
+
+    Call it before pick_from_new_calendars, which ends the calendars' wait, and run the picks
+    in between.
+    """
+    if not calendar_ids:
+        return
+    async with db_session() as db:
+        found = await db.execute(
+            select(AutoCreationRule)
+            .join(Diary, Diary.id == AutoCreationRule.diary_id)
+            .where(
+                AutoCreationRule.diary_id == diary_id,
+                AutoCreationRule.source != "auto_name",
+                AutoCreationRule.enabled.is_(True),
+                Diary.deleted_at.is_(None),
+            )
+            .order_by(AutoCreationRule.created_at, AutoCreationRule.id)
+            .with_for_update(key_share=True, of=AutoCreationRule)
+        )
+        rules = list(found.scalars())
+        calendars = await _new_calendars(db, diary_id, calendar_ids) if rules else []
+        if not calendars:
+            return
+        tier, tz = (
+            await db.execute(
+                select(User.subscription_tier, Diary.timezone)
+                .join(Diary, Diary.owner_user_id == User.id)
+                .where(Diary.id == diary_id)
+            )
+        ).one()
+        limit = limits_for(tier).name_rule_past_drafts
+        now = datetime.now(tz=UTC)
+        for rule in rules:
+            draft_of = _draft_of(rule, tz)
+            for calendar in calendars:
+                here = Event.calendar_id == calendar.google_calendar_id
+                before = await db.execute(
+                    select(Event).where(
+                        Event.id.in_([uuid.UUID(pick) for pick in rule.past_picks or []]),
+                        func.coalesce(Event.ends_at, Event.occurred_at)
+                        >= now - timedelta(days=DEFAULT_SCAN_PAST_DAYS),
+                        here,
+                    )
+                )
+                drafts = {draft_of(event) for event in collapse(list(before.scalars()))}
+                picks = await _newest_matches(
+                    db,
+                    rule,
+                    and_(Event.entry_id.is_(None), here),
+                    until=now,
+                    free=limit - len(drafts),
+                    days=DEFAULT_SCAN_PAST_DAYS,
+                    draft_of=draft_of,
+                    drafts=drafts,
+                )
+                if picks:
+                    rule.past_until = now
+                    await _add_picks(db, rule, picks)
+
+
+def _draft_of(rule: AutoCreationRule, tz: str) -> Callable[[Event], Hashable]:
+    """What tells apart the drafts *rule* makes: its events with the same answer share one
+    (rules._entry_for_event)."""
+    options = rule.options or {}
+
+    def draft_of(event: Event) -> Hashable:
+        payload = event.payload or {}
+        series = payload.get("recurringEventId")
+        if options.get("recurring") == "per_series" and series:
+            return series
+        if options.get("multi_day") == "spanning":
+            times = {"start": payload.get("start", {}), "end": payload.get("end", {})}
+            return google_event_to_entry_date(times, tz)
+        return event.id
+
+    return draft_of
 
 
 async def _locked_rule(db: AsyncSession, diary_id: uuid.UUID) -> AutoCreationRule | None:
@@ -192,9 +287,17 @@ async def _newest_matches(
     *,
     until: datetime,
     free: int,
+    days: int = NAME_RULE_DAYS,
+    draft_of: Callable[[Event], Hashable] = lambda event: event.id,
+    drafts: set[Hashable] | None = None,
 ) -> list[uuid.UUID]:
-    """The newest *free* happenings the rule matches, over by *until*, with their copies."""
-    if free <= 0:
+    """The newest events the rule matches that make at most *free* more drafts.
+
+    Of the last *days* days, over by *until*, with their copies. Events with the same
+    *draft_of* share a draft; *drafts* are those there already, which are free to join.
+    """
+    drafts = set(drafts or ())
+    if free <= 0 and not drafts:
         return []
     chosen = rule.past_picks or []
     over = func.coalesce(Event.ends_at, Event.occurred_at)
@@ -202,7 +305,7 @@ async def _newest_matches(
         select(Event)
         .where(
             Event.diary_id == rule.diary_id,
-            over >= datetime.now(tz=UTC) - timedelta(days=NAME_RULE_DAYS),
+            over >= datetime.now(tz=UTC) - timedelta(days=days),
             over <= until,
             usable,
             turned_on(),
@@ -214,6 +317,9 @@ async def _newest_matches(
         )
     )
     rows = list(candidates.scalars())
+    # One whose entry was erased from the trash makes nothing, so it takes no spot.
+    erased = await erasing.erased_ids(db, rule.diary_id, rows)
+    rows = [event for event in rows if event.id not in erased]
     # A happening counts once (row 101). A copy of one chosen now goes with it and takes no
     # spot. A copy on no entry takes none either when its twin was chosen before, or is on
     # an entry: it joins that one, or makes nothing when the entry is in the trash.
@@ -230,12 +336,14 @@ async def _newest_matches(
             continue
         if is_unread(event) or any(are_twins(event, other) for other in held_back):
             continue  # it would make nothing, so it takes no spot
-        if not any(are_twins(event, other) for other in picked):
+        draft = draft_of(event)
+        if draft not in drafts and not any(are_twins(event, other) for other in picked):
             if event.entry_id is None and any(are_twins(event, other) for other in settled):
                 continue
-            if counted == free:
+            if counted >= free:
                 continue  # a later copy of a chosen one still goes with it
             counted += 1
+        drafts.add(draft)
         picks.append(event.id)
         picked.append(event)
     return picks
@@ -276,14 +384,15 @@ async def run_past_picks(diary_id: uuid.UUID) -> NameRuleRun:
     import app.workers.tasks as tasks
 
     async with db_session() as db:
-        picks = (
+        chosen = (
             await db.execute(
                 select(AutoCreationRule.past_picks).where(
                     AutoCreationRule.diary_id == diary_id,
-                    AutoCreationRule.source == "auto_name",
+                    AutoCreationRule.past_picks.is_not(None),
                 )
             )
-        ).scalar_one_or_none()
+        ).scalars()
+        picks = [pick for of_a_rule in chosen for pick in of_a_rule or []]
         if not picks:
             return tasks.NameRuleRun(set(), set())
         started = (await db.execute(select(func.now()))).scalar_one()

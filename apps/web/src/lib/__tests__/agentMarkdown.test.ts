@@ -125,7 +125,7 @@ describe('markdownFor', () => {
   it('says what the AI is sent, and that photos are not (build_prompt, workers/llm.py)', () => {
     const body = markdownFor('/')!.body.replace(/\s+/g, ' ')
     expect(body).toContain('The AI is never sent your photos.')
-    for (const sent of ['name of the person', 'title, time, place and notes', 'names of the people', 'weather'])
+    for (const sent of ['name of the person', 'title, time, place and notes', 'names of the people invited (except anyone who had already said no)', 'weather'])
       expect(body).toContain(sent)
   })
 

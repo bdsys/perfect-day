@@ -16,7 +16,6 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Select, Uuid, and_, bindparam, exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 from starlette.requests import ClientDisconnect
 
 from app.core.auth import get_current_user
@@ -28,7 +27,9 @@ from app.core.photo_crypto import (
     iter_decrypt_stream,
     unwrap_dek,
 )
+from app.middleware.rate_limit import PHOTO_COPY_LIMIT, PHOTO_UPLOAD_LIMIT, limiter
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
+from app.services.entry_access import seen_by_member
 from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
 from app.services.photo_limits import ensure_photo_room
 from app.services.photos import (
@@ -130,6 +131,7 @@ async def _photo_of_upload(
 
 
 @router.post("/photos", response_model=PhotoOut, status_code=201)
+@limiter.limit(PHOTO_UPLOAD_LIMIT)
 async def upload_photo(
     request: Request,
     x_upload_id: uuid.UUID | None = Header(default=None),
@@ -219,23 +221,15 @@ def _readable_photo_query() -> Select[tuple[Photo]]:
     """The photo :photo_id if :user_id may read it (design/03 "Photo authorization").
 
     Readable when the user uploaded it, or when it is attached to a live entry
-    in a live diary the user can read: the owner always, editors always while
-    the owner is on Family, everyone else only once the entry is published.
+    in a live diary the user is in and the entry is one they can see
+    (services/entry_access.py).
     """
     photo_id = bindparam("photo_id", type_=Uuid)
     user_id = bindparam("user_id", type_=Uuid)
-    owner = aliased(User)
-    role_ok = or_(
-        Diary.owner_user_id == user_id,
-        # "family" must match the tiers with PLAN_LIMITS[...].editors in services/tier.py.
-        and_(DiaryPermission.role == "editor", owner.subscription_tier == "family"),
-        and_(DiaryPermission.user_id.is_not(None), Entry.status == "published"),
-    )
     shared = exists(
         select(EntryPhoto.photo_id)
         .join(Entry, Entry.id == EntryPhoto.entry_id)
         .join(Diary, Diary.id == Entry.diary_id)
-        .join(owner, owner.id == Diary.owner_user_id)
         .outerjoin(
             DiaryPermission,
             and_(DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == user_id),
@@ -244,7 +238,8 @@ def _readable_photo_query() -> Select[tuple[Photo]]:
             EntryPhoto.photo_id == Photo.id,
             Entry.deleted_at.is_(None),
             Diary.deleted_at.is_(None),
-            role_ok,
+            or_(Diary.owner_user_id == user_id, DiaryPermission.user_id.is_not(None)),
+            seen_by_member(user_id),
         )
     )
     return select(Photo).where(
@@ -438,6 +433,9 @@ async def attach_photo_to_entry(
             # which makes the diary owner's copy and empties the box.
             ~exists().where(ReceivedPhoto.photo_id == Photo.id),
         )
+        # FOR KEY SHARE, what the new link's foreign key takes anyway, but asked for here:
+        # a photo being erased at this moment is "not found", not a failed insert.
+        .with_for_update(read=True, key_share=True)
     )
     photo = result.scalar_one_or_none()
     if photo is None:
@@ -461,7 +459,12 @@ async def attach_photo_to_entry(
         assert owner is not None
         # lock=False: the entry is already held, so two attaches can't both see the last place.
         await ensure_photo_room(db, entry_id, owner, lock=False)
-        ep = EntryPhoto(entry_id=entry_id, photo_id=body.photo_id, position=body.position)
+        ep = EntryPhoto(
+            entry_id=entry_id,
+            photo_id=body.photo_id,
+            position=body.position,
+            added_by_user_id=user.id,
+        )
         db.add(ep)
         await db.flush()
     elif body.position is not None:
@@ -537,7 +540,9 @@ async def get_photo_metadata(
 
 
 @router.get("/photos/{photo_id}/copy")
+@limiter.shared_limit(PHOTO_COPY_LIMIT, scope="photo-copy")
 async def get_photo_copy(
+    request: Request,
     photo_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),

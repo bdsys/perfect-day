@@ -20,6 +20,7 @@ from app.models import (
     Event,
     RuleSeriesClaim,
 )
+from app.services import erasing
 from app.services.private_events import is_private, is_unread
 from app.services.read_only import is_diary_read_only
 from app.workers.tz_utils import google_event_to_entry_date
@@ -231,11 +232,28 @@ def name_rule_may_take(
         return False
     if rule.past_until is None or over <= rule.past_until:
         return False
-    if calendar is None:
-        return True
-    return not calendar.choose_past and (
-        calendar.past_until is None or over > calendar.past_until
-    )
+    return not _in_a_new_calendars_past(event, calendar)
+
+
+def _in_a_new_calendars_past(event: Event, calendar: DiaryCalendarFilter | None) -> bool:
+    """The event was over when its calendar, *calendar* if it has a row, was ticked (row 76)."""
+    over = event.ends_at or event.occurred_at
+    if calendar is None or over is None:
+        return False
+    return calendar.choose_past or (calendar.past_until is not None and over <= calendar.past_until)
+
+
+def may_take(
+    rule: AutoCreationRule, event: Event, now: datetime, calendar: DiaryCalendarFilter | None
+) -> bool:
+    """True when *rule* may make an entry from this event, which is over.
+
+    A rule the owner wrote takes any, but for the past of a calendar ticked later: of that
+    only what was chosen for it (name_picks.pick_for_own_rules; Andrew, 2026-12-24).
+    """
+    if rule.source == "auto_name":
+        return name_rule_may_take(rule, event, now, calendar)
+    return str(event.id) in (rule.past_picks or []) or not _in_a_new_calendars_past(event, calendar)
 
 
 async def evaluate_event_against_rules(
@@ -243,7 +261,8 @@ async def evaluate_event_against_rules(
     diary_id: str,
     db: AsyncSession,
     *,
-    lift_name_limit: bool = False,
+    lift_past_limits: bool = False,
+    applied_rule_id: uuid.UUID | None = None,
     only_rule_id: uuid.UUID | None = None,
 ) -> None:
     """Run the diary's enabled auto-creation rules against *event_id*.
@@ -253,8 +272,9 @@ async def evaluate_event_against_rules(
     A copy of a happening already in the diary joins its entry instead (workers/twins.py).
     An event that has not ended yet is left alone, to be evaluated later.
 
-    The name rule takes only what name_rule_may_take allows unless *lift_name_limit*.
-    With *only_rule_id*, only that rule runs.
+    Each rule takes only what may_take allows, unless *lift_past_limits*, or it is
+    *applied_rule_id*, which the owner asked to apply to past days. With *only_rule_id*, only
+    that rule runs.
 
     Queues the draft (``enqueue_entry_draft``) after commit, once per entry that needs it.
     """
@@ -277,18 +297,15 @@ async def evaluate_event_against_rules(
 
     # The name rule first, then the event: pick_past_matches locks in that order too. A
     # shared lock, so the picks can't change between here and the commit.
-    name_rule: AutoCreationRule | None = None
-    if not lift_name_limit:
-        name_rule = (
-            await db.execute(
-                select(AutoCreationRule)
-                .where(
-                    AutoCreationRule.diary_id == diary_uuid,
-                    AutoCreationRule.source == "auto_name",
-                )
-                .with_for_update(read=True)
+    if not lift_past_limits:
+        await db.execute(
+            select(AutoCreationRule.id)
+            .where(
+                AutoCreationRule.diary_id == diary_uuid,
+                AutoCreationRule.source == "auto_name",
             )
-        ).scalar_one_or_none()
+            .with_for_update(read=True)
+        )
 
     # Then the happening (row 101): two copies of it evaluated at once must not each make
     # an entry. Twins start together, so the start names it.
@@ -343,24 +360,34 @@ async def evaluate_event_against_rules(
     )
     if only_rule_id is not None:
         rules_query = rules_query.where(AutoCreationRule.id == only_rule_id)
-    if name_rule is not None and not name_rule_may_take(name_rule, event, now, calendar):
-        rules_query = rules_query.where(AutoCreationRule.source != "auto_name")
     rules_result = await db.execute(rules_query)
     payload = event.payload or {}
-    matching = [rule for rule in rules_result.scalars() if match_event(rule.condition, payload)]
+    matching = [
+        rule
+        for rule in rules_result.scalars()
+        if match_event(rule.condition, payload)
+        and (lift_past_limits or rule.id == applied_rule_id or may_take(rule, event, now, calendar))
+    ]
 
     entry_id: uuid.UUID | None = None
     needs_draft = False
     joined_without_draft = False
     joined_existing = False
     # Another copy of this happening is already in the diary (row 101): this one joins it,
-    # whatever the rules say, and makes no draft. One in the trash was thrown out: none.
+    # whatever the rules say, and makes no draft. One in the trash, or erased from it, was
+    # thrown out: none.
     twin_entry_id, twin_trashed = await twins.twin_entry(db, event)
     private = is_private(payload)  # it stays off entries until a person picks it
     if twin_entry_id is not None and not private:
         entry_id = twin_entry_id
         joined_without_draft = True  # this copy may be the one with the address
-    elif twin_trashed or private or await twins.has_private_copy(db, event):
+    # Asked after the trash, not before: an entry erased between the two is seen here.
+    elif (
+        twin_trashed
+        or private
+        or await twins.has_private_copy(db, event)
+        or await erasing.was_erased(db, event)
+    ):
         matching = []
     elif matching and await twins.has_unread_copy(db, event):
         # Its copy in another calendar may be private: wait for that one to be read.
@@ -409,8 +436,9 @@ async def _entry_for_event(
     """Find or create the entry *event* belongs to, grouped as *rule* says.
 
     Returns ``(entry_id, needs_draft, joined_without_draft, joined_existing)``.
-    ``entry_id`` is None only when the diary no longer exists; a new entry is
-    always created when none matches (plans cap AI drafts, not entries).
+    ``entry_id`` is None only when the diary no longer exists or the parent threw the
+    whole series out; otherwise a new entry is always created when none matches (plans
+    cap AI drafts, not entries).
     ``joined_without_draft`` is True when the event joined an existing series
     entry that is not being redrafted, so its place needs a refresh.
     ``joined_existing`` is True when the event joined an existing spanning
@@ -428,9 +456,7 @@ async def _entry_for_event(
 
     options = rule.options or {}
     recurring_event_id: str | None = payload.get("recurringEventId")
-    per_series = (
-        options.get("recurring", "per_instance") == "per_series" and recurring_event_id is not None
-    )
+    per_series = options.get("recurring", "per_instance") == "per_series"
     spanning = options.get("multi_day") == "spanning"
 
     async def _new_entry(end_date: _date | None) -> uuid.UUID:
@@ -446,7 +472,9 @@ async def _entry_for_event(
         await db.flush()
         return entry.id
 
-    if per_series:
+    # An event without a series id is a single event: the rule gives it an entry of its own,
+    # below. Whether that one was erased, the caller has asked already (erasing.was_erased).
+    if per_series and recurring_event_id is not None:
         # One entry for the whole recurring series, tracked by a claim.
         claim = (
             await db.execute(
@@ -458,6 +486,10 @@ async def _entry_for_event(
         ).scalar_one_or_none()
         if claim is not None:
             return claim.entry_id, False, True, False
+
+        # The series entry was thrown out and since erased, its claim with it.
+        if await erasing.series_was_erased(db, diary_id, rule.id, recurring_event_id):
+            return None, False, False, False
 
         new_id = await _new_entry(None)  # series entries don't span
         db.add(

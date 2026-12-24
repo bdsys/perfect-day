@@ -34,6 +34,8 @@ dependencies = [
     "google-auth-httplib2>=0.2",
     "google-api-python-client>=2.150",
     "httpx>=0.27",
+    # Phone notices: RFC 8291 payload encryption (the VAPID header is made with PyJWT)
+    "http-ece>=1.2.1",
     # LLM
     "anthropic>=0.108",   # beta messages: output_config, betas, async models list
     "google-genai>=1.0",

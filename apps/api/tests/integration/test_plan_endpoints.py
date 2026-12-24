@@ -72,9 +72,10 @@ async def test_editor_on_free_owner_diary_cannot_regenerate(
     await db_session.commit()
     with patch(DELAY, new=MagicMock()) as delay:
         r = await client.post(f"/v1/entries/{entry.id}/regenerate", headers=_auth(editor))
-    # Off Family the editor acts as a viewer, so the request is refused before any quota check.
-    assert r.status_code == 403
-    assert r.json()["error"]["message"] == "forbidden"  # not a tier_limit from the quota
+    # Off Family the editor acts as a viewer, so the request is refused before any quota
+    # check, as if the draft weren't there.
+    assert r.status_code == 404
+    assert r.json()["error"]["message"] == "not_found"  # not a tier_limit from the quota
     delay.assert_not_called()
 
 
@@ -181,7 +182,7 @@ async def test_viewer_never_sees_owner_plan(client: AsyncClient, db_session: Asy
     assert d.json()["plan"] is None
     e = await client.get(f"/v1/entries/{entry.id}", headers=_auth(viewer))
     assert e.status_code == 200, e.text
-    assert e.json()["plan"] is None
+    assert "plan" not in e.json()
 
 
 async def test_owner_plan_backfill_fields(client: AsyncClient, db_session: AsyncSession) -> None:

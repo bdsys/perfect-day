@@ -15,6 +15,7 @@ from app.core.database import get_db
 from app.models import Entry, PhotoShare, PhotoShareItem, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services import photo_shares as shares
+from app.services.entry_access import JUST_US, can_see, may_edit
 from app.services.photo_shares import (
     SHARE_DAYS,
     ClaimIn,
@@ -47,7 +48,9 @@ async def _entry_for_manager(db: AsyncSession, entry_id: uuid.UUID, user: User):
     if entry is None:
         raise HTTPException(status_code=404, detail="not_found")
     diary, role = await _get_diary_or_404(entry.diary_id, user, db)
-    if role == "viewer":
+    if not can_see(role, entry.status):
+        raise HTTPException(status_code=404, detail="not_found")
+    if not may_edit(role):
         raise HTTPException(status_code=403, detail="forbidden")
     return entry, diary, role
 
@@ -64,6 +67,8 @@ async def send_photos(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PhotoShareOut:
     entry, diary, role = await _entry_for_manager(db, entry_id, user)
+    if entry.status == JUST_US:
+        raise HTTPException(status_code=409, detail="just_us")
     now = _now()
     await ensure_diary_writable(db, diary)
     # The link names who sent it, so the sender (owner or editor) needs a name of their own.
@@ -123,8 +128,8 @@ async def turn_off_photo_share(
     if share is None:
         raise HTTPException(status_code=404, detail="not_found")
     _, role = await _get_diary_or_404(share.diary_id, user, db)
-    if role == "viewer":
-        raise HTTPException(status_code=403, detail="forbidden")
+    if not may_edit(role):  # links are never shown to them: say nothing about this one
+        raise HTTPException(status_code=404, detail="not_found")
     await revoke_links(db, kind="photo_share", target_id=share.id)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

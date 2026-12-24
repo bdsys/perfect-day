@@ -57,7 +57,7 @@ def test_new_kinds_allowed_then_removed_on_the_way_back(scratch_db_url):
             ).all()
         return list(kinds), list(purposes)
 
-    command.upgrade(cfg, "0057")
+    command.upgrade(cfg, "0059")
     with engine.begin() as conn:
         conn.execute(
             sa.text("INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'a@example.com')")
@@ -75,7 +75,7 @@ def test_new_kinds_allowed_then_removed_on_the_way_back(scratch_db_url):
         mail("something_else")
     assert kept() == (["account_restore", "password_reset"], ["reset", "restore"])
 
-    command.downgrade(cfg, "0057")
+    command.downgrade(cfg, "0059")
     assert kept() == (["password_reset"], ["reset"])
     with pytest.raises(IntegrityError):
         token("restore")

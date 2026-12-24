@@ -22,8 +22,8 @@ The vision's four tests (`design/00-vision.md`):
 1. **Diary settings has a "Calendars" card.** It lists the owner's Google calendars with a checkbox each, main calendar first, then their own, then ones shared with them, marked "Shared with you". One button, "Save calendars" (call: a button and not a save per tick, because ticking one makes the app read it).
 2. **Nothing changes until the owner saves a choice.** Every existing diary, and every new one, reads the main calendar only (call for new diaries: the same start for everybody).
 3. **Only ticked calendars are read, ever.** Not a newly created one, not one somebody shares later. Unticking the last one is refused ("Choose at least one calendar"): Auto-scan, just above, is the switch for reading none.
-4. **Turning one off** stops new entries from it and keeps every entry already made. Its events that made no entry leave the event picker and the rules. They come back if it is turned on again.
-5. **A calendar ticked later starts gently.** Its past events follow the name rule's cap (Andrew, row 79): at most 5 drafts, 3 on Free, the newest. Events after that become drafts as usual. The rest are in the event picker.
+4. **Turning one off** stops new entries from it and keeps every entry already made. Its events that made no entry are deleted (Andrew, 2026-12-24). They are read again if it is turned on again.
+5. **A calendar ticked later starts gently.** Its past events follow the name rule's cap (Andrew, row 79): at most 5 drafts, 3 on Free, the newest. So do the rules the owner wrote, each for each calendar ticked (Andrew, 2026-12-24). Events after that become drafts as usual. The rest are in the event picker.
 6. **One calendar failing doesn't stop the others.** What could be read is read, and the scan says that one couldn't.
 7. **A calendar that is gone** (deleted, or no longer shared) says so on its row, and in the scan's result, until the owner unticks it.
 8. **Hand-over clears the choice** (already so). The new owner starts from their own main calendar, with scanning off.
@@ -74,17 +74,17 @@ The vision's four tests (`design/00-vision.md`):
 | `name` | Google's name for it, to show it when Google no longer lists it. NULL for the main one, whose name is the owner's email address |
 | `sync_token` | above |
 | `last_read_at` | when it was last read to the end |
-| `choose_past` | its past events are waiting for the name rule's choice |
-| `past_until` | an event over by then makes a name-rule draft only if it was chosen |
+| `choose_past` | its past events are waiting for the rules' choice |
+| `past_until` | an event over by then makes a draft only from a rule it was chosen for |
 | `problem` | `gone` or `failed` at the last read |
 
 No rows: the main calendar only. The names of calendars that were never ticked are not stored. Rows go with the diary, the account and a hand-over.
 
-**A turned-off calendar** keeps its row and its events. Everything that turns events into entries skips them. Nothing is deleted (see Questions).
+**A turned-off calendar** keeps its row, so that a slip of the thumb is recognised. Its events that are on no entry are deleted, and its sync token: Google would only tell what changed since. A scan may be storing its events at that moment: it stores nothing more of a calendar that is off, saves no token for one whose row changed since the scan began, and deletes what was left. The whole read when it is ticked again asks for deleted events too, so one cancelled while the calendar was off is handled as any cancellation.
 
-**The cap for a calendar ticked later.** The name rule may make drafts from at most 5 (3 on Free) past events of the last 30 days *in total*, counting those it chose before (call). A diary that got its 5 yesterday gets none from the family calendar's past; one whose main calendar had nothing gets all 5. On Free this keeps the month's 5 AI drafts from going to one afternoon of setup, the reason Andrew gave for 3. Rules the owner wrote have no cap (Andrew, row 79; see Questions).
+**The cap for a calendar ticked later.** The name rule may make drafts from at most 5 (3 on Free) past events of the last 30 days *in total*, counting those it chose before (call). A diary that got its 5 yesterday gets none from the family calendar's past; one whose main calendar had nothing gets all 5. On Free this keeps the month's 5 AI drafts from going to one afternoon of setup, the reason Andrew gave for 3. A rule the owner wrote gets the same number for each calendar ticked, from the 90 days a scan reads, counting what it chose from that calendar before. On a calendar that was read all along it has no cap (Andrew, row 79).
 
-A calendar turned on again is treated like a new one, unless it was read in the last day: a slip of the thumb must not cost an event.
+A calendar turned on again is treated like a new one, unless it was read in the last day. That is a slip of the thumb: what it had passed over stays passed over, and what ends after its last read is drafted as usual.
 
 **When one of several fails during a first choice** (the note in row 76): the choice waits for up to two more scans, which come after 2 and 4 minutes. Then it is made from the calendars that could be read, and the late one gets its turn when it works, inside the same total.
 
@@ -95,7 +95,8 @@ A calendar turned on again is treated like a new one, unless it was read in the 
 ## Verify
 
 - Two calendars scanned twice give each event once: one entry, one line in the picker, one draft queued.
-- Turning one off stops new entries and keeps old ones; on again, they continue.
+- Turning one off stops new entries, keeps old ones with their events (in the trash too) and deletes its other events; on again, it is read whole.
+- A weekly event in a calendar ticked later: a rule the owner wrote makes the newest 5 (3 on Free); "Apply to past days" makes the rest.
 - Hand-over clears the choice, and a scan by the new owner reads only their main calendar.
 - A diary nobody changed sends Google the same requests as before.
 - 30 matching events in a calendar ticked later give at most 5 drafts (3 on Free), the newest, and a second scan adds none.
@@ -103,7 +104,7 @@ A calendar turned on again is treated like a new one, unless it was read in the 
 - The migration goes up and down on a database with copies.
 - `apps/web/e2e/choose-calendars.spec.ts` at 360 px, light and dark.
 
-## Questions for Andrew
+## Decided by Andrew, 2026-12-24
 
-1. **Should unticking a calendar also delete its events that made no entry?** Today they stay, hidden, until the diary is deleted. *Recommended: yes.* A parent who unticks a calendar expects the app to let go of it. It is a new way of deleting data, so it isn't built.
-2. **Should a rule you wrote also be capped for the past of a newly ticked calendar?** Row 79 says your own rules have no limit, so "Soccer" can make a draft for each practice of the last 90 days when the family calendar is ticked. *Recommended: yes, the same cap*, because "Apply to past days" is there for asking.
+1. **Unticking a calendar deletes its events that never became part of an entry.** Any entry keeps its events, drafts and those in the trash too. The card says so before saving. Ticked again, the calendar is read anew.
+2. **A rule you wrote makes at most 5 drafts (3 on Free) from the past of a calendar you tick.** "Apply to past days" on the rule still makes them all.
