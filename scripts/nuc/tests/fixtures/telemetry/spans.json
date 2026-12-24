@@ -50,7 +50,16 @@
    "scopeSpans": [
     {
      "scope": {
-      "name": "fixture"
+      "name": "opentelemetry.instrumentation.fastapi",
+      "version": "0.59b0",
+      "attributes": [
+       {
+        "key": "who",
+        "value": {
+         "stringValue": "someone@example.com"
+        }
+       }
+      ]
      },
      "spans": [
       {
@@ -445,6 +454,92 @@
          "key": "db.name",
          "value": {
           "stringValue": "perfectday"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "scope": {
+      "name": "https://x/p/S3CRET",
+      "version": "Ivy 1",
+      "attributes": [
+       {
+        "key": "who",
+        "value": {
+         "stringValue": "someone@example.com"
+        }
+       }
+      ]
+     },
+     "schemaUrl": "https://evil.example/S3CRET",
+     "spans": [
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "00f067aa0ba90201",
+       "name": "GET /restore/S3CRET",
+       "kind": 2,
+       "startTimeUnixNano": "1797466428000000000",
+       "endTimeUnixNano": "1797466428050000000",
+       "attributes": [
+        {
+         "key": "http.route",
+         "value": {
+          "stringValue": "/restore/S3CRET"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "00f067aa0ba90202",
+       "name": "GET /p/{x}S3CRET",
+       "kind": 2,
+       "startTimeUnixNano": "1797466428000000000",
+       "endTimeUnixNano": "1797466428050000000",
+       "attributes": []
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "00f067aa0ba90203",
+       "name": "SELECT x",
+       "kind": 2,
+       "startTimeUnixNano": "1797466428000000000",
+       "endTimeUnixNano": "1797466428050000000",
+       "attributes": [
+        {
+         "key": "db.system",
+         "value": {
+          "stringValue": "postgresql"
+         }
+        },
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "Ivy's party"
+         }
+        }
+       ]
+      },
+      {
+       "traceId": "0af7651916cd43dd8448eb211c80319c",
+       "spanId": "00f067aa0ba90204",
+       "name": "redis cmd",
+       "kind": 2,
+       "startTimeUnixNano": "1797466428000000000",
+       "endTimeUnixNano": "1797466428050000000",
+       "attributes": [
+        {
+         "key": "db.system",
+         "value": {
+          "stringValue": "redis"
+         }
+        },
+        {
+         "key": "db.statement",
+         "value": {
+          "stringValue": "IVYCMD 203.0.113.9"
          }
         }
        ]

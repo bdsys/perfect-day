@@ -1,0 +1,57 @@
+{
+  "_comment": "Only our routes. apply.py keeps the stack's root policy (receiver, grouping) and any other routes, replacing just the routes whose receiver is pd-email or pd-text.",
+  "routes": [
+    {
+      "receiver": "pd-email",
+      "object_matchers": [
+        [
+          "notify",
+          "=",
+          "page"
+        ]
+      ],
+      "group_by": [
+        "alertname"
+      ],
+      "group_wait": "30s",
+      "group_interval": "5m",
+      "repeat_interval": "4h",
+      "continue": true
+    },
+    {
+      "receiver": "pd-text",
+      "object_matchers": [
+        [
+          "notify",
+          "=",
+          "page"
+        ]
+      ],
+      "group_by": [
+        "alertname"
+      ],
+      "group_wait": "30s",
+      "group_interval": "5m",
+      "repeat_interval": "4h",
+      "mute_time_intervals": [
+        "night"
+      ]
+    },
+    {
+      "receiver": "pd-email",
+      "object_matchers": [
+        [
+          "notify",
+          "=",
+          "email"
+        ]
+      ],
+      "group_by": [
+        "alertname"
+      ],
+      "group_wait": "1m",
+      "group_interval": "5m",
+      "repeat_interval": "12h"
+    }
+  ]
+}
