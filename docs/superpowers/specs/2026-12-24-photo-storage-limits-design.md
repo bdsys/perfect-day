@@ -33,6 +33,7 @@ Vision: costs nothing on "almost no effort" until someone is full, and then as l
 | on an entry | the diary's owner, whoever added it. An editor of a Family diary may be on Free |
 | on entries of two owners' diaries | each owner, once |
 | on no entry, or only on entries or diaries in the trash | the person whose library it is in |
+| on an entry that the person who added it may no longer know about ("Just for us", a draft, or they left the diary) | the owner, and also that person, as if it were on no entry. Otherwise their number would change when that entry does, and give it away |
 | copied to someone by "Send photos" | that person, once they have it |
 | sent by a guest, waiting for the parent | nobody yet. It counts when the parent adds it |
 | deleted, in its 30 days | nobody. Otherwise deleting would not make room, and nobody can open or bring back a deleted photo |
@@ -56,6 +57,8 @@ A sum over the photos, made each time it is needed: there is no counter, so noth
 | Guest links and party photos | when a guest sends (waiting photos included) and when the parent adds one |
 | Send photos | when the link is opened. Refused, the link stays unopened, so the person can make room and try again |
 | A sent photo added to someone else's diary | the diary owner's plan |
+
+The calendar scan brings in no photos, and a draft written by the AI has none: a full plan changes nothing there. If automatic photos come with the mobile app, they go through the same check, which `ingest_photo` makes its callers answer.
 
 A diary handed over when an account is deleted is never refused, even if its new owner ends up over.
 

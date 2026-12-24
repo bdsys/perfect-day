@@ -88,6 +88,11 @@ async def _photos_of(db, user_id) -> int:
     ).scalar_one()
 
 
+async def _permission(db, diary, user: User) -> DiaryPermission:
+    where = (DiaryPermission.diary_id == diary.id, DiaryPermission.user_id == user.id)
+    return (await db.execute(select(DiaryPermission).where(*where))).scalar_one()
+
+
 def _assert_full(r, *, current: int) -> None:
     assert r.status_code == 403, r.text
     detail = r.json()["detail"]
@@ -139,6 +144,36 @@ async def test_in_the_trash_it_counts_toward_whose_library_it_is_in(db_session, 
     (entry if trash == "entry" else diary).deleted_at = datetime.now(UTC)
     await db_session.flush()
     assert (await _used(db_session, owner), await _used(db_session, editor)) == (0, 700)
+
+
+@pytest.mark.parametrize("now", ["viewer", "removed"])
+async def test_the_number_never_tells_of_an_entry_the_person_may_not_know(db_session, now):
+    """An editor put a photo on an entry that is just for us, and may not edit any more."""
+    owner, editor, diary, entry = await _family(db_session)
+    entry.status = "just_us"
+    photo = await make_photo(db_session, user=editor, size_bytes=700)
+    await make_entry_photo(db_session, entry=entry, photo=photo)
+    assert await _used(db_session, editor) == 0  # still an editor: they know it is there
+    permission = await _permission(db_session, diary, editor)
+    if now == "viewer":
+        permission.role = "viewer"
+    else:
+        await db_session.delete(permission)
+    await db_session.flush()
+    before = await _used(db_session, editor)
+    entry.deleted_at = datetime.now(UTC)
+    await db_session.flush()
+    assert (before, await _used(db_session, editor)) == (700, 700)  # no change to notice
+
+
+async def test_a_viewers_photo_on_a_published_entry_still_counts_toward_the_owner(db_session):
+    owner, editor, diary, entry = await _family(db_session)
+    entry.status = "published"
+    photo = await make_photo(db_session, user=editor, size_bytes=700)
+    await make_entry_photo(db_session, entry=entry, photo=photo)
+    (await _permission(db_session, diary, editor)).role = "viewer"
+    await db_session.flush()
+    assert (await _used(db_session, owner), await _used(db_session, editor)) == (700, 0)
 
 
 async def test_deleting_a_photo_makes_room_at_once(client, db_session):

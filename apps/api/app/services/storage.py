@@ -2,8 +2,10 @@
 
 Design: docs/superpowers/specs/2026-12-24-photo-storage-limits-design.md. A photo on a live
 entry counts toward the diary's owner; any other photo toward the person whose library it is
-in. Deleted photos count toward nobody. Only the original file's size counts. The sum is made
-each time: there is no counter to drift.
+in. An entry that this person may not know about doesn't change what they use: their photo on
+it counts as if it were on none (app/services/entry_access.py). Deleted photos count toward
+nobody. Only the original file's size counts. The sum is made each time: there is no counter
+to drift.
 """
 
 from __future__ import annotations
@@ -14,7 +16,8 @@ from pydantic import BaseModel
 from sqlalchemy import ColumnElement, Select, exists, func, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Diary, Entry, EntryPhoto, Photo, User
+from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, User
+from app.services.entry_access import seen_by_member
 from app.services.tier import limits_for, tier_limit_error
 
 NEAR_FULL = 0.9
@@ -33,13 +36,21 @@ class StorageOut(StorageRoomOut):
     photos: int
 
 
-def _on_live_entry(*where: ColumnElement[bool]) -> Select[tuple[uuid.UUID]]:
-    """Photos on an entry that is not in the trash, in a diary that is not either."""
+def _on_live_entry(
+    user_id: uuid.UUID, *where: ColumnElement[bool]
+) -> Select[tuple[uuid.UUID]]:
+    """Photos on an entry *user_id* may know about, with neither it nor its diary in the trash.
+    That they are in the diary is for *where* to say."""
     return (
         select(EntryPhoto.photo_id)
         .join(Entry, Entry.id == EntryPhoto.entry_id)
         .join(Diary, Diary.id == Entry.diary_id)
-        .where(Entry.deleted_at.is_(None), Diary.deleted_at.is_(None), *where)
+        .where(
+            Entry.deleted_at.is_(None),
+            Diary.deleted_at.is_(None),
+            seen_by_member(user_id),
+            *where,
+        )
     )
 
 
@@ -47,10 +58,16 @@ async def _use(
     db: AsyncSession, user_id: uuid.UUID, *where: ColumnElement[bool]
 ) -> tuple[int, int]:
     """(bytes, photos) counted toward *user_id*, among the photos matching *where*."""
-    in_their_diaries = _on_live_entry(Diary.owner_user_id == user_id)
+    in_their_diaries = _on_live_entry(user_id, Diary.owner_user_id == user_id)
+    on_anothers = _on_live_entry(
+        user_id,
+        Diary.owner_user_id != user_id,
+        exists().where(
+            DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == user_id
+        ),
+    )
     in_their_library = select(Photo.id).where(
-        Photo.user_id == user_id,
-        ~exists(_on_live_entry(EntryPhoto.photo_id == Photo.id, Diary.owner_user_id != user_id)),
+        Photo.user_id == user_id, Photo.id.not_in(on_anothers)
     )
     # A union, not an OR: each half has its index. It also counts a photo in both once.
     counted = union(in_their_diaries, in_their_library).subquery()
