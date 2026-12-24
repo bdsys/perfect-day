@@ -9,7 +9,7 @@
  * apps/api/app/core/ai_agreement.py (a test checks).
  */
 
-export const AI_TERMS_VERSION = '2026-12-23'
+export const AI_TERMS_VERSION = '2026-12-24'
 
 export const AI_PAGE_TITLE = 'What we do with AI'
 
@@ -48,7 +48,7 @@ export const AI_SECTIONS: AiSection[] = [
     question: 'What is it sent, and what is it never sent?',
     answer: [
       'To write a draft, the AI is sent:',
-      '- each calendar event’s title, time, place and notes, and the names of the people on it;',
+      '- each calendar event’s title, time, place and notes, and the names of the people invited, except anyone who had already said no;',
       '- the day’s weather;',
       '- your diary’s name for your child, how you are related, and the tone you chose;',
       '- when the entry already has your own writing, that text and the entry’s title.',
@@ -65,7 +65,7 @@ export const AI_SECTIONS: AiSection[] = [
   {
     question: 'Who can see reactions and comments?',
     answer: [
-      'Starting in December 2026, everyone in a diary can react to its entries and comment on them. Everyone in that diary sees who did, by name, and a comment shows your profile picture too. Nobody outside the diary sees any of it.',
+      'Starting in December 2026, everyone in a diary can react to its entries and comment on them. Everyone in that diary sees who did, by name, and a comment shows your profile picture too. Nobody outside the diary sees any of it. On an entry that is just for the owner and the people who can edit the diary, only they see them; if the entry is later shared with everyone in the diary, its reactions and comments are too.',
       'You can delete your own comments, and the diary’s owner can delete any. They are deleted with the entry, the diary or your account.',
       'Reactions and comments are never sent to the AI or to any other company. Cloudflare carries them like the rest of the site’s traffic (see below), and the weekly round-up email may say how many new comments there are, never what they say.',
     ],
@@ -85,6 +85,7 @@ export const AI_SECTIONS: AiSection[] = [
       '- Open-Meteo, a weather service: to look up the day’s weather we send it the date and the entry’s place as map coordinates, rounded to about 1 km, which can come from where a photo was taken. When you search for a place, or an event names one, we send it that place’s name to find it on the map.',
       '- Google: we read your calendar, and the photos you pick, from your Google account.',
       '- Resend, which sends our email (see Who sends our email?).',
+      '- Apple, Google or Mozilla, only if you turn on phone notices (see Who delivers phone notices?).',
       '- Cloudflare carries the site’s traffic (see below).',
       '- Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are.',
       '- Cloudflare also measures how fast pages load in your browser, without cookies, and never records the secret part of a private link.',
@@ -95,6 +96,14 @@ export const AI_SECTIONS: AiSection[] = [
     question: 'Who sends our email?',
     answer: [
       'Resend sends our emails, and Amazon SES delivers some of them for Resend. They receive your email address, the subject, a link, counts and the display name of the person who keeps a diary you follow. Never diary names, entries or photos. Resend keeps each email for 30 days, in the US. You can turn the weekly round-up off in Profile or from any round-up. Confirm and reset emails are sent only when you ask for them.',
+    ],
+  },
+  {
+    question: 'Who delivers phone notices?',
+    answer: [
+      'Starting in December 2026, people a diary is shared with can get a notice on their phone or computer when there’s a new entry. It says there’s a new entry and who it’s from, by the name they use here, and nothing else: never the diary’s name, the entry’s title or words, or a photo.',
+      'The company behind your browser delivers it: Apple, Google or Mozilla. We encrypt the notice so that only your browser can read it. The company can tell that Perfect Day sent your browser something, and when, but not what it says.',
+      'Notices are off until you turn them on, and you can turn them off again in Profile, under Notices. Signing out turns them off on that phone or computer.',
     ],
   },
   {
@@ -116,9 +125,17 @@ export const AI_SECTIONS: AiSection[] = [
     ],
   },
   {
+    question: 'What happens to what you delete?',
+    answer: [
+      'Starting in December 2026, a photo you delete and an entry in your trash are erased for good 30 days after you delete them. Anything deleted before this started is kept for 30 days from that day.',
+      'You can restore an entry until then. A deleted photo leaves your library and your entries at once, and you can’t bring it back yourself.',
+      'Photos you sent to someone are their own copies, and stay with them. Our encrypted backups can hold what you deleted for about 4 more months, until they expire.',
+    ],
+  },
+  {
     question: 'Who can see a diary?',
     answer: [
-      'Only you and the people you invite. Party guests see only the invitation you send them, and photos you send by link are seen by whoever has the link.',
+      'Only you and the people you invite. An entry you publish just for yourselves is seen only by the diary’s owner and the people who can edit it; nobody else in the diary is told it exists. Party guests see only the invitation you send them, and photos you send by link are seen by whoever has the link.',
       'The people who run Perfect Day can read entry text and comments, because they aren’t encrypted by the app. We look at them only to fix a problem.',
     ],
   },

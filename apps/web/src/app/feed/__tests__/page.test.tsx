@@ -11,14 +11,20 @@ jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
 jest.mock('@/lib/feed-summary', () => ({ useFeedSummary: () => mockFeed }))
 jest.mock('@/components/AppHeader', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/components/FeedCard', () => ({
-  FeedCard: ({ entry, isNew }: { entry: { id: string }; isNew: boolean }) => (
-    <article>{`${entry.id}${isNew ? ' New' : ''}`}</article>
+  FeedCard: ({ entry, isNew, newPhotos }: { entry: { id: string }; isNew: boolean; newPhotos?: number }) => (
+    <article>{`${entry.id}${isNew ? ' New' : ''}${newPhotos ? ` ${newPhotos} photos` : ''}`}</article>
   ),
 }))
-jest.mock('@/lib/api', () => ({ api: { feed: { list: jest.fn(), seen: jest.fn() } } }))
+jest.mock('@/lib/api', () => ({
+  api: {
+    feed: { list: jest.fn(), newest: jest.fn(), seen: jest.fn() },
+    onThisDay: { feed: jest.fn() },
+  },
+}))
 
 const list = api.feed.list as jest.Mock
 const seen = api.feed.seen as jest.Mock
+const onThisDay = api.onThisDay.feed as jest.Mock
 const page = (ids: string[], over = {}) => ({
   entries: ids.map((id) => ({ id })),
   next_cursor: null,
@@ -39,6 +45,7 @@ beforeEach(() => {
   mockFeed = { summary: summary(0), refresh: jest.fn().mockResolvedValue(null) }
   list.mockReset().mockResolvedValue(page(['e2', 'e1'], { new_entry_ids: ['e2'] }))
   seen.mockReset().mockResolvedValue(undefined)
+  onThisDay.mockReset().mockResolvedValue({ kind: 'years', memories: [] })
 })
 
 it('shows the entries in order, marks the new ones, and clears the counter', async () => {
@@ -94,6 +101,20 @@ it('entries that arrive while the page is open are one tap away', async () => {
   expect(window.scrollTo).toHaveBeenCalledWith(0, 0)
 })
 
+it('an entry with new photos says how many, and is one tap away when they arrive', async () => {
+  list.mockResolvedValueOnce(page(['e1', 'e2'], { new_entry_ids: ['e1'], new_photo_counts: { e1: 4 } }))
+  const { rerender } = render(<FeedPage />)
+  await waitFor(() => expect(cards()).toEqual(['e1 New 4 photos', 'e2']))
+  await waitFor(() => expect(mockFeed.refresh).toHaveBeenCalled())
+  await act(async () => {})
+  // Not "1 new entry": they have seen it, only its photos are new.
+  mockFeed = { ...mockFeed, summary: { ...summary(1), new_photo_entries: 1 } }
+  rerender(<FeedPage />)
+  list.mockResolvedValue(page(['e2', 'e1'], { new_entry_ids: ['e2'], new_photo_counts: { e2: 1 } }))
+  fireEvent.click(screen.getByRole('button', { name: 'Show what’s new' }))
+  await waitFor(() => expect(cards()).toEqual(['e2 New 1 photos', 'e1']))
+})
+
 it('newer entries that fail to load say so next to the button', async () => {
   const { rerender } = render(<FeedPage />)
   await waitFor(() => expect(mockFeed.refresh).toHaveBeenCalled())
@@ -117,6 +138,31 @@ it('says so when the Feed cannot be loaded, and tries again', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   await waitFor(() => expect(cards()).toEqual(['e2 New', 'e1']))
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+describe('on this day', () => {
+  const memory = {
+    id: 'm1', diary_id: 'd1', diary_name: 'Nora’s Diary', entry_date: '2025-12-22', entry_end_date: null,
+    title: 'First snow', photo_id: null, years_ago: 1,
+  }
+
+  it('sits above the entries and names the diary', async () => {
+    onThisDay.mockResolvedValue({ kind: 'years', memories: [memory] })
+    render(<FeedPage />)
+    const link = await screen.findByRole('link', { name: 'First snow 1 year ago · Nora’s Diary' })
+    expect(link).toHaveAttribute('href', '/entries/m1')
+    const first = screen.getAllByRole('article')[0]
+    expect(link.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('failing or empty leaves the Feed as it is', async () => {
+    onThisDay.mockRejectedValue(new Error('down'))
+    render(<FeedPage />)
+    await waitFor(() => expect(cards()).toEqual(['e2 New', 'e1']))
+    await act(async () => {})
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
 
 describe('nothing to show', () => {
@@ -164,4 +210,14 @@ it('signed out goes to sign in', async () => {
   render(<FeedPage />)
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login'))
   expect(list).not.toHaveBeenCalled()
+  expect(onThisDay).not.toHaveBeenCalled()
+})
+
+it('back on the page, an entry that is private now is gone, and nothing else moves', async () => {
+  render(<FeedPage />)
+  await waitFor(() => expect(cards()).toEqual(['e2 New', 'e1']))
+  ;(api.feed.newest as jest.Mock).mockResolvedValue(page(['e3', 'e2']))
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(cards()).toEqual(['e2 New'])
+  expect(seen).toHaveBeenCalledTimes(1)
 })

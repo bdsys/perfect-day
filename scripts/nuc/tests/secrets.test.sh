@@ -38,6 +38,11 @@ check "the collector's database password is 64 hex" bash -c '[[ "$1" =~ ^[0-9a-f
 check "  ...never printed" bash -c '! grep -q "$1" <<<"$2"' _ "$(val PD_MONITOR_PASSWORD)" "${OUT}"
 MONPW="$(val PD_MONITOR_PASSWORD)"
 
+echo "phone_notices_key"
+check "the phone notices key is 64 hex" bash -c '[[ "$1" =~ ^[0-9a-f]{64}$ ]]' _ "$(val VAPID_PRIVATE_KEY)"
+check "  ...never printed" bash -c '! grep -q "$1" <<<"$2"' _ "$(val VAPID_PRIVATE_KEY)" "${OUT}"
+VAPID="$(val VAPID_PRIVATE_KEY)"
+
 echo "email_settings (row 127)"
 check "no SendGrid setting" bash -c '! grep -q "SENDGRID" "$1"' _ "${ENV_FILE}"
 check "Resend key line, empty" bash -c 'grep -qx "RESEND_API_KEY=" "$1"' _ "${ENV_FILE}"
@@ -58,6 +63,7 @@ S3SEC="$(val S3_SECRET_KEY)"
 RC=0; bash "${SECRETS}" <<<"${KEEP_ANSWERS}" >/dev/null 2>&1 || RC=$?
 check "a re-run keeps the S3 secret (Garage refuses a changed one)" test "$(val S3_SECRET_KEY)" = "${S3SEC}"
 check "a re-run keeps the monitor password" test "$(val PD_MONITOR_PASSWORD)" = "${MONPW}"
+check "a re-run keeps the phone notices key" test "$(val VAPID_PRIVATE_KEY)" = "${VAPID}"
 
 echo "rerun_keeps_a_set_resend_key"
 RE_FAKE='re_fakeTestValue_0123456789abcdef'
@@ -94,6 +100,8 @@ ensure_line="$({ grep -n 'envfile.py" ensure "${ENV_FILE}" GARAGE_RPC_SECRET hex
 restart_line="$({ grep -n "\[6/8\]" "${UPDATE}" || true; } | head -n 1 | cut -d: -f1)"
 check "40-update.sh ensures GARAGE_RPC_SECRET" test -n "${ensure_line}"
 check "before it restarts the app" test "${ensure_line:-999999}" -lt "${restart_line:-0}"
+vapid_line="$({ grep -n 'envfile.py" ensure "${ENV_FILE}" VAPID_PRIVATE_KEY hex32' "${UPDATE}" || true; } | head -n 1 | cut -d: -f1)"
+check "40-update.sh adds the phone notices key before it restarts the app" test "${vapid_line:-999999}" -lt "${restart_line:-0}"
 
 echo "deploy_keeps_app_env_readable_by_the_service"
 # perfect-day.service runs compose as the perfectday user (docker group). With app.env

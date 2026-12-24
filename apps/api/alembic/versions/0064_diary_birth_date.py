@@ -5,7 +5,7 @@ Empty for every existing diary. The previous release ignores the column, so roll
 app back needs no downgrade (a downgrade deletes the dates).
 
 Revision ID: 0064
-Revises: 0052
+Revises: 0059
 Create Date: 2026-12-23
 """
 
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0064"
-down_revision = "0052"
+down_revision = "0059"
 branch_labels = None
 depends_on = None
 

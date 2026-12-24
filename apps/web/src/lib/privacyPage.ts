@@ -10,7 +10,7 @@
  */
 import { AI_PAGE_TITLE, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
-export const PRIVACY_VERSION = '2026-12-23'
+export const PRIVACY_VERSION = '2026-12-24'
 
 export const PRIVACY_PAGE_TITLE = 'Privacy policy'
 
@@ -36,6 +36,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- Your child’s birth date, if you choose to add it. People you invite to the diary see your child’s age on each entry; only you see the date.',
       '- The email addresses of people you invite.',
       '- What guests enter on your invitations and wish lists, and the photos they send you.',
+      '- If you turn on phone notices, the address your browser gives us for sending them. It goes when you turn them off, sign out or delete your account.',
       '- Server logs, which include IP addresses.',
     ],
   },
@@ -59,6 +60,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- Anthropic writes drafts from your events, never your photos.',
       '- Open-Meteo gets a date and a rough location, or a place’s name, to look up the weather.',
       '- Resend sends our email.',
+      '- Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on. We encrypt them, so it can’t read them.',
       '- Cloudflare carries the site’s traffic.',
       '- Grafana gets performance measurements, never what’s in a diary.',
       `${AI_LINK} says exactly what each one gets.`,
@@ -80,9 +82,10 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       'You can delete entries, photos, diaries and your account in the app, or ask us by email.',
       '- An account is erased 7 days after you delete it. A diary you chose to hand to someone else stays with them, and so do your photos in other people’s diaries.',
       '- A diary is erased 30 days after you delete it.',
-      '- A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.',
+      '- A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.',
       '- Deleted data leaves our backups within about 4 months.',
       '- Disconnecting Google ends our access. Entries already made from your calendar stay until you delete them.',
+      '- People you invite can save photos to their own devices. We can’t delete those copies.',
     ],
   },
   {

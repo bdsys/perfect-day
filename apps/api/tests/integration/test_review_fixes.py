@@ -108,6 +108,14 @@ class TestRefreshTokenReuse:
         assert rotated.status_code == 200, rotated.text
         successor = rotated.cookies["refresh_token"]
         assert successor != stolen
+        # The successor is in use. (Never used, it would mean a lost answer:
+        # test_refresh_lost_answer.py.)
+        client.cookies.clear()
+        used = await client.post(
+            "/v1/auth/refresh", headers={"Cookie": f"refresh_token={successor}"}
+        )
+        assert used.status_code == 200, used.text
+        newest = used.cookies["refresh_token"]
 
         # Move the rotation outside the 30-second reuse grace window.
         await db_session.execute(
@@ -126,7 +134,7 @@ class TestRefreshTokenReuse:
 
         client.cookies.clear()
         after = await client.post(
-            "/v1/auth/refresh", headers={"Cookie": f"refresh_token={successor}"}
+            "/v1/auth/refresh", headers={"Cookie": f"refresh_token={newest}"}
         )
         assert after.status_code == 401, "the whole token family must be revoked after a replay"
 

@@ -32,6 +32,7 @@ from app.core.security import (
     hash_token,
     verify_password,
 )
+from app.core.text import InputModel
 from app.middleware.rate_limit import auth_limiter
 from app.models import (
     Diary,
@@ -70,7 +71,7 @@ def check_new_password(v: str) -> str:
     return v
 
 
-class RegisterRequest(BaseModel):
+class RegisterRequest(InputModel):
     email: EmailStr
     password: str
     display_name: str | None = None
@@ -86,12 +87,12 @@ class RegisterRequest(BaseModel):
         return check_new_password(v)
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(InputModel):
     email: EmailStr
     password: str
 
 
-class GoogleLoginRequest(BaseModel):
+class GoogleLoginRequest(InputModel):
     id_token: str
 
 
@@ -363,6 +364,23 @@ async def social_google(
 # ---------------------------------------------------------------------------
 
 
+async def _successor_never_used(db: AsyncSession, rt: RefreshToken) -> bool:
+    """Was this revoked token the last one of its family to be used?
+
+    Then nobody has used the one it was exchanged for, most likely because the answer was
+    lost on the way. A token taken back unused (see `refresh`) carries the same
+    `revoked_at` as the older token presented in its place, so of equal times the oldest
+    token is the one that was used.
+    """
+    last_used = await db.scalar(
+        select(RefreshToken.id)
+        .where(RefreshToken.family_id == rt.family_id, RefreshToken.revoked_at.is_not(None))
+        .order_by(RefreshToken.revoked_at.desc(), RefreshToken.created_at)
+        .limit(1)
+    )
+    return last_used == rt.id
+
+
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh(
     request: Request,
@@ -406,39 +424,48 @@ async def refresh(
     if rt.expires_at.replace(tzinfo=UTC) < now:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="token_expired")
 
-    # Revoked — check for theft signal or grace window
+    # Revoked: a second request at the same moment, a lost answer, or theft
     if rt.revoked_at is not None:
-        revoked_age = (now - rt.revoked_at.replace(tzinfo=UTC)).total_seconds()
-        if revoked_age <= GRACE_SECONDS:
-            # Within grace window: return the successor token (the one with same family, newer)
-            # Find the newest non-revoked token in this family
-            successor_result = await db.execute(
+        # The family's one live token, if it was not signed out meanwhile
+        successor = (
+            await db.execute(
                 select(RefreshToken).where(
                     RefreshToken.family_id == rt.family_id,
                     RefreshToken.revoked_at.is_(None),
                 )
             )
-            successor = successor_result.scalar_one_or_none()
-            if successor is not None:
-                if user is None or user.is_admin:  # admin: the admin panel only (row 62)
-                    raise HTTPException(
-                        status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized"
-                    )
-                if deletion_state(user) == "blocked":
-                    raise account_unavailable()
-                access = create_access_token(user.id, is_admin=user.is_admin, session_version=user.session_version)
-                return TokenResponse(access_token=access)
+        ).scalar_one_or_none()
+        revoked_age = (now - rt.revoked_at.replace(tzinfo=UTC)).total_seconds()
+        if successor is not None and revoked_age <= GRACE_SECONDS:
+            # Within the grace window: an access token only, no new cookie
+            if user is None or user.is_admin:  # admin: the admin panel only (row 62)
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized")
+            if deletion_state(user) == "blocked":
+                raise account_unavailable()
+            access = create_access_token(
+                user.id, is_admin=user.is_admin, session_version=user.session_version
+            )
+            return TokenResponse(access_token=access)
 
-        # Outside grace window — revoke entire family (theft signal)
-        await db.execute(
-            update(RefreshToken)
-            .where(RefreshToken.family_id == rt.family_id, RefreshToken.revoked_at.is_(None))
-            .values(revoked_at=now)
-        )
-        # Commit before raising: get_db rolls the session back on any exception,
-        # which would silently undo the revocation.
-        await db.commit()
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="token_reuse_detected")
+        if successor is None or not await _successor_never_used(db, rt):
+            # Reuse — revoke entire family (theft signal)
+            await db.execute(
+                update(RefreshToken)
+                .where(RefreshToken.family_id == rt.family_id, RefreshToken.revoked_at.is_(None))
+                .values(revoked_at=now)
+            )
+            # Commit before raising: get_db rolls the session back on any exception,
+            # which would silently undo the revocation.
+            await db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="token_reuse_detected"
+            )
+
+        # The answer that carried the successor was lost: exchange this token again, below.
+        # The successor is taken back with the same `revoked_at` this token gets there. If
+        # someone does hold it, presenting it is reuse and ends the family.
+        successor.revoked_at = now
+        log.info("refresh_answer_was_lost", user_id=str(rt.user_id))
 
     settings = get_settings()
     # Rotate: revoke current, issue new
@@ -478,8 +505,15 @@ async def logout(
         token_hash = hash_token(refresh_token)
         result = await db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash))
         rt = result.scalar_one_or_none()
-        if rt is not None and rt.revoked_at is None:
-            rt.revoked_at = datetime.now(tz=UTC)
+        if rt is not None:
+            # The whole family, not just this token: after a lost answer the browser holds
+            # an old one, which would otherwise still be good for a new session.
+            await lock_user(db, rt.user_id)
+            await db.execute(
+                update(RefreshToken)
+                .where(RefreshToken.family_id == rt.family_id, RefreshToken.revoked_at.is_(None))
+                .values(revoked_at=datetime.now(tz=UTC))
+            )
     response.delete_cookie(REFRESH_COOKIE, path="/v1/auth")
 
 

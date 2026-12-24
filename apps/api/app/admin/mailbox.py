@@ -24,6 +24,8 @@ from app.models import DeveloperMessage
 
 router = APIRouter()
 
+PAGE_SIZE = 20  # done messages on one page
+
 # What templates/_message.html needs to show a message's sender.
 _SHOW = {"browser_name": browser_name, "country_label": country_label}
 
@@ -45,13 +47,37 @@ def mailto(address: str) -> str:
     return "mailto:" + quote(address, safe="@")
 
 
-def _messages(db: Session, *, done: bool) -> list[DeveloperMessage]:
-    q = select(DeveloperMessage).options(joinedload(DeveloperMessage.user))
-    if done:
-        q = q.where(DeveloperMessage.done_at.is_not(None)).order_by(DeveloperMessage.done_at.desc())
-    else:
-        q = q.where(DeveloperMessage.done_at.is_(None)).order_by(DeveloperMessage.created_at.desc())
-    return list(db.scalars(q))
+def _open_messages(db: Session) -> list[DeveloperMessage]:
+    """All of them, newest first: each is waiting for an answer."""
+    return list(
+        db.scalars(
+            select(DeveloperMessage)
+            .options(joinedload(DeveloperMessage.user))
+            .where(DeveloperMessage.done_at.is_(None))
+            .order_by(DeveloperMessage.created_at.desc())
+        )
+    )
+
+
+def _done_messages(db: Session, raw_page: str) -> tuple[list[DeveloperMessage], int, int]:
+    """One page, last done first; which page it is; and how many there are. A page that
+    isn't there gives the nearest one, and one that isn't a number the first."""
+    is_done = DeveloperMessage.done_at.is_not(None)
+    total = db.scalar(select(func.count()).select_from(DeveloperMessage).where(is_done)) or 0
+    pages = max(1, -(-total // PAGE_SIZE))
+    try:
+        number = min(max(1, int(raw_page)), pages)
+    except ValueError:
+        number = 1
+    found = db.scalars(
+        select(DeveloperMessage)
+        .options(joinedload(DeveloperMessage.user))
+        .where(is_done)
+        .order_by(DeveloperMessage.done_at.desc(), DeveloperMessage.id)
+        .limit(PAGE_SIZE)
+        .offset((number - 1) * PAGE_SIZE)
+    )
+    return list(found), number, pages
 
 
 @router.get("/mailbox")
@@ -60,10 +86,13 @@ def mailbox_page(
     admin: Admin = Depends(require_admin),
     db: Session = Depends(get_sync_session, scope="function"),
 ) -> Response:
-    waiting = _messages(db, done=False)
+    waiting = _open_messages(db)
+    done, number, pages = _done_messages(db, request.query_params.get("page", "1"))
     ctx = {
         "open": waiting,
-        "done": _messages(db, done=True),
+        "done": done,
+        "newer": number - 1 if number > 1 else None,
+        "older": number + 1 if number < pages else None,
         "accounts": sender_accounts(db, {m.user_id for m in waiting}),
         "mailto": mailto,
         **_SHOW,
@@ -84,7 +113,6 @@ def mark_done(
         .where(DeveloperMessage.id == message_id, DeveloperMessage.done_at.is_(None))
         .values(done_at=datetime.now(UTC))
     )
-    db.commit()
     if getattr(result, "rowcount", 0):  # a second click or tab changes nothing
         audit.record(db, admin.user.id, "admin.message.done", "developer_message", message_id)
     return redirect("/mailbox")

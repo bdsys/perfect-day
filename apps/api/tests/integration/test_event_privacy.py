@@ -2,13 +2,15 @@
 
 A Google Calendar event's location is often a street address (a school, a
 home, a clinic) and its attendees are other people's names and emails. Only
-the diary owner gets them; co-parents and viewers get each event's title,
-time and description, plus the entry's town from its place line.
+the diary owner gets them; editors get each event's title, time and
+description, plus the entry's town from its place line.
 Decision: Andrew, 2026-11-12 ("owner-only"; descriptions stay visible).
+Viewers get no events at all (Andrew, 2026-12-22): test_viewer_privacy.py.
 """
 
 from __future__ import annotations
 
+import json
 import uuid
 
 from sqlalchemy import select, update
@@ -103,19 +105,15 @@ class TestEventAddressesStayWithTheOwner:
             assert event["location"] == ADDRESS
             assert event["attendees"] == ATTENDEES
 
-    async def test_viewer_gets_no_address_or_attendees(self, client, db_session):
+    async def test_viewer_gets_no_events(self, client, db_session):
         _, viewer_auth, diary, entry = await _shared_entry_with_event(
             client, db_session, "viewer", "s13-view"
         )
 
         for body in await _views(client, viewer_auth, diary, entry):
-            [event] = body["events"]
-            assert event["location"] == ""
-            assert event["attendees"] == []
-            # Still there: what happened, when, and the description.
-            assert event["summary"] == "Haircut"
-            assert event["description"] == DESCRIPTION
-            assert event["start"] == {"dateTime": "2026-05-16T09:00:00-07:00"}
+            assert "events" not in body
+            for text in ("Haircut", DESCRIPTION, "09:00", ADDRESS, "grandma@"):
+                assert text not in json.dumps(body)
 
     async def test_editor_gets_no_address_or_attendees_even_when_editing(self, client, db_session):
         _, editor_auth, diary, entry = await _shared_entry_with_event(
@@ -132,6 +130,10 @@ class TestEventAddressesStayWithTheOwner:
             [event] = body["events"]
             assert event["location"] == ""
             assert event["attendees"] == []
+            # Still there: what happened, when, and the description.
+            assert event["summary"] == "Haircut"
+            assert event["description"] == DESCRIPTION
+            assert event["start"] == {"dateTime": "2026-05-16T09:00:00-07:00"}
 
 
 # The rule preview is owner-only altogether since S-14: test_rules_owner_only.py.

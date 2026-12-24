@@ -53,6 +53,12 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     }
   })
 
+  it('covers phone notices, before they ship: what is kept, who delivers it, how it ends', () => {
+    expect(text()).toContain('the address your browser gives us for sending them')
+    expect(text()).toContain('It goes when you turn them off, sign out or delete your account.')
+    expect(text()).toContain('Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on.')
+  })
+
   // Andrew, 2026-12-23: the two pages point at each other.
   it('links to What we do with AI', () => {
     const links = screen.getAllByRole('link', { name: 'What we do with AI' })
@@ -65,7 +71,11 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('erased 7 days after you delete it')
     expect(text()).toContain('erased 30 days after you delete it')
     // PR #252 erases these after 30 days: change the text and this line together.
-    expect(text()).toContain('A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.')
+    expect(text()).toContain('A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.')
     expect(text()).toContain('within about 4 months')
+  })
+
+  it('says a photo somebody saved is out of our reach', () => {
+    expect(text()).toContain('People you invite can save photos to their own devices. We can’t delete those copies.')
   })
 })

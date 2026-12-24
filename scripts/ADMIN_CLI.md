@@ -139,6 +139,21 @@ Shows all entries including soft-deleted ones (marked `[deleted]`).
 
 ---
 
+## Trash
+
+```bash
+# How much is due now, held or waiting. Counts only; changes nothing.
+./scripts/admin.sh trash erase --dry-run
+# The same as if it were 31 days later: what the coming runs will take
+./scripts/admin.sh trash erase --dry-run --days-ahead 31
+# Do now what the worker does every night at 08:20 UTC
+./scripts/admin.sh trash erase
+```
+
+Photos and entries deleted 30 days ago or more are erased for good (`design/08-security-privacy.md` § Data deletion flow). `held` counts those old enough but kept, such as the entries of a deleted diary.
+
+---
+
 ## Local AI (row 28)
 
 ### Is the local model good enough yet?

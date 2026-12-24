@@ -41,6 +41,7 @@ from app.models import (
     EntryReaction,
     User,
 )
+from app.services.entry_access import finished_for
 from app.services.new_drafts import new_drafts
 from app.services.profile import member_name
 from app.services.sharing import may_edit_diary
@@ -65,10 +66,10 @@ class NoticeOut(BaseModel):
     is_new: bool
 
 
-def _readable() -> list[ColumnElement[bool]]:
+def _readable(user: User) -> list[ColumnElement[bool]]:
     """For a select joined to Entry and Diary: the entry can be opened and talked about."""
     return [
-        Entry.status == "published",
+        finished_for(user.id),
         Entry.deleted_at.is_(None),
         Diary.deleted_at.is_(None),
     ]
@@ -86,7 +87,7 @@ def _comments(user: User, since: datetime) -> list[ColumnElement[bool]]:
         DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == user.id
     )
     return [
-        *_readable(),
+        *_readable(user),
         EntryComment.created_at > since,
         EntryComment.user_id != user.id,
         or_(
@@ -99,7 +100,7 @@ def _comments(user: User, since: datetime) -> list[ColumnElement[bool]]:
 def _reactions(user: User, since: datetime) -> list[ColumnElement[bool]]:
     """The reactions after *since* that *user* hears about: those on their own diaries."""
     return [
-        *_readable(),
+        *_readable(user),
         EntryReaction.reacted_at > since,
         EntryReaction.user_id != user.id,
         Diary.owner_user_id == user.id,
@@ -253,7 +254,7 @@ async def new_on_own_diaries(db: AsyncSession, owner: User) -> dict[uuid.UUID, t
             .where(
                 Entry.id == entry_id,
                 Diary.id == Entry.diary_id,
-                *_readable(),
+                *_readable(owner),
                 Diary.owner_user_id == owner.id,
                 by != owner.id,
                 at > Diary.owned_since,

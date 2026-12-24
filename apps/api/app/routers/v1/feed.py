@@ -18,7 +18,16 @@ from app.models import Diary, DiaryPermission, Entry, EntryPhoto, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.bell import mark_own_diary_seen, new_notices
 from app.services.child_age import entry_child_age
-from app.services.feed import feed_conditions, mark_seen, new_counts, new_entry_ids
+from app.services.entry_access import JUST_US
+from app.services.feed import (
+    feed_conditions,
+    last_news_at,
+    mark_seen,
+    new_counts,
+    new_entry_ids,
+    new_photos,
+    shown_photo_ids,
+)
 from app.services.photo_inbox import waiting_photos
 from app.services.profile import PersonOut, member_out
 from app.services.talk import ReactionOut, reactions_for, talk_counts
@@ -40,6 +49,7 @@ class FeedEntryOut(BaseModel):
     body_markdown: str | None
     photo_ids: list[uuid.UUID]
     published_at: datetime
+    just_us: bool  # only ever true for someone who can edit the diary
     reactions: list[ReactionOut]  # row 122
     comment_count: int
 
@@ -49,6 +59,9 @@ class FeedOut(BaseModel):
     next_cursor: str | None
     as_of: datetime  # send back to POST /feed/seen: later entries stay new
     new_entry_ids: list[uuid.UUID] | None  # the first page only
+    # Entry id -> photos added since the person saw it; those entries are in new_entry_ids
+    # too. The first page only.
+    new_photo_counts: dict[uuid.UUID, int] | None
     has_shared_diaries: bool
 
 
@@ -62,27 +75,27 @@ class OwnDiaryOut(BaseModel):
 
 
 class FeedSummaryOut(BaseModel):
-    new_entries: int
+    new_entries: int  # entries with something new: just published, or with new photos
+    new_photo_entries: int  # how many of those have only new photos
     new_notices: int  # the number on the bell (row 122)
     waiting_photos: int  # the number on the photo inbox (row 126)
     home: Literal["/feed", "/diaries"]  # where signing in lands
     own_diaries: list[OwnDiaryOut]
 
 
-def _cursor(entry: Entry) -> str:
-    assert entry.published_at is not None  # feed_conditions
-    return f"{entry.published_at.astimezone(UTC).isoformat()}_{entry.id}"
+def _cursor(news_at: datetime, entry: Entry) -> str:
+    return f"{news_at.astimezone(UTC).isoformat()}_{entry.id}"
 
 
 def _read_cursor(raw: str) -> tuple[datetime, uuid.UUID]:
     at, _, entry_id = raw.partition("_")
     try:
-        published_at, parsed_id = datetime.fromisoformat(at), uuid.UUID(entry_id)
-        if published_at.tzinfo is None:
+        news_at, parsed_id = datetime.fromisoformat(at), uuid.UUID(entry_id)
+        if news_at.tzinfo is None:
             raise ValueError("no time zone")
     except ValueError:
         raise HTTPException(status_code=400, detail="invalid_cursor") from None
-    return published_at, parsed_id
+    return news_at, parsed_id
 
 
 async def _has_shared_diaries(db: AsyncSession, user: User) -> bool:
@@ -106,31 +119,37 @@ async def get_feed(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> FeedOut:
-    """Newest published first, whatever day each entry is about."""
+    """Latest news first (just published, or photos added since), whatever day each entry is
+    about."""
     as_of = datetime.now(UTC)
+    news_at = last_news_at()
     stmt = (
-        select(Entry, Diary, User)
+        select(Entry, Diary, User, news_at)
         .join(Diary, Diary.id == Entry.diary_id)
         .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
         .join(User, User.id == Diary.owner_user_id)
         .options(selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo))
         .where(*feed_conditions(user.id))
-        .order_by(Entry.published_at.desc(), Entry.id.desc())
+        .order_by(news_at.desc(), Entry.id.desc())
         .limit(limit + 1)  # one more says whether there is a next page
     )
     if cursor is not None:
         at, entry_id = _read_cursor(cursor)
         stmt = stmt.where(
             or_(
-                Entry.published_at < at,
-                and_(Entry.published_at == at, Entry.id < entry_id),
+                news_at < at,
+                and_(news_at == at, Entry.id < entry_id),
             )
         )
     rows = (await db.execute(stmt)).all()
     page = rows[:limit]
-    shown = [entry.id for entry, _, _ in page]
+    shown = [entry.id for entry, _, _, _ in page]
     reactions = await reactions_for(db, shown, user)
     talk = await talk_counts(db, shown)
+    new_ids = photo_counts = None
+    if cursor is None:
+        photo_counts = {n.entry_id: n.count for n in await new_photos(db, user.id, as_of)}
+        new_ids = [*await new_entry_ids(db, user.id, as_of), *photo_counts]
     return FeedOut(
         entries=[
             FeedEntryOut(
@@ -143,23 +162,18 @@ async def get_feed(
                 child_age=entry_child_age(diary, entry.entry_date, entry.entry_end_date),
                 title=entry.title,
                 body_markdown=entry.body_markdown,
-                photo_ids=[
-                    ep.photo_id
-                    for ep in sorted(
-                        entry.entry_photos,
-                        key=lambda ep: (ep.position is None, ep.position or 0),
-                    )
-                    if ep.photo is not None and ep.photo.deleted_at is None
-                ],
+                photo_ids=shown_photo_ids(entry),
                 published_at=entry.published_at,
+                just_us=entry.status == JUST_US,
                 reactions=reactions.get(entry.id, []),
                 comment_count=talk[entry.id].comments,
             )
-            for entry, diary, owner in page
+            for entry, diary, owner, _ in page
         ],
-        next_cursor=_cursor(page[-1][0]) if len(rows) > limit else None,
+        next_cursor=_cursor(page[-1][3], page[-1][0]) if len(rows) > limit else None,
         as_of=as_of,
-        new_entry_ids=await new_entry_ids(db, user.id, as_of) if cursor is None else None,
+        new_entry_ids=new_ids,
+        new_photo_counts=photo_counts,
         has_shared_diaries=await _has_shared_diaries(db, user),
     )
 
@@ -206,9 +220,11 @@ async def feed_summary(
     ).all()
     now = datetime.now(UTC)
     counts = await new_counts(db, user.id, now)
+    with_photos = len(await new_photos(db, user.id, now))
     to_feed = not own and await _has_shared_diaries(db, user)
     return FeedSummaryOut(
-        new_entries=sum(counts.values()),
+        new_entries=sum(counts.values()) + with_photos,
+        new_photo_entries=with_photos,
         new_notices=await new_notices(db, user, now),
         waiting_photos=await waiting_photos(db, user.id),
         home="/feed" if to_feed else "/diaries",
