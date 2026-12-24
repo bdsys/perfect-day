@@ -159,3 +159,13 @@ def test_panels_never_overlap(name: str) -> None:
         cells = {(x, y) for x in xs for y in ys}
         assert not cells & taken, f"{panel.get('title')} overlaps another panel"
         taken |= cells
+
+
+def test_page_timing_panels_are_in_milliseconds() -> None:
+    """k6's web vitals reach Grafana in milliseconds (an LCP of 284 is 284 ms), unlike
+    probe_duration_seconds: a panel in seconds would show 284 s."""
+    timings = [
+        p for p in _panels(_load("overview.json")) if "probe_browser_web_vital_" in _exprs(p)
+    ]
+    assert len(timings) == 2
+    assert {p["fieldConfig"]["defaults"]["unit"] for p in timings} == {"ms"}
