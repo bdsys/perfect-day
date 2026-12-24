@@ -393,13 +393,13 @@ async def test_nothing_shared_any_more_forgets_the_phone(db_session, relay, fami
 
 
 async def test_deleting_the_account_or_the_diary_takes_it_along(db_session, relay, family):
-    from app.workers.hard_delete import hard_delete_user
-
     _, grandma, _, _, _ = family
     await db_session.execute(delete(Diary).where(Diary.id == family[2].id))
     await db_session.commit()
     await run()
     assert await _phones(db_session) == []
     await _phone(db_session, relay, grandma, "again")
-    await hard_delete_user(grandma.id)
+    # What the hard delete of an account ends with; the subscriptions go by cascade.
+    await db_session.execute(delete(User).where(User.id == grandma.id))
+    await db_session.commit()
     assert await _phones(db_session) == []

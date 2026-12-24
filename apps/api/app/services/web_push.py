@@ -40,7 +40,7 @@ _HOSTS: dict[str, Relay] = {
     "jmt17.google.com": "google",
     "updates.push.services.mozilla.com": "mozilla",
 }
-_APPLE = re.compile(r"[a-z0-9-]+\.push\.apple\.com")
+_APPLE = "push.apple.com"  # under one more label, such as web.push.apple.com
 # Strict on purpose: no user name, other port, fragment, backslash or space, so no two URL
 # parsers can disagree about the host.
 _ENDPOINT = re.compile(r"https://([a-z0-9.-]+)(?::443)?/[!-\"$-\[\]-~]*")
@@ -61,7 +61,8 @@ def relay_of(endpoint: str) -> tuple[Relay, str] | None:
     if match is None:
         return None
     host = match.group(1)
-    relay = _HOSTS.get(host) or ("apple" if _APPLE.fullmatch(host) else None)
+    label, _, parent = host.partition(".")
+    relay = _HOSTS.get(host) or ("apple" if label and parent == _APPLE else None)
     return (relay, host) if relay else None
 
 
