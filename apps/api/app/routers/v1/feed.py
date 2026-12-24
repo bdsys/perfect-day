@@ -19,6 +19,7 @@ from app.routers.v1.diaries import _get_diary_or_404
 from app.services.bell import mark_own_diary_seen, new_notices
 from app.services.feed import FEED_PAGE, feed_conditions, mark_seen, new_counts, new_entry_ids
 from app.services.last_looked import record_feed_look, record_look
+from app.services.photo_inbox import waiting_photos
 from app.services.profile import PersonOut, member_out
 from app.services.talk import ReactionOut, reactions_for, talk_counts
 
@@ -62,6 +63,7 @@ class OwnDiaryOut(BaseModel):
 class FeedSummaryOut(BaseModel):
     new_entries: int
     new_notices: int  # the number on the bell (row 122)
+    waiting_photos: int  # the number on the photo inbox (row 126)
     home: Literal["/feed", "/diaries"]  # where signing in lands
     own_diaries: list[OwnDiaryOut]
 
@@ -221,6 +223,7 @@ async def feed_summary(
     return FeedSummaryOut(
         new_entries=sum(counts.values()),
         new_notices=await new_notices(db, user, now),
+        waiting_photos=await waiting_photos(db, user.id),
         home="/feed" if to_feed else "/diaries",
         own_diaries=[OwnDiaryOut(id=i, name=n) for i, n in own],
     )

@@ -27,15 +27,17 @@ function iconErrorMessage(e: unknown): string {
   return ICON_ERROR
 }
 
-type Notices = Pick<UserProfile, 'notify_comments' | 'notify_reactions' | 'notify_roundup'>
+type Notices = Pick<UserProfile, 'notify_comments' | 'notify_reactions' | 'notify_diary' | 'notify_roundup'>
 const NOTICES: { field: keyof Notices; label: string }[] = [
   { field: 'notify_comments', label: 'Comments and replies' },
   { field: 'notify_reactions', label: 'Reactions' },
+  { field: 'notify_diary', label: 'Diary notifications' },
   { field: 'notify_roundup', label: 'Weekly round-up' },
 ]
 const noticesOf = (user: UserProfile | null): Notices => ({
   notify_comments: user?.notify_comments ?? true,
   notify_reactions: user?.notify_reactions ?? true,
+  notify_diary: user?.notify_diary ?? true,
   notify_roundup: user?.notify_roundup ?? true,
 })
 
@@ -507,7 +509,10 @@ export default function ProfilePage() {
               />
             </label>
           ))}
-          <p className="profile-helper">Off means no notices. Comments and reactions still show on the entry.</p>
+          <p className="profile-helper">
+            Diary notifications tell you when a new draft is ready to look at. Off means no notices. Comments and
+            reactions still show on the entry, and drafts in the diary.
+          </p>
           {noticesError && <p className="error-message" role="alert">{noticesError}</p>}
         </section>
 

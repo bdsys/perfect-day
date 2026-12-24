@@ -58,7 +58,7 @@ Neither can be fixed in place: if opening one entry moved it, the other new entr
 
 ## Approaches
 
-- **A new day column, `diary_permissions.last_looked_on` (migration 0061): chosen.** A date, not a time, so nothing finer is kept for this purpose. Written by all three ways in, at most once a day, and never moved back:
+- **A new day column, `diary_permissions.last_looked_on` (migration 0066): chosen.** A date, not a time, so nothing finer is kept for this purpose. Written by all three ways in, at most once a day, and never moved back:
   - opening the diary (`POST /diaries/{id}/entries/seen`, the existing call);
   - opening one entry (`POST /diaries/{id}/looked`, new, sent by the entry page);
   - opening the Feed (`POST /feed/seen`, the existing call): the diaries with an entry on the first page. Older pages loaded by hand don't count (call; it errs on the side of an older word).

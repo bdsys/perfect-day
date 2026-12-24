@@ -110,8 +110,7 @@ async def _transfer_one(diary_id: uuid.UUID, departing_user_id: uuid.UUID) -> bo
         recipient_id = diary.handover_to_user_id
 
         if diary.deleted_at is not None:
-            # Return before any permission-row lock: hard_delete_diary, which deletes a
-            # soft-deleted diary, takes the permission rows before the diary row.
+            # A diary in the trash is not handed over: it goes with the account.
             return _skip(diary, "diary_deleted")
         perm = (
             await db.execute(

@@ -8,8 +8,8 @@ stays NULL.
 
 The previous release ignores the column, so rolling the app back needs no downgrade.
 
-Revision ID: 0061
-Revises: 0049
+Revision ID: 0066
+Revises: 0052
 Create Date: 2026-12-22
 """
 
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "0061"
-down_revision = "0049"
+revision = "0066"
+down_revision = "0052"
 branch_labels = None
 depends_on = None
 
