@@ -62,6 +62,16 @@ def may_edit_diary(user_id: uuid.UUID) -> ColumnElement[bool]:
     )
 
 
+async def managed_diaries(db: AsyncSession, user_id: uuid.UUID) -> list[tuple[Diary, str]]:
+    """The live diaries the person owns or acts as an editor of, each with its owner's plan."""
+    rows = await db.execute(
+        select(Diary, User.subscription_tier)
+        .join(User, User.id == Diary.owner_user_id)
+        .where(Diary.deleted_at.is_(None), may_edit_diary(user_id))
+    )
+    return [(diary, tier) for diary, tier in rows]
+
+
 def person_name(user: User) -> str:
     name = (user.display_name or "").strip()
     return name or user.email
