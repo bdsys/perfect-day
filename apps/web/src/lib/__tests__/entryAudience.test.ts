@@ -1,4 +1,4 @@
-import { stillThere } from '@/lib/audience'
+import { stillThere } from '@/lib/entryAudience'
 
 const list = (...ids: string[]) => ids.map((id) => ({ id }))
 

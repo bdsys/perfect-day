@@ -6,7 +6,7 @@ import { EntryTalk } from '@/components/EntryTalk'
 import { FeedPhotos } from '@/components/FeedPhotos'
 import { PersonAvatar } from '@/components/PersonAvatar'
 import type { FeedEntry } from '@/lib/api'
-import { STATUS_LABELS } from '@/lib/audience'
+import { STATUS_LABELS } from '@/lib/entryAudience'
 import { formatDateRange } from '@/lib/date'
 
 const WHOLE_CHARS = 320

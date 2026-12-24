@@ -1,7 +1,7 @@
 'use client'
 
 import type { Audience, Entry } from '@/lib/api'
-import { CONFIRM_EVERYONE, CONFIRM_PRIVATE, JUST_US_HELP } from '@/lib/audience'
+import { CONFIRM_EVERYONE, CONFIRM_PRIVATE, JUST_US_HELP } from '@/lib/entryAudience'
 
 interface Props {
   status: Entry['status']

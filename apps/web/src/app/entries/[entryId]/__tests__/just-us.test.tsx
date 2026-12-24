@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import EntryDetailPage from '../page'
 import { api, ApiError, type Entry } from '@/lib/api'
-import { CONFIRM_EVERYONE, CONFIRM_PRIVATE } from '@/lib/audience'
+import { CONFIRM_EVERYONE, CONFIRM_PRIVATE } from '@/lib/entryAudience'
 
 jest.mock('@/components/EntryTalk', () => ({
   EntryTalk: ({ justUs }: { justUs: boolean }) => <p>{`talk, private: ${justUs}`}</p>,
