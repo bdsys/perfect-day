@@ -7,6 +7,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { api, ApiError, type Diary, type Entry, type Integration, type ScanRun, type ScanConfig, type BackfillRun } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
+import { EntrySearch, forgetSearch, rememberedSearch } from '@/components/EntrySearch'
 import { StatusPanel } from '@/components/StatusPanel'
 import { AiStatusBadge } from '@/components/AiStatusBadge'
 import { usePolling } from '@/lib/usePolling'
@@ -97,6 +98,9 @@ export default function DiaryDetailPage() {
   const [draftsAsked, setDraftsAsked] = useState(0)
   const scrollToListRef = useRef(openingDrafts)
   const listTopRef = useRef<HTMLDivElement>(null)
+  // Back from a search result: the search is still there, once (backlog P-5).
+  const [query, setQuery] = useState(() => rememberedSearch(diaryId))
+  useEffect(forgetSearch, [])
   const [showScanOptions, setShowScanOptions] = useState(false)
   const [pastDays, setPastDays] = useState(90)
   const [futureDays, setFutureDays] = useState(90)
@@ -479,6 +483,7 @@ export default function DiaryDetailPage() {
       setDraftsAsked((n) => n + 1)
       setOpeningDrafts(false)
       setStatusFilter('draft')
+      setQuery('') // search results would hide them
     }
     api.entries.markDraftsSeen(diaryId).then(() => showList(true), () => showList(false))
   }, [diaryId, refreshCount])
@@ -909,6 +914,7 @@ export default function DiaryDetailPage() {
           </div>
         )}
 
+        <EntrySearch diaryId={diaryId} query={query} onQuery={setQuery}>
         <div ref={listTopRef} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem', scrollMarginTop: '4.5rem' }}>
           {/* Published first (row 93, Andrew 2026-12-06), and selected on open (2026-12-07). */}
           {!isViewer && ['published', 'draft', ''].map((f) => (
@@ -962,6 +968,7 @@ export default function DiaryDetailPage() {
             </button>
           </div>
         )}
+        </EntrySearch>
       </div>
     </>
   )

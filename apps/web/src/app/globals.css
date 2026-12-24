@@ -739,6 +739,8 @@ input:focus {
 .month-day-heading { font-size: 1rem; margin-bottom: 0.5rem; }
 .month-day-heading:focus { outline: none; }
 /* 16 px: iPhones zoom the page when you use anything smaller. */
+.entry-search { width: 100%; }
+.entry-search,
 .month-jump {
   min-height: 44px;
   padding: 0.4rem 0.75rem;
