@@ -49,7 +49,7 @@ A full read now also asks Google for deleted events (`showDeleted`). Without tha
 | Someone else's, without title or details | Not in the picker (call): there is nothing to write from |
 | Becomes private after its draft exists | The draft stays, and is never redrafted by the app (call) |
 | Becomes private in the seconds before its first draft | The entry gets the plain list of events, which no AI sees (call) |
-| On an entry with other events | An automatic redraft leaves the private one out (call) |
+| On an entry with other events | An automatic redraft leaves out the private one and its copies (call) |
 | "Regenerate" pressed on an entry with a private event | The event is sent (call): a person asked about this entry |
 | Made public later | The rules look at it again at the next scan (call) |
 | Picked by hand | An entry as for any event; later edits in Google redraft it as today. "Always add ...?" isn't asked, because no rule takes private events |

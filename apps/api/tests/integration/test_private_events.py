@@ -187,6 +187,17 @@ class TestMarkedLater:
         await _run_draft(db_url, entry.id, provider, trigger="regenerate")
         provider.generate.assert_called()
 
+    async def test_marked_in_one_calendar_neither_copy_is_sent(self, mine, db_url):  # noqa: F811
+        await mine.name_rule(**SCANNED)
+        await _two_calendars(mine)
+        swim = event(1)
+        await mine.scan({MAIN: [swim], FAMILY: [swim]})
+        [entry] = await mine.entries()
+        await mine.scan({MAIN: [], FAMILY: [{**swim, "visibility": "private"}]})
+        provider = _provider(_reply("Something else."))
+        await _run_draft(db_url, entry.id, provider)
+        provider.generate.assert_not_called()
+
     async def test_before_its_first_draft_it_gets_the_plain_list(
         self, mine, db_url  # noqa: F811
     ):

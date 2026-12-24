@@ -31,6 +31,7 @@ from app.workers.llm_providers import (
     LLMTransientError,
     LLMUnusableResponseError,
 )
+from app.workers.twins import are_twins
 from app.workers.twins import collapse as collapse_twins
 from app.workers.utils import db_session
 
@@ -689,7 +690,10 @@ async def _generate_draft(
             # Marked private since the rule took it, and no person asked for this draft: it
             # stays out of the prompt. With nothing else to write from, the text stays as it
             # is; an entry that has none yet gets the plain list, which no AI sees.
-            open_events = collapse_twins([e for e in in_order if not is_private(e.payload)])
+            private = [e for e in in_order if is_private(e.payload)]
+            open_events = collapse_twins(
+                [e for e in in_order if e not in private and not any(are_twins(e, p) for p in private)]
+            )
             if events and not open_events:
                 log.info("generate_draft_skipped_private", entry_id=str(entry_id))
                 if not (entry.body_markdown or "").strip():
