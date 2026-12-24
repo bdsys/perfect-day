@@ -1,5 +1,8 @@
-import { act, render, waitFor } from '@testing-library/react'
-import Home, { LANDING_WAIT_MS } from '../page'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import Home, { metadata } from '../page'
+import { LANDING_WAIT_MS } from '@/components/HomeGate'
+import { SIGNED_IN_ATTR, SIGNED_IN_KEY } from '@/lib/signedInMark'
 
 const replace = jest.fn()
 let mockAuth: { user: { id: string } | null; loading: boolean }
@@ -9,10 +12,13 @@ const mockRouter = { replace }
 jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
 jest.mock('@/lib/feed-summary', () => ({ useFeedSummary: () => ({ refresh: mockRefresh }) }))
 const mockRefresh = refresh
+const headline = () => screen.queryByRole('heading', { level: 1 })
 
 beforeEach(() => {
   replace.mockClear()
   refresh.mockReset()
+  localStorage.clear()
+  document.documentElement.removeAttribute(SIGNED_IN_ATTR)
   mockAuth = { user: { id: 'u1' }, loading: false }
 })
 
@@ -21,6 +27,8 @@ it.each(['/feed', '/diaries'])('lands on %s when the server says so', async (hom
   render(<Home />)
   await waitFor(() => expect(replace).toHaveBeenCalledWith(home))
   expect(replace).toHaveBeenCalledTimes(1)
+  expect(headline()).toBeNull()
+  expect(localStorage.getItem(SIGNED_IN_KEY)).toBe('1')
 })
 
 it('lands on the diaries when the server cannot say', async () => {
@@ -54,15 +62,37 @@ describe('a slow server', () => {
   })
 })
 
-it('signed out goes to sign in, without asking', async () => {
+it('signed out sees the public page, without asking or going anywhere', () => {
   mockAuth = { user: null, loading: false }
   render(<Home />)
-  await waitFor(() => expect(replace).toHaveBeenCalledWith('/login'))
+  expect(headline()).toBeInTheDocument()
   expect(refresh).not.toHaveBeenCalled()
+  expect(replace).not.toHaveBeenCalled()
 })
 
-it('waits while it finds out who is signed in', () => {
+it('a sign-in that has ended: the mark goes, and the public page shows', () => {
+  localStorage.setItem(SIGNED_IN_KEY, '1')
+  document.documentElement.setAttribute(SIGNED_IN_ATTR, '')
+  mockAuth = { user: null, loading: false }
+  render(<Home />)
+  expect(localStorage.getItem(SIGNED_IN_KEY)).toBeNull()
+  expect(document.documentElement).not.toHaveAttribute(SIGNED_IN_ATTR)
+  expect(headline()).toBeInTheDocument()
+})
+
+it('keeps the mark while it finds out who is signed in', () => {
+  localStorage.setItem(SIGNED_IN_KEY, '1')
   mockAuth = { user: null, loading: true }
   render(<Home />)
   expect(replace).not.toHaveBeenCalled()
+  expect(localStorage.getItem(SIGNED_IN_KEY)).toBe('1')
+})
+
+// Google and people without JavaScript read what the server sends, before anyone is known.
+it('the public page is in the HTML the server sends', () => {
+  mockAuth = { user: null, loading: true }
+  const html = renderToStaticMarkup(<Home />)
+  expect(html).toContain('automatically recorded')
+  expect(html).toContain('href="/privacy"')
+  expect(metadata.description).toContain('Google Calendar')
 })

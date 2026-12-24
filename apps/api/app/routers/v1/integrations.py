@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -14,7 +15,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state, get_current_user
@@ -41,6 +42,7 @@ DEFAULT_RETURN_TO = "/diaries"
 SCOPE_OPENID = "openid email profile"
 
 NONCE_TTL = 600  # 10 minutes
+MIN_VERIFIER = 43  # RFC 7636 section 4.1
 
 
 # ---------------------------------------------------------------------------
@@ -83,12 +85,39 @@ def _safe_return_to(value: str | None) -> str:
 
 
 def _redirect(web_base: str, return_to: str, **query: str) -> RedirectResponse:
-    sep = "&" if "?" in return_to else "?"
-    return RedirectResponse(f"{web_base}{return_to}{sep}{urlencode(query)}")
+    # The page reads the result from the query, so it goes before any #fragment.
+    path, hash_mark, fragment = return_to.partition("#")
+    sep = "&" if "?" in path else "?"
+    return RedirectResponse(f"{web_base}{path}{sep}{urlencode(query)}{hash_mark}{fragment}")
 
 
 def _nonce_digest(nonce: str) -> str:
     return hashlib.sha256(nonce.encode()).hexdigest()
+
+
+def _code_challenge(verifier: str) -> str:
+    """PKCE S256 (RFC 7636 section 4.2). Google refuses a padded challenge."""
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def _log_exchange_failure(resp: httpx.Response, user_id: uuid.UUID) -> None:
+    """Why Google refused a connect. Its own words are never logged, only a plain error
+    code and whether it complained about the PKCE verifier."""
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        body = {}
+    code = str(body.get("error", ""))
+    logger.warning(
+        "Google token exchange failed user_id=%s status=%s error=%s pkce=%s",
+        user_id,
+        resp.status_code,
+        code if re.fullmatch(r"[a-z_]{1,40}", code) else "unknown",
+        "verifier" in str(body.get("error_description", "")).lower(),
+    )
 
 
 def _clear_connect_cookie(response: Response) -> None:
@@ -138,6 +167,36 @@ def _verify_state(state: str, secret: str) -> dict:
         return json.loads(data)
     except Exception:
         raise HTTPException(status_code=400, detail="invalid_state")
+
+
+async def _return_unused_grant(
+    db: AsyncSession, google_email: str | None, secret: str, user_id: uuid.UUID
+) -> None:
+    """Nothing was saved from this connect, so give Google its grant back.
+
+    Revoking ends every token this Google account gave us, so it never happens while a
+    working connection could be using the same account. We only save the address, and
+    people can change theirs, so any working connection of this person's counts, as does
+    anyone's with the same address or none saved. If Google sent no address, the grant
+    stays too. The person can always remove it in their Google account.
+    """
+    if not google_email or not secret:
+        return
+    in_use = await db.execute(
+        select(OAuthToken.id)
+        .where(
+            OAuthToken.provider == "google",
+            OAuthToken.revoked_at.is_(None),
+            or_(
+                OAuthToken.user_id == user_id,
+                OAuthToken.google_email.is_(None),
+                func.lower(OAuthToken.google_email) == google_email.lower(),
+            ),
+        )
+        .limit(1)
+    )
+    if in_use.scalar_one_or_none() is None:
+        await revoke_google_secret(secret, user_id=user_id)
 
 
 # ---------------------------------------------------------------------------
@@ -195,8 +254,10 @@ async def google_authorize(
     }
     state = _sign_state(payload, settings.secret_key)
 
-    # Store nonce in Redis (single-use, 10-min TTL)
-    await r.setex(f"oauth_nonce:{nonce}", NONCE_TTL, "1")
+    # Single-use nonce, 10-min TTL. Its value is the PKCE verifier (row 129), which stays
+    # on the server: `state` is signed, not encrypted, and passes through the browser.
+    verifier = secrets.token_urlsafe(64)
+    await r.setex(f"oauth_nonce:{nonce}", NONCE_TTL, verifier)
 
     # Tie the flow to this browser: the callback must present the same cookie,
     # so a link sent to someone else cannot attach their Google to this account.
@@ -219,6 +280,8 @@ async def google_authorize(
         "prompt": "consent",
         "include_granted_scopes": "true",
         "state": state,
+        "code_challenge": _code_challenge(verifier),
+        "code_challenge_method": "S256",
     }
     # Steer Google to the account already connected, so Calendar is not replaced.
     existing = (
@@ -294,10 +357,13 @@ async def _google_callback(
     if not hmac.compare_digest(presented.encode(), _nonce_digest(nonce).encode()):
         return _redirect(web_base, return_to, google="failed", reason="browser_mismatch")
 
-    # Single-use nonce check
-    deleted = await r.delete(f"oauth_nonce:{nonce}")
-    if not deleted:
+    # Single-use nonce check: read and deleted in one step, so only one callback gets it.
+    verifier = await r.getdel(f"oauth_nonce:{nonce}")
+    if not verifier:
         return _redirect(web_base, return_to, google="failed", reason="nonce_reuse")
+    if len(verifier) < MIN_VERIFIER:
+        # Started before PKCE shipped ("1"): no challenge was sent. Connecting again works.
+        return _redirect(web_base, return_to, google="failed")
 
     user_id = uuid.UUID(payload["user_id"])
 
@@ -318,9 +384,11 @@ async def _google_callback(
                 "client_secret": settings.google_client_secret,
                 "redirect_uri": settings.google_redirect_uri,
                 "grant_type": "authorization_code",
+                "code_verifier": verifier,
             },
         )
         if resp.status_code != 200:
+            _log_exchange_failure(resp, user_id)
             return _redirect(web_base, return_to, google="failed", reason="token_exchange_failed")
         token_data = resp.json()
 
@@ -360,7 +428,9 @@ async def _google_callback(
     if PHOTOS_SHORT in granted_scopes:
         granted.add("photos")
     missing = asked_for - granted
+    unused = (db, identity["email"], refresh_token or access_token, user_id)
     if "calendar" in missing:
+        await _return_unused_grant(*unused)
         return _redirect(web_base, return_to, google="partial", missing="calendar")
 
     existing_result = await db.execute(
@@ -370,6 +440,7 @@ async def _google_callback(
 
     # Photos-only connect: nothing to save if the picker permission was not given.
     if "photos" in missing and "calendar" not in asked_for:
+        await _return_unused_grant(*unused)
         return _redirect(web_base, return_to, google="partial", missing="photos")
 
     # One Google account per person: a different account never replaces a
@@ -381,6 +452,7 @@ async def _google_callback(
         # records it below. Otherwise the consenting email must be present
         # and match; a missing one is never treated as a match.
         if stored and stored != (identity["email"] or "").lower():
+            # The new grant stays: this may be the same account under a new address.
             return _redirect(
                 web_base, return_to, google="wrong_account", expected=existing.google_email or ""
             )

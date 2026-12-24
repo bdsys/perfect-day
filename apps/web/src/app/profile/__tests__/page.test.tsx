@@ -632,7 +632,7 @@ describe('Notices (row 122)', () => {
     await renderPage()
     expect(comments()).toBeChecked()
     expect(reactions()).not.toBeChecked()
-    expect(screen.getByText('Off means no notices. Comments and reactions still show on the entry.')).toBeInTheDocument()
+    expect(screen.getByText('Diary notifications tell you when a new draft is ready to look at. Off means no notices. Comments and reactions still show on the entry, and drafts in the diary.')).toBeInTheDocument()
   })
 
   it('each switch saves only its own', async () => {
@@ -655,6 +655,20 @@ describe('Notices (row 122)', () => {
     await act(async () => { fireEvent.click(comments()) })
     expect(comments()).toBeChecked()
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save that. Try again.")
+  })
+})
+
+describe('Diary notifications switch (row 128)', () => {
+  const diary = () => screen.getByRole('switch', { name: 'Diary notifications' })
+
+  it('shows what is saved, saves only its own, and the bell follows at once', async () => {
+    mockUser = { ...mockUser, notify_diary: true }
+    await renderPage()
+    expect(diary()).toBeChecked()
+    await act(async () => { fireEvent.click(diary()) })
+    expect(a.auth.updateProfile.mock.calls).toEqual([[{ notify_diary: false }]])
+    expect(mockRefreshCounts).toHaveBeenCalledTimes(1)
+    expect(diary()).not.toBeChecked()
   })
 })
 

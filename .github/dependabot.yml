@@ -20,6 +20,12 @@ updates:
       # runtime would let code use Node APIs that production doesn't have.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # OpenTelemetry JS 3.x (api 1.10, exporters 0.300+): @vercel/otel accepts only 2.x, so
+      # `npm ci` fails (PR #233). Drop these two once it supports 3.x (vercel/otel#223).
+      - dependency-name: "@opentelemetry/api"
+        versions: [">=1.10.0"]
+      - dependency-name: "@opentelemetry/exporter-trace-otlp-http"
+        versions: [">=0.300.0"]
     groups:
       minor-and-patch:
         update-types:

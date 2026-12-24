@@ -1,6 +1,11 @@
 import { render, screen } from '@testing-library/react'
 import PlansPage from '../page'
 
+let mockUser: { email: string; avatar: null } | null = null
+jest.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: mockUser, avatarUrl: null, logout: jest.fn() }) }))
+jest.mock('@/components/Bell', () => ({ Bell: () => null }))
+jest.mock('@/components/Avatar', () => ({ __esModule: true, default: () => null }))
+
 describe('PlansPage', () => {
   it('lists the plans, their limits and the coming-soon line', () => {
     render(<PlansPage />)
@@ -20,10 +25,13 @@ describe('PlansPage', () => {
     expect(screen.getByText('Paid plans are coming soon.')).toBeInTheDocument()
   })
 
-  // Anyone can open it: signed out there are no Diaries, and family may only have a Feed.
-  it('goes back to wherever home is', () => {
+  it('offers the way back home only to someone signed in', () => {
+    mockUser = null
+    const { unmount } = render(<PlansPage />)
+    expect(screen.queryByText('← Home')).toBeNull()
+    unmount()
+    mockUser = { email: 'a@example.com', avatar: null }
     render(<PlansPage />)
-    expect(screen.getByRole('link', { name: '← Home' })).toHaveAttribute('href', '/')
-    expect(screen.queryByRole('link', { name: '← Diaries' })).toBeNull()
+    expect(screen.getByText('← Home')).toHaveAttribute('href', '/')
   })
 })

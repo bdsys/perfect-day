@@ -42,12 +42,14 @@ No `oauth_tokens` row is created for login flows — login is a one-time identit
    - include_granted_scopes=true
    - scope=openid email profile <requested API scopes>
    - state=signed_token (HMAC-signed: user_id + diary_id + nonce)
+   - code_challenge=<SHA-256 of a one-time verifier>, code_challenge_method=S256 (PKCE, row 129).
+     The verifier stays in Redis under the nonce; it is never in the URL or the state.
    - redirect_uri=https://perfectday-api.andrewlass.com/v1/integrations/google/callback
 4. User grants/denies/partial-grants on Google's consent screen.
 5. Google redirects back with ?code= and ?scope= (actual granted scopes).
 6. Backend:
    - Verifies state HMAC + nonce (Redis-stored, 10-min TTL, single-use).
-   - Exchanges code for access_token + refresh_token.
+   - Exchanges code + the PKCE verifier for access_token + refresh_token.
    - Encrypts tokens (AES-256-GCM, app-level master key).
    - Upserts oauth_tokens row with scopes_granted parsed from response.
    - Redirects to web app:

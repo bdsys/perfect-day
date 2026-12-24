@@ -17,8 +17,10 @@ def get_engine():
     if _engine is None:
         settings = get_settings()
         # Looked up on the module at call time, so the engine is traced once telemetry
-        # (row 81) has instrumented SQLAlchemy. The pool's name labels its metrics;
-        # without one they would carry the database's address.
+        # (row 81) has instrumented SQLAlchemy. Never call this first inside
+        # suppress_instrumentation(): the engine would then trace no queries, ever. The
+        # pool's name labels its metrics; without one they would carry the database's
+        # address.
         _engine = sa_asyncio.create_async_engine(
             settings.database_url,
             pool_logging_name="app",
