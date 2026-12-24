@@ -727,3 +727,35 @@ describe('reactions and comments (row 122)', () => {
     expect(screen.queryByText(/^talk/)).toBeNull()
   })
 })
+
+describe('entry page: opened from the drafts to review', () => {
+  const search = useSearchParams() as unknown as URLSearchParams
+  const { push } = jest.requireMock('next/navigation').useRouter()
+  beforeEach(() => {
+    search.set('from', 'review')
+    ;(api.integrations.list as jest.Mock).mockResolvedValue([])
+    listForEntry.mockResolvedValue([])
+  })
+  afterEach(() => search.delete('from'))
+
+  it('opens a draft ready to edit, and Save goes back to its place in the list', async () => {
+    get.mockResolvedValue(entry([]))
+    ;(api.entries as unknown as Record<string, jest.Mock>).patch = jest.fn().mockResolvedValue(entry([]))
+    render(<EntryDetailPage />)
+    expect(await screen.findByLabelText('Body')).toHaveValue('Body')
+    expect(screen.getByRole('link', { name: '← Drafts to review' })).toHaveAttribute('href', '/diaries/d1/review#draft-e1')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+    expect(push).toHaveBeenCalledWith('/diaries/d1/review#draft-e1')
+  })
+
+  it.each([
+    ['published', { status: 'published' }],
+    ['being written by the AI', { ai_status: 'writing' }],
+    ['read-only', { plan: freePlan({ read_only: true }) }],
+  ])('does not open the form when the entry is %s', async (_, over) => {
+    get.mockResolvedValue({ ...entry([]), ...over } as Entry)
+    render(<EntryDetailPage />)
+    expect(await screen.findByRole('link', { name: '← Drafts to review' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Body')).not.toBeInTheDocument()
+  })
+})

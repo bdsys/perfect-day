@@ -112,6 +112,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `notifications_muted` boolean NOT NULL DEFAULT false
 - `entries_seen_at` timestamptz NULL  *(row 121, migration 0044: when this person last saw the diary's entries. An entry is new to them when it was published after this and within the last 7 days, and they neither published nor hand-made it. NULL = the last 7 days are new. It only moves forward.)*
 - UNIQUE (`diary_id`, `user_id`)
+- INDEX `ix_diary_permissions_user_id` (`user_id`)  *(migration 0057: the diaries shared with a person)*
 
 ### `invitations`
 - `id` UUID PK
@@ -172,6 +173,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `payload` jsonb NOT NULL  *(provider-specific normalized data)*
 - `calendar_id` text NOT NULL DEFAULT 'primary'  *(which of the owner's Google calendars this copy came from; `primary` is Google's name for the main one; row 56, migration 0050)*
 - UNIQUE (`diary_id`, `source`, `calendar_id`, `external_id`) WHERE external_id IS NOT NULL  *(one meeting in two calendars is two rows, so the copies never overwrite each other)*
+- INDEX `ix_events_entry_id` (`entry_id`)  *(migration 0057: an entry's events, on every entry page and AI draft)*
 
 ### `places`
 *(the offline town list for naming a photo's place on the NUC: GeoNames `cities1000`, CC BY 4.0, about 170,000 towns in December 2026; row 89, migration 0037. Spec: [2026-12-15-photo-place-names-design.md](../docs/superpowers/specs/2026-12-15-photo-place-names-design.md))*
@@ -216,6 +218,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `finalized_at` timestamptz NULL  *(set after upload confirmed; orphan sweeper uses this)*
 - `deleted_at` timestamptz NULL
 - UNIQUE (`user_id`, `source`, `external_id`) WHERE external_id IS NOT NULL AND deleted_at IS NULL  *(`ux_photos_user_source_external_id`; per user, because two people may pick the same Google item)*
+- INDEX `ix_photos_user_created` (`user_id`, `created_at`)  *(migration 0057: the photo library, newest first)*
 
 ### `photo_imports`
 *(one Google Photos picker import into an entry, or into the library only; migrations 0013, 0015 and 0036)*
@@ -305,6 +308,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `entries_updated` int NOT NULL DEFAULT 0
 - `llm_calls_made` int NOT NULL DEFAULT 0
 - `errors` jsonb NULL  *(per-source error details — schema: `[{source, error_class, message, retried_count}]`)*
+- INDEX `ix_scan_runs_diary_started` (`diary_id`, `started_at`)  *(migration 0057: a diary's latest scans)*
 
 ### `backfill_runs`
 - `id` UUID PK
