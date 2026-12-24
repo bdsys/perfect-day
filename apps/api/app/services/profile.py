@@ -48,6 +48,8 @@ class UserProfile(BaseModel):
     # Row 122: whether the bell and the Diaries page tell them about each.
     notify_comments: bool = True
     notify_reactions: bool = True
+    # Row 128: whether the bell tells them about new drafts.
+    notify_diary: bool = True
     # Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in (None until set).
     notify_roundup: bool = True
     time_zone: str | None = None
@@ -112,6 +114,7 @@ def user_profile(
         ai_agreed_at=user.ai_agreed_at,
         notify_comments=user.notify_comments,
         notify_reactions=user.notify_reactions,
+        notify_diary=user.notify_diary,
         notify_roundup=user.notify_roundup,
         time_zone=time_zone,
         confirm_pending=confirm_pending,
