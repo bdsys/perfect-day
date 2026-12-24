@@ -72,8 +72,22 @@ def _out(
         )
         for c in listed
     ]
-    # Still ticked, but Google doesn't list it: deleted, no longer shared, or hidden there.
     known = {c.id for c in listed}
+    if MAIN_CALENDAR not in known and MAIN_CALENDAR not in on:
+        # Hidden in Google's own list, but everybody has one, and with no rows it is what the
+        # diary reads: left out here, ticking another and saving would turn it off unseen.
+        calendars.insert(
+            0,
+            CalendarOut(
+                id=MAIN_CALENDAR,
+                name=None,
+                main=True,
+                shared=False,
+                selected=not rows,
+                problem=None,
+            ),
+        )
+    # Still ticked, but Google doesn't list it: deleted, no longer shared, or hidden there.
     calendars += [
         CalendarOut(
             id=id_,

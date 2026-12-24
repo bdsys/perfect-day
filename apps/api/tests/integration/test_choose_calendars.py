@@ -274,6 +274,22 @@ class TestTheList:
         assert [c["id"] for c in (await mine.get()).json()["calendars"]] == [MAIN]
         assert (await mine.put(MAIN, FAMILY)).status_code == 422
 
+    async def test_a_main_calendar_hidden_in_google_is_still_there(self, mine, google_list):
+        """Left out, ticking another and saving would stop the main one without a word."""
+        google_list.return_value = LISTED[1:]
+
+        async def listed():
+            calendars = (await mine.get()).json()["calendars"]
+            return [(c["id"], c["selected"]) for c in calendars if c["main"] or c["selected"]]
+
+        assert await listed() == [(MAIN, True)]
+        await mine.choose(MAIN, FAMILY)
+        assert sorted(await listed()) == [(FAMILY, True), (MAIN, True)]
+        await mine.choose(FAMILY)
+        assert await listed() == [(MAIN, False), (FAMILY, True)]
+        await mine.choose(MAIN, FAMILY)
+        assert (await mine.rows())[MAIN].enabled is True
+
     async def test_the_main_calendars_name_is_not_stored(self, mine):
         """It is the owner's email address."""
         await mine.choose(MAIN, FAMILY)
@@ -488,6 +504,15 @@ class TestOneFails:
         run = await mine.scan({WORK: http_error(404)})
         assert [e["error_class"] for e in run.errors] == ["calendar_gone"]
         assert (await mine.job()).consecutive_failures == 0
+
+    async def test_the_only_one_failing_is_kept_without_its_id(self, mine):
+        """A calendar's id is often an email address: not in the scan's errors, nor the log."""
+        await mine.choose(WORK)
+        failed = http_error(500)
+        failed.args = (f"Server error for url '{failed.request.url}'",)
+        run = await mine.scan({WORK: failed})
+        assert [e["detail"] for e in run.errors] == ["HTTPStatusError: 500"]
+        assert WORK not in str(run.errors)
 
     async def test_a_refused_token_stops_the_scan(self, mine):
         await mine.choose(MAIN, FAMILY)

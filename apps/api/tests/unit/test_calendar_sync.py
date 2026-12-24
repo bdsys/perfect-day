@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from app.workers.calendar_sync import _fetch_events, _scan_window
+from app.workers.calendar_sync import _fetch_events, _scan_window, error_text, events_url
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -501,3 +501,14 @@ async def test_cancelled_event_without_a_start_is_cancelled():
     cancel_task.delay.assert_not_called()
     ingest_task.delay.assert_not_called()
     assert synced.events == 0
+
+
+def test_a_failed_read_is_kept_without_the_calendars_id():
+    """Row 76: the id is often an email address, and stood in the error's own text."""
+    url = events_url("grandma@example.com")
+    response = httpx.Response(500, request=httpx.Request("GET", url))
+    with pytest.raises(httpx.HTTPStatusError) as failed:
+        response.raise_for_status()
+    assert "grandma" in str(failed.value)
+    assert error_text(failed.value) == "HTTPStatusError: 500"
+    assert error_text(RuntimeError("no answer")) == "RuntimeError: no answer"
