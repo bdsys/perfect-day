@@ -3,6 +3,7 @@ import path from 'path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import RootLayout from '../layout'
 import { THEME_SCRIPT } from '@/lib/themeScript'
+import { SIGNED_IN_MARK_SCRIPT } from '@/lib/signedInMark'
 
 jest.mock('../globals.css', () => ({}))
 jest.mock('@/lib/auth-context', () => ({
@@ -20,6 +21,11 @@ it('sets the theme in the head, before anything is drawn', () => {
   const head = html.slice(html.indexOf('<head>'), html.indexOf('</head>'))
   expect(head).toContain(`<script>${THEME_SCRIPT}</script>`)
   expect(html.indexOf(THEME_SCRIPT)).toBeLessThan(html.indexOf('<body>'))
+})
+
+it('marks a browser someone was signed in on in the head too, so / never flashes the public page', () => {
+  const html = renderToStaticMarkup(<RootLayout><p>page</p></RootLayout>)
+  expect(html.slice(html.indexOf('<head>'), html.indexOf('</head>'))).toContain(`<script>${SIGNED_IN_MARK_SCRIPT}</script>`)
 })
 
 // The root layout wraps every page, /p/{token} among them, whose URL is the secret.

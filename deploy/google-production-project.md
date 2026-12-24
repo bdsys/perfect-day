@@ -22,7 +22,7 @@ Written 2026-12-14 from Google's own pages, linked under each step. **Decision (
 - **What the console says:** "Your app requires verification. When you have finished configuring your information, please submit your app for review." It stays there after publishing. **Don't submit** until Stage 2.
 - **Scope groups (step 5):** `calendar.readonly` and `photospicker.mediaitems.readonly` are both **sensitive**, and neither is restricted, so there is no paid security assessment.
 - **Why we can skip it for now:** apps for "a limited audience (fewer than 100 users)" "can continue using the app without going through verification" (<https://support.google.com/cloud/answer/13464323>). The warning screen and the 100-user limit stay.
-- **Google's pages disagree, so we tested it:** its general page says apps with sensitive scopes "must complete Google's OAuth app verification before being granted access" (<https://support.google.com/cloud/answer/13463073>), and its Photos page asks for the review too (Stage 2, item 6). Step 9 was the test: on 2026-12-23 Google granted both scopes to the unverified app, and Calendar was read. Picking a photo has not been tried on the new project yet. If Google refuses either later, use the [rollback](#rollback).
+- **Google's pages disagree, so we tested it:** its general page says apps with sensitive scopes "must complete Google's OAuth app verification before being granted access" (<https://support.google.com/cloud/answer/13463073>), and its Photos page asks for the review too (<https://developers.google.com/photos/overview/authorization>). Step 9 was the test: on 2026-12-23 Google granted both scopes to the unverified app, and Calendar was read. Picking a photo has not been tried on the new project yet. If Google refuses either later, use the [rollback](#rollback).
 - **Logo:** none uploaded. On a published app, a logo needs verification before it shows (<https://support.google.com/cloud/answer/15549049>). One is ready for Stage 2.
 
 ## Publishing and verification are two separate things
@@ -161,22 +161,148 @@ Before step 11, run step 8 again with the **old** `Perfect Day NUC` client's JSO
 
 ## Stage 2: verification (only before strangers use the app)
 
-**On hold until Perfect Day has its own domain** (Andrew, 2026-12-23; tracker row 137). Google saves a change of home page address or authorized domain as draft branding that needs verifying again, so doing it now would mean doing it twice. The public home page (item 1) is being built now anyway.
+**Backlog: tracker row 138. On hold until Perfect Day has its own domain** (Andrew, 2026-12-23; row 137), because a new home page address or domain has to be verified again. Rewritten 2026-12-23 from Google's pages, linked at each step; read them again before starting.
 
-Verification removes the warning screen and the 100-user limit. It is not needed for family use. Google's list (<https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification>):
+**What it gives:** no "Google hasn't verified this app" screen and no 100-user limit.
 
-1. **A public home page** on our domain that describes the app and links to the privacy policy. "Your home page must be publicly accessible, and not just accessible to your site's logged-in users." Today `/` sends visitors straight to the sign-in page.
-2. **A privacy policy** (`/privacy`, PR #266; check it again against this list before applying) "hosted within the same domain as your application's home page, and linked to on the OAuth consent screen". It must "disclose the manner in which your application accesses, uses, stores, or shares Google user data", and every claim must be true of the running app (row 95's checklist). Event titles and the names of the people on them are sent to Anthropic to write drafts.
-3. **Prove ownership of `andrewlass.com` in Google Search Console**, using an account that is an Owner or Editor of the project.
-4. **Brand verification:** Branding → **Verify Branding**. "The automated brand verification process typically takes a few minutes after you click the Verify Branding button"; a manual review "usually takes 2-3 business days" (<https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification>).
-5. **Data access verification**, in the Verification Center: a written reason for each sensitive scope and why a narrower one won't do, and an unlisted YouTube video, in English, of the consent flow that shows the app name and the client ID in the address bar. Then show what each scope is used for. "The sensitive scope verification process can take up to 10 days to complete."
-6. **Photos:** "If your application accesses the Google Photos APIs, it must pass the OAuth verification review." (<https://developers.google.com/photos/overview/authorization>)
-7. **Before applying, read Google's API Services User Data Policy** (<https://developers.google.com/terms/api-services-user-data-policy>), including what it says about AI, against what the app sends to Anthropic. Not read yet.
+**Do we need it? Not for family.** Google exempts an app "used by only a few users, all of whom are known personally to you" ([exceptions][sensitive]). Do it before strangers are invited.
 
-**Cost:** Google's pages ask for a paid outside security assessment only for **restricted** scopes (Gmail, Drive and others; list at <https://support.google.com/cloud/answer/13464325>). We expect none of ours to be restricted; step 5 of Stage 1 confirms it.
+**The risk:** if Google rejects the request, "users' access to the unapproved sensitive or restricted scopes in the app via OAuth will no longer work" ([FAQ][faq]). Calendar and Photos could stop for everyone until a new request passes, the family included. So apply only when 2.1 is complete.
+
+**Three parts, in this order:** prove the domain (2.2), get the name and logo approved (2.3), then get Calendar and Photos approved (2.4 to 2.6). Google won't take the last part before the branding is published. Only the last part removes the warning screen and the limit.
+
+**Time:** branding takes minutes, or 2-3 business days if a person reviews it. Calendar and Photos take "up to 10 days" on [one page][sensitive] and 10 business days in the [FAQ][faq], and longer if they write back with questions. **Cost:** none expected. The paid security assessment is for restricted scopes ([FAQ][faq]) and ours are both sensitive (checked in the console, 2026-12-23).
+
+### 2.1 Before applying
+
+- [ ] **The domain move is finished** (row 137): home page, privacy policy, terms and `/ai` answer at the new address, and sign-in works there. The privacy policy must be "hosted within the same domain" as the home page ([brand verification][brand]).
+- [ ] **The 8-day check passed** (step 10), and the old client is tidied up (step 11).
+- [ ] **A photo has been added from Google Photos** on this project. Not tried yet on 2026-12-23.
+- [ ] **The calendar permission is as narrow as it can be.** This needs a decision and a code change; see below.
+- [ ] **The home page** says what the app does, isn't only a sign-in page, and links to the same privacy policy address as the consent screen ([requirements][requirements]). Live since 2026-12-23 (PR #278).
+- [ ] **The privacy policy is true of the app that day**: what is read from Google, why, who receives it, how long it is kept, how it is deleted. Compare it with the running app, and with anything merged since it was last changed.
+- [ ] **The data rules below are checked again.**
+- [ ] **The buttons follow Google's branding rules** ([requirements][requirements]): "Continue with Google" is Google's own button. Check ours: Connect Google Calendar, Connect Google Photos, Connect Google.
+- [ ] **The project has only the production client.** Google suggests deleting clients that aren't ready for production ([brand verification][brand]).
+- [ ] **The support and developer contact emails are ones Andrew reads.** Google writes there, and the review pauses until it gets an answer.
+
+**The calendar permission.** Google asks for "an explanation for why a narrower scope isn't sufficient" ([sensitive scopes][sensitive]). Today the app asks for `calendar.readonly` ("See and download any calendar you can access") but only calls `events.list`, which a narrower permission covers. So today we have no good answer.
+
+| What the app does | Narrower permission that covers it |
+|---|---|
+| Reads events (`calendar_sync.py`, `backfill.py`) | `calendar.events.readonly`, or `calendar.events.owned.readonly` for calendars the person owns |
+| Lists the person's calendars, once row 76 ships | `calendar.calendarlist.readonly` |
+
+Sources: [events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [calendarList.list](https://developers.google.com/workspace/calendar/api/v3/reference/calendarList/list), [all calendar scopes](https://developers.google.com/workspace/calendar/api/auth).
+
+- **Recommended:** ask for `calendar.events.readonly`, and add `calendar.calendarlist.readonly` only if row 76 is live. Google forbids asking for permissions for features that don't exist yet ([data policy][policy]).
+- **Not `events.owned.readonly`:** a shared family or school calendar often belongs to someone else.
+- **What changes:** `SCOPE_CALENDAR` and the callback in `integrations.py`, `calendar_connection.py`, the diary and profile pages, their tests, `design/05-google-oauth-integrations.md`, and the console's Data Access page. The code looks for the text `calendar.readonly`, so it must accept old and new connections side by side.
+- **Expected, not tested:** existing connections keep working until the person reconnects. The connect request sends `include_granted_scopes=true`, so someone who agreed to the old permission may still be shown it. Test with an account that never connected.
+- **Photos:** `photospicker.mediaitems.readonly` gives only the photos the person picks. We know of no narrower one.
+
+**The data rules**, read 2026-12-23: Google's [API Services User Data Policy][policy] and [Photos policy][photos-policy]. This is our reading, not Google's decision.
+
+| Rule | Perfect Day |
+|---|---|
+| Use the data only for features people can see | Drafts, the diary and its photos |
+| Pass data on only for such a feature, "and only with the user's consent" | Events go to Anthropic to write drafts. Sign-up asks for that agreement, and drafts wait for it (row 112). Photos are never sent |
+| No ads, no selling, no training general AI models | The privacy policy says so. Read Anthropic's terms again too |
+| People don't read it, except with agreement, for security or by law | **Check before applying:** the admin panel, the logs and support work must not show anyone's events or photos |
+| Encrypted in transit and at rest | Google connections, photos and backups are encrypted. **Check:** event details in the database are not separately encrypted, as the privacy policy says of entry text |
+| Tell people and ask again before using data in a new way | "We tell you first", and row 133 (accept again), which should be live first |
+| Not directed at children | Accounts are for adults |
+| Photos: for "storing, editing, printing, exporting, and sharing" photos, and not "a general purpose photo gallery app" | Photos go with diary entries. The Photos page can look like a gallery, so the reasons and the video lead with adding a photo to an entry |
+
+### 2.2 Prove the domain is ours (Andrew, with Claude)
+
+1. Open [Search Console](https://search.google.com/search-console) with the Google account that owns project `perfect-day-518620`. It must be an Owner or Editor of the project.
+2. Add a property, choose **Domain**, and type the new domain without `www`.
+3. Google shows a TXT record. Claude adds it in Cloudflare, with Andrew's OK. Leave it there afterwards.
+4. Click **Verify**.
+
+**Check:** `dig +short TXT <domain>` shows the record, and Search Console says ownership is verified. Do the same for every domain under Authorized domains, `andrewlass.com` included if it is still listed.
+
+### 2.3 Name and logo (Andrew)
+
+1. Open [Branding](https://console.cloud.google.com/auth/branding?project=perfect-day-518620).
+2. Fill in the app name, support email, developer contact, the new home page, privacy policy and terms addresses, and the new authorized domain. Upload the logo: `~/perfect-day-logo-120.png` on Andrew's PC.
+3. Click **Verify Branding**. If it finds problems, fix them or ask for a manual review.
+4. When it says **Ready to publish**, click **Publish branding** within 7 days, or it has to be verified again.
+
+Branding can't be changed while a check is running ([brand verification][brand]).
+
+**Check:** connecting Google shows the name and logo. The warning screen is still there; that is expected.
+
+### 2.4 The written reasons
+
+Drafts, to match to the permissions chosen in 2.1:
+
+> **calendar.events.readonly:** Perfect Day is a private family diary. It reads the user's calendar events (title, time, place, notes and guests) to write draft diary entries, which the user reviews, edits and publishes. The app never creates, changes or deletes events, so it asks for read-only access. Availability-only scopes don't include titles or places, which are what an entry is written from. `calendar.events.owned.readonly` leaves out calendars other people share with the user, such as a family or school calendar.
+
+> **calendar.calendarlist.readonly** (only if row 76 is live): Shows the user the names of their calendars so they can choose which ones the diary reads. No events scope lists calendars.
+
+> **photospicker.mediaitems.readonly:** Lets the user add photos to a diary entry with Google's own picker. The app receives only the photos the user picks and cannot see the rest of their library. We know of no narrower scope for the Photos Picker API.
+
+Don't give the shared-calendar reason unless the app can read shared calendars by then (row 76). Until then it reads only the main calendar.
+
+### 2.5 The video (Andrew records, Claude writes the script)
+
+**Use a made-up family:** a new Google account with invented calendar events and photos of things, not people. Never show a real diary, calendar or child: the video goes on YouTube. That account uses one of the 100 places.
+
+Google's [video rules](https://support.google.com/cloud/answer/13804565) and [submission page][sensitive] ask for all of this, in English, with spoken or written notes:
+
+1. The home page at its address, then signing in, including **Continue with Google**.
+2. **Connect Google Calendar:** the whole consent screen, with the language set to English at the bottom left, the app name, and every permission we asked for.
+3. The address bar on the consent screen, with the client ID readable: `382347301176-0cvb1dufdvt7ipgv511qdr84fnpmb2s0`.
+4. A scan, and the draft written from an invented event. If row 76 is live, choosing calendars too.
+5. **Connect Google Photos**, its consent screen, picking a photo, and the photo on the entry. Then the same from the Photos page: they ask for "all points of integration".
+6. Disconnecting Google in Profile. Not required, but it shows people can end the access.
+
+Upload it to YouTube as **Unlisted**.
+
+**Check:** open the link in a private window. Watch it once for anything real: names, email addresses, other tabs, notifications.
+
+### 2.6 Submit (Andrew)
+
+1. In [Data Access](https://console.cloud.google.com/auth/scopes?project=perfect-day-518620), the permissions must match exactly what the app asks for, no more and no fewer.
+2. Open the **Verification Center** in the same menu. Paste the reasons, the video link and up to three links to documentation (`/privacy`, `/ai`).
+3. Submit.
+
+### 2.7 While Google reviews
+
+- Look at the support and developer contact inboxes daily, spam included, and at the Verification Center. Claude drafts the answers; Andrew sends them.
+- Don't change the domain, the branding or the permissions, or ask for new ones.
+- If they ask for access to try the app, offer the made-up account.
+
+### 2.8 Check that it worked
+
+- [ ] The Verification Center shows the branding and data access as verified.
+- [ ] An account that never connected sees no warning screen, for Calendar and for Photos.
+- [ ] Andrew's own connection still works: a scan is `success` and the log has no `token_refresh_failed`.
+- [ ] The 100-user limit no longer applies, read in the console.
+- [ ] This page, tracker row 138 and `docs/local-dev.md` are up to date.
+
+**If Google says no:** fix what the email names and submit again; "all required materials need to be resubmitted" ([FAQ][faq]). Meanwhile, check whether scans still work. If they stopped, tell the families affected; they can still write entries and upload photos by hand. The old project is not a way back for them: it is in Testing.
+
+### 2.9 Afterwards
+
+- **A new permission needs approval before the app asks for it.** Otherwise the warning screen and the limit come back ([changes to an approved app][changes]).
+- **A new name, logo, home page, privacy policy link or redirect address** needs the branding check again. People see the old branding until it passes, with no warning screen ([same page][changes]).
+
+[sensitive]: https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification
+[brand]: https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification
+[requirements]: https://support.google.com/cloud/answer/13464321
+[faq]: https://support.google.com/cloud/answer/13463817
+[changes]: https://support.google.com/cloud/answer/13464018
+[policy]: https://developers.google.com/terms/api-services-user-data-policy
+[photos-policy]: https://developers.google.com/photos/support/api-policy
 
 ## Not known (2026-12-14, updated 2026-12-23)
 
+- Whether a rejection cuts off connections that already work, or only new ones. Google's wording covers both (Stage 2).
+- Whether the narrower calendar permissions are also in the sensitive group. The Data Access page says when they are added.
+- Whether Google's reviewers ask to sign in to the app.
 - Whether Google also requires the terms of service link: both links were ready when publishing worked (2026-12-23).
 - Whether a project can go back from In production to Testing. Google's pages don't describe it.
 - Whether a connection made under Testing keeps its 7-day clock after publishing. Only a community guide says so (<https://github.com/MankhongGarden/google-oauth-nonexpiring-refresh-token>). It doesn't matter for this plan, because the new project means connecting again anyway.

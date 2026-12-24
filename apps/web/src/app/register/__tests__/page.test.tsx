@@ -148,3 +148,11 @@ describe('going on after sign-up (row 81)', () => {
     expect(mockReplaceLocation).not.toHaveBeenCalled()
   })
 })
+
+it('has the logo at the top, leading to the public home page', () => {
+  render(<RegisterPage />)
+  const logo = screen.getByRole('link', { name: 'Perfect Day' })
+  expect(logo).toHaveAttribute('href', '/')
+  expect(logo.querySelector('svg')).toBeInTheDocument()
+  expect(logo.compareDocumentPosition(screen.getByRole('heading', { level: 1 }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
