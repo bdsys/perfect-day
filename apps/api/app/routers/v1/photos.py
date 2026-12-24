@@ -28,7 +28,13 @@ from app.core.photo_crypto import (
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
 from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
 from app.services.photo_limits import ensure_photo_room
-from app.services.photos import MAX_BYTES, make_screen_jpeg, stream_object, strip_location
+from app.services.photos import (
+    MAX_BYTES,
+    make_save_copy,
+    make_screen_jpeg,
+    stream_object,
+    strip_location,
+)
 from app.services.read_only import ensure_diary_writable
 
 logger = logging.getLogger(__name__)
@@ -461,3 +467,42 @@ async def get_photo_metadata(
     if photo is None:
         raise HTTPException(status_code=404, detail="not_found")
     return _photo_out(photo)
+
+
+# ---------------------------------------------------------------------------
+# GET /v1/photos/{id}/copy: the Save button in the full-screen view
+# ---------------------------------------------------------------------------
+
+
+@router.get("/photos/{photo_id}/copy")
+async def get_photo_copy(
+    photo_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """A full-size copy to keep, for anyone who may see the photo.
+
+    Clean for everyone, the uploader too: a saved picture is the one that gets sent on, so
+    it never says where, when or with what it was taken. `?kind=full` gives the uploader
+    the file as stored, which is why saving has its own address.
+    """
+    photo = await _readable_photo(photo_id, user, db)
+    if photo is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    if photo.dek_ciphertext is None:
+        raise HTTPException(status_code=409, detail="not_finalized")
+    dek = unwrap_dek(photo.dek_ciphertext, photo.user_id)
+    if photo.display_s3_key is not None:  # the JPEG already made from a HEIC
+        key, purpose, mime = photo.display_s3_key, PURPOSE_DISPLAY, "image/jpeg"
+    else:
+        key, purpose, mime = photo.s3_key, PURPOSE_FULL, photo.mime_type or "image/jpeg"
+
+    def make() -> tuple[bytes, str]:
+        return make_save_copy(_read_object(key, dek, purpose), mime)
+
+    try:
+        data, media_type = await asyncio.get_running_loop().run_in_executor(None, make)
+    except ValueError:
+        logger.warning("photo %s could not be made ready to save", photo.id)
+        raise HTTPException(status_code=409, detail="unreadable_photo") from None
+    return Response(data, media_type=media_type, headers={"Cache-Control": "private, no-store"})

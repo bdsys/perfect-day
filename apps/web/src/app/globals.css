@@ -1024,6 +1024,31 @@ input:focus {
   object-fit: contain;
 }
 
+/* The Save button on the full-screen photo, which is dark in both themes. */
+.photo-save {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  text-align: right;
+}
+
+.photo-save .btn {
+  min-height: 2.75rem;
+}
+
+.photo-save p {
+  margin: 0.4rem 0 0;
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  color: var(--on-fill);
+  font-size: 0.875rem;
+}
+
+.photo-save p:empty {
+  display: none;
+}
+
 .feed-photo-count {
   color: var(--text-muted);
   font-size: 0.78rem;

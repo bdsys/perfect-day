@@ -148,6 +148,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | GET | `/v1/photos` | The caller's own photo library, newest first. `?near=YYYY-MM-DD` sorts by closeness of the photo's date to that day (photos with no date last). |
 | GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. Sent `private, no-store`: access is checked at every view, and no browser or proxy keeps a copy. |
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
+| GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. |
 | DELETE | `/v1/photos/{id}` | Soft delete (uploader only). |
 | POST | `/v1/entries/{id}/photos` | Attach photos to an entry. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
