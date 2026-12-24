@@ -38,9 +38,10 @@ Three parts. Parts 1 and 2 are cacheable via Anthropic prompt caching.
   1. Use ONLY facts present in the EVENTS section. No inference, guessing, fabrication.
   2. No emotions/feelings/moods unless explicitly stated as a fact.
   3. No invented dialogue, names, weather, or sensory details.
-  4. Sparse events → SHORT entry. No padding.
-  5. Every concrete fact in output must be traceable to a numbered event. Output a `facts_used` array of event indices.
-  6. Output ONLY valid JSON in the specified schema.
+  4. "Invited" is not "was there": an event's `invited` list names people asked to come. The draft may say they were invited or leave them out, never that they came, unless the title or description (or, in a blend, the parent's own text) says so.
+  5. Sparse events → SHORT entry. No padding.
+  6. Every concrete fact in output must be traceable to a numbered event. Output a `facts_used` array of event indices.
+  7. Output ONLY valid JSON in the specified schema.
 - Output schema: `{title, title_facts_used: [int], body_markdown, facts_used: [int]}`.
 
 ### Part 2 — Diary context (per-diary, semi-stable, cacheable)
@@ -50,7 +51,8 @@ Three parts. Parts 1 and 2 are cacheable via Anthropic prompt caching.
 ### Part 3 — Per-entry data (fresh on every call)
 
 - Date or DATE_RANGE for multi-day entries.
-- Numbered, chronological event list. Each line: `[source] time, "label", location: "..."`.
+- Numbered, chronological event list. Each line: `[source] time, "label", location: "...", invited: "..."`.
+- **Guests** (vision test 4, "True"): someone who declined the invitation is left out, by name and in the count of guests without a name. Everyone else is listed as invited, whether they accepted, said maybe, never answered or were stored without an answer, because many families never answer invitations. The word check reads the same line, so a draft that names a guest who declined is flagged, unless the event's title, place or notes name them. The diary owner's own "no" takes them off the list like anyone else's; the event is still drafted. A "no" that arrives after the draft is stored by the next scan but doesn't redraft (an answer is not an edit, `event_changes.py`); the next draft of that entry leaves the person out.
 - Enrichments listed but not required to be used.
 - Photos passed by metadata only (timestamp, location, optional user-provided caption). **No image bytes sent to LLM in PoC.** Vision LLM photo captioning is reserved for a future paid tier.
 
@@ -79,7 +81,7 @@ LLM is required to output `facts_used: [1, 3, 5]` and `title_facts_used: [int]` 
 
 This won't catch soft inferences ("a sunny afternoon"). The user's draft review step is the final guarantee.
 
-The coverage check runs in every mode. In the blend and polish modes the parent's own title and text count as a source, so a word they wrote is never flagged; a word found in no source is (follow-up 25.3). The check ignores case and matches whole words. It reads each cited event as the model was shown it (the prompt's event line, without its `<event>` tag), not the raw JSON, so attendee emails and JSON keys support no word and a name after a line break in a description still counts; enrichments are read as the JSON the prompt shows for them. It counts the subject's name as known and skips a fixed list of common sentence openers; number words ("One", "Two", "Three") are not on that list, so an invented count is flagged (review finding C-17, fixed). Attendees without a display name are sent as "and N other(s)" or "N people"; the prompt never contains an email address (L-5). The prompt tells the model not to use Markdown, and the fallback body has none. Before the check runs, paired `**…**` and `__…__` markers and a leading `#`–`######` heading marker are removed from the reply's title and body, so the check, its flagged words and the stored text (in place or as a suggestion) all see the same text (TR-9); single `*` or `_` and `- ` bullets stay.
+The coverage check runs in every mode. In the blend and polish modes the parent's own title and text count as a source, so a word they wrote is never flagged; a word found in no source is (follow-up 25.3). The check ignores case and matches whole words. It reads each cited event as the model was shown it (the prompt's event line, without its `<event>` tag), not the raw JSON, so attendee emails and JSON keys support no word and a name after a line break in a description still counts; enrichments are read as the JSON the prompt shows for them. It counts the subject's name as known and skips a fixed list of common sentence openers; number words ("One", "Two", "Three") are not on that list, so an invented count is flagged (review finding C-17, fixed). Guests without a display name who haven't declined are sent as "and N other(s)" or "N people"; the prompt never contains an email address (L-5). The prompt tells the model not to use Markdown, and the fallback body has none. Before the check runs, paired `**…**` and `__…__` markers and a leading `#`–`######` heading marker are removed from the reply's title and body, so the check, its flagged words and the stored text (in place or as a suggestion) all see the same text (TR-9); single `*` or `_` and `- ` bullets stay.
 
 ## Prompt-injection defenses
 
