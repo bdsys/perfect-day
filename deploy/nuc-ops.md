@@ -938,6 +938,8 @@ Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:
 - **Background work stopped:** no scans, drafts or emails. `sudo docker compose --profile nuc ps`: are `worker`, `beat` and `redis` up? Then their lines on the admin panel's Logs page. `sudo docker compose --profile nuc restart worker beat` once the cause is known.
 - **Real visitor check failing:** a browser could not sign in, open the diary and entry, or see the photo, from either place, for 35 minutes, even though the home page may load. Grafana **Testing & synthetics → Synthetics → real-visitor** shows which step failed, with the run's log. If every step fails at sign-in after a password change, the NUC's copy and Grafana's secret differ: set both again (§ Real-visitor check below).
 
+- **Uptime target burning fast / slowly:** more API requests than the 99.5% target allows are failing or taking over 1 second (`deploy/grafana/README.md` § Uptime target). At a glance → **Where to look** shows the slowest routes and requests; click a request for where its time went. Slow photos (`GET /v1/photos/{photo_id}`) were the usual cause before #289. A 5xx burst also fires "API errors".
+
 Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.
 
 ### Real-visitor check (row 135)

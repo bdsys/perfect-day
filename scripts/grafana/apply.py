@@ -4,8 +4,8 @@
     GRAFANA_URL=https://<stack>.grafana.net GRAFANA_ADMIN_TOKEN=... \\
         python3 scripts/grafana/apply.py [--dry-run] [what ...]
 
-what: dashboards mute-timings contact-points policy rules checks (default: all, in that
-order). Alone instead: deploy-marker (makes the NUC's deploy-mark key), or
+what: dashboards mute-timings contact-points policy rules slo checks (default: all, in
+that order). Alone instead: deploy-marker (makes the NUC's deploy-mark key), or
 real-visitor-secret (stores the test account's password, read from a pipe, row 135).
 --dry-run checks every file and prints what would be sent, without a token and without any
 request.
@@ -46,9 +46,12 @@ IRM_CHAIN_NAME = "Perfect Day: text Andrew"
 FREE_EXECUTIONS = 100_000  # synthetic API test executions a month, free tier (2026-12-23)
 FREE_BROWSER_EXECUTIONS = 10_000  # browser check executions a month, free tier (2026-12-23)
 SYNTHETIC_DIR = GRAFANA_DIR / "synthetic"
+# The uptime target (row 135): Grafana SLO plugin objects, matched by name.
+SLO_DIR = GRAFANA_DIR / "slo"
+SLO_API = "/api/plugins/grafana-slo-app/resources/v1/slo"
 # The real-visitor check's password (row 135): `apply.py real-visitor-secret < password`.
 REAL_VISITOR_SECRET = "pd-real-visitor-password"  # noqa: S105 - the secret's name, not its value
-STEPS = ("dashboards", "mute-timings", "contact-points", "policy", "rules", "checks")
+STEPS = ("dashboards", "mute-timings", "contact-points", "policy", "rules", "slo", "checks")
 
 
 class ApplyError(Exception):
@@ -269,6 +272,7 @@ def plan() -> dict[str, Any]:
         "contact-points": load(ALERTING_DIR / "contact-points.json"),
         "policy": load(ALERTING_DIR / "policy.json"),
         "rules": load(ALERTING_DIR / "rules.json"),
+        "slo": [load(path) for path in sorted(SLO_DIR.glob("*.json"))],
         "checks": load(SYNTHETIC_FILE) if SYNTHETIC_FILE.exists() else [],
     }
     receivers = {c["name"] for c in files["contact-points"]}
@@ -285,6 +289,10 @@ def plan() -> dict[str, Any]:
         raise ApplyError("the checks would cost more than the free tier's synthetic executions")
     if browser_executions_per_month(files["checks"]) > FREE_BROWSER_EXECUTIONS:
         raise ApplyError("the browser checks would cost more than the free tier's browser runs")
+    for slo in files["slo"]:
+        for objective in slo["objectives"]:
+            if not 0.9 <= objective["value"] <= 0.9999:
+                raise ApplyError(f"SLO {slo['name']}: objective {objective['value']} looks wrong")
     for check in files["checks"]:
         check_body(check, SYNTHETIC_DIR)  # a missing script fails here, before any request
     return files
@@ -338,6 +346,8 @@ def apply(grafana: Grafana, files: dict[str, Any], steps: list[str]) -> None:
         path = f"/api/v1/provisioning/folder/{group['folderUid']}/rule-groups/{title}"
         grafana.call("PUT", path, group)
         print(f"  rule group {group['title']}: {len(group['rules'])} rules")
+    if "slo" in steps and files["slo"]:
+        apply_slos(grafana, files["slo"])
     if "checks" in steps and files["checks"]:
         apply_checks(grafana, files["checks"])
 
@@ -395,6 +405,25 @@ def put_secret(grafana: Grafana, name: str, value: str) -> None:
         print("  the check's password: replaced in Grafana")
 
 
+def apply_slos(grafana: Grafana, slos: list[dict[str, Any]]) -> None:
+    """Add or update each SLO, matched by name. The stack assigns the uuid on the first add."""
+    existing: dict[str, list[str]] = {}
+    for current in grafana.call("GET", SLO_API).get("slos", []):
+        existing.setdefault(current["name"], []).append(current["uuid"])
+    for slo in slos:
+        uuids = existing.get(slo["name"], [])
+        if len(uuids) > 1:
+            raise ApplyError(f"{len(uuids)} SLOs are named {slo['name']}: delete all but one")
+        if uuids:
+            uuid = uuids[0]
+            grafana.call("PUT", f"{SLO_API}/{uuid}", {**slo, "uuid": uuid})
+        else:
+            uuid = (grafana.call("POST", SLO_API, slo) or {}).get("uuid")
+            if not uuid:
+                raise ApplyError(f"SLO {slo['name']}: the stack sent back no uuid")
+        print(f"  slo {slo['name']}: {uuid}")
+
+
 def apply_checks(grafana: Grafana, checks: list[dict[str, Any]]) -> None:
     """Add or update each check (matched by job) through the Synthetic Monitoring data source."""
     sources = grafana.call("GET", "/api/datasources")
@@ -441,6 +470,7 @@ def main(argv: list[str]) -> int:
                 "contact-points": len(files["contact-points"]),
                 "policy": len(files["policy"]["routes"]),
                 "rules": len(files["rules"]["rules"]),
+                "slo": len(files["slo"]),
                 "checks": len(files["checks"]),
             }
             for step in steps:
