@@ -1,31 +1,19 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import AppHeader from '@/components/AppHeader'
+import { useEffect, useState } from 'react'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
-import { api, type Diary, type Entry, type ReceivedPhoto } from '@/lib/api'
-import { useAuth } from '@/lib/auth-context'
+import { api, type Diary, type Entry, type InboxSentPhoto } from '@/lib/api'
 import { formatListDate } from '@/lib/date'
 import { limitMessage } from '@/lib/plan'
-import { usePolling } from '@/lib/usePolling'
 
-type DiaryChoice = Pick<Diary, 'id' | 'name'>
+export type DiaryChoice = Pick<Diary, 'id' | 'name'>
 type EntryChoice = Pick<Entry, 'id' | 'title'>
 
 function today(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
-/** "2 of 3 photos; the sender removed 1." from the link page's ?got=&of=, else null. */
-function partialNote(got: string | null, of: string | null): string | null {
-  const g = Number(got)
-  const o = Number(of)
-  if (!Number.isInteger(g) || !Number.isInteger(o) || g <= 0 || o <= g) return null
-  return `${g} of ${o} photos; the sender removed ${o - g}.`
-}
-
-async function download(photo: ReceivedPhoto) {
+async function download(photo: InboxSentPhoto) {
   if (!photo.photo_id) return
   const blob = await api.photos.get(photo.photo_id, 'full')
   const url = URL.createObjectURL(blob)
@@ -38,13 +26,16 @@ async function download(photo: ReceivedPhoto) {
   URL.revokeObjectURL(url)
 }
 
-interface CardProps {
-  photo: ReceivedPhoto
+interface Props {
+  photo: InboxSentPhoto
+  /** The diaries this person can add to; null until known. */
   diaries: DiaryChoice[] | null
+  /** The photo was added or deleted: take it off the page. */
   onGone: (id: string) => void
 }
 
-function ReceivedCard({ photo, diaries, onGone }: CardProps) {
+/** One photo another parent sent, waiting to be added to a diary or deleted. */
+export default function SentPhotoCard({ photo, diaries, onGone }: Props) {
   const [adding, setAdding] = useState(false)
   const [diaryId, setDiaryId] = useState('')
   const [day, setDay] = useState((photo.taken_at ?? '').slice(0, 10) || today())
@@ -93,7 +84,11 @@ function ReceivedCard({ photo, diaries, onGone }: CardProps) {
         <p>This photo couldn&apos;t be copied.</p>
       )}
       <p style={{ margin: '0.5rem 0 0', fontWeight: 600 }}>{`From ${photo.from_name}`}</p>
+      <p style={{ margin: 0 }}>Sent to you</p>
       {photo.taken_at && <p style={{ margin: 0 }}>{`Taken ${formatListDate(photo.taken_at.slice(0, 10))}`}</p>}
+      {photo.status === 'ready' && (
+        <p style={{ margin: 0, color: 'var(--text-muted)' }}>Stays here until you add or delete it</p>
+      )}
       {error && <p className="error-message" role="alert" style={{ marginTop: '0.5rem' }}>{error}</p>}
 
       {adding && (
@@ -154,76 +149,5 @@ function ReceivedCard({ photo, diaries, onGone }: CardProps) {
         )}
       </div>
     </article>
-  )
-}
-
-function SharedWithYou() {
-  const { user, loading: authLoading } = useAuth()
-  const router = useRouter()
-  const search = useSearchParams()
-  const [photos, setPhotos] = useState<ReceivedPhoto[] | null>(null)
-  const [diaries, setDiaries] = useState<DiaryChoice[] | null>(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    if (!authLoading && !user) router.replace(`/login?next=${encodeURIComponent('/shared')}`)
-  }, [user, authLoading, router])
-
-  const signedIn = !!user
-  const load = useCallback(async () => {
-    try {
-      setPhotos(await api.receivedPhotos.list())
-    } catch {
-      setError('Failed to load your photos.')
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!signedIn) return
-    let cancelled = false
-    api.receivedPhotos.list()
-      .then((list) => { if (!cancelled) setPhotos(list) })
-      .catch(() => { if (!cancelled) setError('Failed to load your photos.') })
-    api.diaries.list()
-      .then((all) => setDiaries(all.filter((d) => d.role !== 'viewer').map(({ id, name }) => ({ id, name }))))
-      .catch(() => setDiaries([]))
-    return () => { cancelled = true }
-  }, [signedIn])
-
-  // New photos are copied in the background: look again until none is still being made.
-  usePolling(load, 3000, signedIn && (photos ?? []).some((p) => p.status === 'processing'))
-
-  if (authLoading || (signedIn && photos === null && !error)) return <div className="loading">Loading…</div>
-  if (!user) return null
-
-  const note = partialNote(search.get('got'), search.get('of'))
-
-  return (
-    <>
-      <AppHeader />
-      <div className="container" style={{ paddingTop: '1.5rem' }}>
-        <h1 className="page-title">Photos sent to you</h1>
-        {note && <p>{note}</p>}
-        {error && <p className="error-message" role="alert">{error}</p>}
-        {photos && photos.length === 0 && <p>Nothing here yet. Photos other parents send you appear here.</p>}
-        {(photos ?? []).map((p) => (
-          <ReceivedCard
-            key={p.id}
-            photo={p}
-            diaries={diaries}
-            onGone={(id) => setPhotos((cur) => (cur ?? []).filter((x) => x.id !== id))}
-          />
-        ))}
-      </div>
-    </>
-  )
-}
-
-/** Photos other parents sent this account (tracker row 72). */
-export default function SharedPage() {
-  return (
-    <Suspense fallback={<div className="loading">Loading…</div>}>
-      <SharedWithYou />
-    </Suspense>
   )
 }
