@@ -75,6 +75,26 @@ def test_backups_warning_result_warning() -> None:
     assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW).state == "warning"
 
 
+def test_backups_warning_when_an_old_dump_could_not_be_deleted() -> None:
+    dumps = {"checked_at": iso(timedelta(hours=10)), "deleted": 1, "error": "could not delete x"}
+    card = cards.backups_card(good_status(dumps=dumps), GOOD_DRILL, GOOD_OFFSITE, NOW)
+    assert ("Last night", "ok") in card.lines
+    assert [(f.code, f.state, f.text) for f in card.findings] == [
+        (
+            "old-dumps",
+            "warning",
+            "Clearing old database dumps failed: could not delete x. "
+            "The backups themselves aren't affected. See deploy/nuc-ops.md § B7.",
+        )
+    ]
+
+
+@pytest.mark.parametrize("dumps", [None, {"deleted": 2, "error": None}, "odd"])
+def test_backups_ok_whatever_else_dumps_says(dumps) -> None:
+    card = cards.backups_card(good_status(dumps=dumps), GOOD_DRILL, GOOD_OFFSITE, NOW)
+    assert card.state == "ok"
+
+
 @pytest.mark.parametrize("drill", [None, {**GOOD_DRILL, "finished_at": iso(timedelta(days=91))}])
 def test_backups_warning_no_drill_90_days(drill) -> None:
     assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW).state == "warning"

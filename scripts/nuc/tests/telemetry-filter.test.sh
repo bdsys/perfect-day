@@ -35,7 +35,10 @@ fail() { echo "  FAIL $1"; FAILS=$((FAILS + 1)); }
 
 # Pull first: on a machine without the image (CI), `docker run` prints its download
 # progress, which must not end up in the formatter's output below.
-docker pull -q "${IMAGE}" >/dev/null || { echo "telemetry-filter: cannot pull ${IMAGE}"; exit 1; }
+# Only if it is missing: the digest pins it, and a pull needs the registry and, on WSL, a
+# sign-in helper on the Windows side that times out while other tests load the PC.
+docker image inspect "${IMAGE}" >/dev/null 2>&1 || docker pull -q "${IMAGE}" >/dev/null \
+    || { echo "telemetry-filter: cannot pull ${IMAGE}"; exit 1; }
 
 # `alloy fmt` must leave the config as it is. Only its standard output is compared.
 if docker run --rm -v "${CONFIG}:/c/config.alloy:ro" "${IMAGE}" fmt /c/config.alloy \

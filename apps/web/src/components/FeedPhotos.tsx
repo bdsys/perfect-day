@@ -16,7 +16,7 @@ function Picture({ photoId }: { photoId: string }) {
  * An entry's photos, one at a time, to swipe. A photo is fetched only when the card is near
  * the screen and the swipe reaches it: the server makes each one on request.
  */
-export function FeedPhotos({ photoIds, label }: { photoIds: string[]; label: string }) {
+export function FeedPhotos({ photoIds, label, day }: { photoIds: string[]; label: string; day?: string }) {
   const [strip, near] = useNearScreen<HTMLDivElement>()
   const [shown, setShown] = useState(0)
   const [reached, setReached] = useState(0)
@@ -50,7 +50,7 @@ export function FeedPhotos({ photoIds, label }: { photoIds: string[]; label: str
         <p className="feed-photo-count">{`${Math.min(shown, photoIds.length - 1) + 1} of ${photoIds.length}`}</p>
       )}
       {open !== null && (
-        <PhotoLightbox photoIds={photoIds} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} />
+        <PhotoLightbox photoIds={photoIds} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} day={day} />
       )}
     </div>
   )

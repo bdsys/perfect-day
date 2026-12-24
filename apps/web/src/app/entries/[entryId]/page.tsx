@@ -694,6 +694,7 @@ function EntryDetailPageInner() {
                 index={lightboxIndex}
                 onIndexChange={setLightboxIndex}
                 onClose={() => setLightboxIndex(null)}
+                day={entry.entry_date}
               />
             )}
 
