@@ -9,7 +9,7 @@
  * apps/api/app/core/ai_agreement.py (a test checks).
  */
 
-export const AI_TERMS_VERSION = '2026-12-23'
+export const AI_TERMS_VERSION = '2026-12-24'
 
 export const AI_PAGE_TITLE = 'What we do with AI'
 
@@ -85,6 +85,7 @@ export const AI_SECTIONS: AiSection[] = [
       '- Open-Meteo, a weather service: to look up the day’s weather we send it the date and the entry’s place as map coordinates, rounded to about 1 km, which can come from where a photo was taken. When you search for a place, or an event names one, we send it that place’s name to find it on the map.',
       '- Google: we read your calendar, and the photos you pick, from your Google account.',
       '- Resend, which sends our email (see Who sends our email?).',
+      '- Apple, Google or Mozilla, only if you turn on phone notices (see Who delivers phone notices?).',
       '- Cloudflare carries the site’s traffic (see below).',
       '- Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are.',
       '- Cloudflare also measures how fast pages load in your browser, without cookies, and never records the secret part of a private link.',
@@ -95,6 +96,14 @@ export const AI_SECTIONS: AiSection[] = [
     question: 'Who sends our email?',
     answer: [
       'Resend sends our emails, and Amazon SES delivers some of them for Resend. They receive your email address, the subject, a link, counts and the display name of the person who keeps a diary you follow. Never diary names, entries or photos. Resend keeps each email for 30 days, in the US. You can turn the weekly round-up off in Profile or from any round-up. Confirm and reset emails are sent only when you ask for them. If you delete your account, we email you the date it will be gone and a link to undo it, and again the day before, if your address is confirmed.',
+    ],
+  },
+  {
+    question: 'Who delivers phone notices?',
+    answer: [
+      'Starting in December 2026, people a diary is shared with can get a notice on their phone or computer when there’s a new entry. It says there’s a new entry and who it’s from, by the name they use here, and nothing else: never the diary’s name, the entry’s title or words, or a photo.',
+      'The company behind your browser delivers it: Apple, Google or Mozilla. We encrypt the notice so that only your browser can read it. The company can tell that Perfect Day sent your browser something, and when, but not what it says.',
+      'Notices are off until you turn them on, and you can turn them off again in Profile, under Notices. Signing out turns them off on that phone or computer.',
     ],
   },
   {

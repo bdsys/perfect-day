@@ -50,12 +50,24 @@ function placeLine(location: NonNullable<Entry['location']>): string | null {
   return `${location.name} (${note})`
 }
 
+/** Where it happened, with the credits its source asks for. Nothing without a place to show. */
+export function PlaceLine({ entry }: { entry: Entry }) {
+  const line = entry.location ? placeLine(entry.location) : null
+  if (!line) return null
+  const hasWeather = (entry.enrichments ?? []).some((e) => e.kind === 'weather')
+  return (
+    <>
+      <span data-testid="entry-place">📍 {line}</span>
+      {entry.location?.source === 'photo' && <GeoNamesCredit />}
+      {!hasWeather && <OpenMeteoCredit />}
+    </>
+  )
+}
+
 export function EntryPlace({ entry, onUpdated, readOnly = false }: Props) {
   const [editingPlace, setEditingPlace] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const hasWeather = (entry.enrichments ?? []).some((e) => e.kind === 'weather')
-  const line = entry.location ? placeLine(entry.location) : null
   const [catchUpRound, setCatchUpRound] = useState(0)
   const [catchingUp, setCatchingUp] = useState(false)
   const entryId = useRef(entry.id)
@@ -94,9 +106,7 @@ export function EntryPlace({ entry, onUpdated, readOnly = false }: Props) {
   return (
     <div style={{ margin: '0.25rem 0 0.75rem', fontSize: '0.875rem', color: 'var(--text-muted)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-        {line && <span data-testid="entry-place">📍 {line}</span>}
-        {line && entry.location?.source === 'photo' && <GeoNamesCredit />}
-        {line && !hasWeather && <OpenMeteoCredit />}
+        <PlaceLine entry={entry} />
         {catchingUp && <span>Updating the place and weather…</span>}
         {entry.can_edit && (
           <button

@@ -48,6 +48,12 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     }
   })
 
+  it('covers phone notices, before they ship: what is kept, who delivers it, how it ends', () => {
+    expect(text()).toContain('the address your browser gives us for sending them')
+    expect(text()).toContain('It goes when you turn them off, sign out or delete your account.')
+    expect(text()).toContain('Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on.')
+  })
+
   // Andrew, 2026-12-23: the two pages point at each other.
   it('links to What we do with AI', () => {
     const links = screen.getAllByRole('link', { name: 'What we do with AI' })
