@@ -37,11 +37,11 @@ def test_up_down_up(scratch_db_url):
             {"entries_notified_at", "notify_after"} <= columns,
         )
 
-    command.upgrade(cfg, "0052")
+    command.upgrade(cfg, "0067")
     assert present() == (False, False)
     command.upgrade(cfg, "0059")
     assert present() == (True, True)
-    command.downgrade(cfg, "0052")
+    command.downgrade(cfg, "0067")
     assert present() == (False, False)
     command.upgrade(cfg, "head")
     assert present() == (True, True)

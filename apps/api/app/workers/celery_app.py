@@ -60,6 +60,13 @@ def create_celery() -> Celery:
                 "task": "app.workers.beat_tasks.process_hard_deletes",
                 "schedule": 3600,  # every hour
             },
+            # Photos and trashed entries deleted 30 days ago go for good.
+            "erase-deleted": {
+                "task": "app.workers.beat_tasks.erase_deleted",
+                # A clock time, not an interval: frequent deploys restart beat. Before the
+                # nightly backup (10:00 or 11:00 UTC), so that night's copy is without them.
+                "schedule": crontab(minute=20, hour=8),
+            },
             "check-anthropic-model": {
                 "task": "app.workers.model_check.check_anthropic_model",
                 # A clock time, not an interval: an interval restarts from zero

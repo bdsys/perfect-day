@@ -121,10 +121,12 @@ async def test_viewer_list_and_get_have_no_ai_status(client: AsyncClient, db_ses
     await _writing(db_session, pub)
     r = await client.get(f"/v1/diaries/{diary.id}/entries", headers=_auth(viewer))
     assert r.status_code == 200
-    assert [(e["id"], e["ai_status"]) for e in r.json()] == [(str(pub.id), None)]
+    [listed] = r.json()
+    assert listed["id"] == str(pub.id)
+    assert "ai_status" not in listed
     r = await client.get(f"/v1/entries/{pub.id}", headers=_auth(viewer))
     assert r.status_code == 200
-    assert r.json()["ai_status"] is None
+    assert "ai_status" not in r.json()
     # The owner still sees it.
     r = await client.get(f"/v1/entries/{pub.id}", headers=_auth(owner))
     assert r.json()["ai_status"] == "writing"

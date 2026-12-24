@@ -106,9 +106,23 @@ Admin re-auth: `POST /v1/auth/reauth` verifies password, stores `reauth:{user_id
 
 ## Data deletion flow
 
-### Single entry
+### Single entries and photos (30 days, Andrew 2026-12-22)
 
-Soft delete (`deleted_at`), indefinite. Restoreable from UI. Photos unaffected.
+```
+Day 0:   deleted_at set. An entry goes to the trash and can be restored; its photos stay
+         in the library. A photo leaves the library and every entry at once, and cannot
+         be restored in the app: the 30 days are only for asking for help.
+Day 30:  Celery erase_deleted() (nightly, 08:20 UTC, before the backup):
+           an entry with its events, comments, reactions, weather and AI records;
+           a photo's files (all sizes), then its row.
+```
+
+- `deleted_at` is the only date that counts. Nothing is erased in the first 30 days after the release that brought this in (`admin_status` key `trash_erasing_since`), so older trash got its 30 days too.
+- Each item is locked and looked at again just before; a restore that lands first wins. A photo's files go before its row, so a run that stops half-way is finished by the next one.
+- Never erased: a photo in someone's "Photos sent to you" box or still being copied for them, a live diary's cover, and the entries of a deleted diary, which go or come back with it.
+- An erased entry's calendar events leave a keyed one-way fingerprint (`erased_happenings`: no text, no date), so no scan or backfill writes the entry again. It goes with the diary.
+- Backups still hold what was erased until they expire, within about 4 months (see Backup, below).
+- Logs have counts only. Design: `docs/superpowers/specs/2026-12-22-erase-after-30-days-design.md`.
 
 ### Diary deletion (30-day grace)
 
@@ -178,7 +192,7 @@ Cross-diary photo check: the `photos` row and its stored objects are deleted onl
 - **Email binding.** An invite works only for a signed-in account whose email matches `invited_email`, case-insensitive. A wrong or signed-out visitor learns nothing about the diary: not its name, not its owner. The wrong-email page shows a masked address (`m•••@example.com`).
 - **Closed: unverified email (row 127, 2026-12-21).** Accepting an invite now needs a confirmed address, so someone who registers the invited address first can't accept the invite without reading that mailbox. Before, registration never checked the address (Andrew, 2026-11-20: "the risk seems low"). Signing in still works unconfirmed (Andrew, 2026-12-20).
 - **Link in the URL (decided: logged).** Invite links carry the raw token in the URL path (`/invite/{token}`), so it can appear in logs. Three places record it: the proxy's access log, uvicorn's own access log (`apps/api/Dockerfile` line 18 and `docker-compose.yml` line 94 run it with access logging on), and the API's error handler (`apps/api/app/core/errors.py`, which logs `request.url.path`). It is single-use, valid 7 days and bound to the invited email. It stays in these logs unredacted (Andrew, 2026-11-23: "it's OK to log").
-- **What people see.** Viewers see published entries and their photos only, with no AI badge. Coordinates go to the owner only. Removing a person, or a person leaving, ends access at once. While the owner's deletion is pending, other members see the chosen recipient's name (their email when the recipient has no display name) in the deletion notice.
+- **What people see.** Viewers see published entries and their photos only, with no AI badge. The API never sends them the calendar events behind an entry: titles, times, descriptions, attendees or places (Andrew, 2026-12-22). Coordinates go to the owner only. Removing a person, or a person leaving, ends access at once. While the owner's deletion is pending, other members see the chosen recipient's name (their email when the recipient has no display name) in the deletion notice.
 - **Profile pictures (row 121, 2026-12-18).** People you share a diary with see your picture next to it, loaded through the API with the viewer's own sign-in, never by a public address. Announced on the `/ai` page before it shipped. Previews and screen-size copies made since then also drop a caption written inside the photo file; previews stored earlier keep theirs.
 - **The owner's name, never their email (row 125, 2026-12-18).** Members and invited people see the owner's display name, or "Someone" (`member_name`): on the Diaries page, the diary, the Feed, an invite and the account-deletion notice. Sharing waits for a name: making an invite or a new link is refused (409 `display_name_required`) until the owner gives one, which the Sharing page asks for. Only the owner sees an email address in place of a missing name (`person_name`), for people they invited themself: their members, the hand-over list, and who claimed a gift or answered an invitation. Editors see "Someone" there.
 - **Reactions and comments (row 122, 2026-12-18).** Everyone in a diary sees who reacted and commented, by display name; a comment also shows the writer's picture. No member is ever sent another member's email address this way: someone without a name is asked for one first, and a missing name shows as "Someone". Access is checked on each read, with the same rules as opening the diary. Comment text is stored like entry text, without encryption by the app; it never reaches an AI prompt, a log line or a third party. They are deleted with their entry, their diary and their writer's account; they stay when someone leaves, until the owner deletes them; a hand-over keeps them. Announced on the `/ai` page before it shipped (PR #210, deployed before #211).
@@ -387,7 +401,7 @@ Celery beat task daily:
 1. `pg_dump` is **encrypted with `age`** using a backup public key before it leaves the host. The corresponding private key is stored **separately from `master_secret`** — ideally on a different device or in a different secret store managed by a different operator. Without this separation, anyone who obtains both the backup bucket and `master_secret` can decrypt every historical photo and OAuth token.
 2. (Superseded: backups are the nightly encrypted NAS copies of tracker row 36; see `deploy/nuc.md` § Backup.)
 
-**Deleted data and backups.** A backup holds everything as it was that night, keys included, so a deleted account stays recoverable from older backups until they expire. Backups keep the newest 30 nights plus one per month for 3 months (Andrew, 2026-11-20), so deleted data leaves the backups within about 4 months. Removing one account from an existing backup is not done: each night is one encrypted bundle, and expiry is the lever. Restoring a night also brings back every account and diary deleted after it; until tracker row 67 makes the restore delete them again, the runbook (`deploy/nuc-ops.md` § B7) has a check by hand.
+**Deleted data and backups.** A backup holds everything as it was that night, keys included, so a deleted account stays recoverable from older backups until they expire. Backups keep the newest 30 nights plus one per month for 3 months (Andrew, 2026-11-20), so deleted data leaves the backups within about 4 months. The unencrypted database dumps made by hand before a deploy are deleted by the nightly job once they are over 30 days old (Andrew, 2026-12-22), except the newest 3, which stay whatever their age: with no new dumps for months, those 3 could outlast the 4 months. They never leave the NUC. Removing one account from an existing backup is not done: each night is one encrypted bundle, and expiry is the lever. Restoring a night also brings back every account and diary deleted after it; until tracker row 67 makes the restore delete them again, the runbook (`deploy/nuc-ops.md` § B7) has a check by hand.
 
 Backup destinations and operator-separation specifics are deployment concerns — see [`deploy/nuc.md`](../deploy/nuc.md) and `deploy/cloud.md`. This is irreplaceable family data.
 

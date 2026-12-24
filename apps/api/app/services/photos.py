@@ -184,10 +184,11 @@ def strip_location(data: bytes, mime: str) -> bytes:
 
     JPEG (and multi-picture MPO, saved as plain JPEG): re-saved at the original quality
     with the EXIF reduced to Orientation only.
-    Other types: re-saved in the same format without metadata.
+    Other types: turned the right way up (the note saying "turn me" goes with the rest),
+    then re-saved in the same format without metadata.
     Raises ValueError if the bytes are not a readable image.
     """
-    from PIL import Image, JpegImagePlugin
+    from PIL import Image, ImageOps, JpegImagePlugin
 
     _refuse_huge(data)
     try:
@@ -225,9 +226,10 @@ def strip_location(data: bytes, mime: str) -> bytes:
                 # Savers (pillow-heif, PNG, WebP) copy metadata out of img.info;
                 # clear everything that can carry a location.
                 # The profile is handed back explicitly below.
+                upright = ImageOps.exif_transpose(img) or img
                 for k in ("exif", "xmp", "XML:com.adobe.xmp", "icc_profile"):
-                    img.info.pop(k, None)
-                img.save(out, fmt, **icc_kw)
+                    upright.info.pop(k, None)
+                upright.save(out, fmt, **icc_kw)
             return out.getvalue()
     except Exception as exc:
         raise ValueError("unreadable_image") from exc
@@ -322,6 +324,19 @@ def make_display_jpeg(data: bytes, mime: str) -> bytes | None:
             return out.getvalue()
     except Exception as e:
         raise ValueError("unreadable_image") from e
+
+
+def make_save_copy(data: bytes, mime: str) -> tuple[bytes, str]:
+    """The file a person saves to their own device, and its type: full size, with no
+    location, camera or time. HEIC becomes a JPEG, which every device opens; other types
+    stay what they are. Made on each save: nothing new is stored.
+
+    Raises ValueError if the bytes are not a readable image.
+    """
+    jpeg = make_display_jpeg(data, mime)
+    if jpeg is not None:
+        return jpeg, "image/jpeg"
+    return strip_location(data, mime), mime
 
 
 # ---------------------------------------------------------------------------

@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.security import hash_token
+from app.core.text import InputModel
 from app.middleware.rate_limit import PUSH_SUBSCRIBE_LIMIT, limiter
 from app.models import Diary, DiaryPermission, PushSubscription, RefreshToken, User
 from app.services.entry_notices import session_lives
@@ -36,11 +37,11 @@ class PushOut(BaseModel):
     public_key: str | None
 
 
-class EndpointIn(BaseModel):
+class EndpointIn(InputModel):
     endpoint: str = Field(max_length=MAX_ENDPOINT)
 
 
-class BrowserKeys(BaseModel):
+class BrowserKeys(InputModel):
     p256dh: str = Field(max_length=200)
     auth: str = Field(max_length=100)
 

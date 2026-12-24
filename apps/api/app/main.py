@@ -3,7 +3,6 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
@@ -16,7 +15,7 @@ from app.core.errors import (
 from app.core.logging import configure_logging
 from app.core.telemetry import instrument_app, setup_telemetry
 from app.middleware.public_headers import PublicHeadersMiddleware
-from app.middleware.rate_limit import limiter
+from app.middleware.rate_limit import limiter, rate_limited
 from app.middleware.request_id import RequestIDMiddleware
 from app.routers import health
 
@@ -52,12 +51,16 @@ def create_app() -> FastAPI:
         # The guest photo page retries a busy upload after Retry-After seconds; a
         # cross-origin page can read only the headers listed here.
         expose_headers=["Retry-After"],
+        # The browser asks permission before every photo, each at its own address, and
+        # remembers the answer this long (10 minutes by default; Chrome allows 2 hours).
+        # The answer is only about our web address: each request still proves who it is.
+        max_age=7200,
     )
 
     # Exception handlers
     app.add_exception_handler(HTTPException, http_exception_handler)
     app.add_exception_handler(RequestValidationError, request_validation_handler)
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(RateLimitExceeded, rate_limited)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
     # Routers
@@ -70,12 +73,15 @@ def create_app() -> FastAPI:
         calendar_events,
         developer_messages,
         diaries,
+        draft_review,
         email,
         entries,
         feed,
+        find_entries,
         geocode,
         guest_photos,
         integrations,
+        on_this_day,
         parties,
         people,
         photo_imports,
@@ -110,7 +116,10 @@ def create_app() -> FastAPI:
     app.include_router(photo_inbox.router, prefix="/v1")
     app.include_router(public.router, prefix="/v1")
     app.include_router(entries.router, prefix="/v1")
+    app.include_router(draft_review.router, prefix="/v1")
+    app.include_router(find_entries.router, prefix="/v1")
     app.include_router(feed.router, prefix="/v1")
+    app.include_router(on_this_day.router, prefix="/v1")
     app.include_router(people.router, prefix="/v1")
     app.include_router(talk.router, prefix="/v1")
     app.include_router(bell.router, prefix="/v1")

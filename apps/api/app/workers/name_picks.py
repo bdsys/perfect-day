@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import and_, func, or_, select, update
 
 from app.models import AutoCreationRule, Diary, EntryRuleMatch, Event, User
+from app.services import erasing
 from app.services.tier import limits_for
 from app.workers.rules import NAME_RULE_DAYS, match_event
 from app.workers.twins import are_twins, collapse
@@ -122,6 +123,9 @@ async def pick_past_matches(diary_id: uuid.UUID, *, synced: bool) -> None:
             )
         )
         rows = list(candidates.scalars())
+        # One whose entry was erased from the trash makes nothing, so it takes no spot.
+        erased = await erasing.erased_ids(db, diary_id, rows)
+        rows = [event for event in rows if event.id not in erased]
         # A happening counts once (row 101). A copy of one chosen now goes with it and takes no
         # spot. A copy on no entry takes none either when its twin was chosen before, or is on
         # an entry: it joins that one, or makes nothing when the entry is in the trash.

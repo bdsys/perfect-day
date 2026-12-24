@@ -1,0 +1,141 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import EntryDetailPage from '../page'
+import { api, ApiError, type Entry } from '@/lib/api'
+import { CONFIRM_EVERYONE, CONFIRM_PRIVATE } from '@/lib/entryAudience'
+
+jest.mock('@/components/EntryTalk', () => ({
+  EntryTalk: ({ justUs }: { justUs: boolean }) => <p>{`talk, private: ${justUs}`}</p>,
+}))
+jest.mock('@/components/AppHeader', () => ({ __esModule: true, default: () => null }))
+jest.mock('@/components/AddPhotos', () => ({ AddPhotos: () => null }))
+jest.mock('@/components/EntryPlace', () => ({ EntryPlace: () => null }))
+jest.mock('@/components/GooglePhotosPick', () => ({ GooglePhotosPick: () => null }))
+jest.mock('@/components/PhotoImportNotice', () => ({ PhotoImportNotice: () => null }))
+jest.mock('@/components/PhotoThumbnail', () => ({ PhotoThumbnail: () => <span data-testid="thumb" /> }))
+jest.mock('@/components/SendPhotos', () => ({ __esModule: true, default: () => <button>Send photos</button> }))
+jest.mock('@/lib/api', () => {
+  const actual = jest.requireActual('@/lib/api')
+  return {
+    ...actual,
+    api: { entries: { get: jest.fn(), publish: jest.fn(), setAudience: jest.fn(), unpublish: jest.fn() } },
+  }
+})
+jest.mock('@/lib/auth-context', () => {
+  const value = { user: { id: 'u1', email: 'a@b.com' }, loading: false }
+  return { useAuth: () => value }
+})
+jest.mock('next/navigation', () => {
+  const router = { push: jest.fn(), replace: jest.fn() }
+  const params = { entryId: 'e1' }
+  const search = new URLSearchParams()
+  return { useRouter: () => router, useParams: () => params, useSearchParams: () => search }
+})
+
+const entries = api.entries as jest.Mocked<typeof api.entries>
+const entry = (status: Entry['status'], over: Partial<Entry> = {}) =>
+  ({
+    id: 'e1', diary_id: 'd1', entry_date: '2026-12-01', entry_end_date: null, title: 'T', body_markdown: 'Body',
+    body_source: 'user', status, events: [], photos: [{ id: 'p1' }], enrichments: [], suggestion: null,
+    can_edit: true, updated_at: '2026-12-01T00:00:00Z', ...over,
+  }) as unknown as Entry
+
+let confirmed: jest.SpyInstance
+
+async function show(first: Entry) {
+  entries.get.mockResolvedValue(first)
+  render(<EntryDetailPage />)
+  await screen.findByText('Body')
+}
+const button = (name: string) => screen.getByRole('button', { name })
+const click = async (el: HTMLElement) => act(async () => { fireEvent.click(el) })
+const comeBack = async () => act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+
+beforeEach(() => {
+  jest.resetAllMocks()
+  confirmed = jest.spyOn(window, 'confirm').mockReturnValue(true)
+})
+
+it('Publish is for everyone, in one tap, unless "Just for us" is ticked', async () => {
+  await show(entry('draft'))
+  expect(screen.getByLabelText('Just for us')).not.toBeChecked()
+  entries.publish.mockResolvedValue(entry('published'))
+  await click(button('Publish'))
+  expect(entries.publish).toHaveBeenCalledWith('e1', 'everyone')
+  expect(confirmed).not.toHaveBeenCalled()
+  expect(screen.getByText('Everyone in this diary can see this entry.')).toBeInTheDocument()
+  expect(screen.getByText('talk, private: false')).toBeInTheDocument()
+})
+
+it('ticked, the button and a line say who will see it', async () => {
+  await show(entry('draft'))
+  await click(screen.getByLabelText('Just for us'))
+  expect(screen.getByText('Only you and the people who can edit this diary will see it.')).toBeInTheDocument()
+  entries.publish.mockResolvedValue(entry('just_us'))
+  await click(button('Publish just for us'))
+  expect(entries.publish).toHaveBeenCalledWith('e1', 'us')
+  expect(screen.getByText('Just for us')).toHaveClass('status-badge')
+  expect(screen.getByText('talk, private: true')).toBeInTheDocument()
+})
+
+it('a private entry sends no photos and has no Unpublish', async () => {
+  await show(entry('just_us'))
+  expect(screen.getByTestId('thumb')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Send photos' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Unpublish' })).toBeNull()
+  expect(button('Delete')).toBeInTheDocument()
+})
+
+it.each([
+  ['published', 'Make it just for us', CONFIRM_PRIVATE, 'us', 'just_us'],
+  ['just_us', 'Share with everyone', CONFIRM_EVERYONE, 'everyone', 'published'],
+] as const)('from %s: "%s" asks first', async (from, label, question, audience, to) => {
+  await show(entry(from))
+  confirmed.mockReturnValueOnce(false)
+  await click(button(label))
+  expect(confirmed).toHaveBeenCalledWith(question)
+  expect(entries.setAudience).not.toHaveBeenCalled()
+
+  entries.setAudience.mockResolvedValue(entry(to))
+  await click(button(label))
+  expect(entries.setAudience).toHaveBeenCalledWith('e1', audience)
+  expect(screen.queryByRole('button', { name: label })).toBeNull()
+})
+
+it('says so when it could not be changed', async () => {
+  await show(entry('published'))
+  entries.setAudience.mockRejectedValue(new Error('down'))
+  await click(button('Make it just for us'))
+  expect(screen.getByText('That was not changed. Try again.')).toBeInTheDocument()
+  expect(button('Make it just for us')).toBeEnabled()
+})
+
+it('a viewer is shown none of this', async () => {
+  await show(entry('published', { can_edit: false }))
+  expect(screen.queryByText(/can see this entry/)).toBeNull()
+  expect(screen.queryByText('Just for us')).toBeNull()
+})
+
+it('someone who comes back to an entry that is private now sees it no more', async () => {
+  await show(entry('published', { can_edit: false }))
+  entries.get.mockRejectedValue(new ApiError(404, 'not_found'))
+  await comeBack()
+  expect(screen.getByText('Entry not found.')).toBeInTheDocument()
+  expect(screen.queryByText('Body')).toBeNull()
+  expect(screen.queryByTestId('thumb')).toBeNull()
+})
+
+it('coming back without a connection changes nothing', async () => {
+  await show(entry('published', { can_edit: false }))
+  entries.get.mockRejectedValue(new TypeError('Failed to fetch'))
+  await comeBack()
+  expect(screen.getByText('Body')).toBeInTheDocument()
+})
+
+it('Unpublish on a page the other parent has overtaken shows what it is now', async () => {
+  await show(entry('published'))
+  entries.unpublish.mockRejectedValue(new ApiError(409, 'just_us'))
+  entries.get.mockResolvedValue(entry('just_us'))
+  await click(button('Unpublish'))
+  expect(screen.getByText(/can’t go back to a draft/)).toBeInTheDocument()
+  expect(button('Share with everyone')).toBeInTheDocument()
+})

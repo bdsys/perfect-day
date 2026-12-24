@@ -4,7 +4,7 @@ One new table and two new nullable columns, no data change. The previous release
 them, so rolling the app back needs no downgrade.
 
 Revision ID: 0059
-Revises: 0052
+Revises: 0067
 Create Date: 2026-12-23
 """
 
@@ -16,7 +16,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "0059"
-down_revision = "0052"
+down_revision = "0067"
 branch_labels = None
 depends_on = None
 

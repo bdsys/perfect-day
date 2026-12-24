@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
+import { useNearScreen } from '@/lib/useNearScreen'
 import { usePhotoBlob } from '@/lib/usePhotoBlob'
 
 function Picture({ photoId }: { photoId: string }) {
@@ -15,24 +16,11 @@ function Picture({ photoId }: { photoId: string }) {
  * An entry's photos, one at a time, to swipe. A photo is fetched only when the card is near
  * the screen and the swipe reaches it: the server makes each one on request.
  */
-export function FeedPhotos({ photoIds, label }: { photoIds: string[]; label: string }) {
-  const strip = useRef<HTMLDivElement>(null)
-  const [near, setNear] = useState(false)
+export function FeedPhotos({ photoIds, label, day }: { photoIds: string[]; label: string; day?: string }) {
+  const [strip, near] = useNearScreen<HTMLDivElement>()
   const [shown, setShown] = useState(0)
   const [reached, setReached] = useState(0)
   const [open, setOpen] = useState<number | null>(null)
-
-  useEffect(() => {
-    if (near || !strip.current) return
-    const observer = new IntersectionObserver(
-      (seen) => {
-        if (seen.some((s) => s.isIntersecting)) setNear(true)
-      },
-      { rootMargin: '400px' },
-    )
-    observer.observe(strip.current)
-    return () => observer.disconnect()
-  }, [near])
 
   function onScroll(e: React.UIEvent<HTMLDivElement>) {
     const { scrollLeft, clientWidth } = e.currentTarget
@@ -62,7 +50,7 @@ export function FeedPhotos({ photoIds, label }: { photoIds: string[]; label: str
         <p className="feed-photo-count">{`${Math.min(shown, photoIds.length - 1) + 1} of ${photoIds.length}`}</p>
       )}
       {open !== null && (
-        <PhotoLightbox photoIds={photoIds} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} />
+        <PhotoLightbox photoIds={photoIds} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} day={day} />
       )}
     </div>
   )

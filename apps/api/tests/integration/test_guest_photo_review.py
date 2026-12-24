@@ -297,7 +297,13 @@ async def test_editor_adds_photo_owned_by_diary_owner(client):
     eid = await _entry(client, editor, did)
     r = await _add(client, editor, gid, entry_id=eid)
     photo = await _get(Photo, r.json()["photo_id"])
-    assert photo.user_id == (await _get(Diary, did)).owner_user_id
+    owner_id = (await _get(Diary, did)).owner_user_id
+    assert photo.user_id == owner_id
+    # The editor put it there, so it is news to the others and not to them.
+    (link,) = await _rows(EntryPhoto, EntryPhoto.photo_id == photo.id)
+    me = (await client.get("/v1/auth/me", headers=editor)).json()
+    assert str(link.added_by_user_id) == me["id"]
+    assert link.added_at is not None
 
 
 async def test_add_to_new_entry_date(client, monkeypatch):

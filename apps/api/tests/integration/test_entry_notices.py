@@ -14,6 +14,7 @@ from sqlalchemy import delete, select, update
 from structlog.testing import capture_logs
 
 from app.core.config import get_settings
+from app.core.security import create_access_token
 from app.models import (
     Diary,
     DiaryPermission,
@@ -240,7 +241,9 @@ async def test_opening_the_feed_first_cancels_it(db_session, relay, family):
     assert relay.asked == 0
 
 
-@pytest.mark.parametrize("how", ["removed", "diary_deleted", "unpublished", "muted", "leaving"])
+@pytest.mark.parametrize(
+    "how", ["removed", "diary_deleted", "unpublished", "made_private", "muted", "leaving"]
+)
 async def test_checked_when_it_is_sent(db_session, relay, family, how):
     _, grandma, diary, permission, _ = family
     other = await make_diary(db_session, await _person(db_session, "Aunt"), name="Other")
@@ -252,6 +255,8 @@ async def test_checked_when_it_is_sent(db_session, relay, family, how):
         diary.deleted_at = NOW
     elif how == "unpublished":
         entry.status, entry.published_at = "draft", None
+    elif how == "made_private":
+        entry.status = "just_us"
     elif how == "muted":
         permission.notifications_muted = True
     else:
@@ -259,6 +264,90 @@ async def test_checked_when_it_is_sent(db_session, relay, family, how):
     await db_session.commit()
     await run()
     assert relay.asked == 0
+
+
+# --- Just for us ---
+
+
+@pytest.fixture
+async def uma(db_session, relay, family) -> DiaryPermission:
+    """Edits the diary, with notices on her phone."""
+    dad, _, diary, _, _ = family
+    dad.subscription_tier = "family"
+    uma = await _person(db_session, "Uma")
+    await _phone(db_session, relay, uma, "umas")
+    return await _share(db_session, diary, uma, role="editor")
+
+
+async def _run_for_a_day() -> None:
+    for hours in (0, 1, 3, 4, 13, 16, 20, 23):
+        await run(NOW + timedelta(hours=hours))
+
+
+async def test_just_for_us_is_told_to_editors_only_and_not_later_either(
+    db_session, relay, family, uma
+):
+    _, _, diary, permission, _ = family
+    await _publish(db_session, diary, NOW - AGO, status="just_us")
+    await _run_for_a_day()
+    assert relay.got == [("umas", '{"title": "A new entry from Dad"}')]
+    await db_session.refresh(permission)
+    assert (permission.entries_notified_at, permission.notify_after) == (None, None)
+
+
+async def test_a_private_entry_changes_neither_the_words_nor_the_time(
+    db_session, relay, family, uma
+):
+    _, _, diary, _, _ = family
+    await _publish(db_session, diary, NOW - AGO)
+    await _publish(db_session, diary, NOW - timedelta(minutes=5), status="just_us")
+    await run()  # for Uma the sitting isn't over
+    assert relay.got == [("phone", '{"title": "A new entry from Dad"}')]
+    await run(NOW + timedelta(minutes=6))
+    assert relay.got[1:] == [("umas", '{"title": "New entries from Dad"}')]
+
+
+async def test_an_editor_the_plan_does_not_allow_is_not_told(db_session, relay, family, uma):
+    dad, _, diary, _, _ = family
+    dad.subscription_tier = "plus"
+    await _publish(db_session, diary, NOW - AGO, status="just_us")
+    await _run_for_a_day()
+    assert relay.asked == 0
+
+
+async def test_shared_with_everyone_it_is_told_once(db_session, relay, family):
+    _, _, diary, _, _ = family
+    entry = await _publish(db_session, diary, NOW - AGO, status="just_us")
+    await run()
+    assert relay.asked == 0
+    # What PUT /v1/entries/{id}/audience does: news to them, as if published now.
+    entry.status, entry.published_at = "published", NOW + timedelta(hours=1)
+    await db_session.commit()
+    await run(NOW + timedelta(hours=1, minutes=11))
+    await run(NOW + timedelta(hours=5))
+    assert relay.got == [("phone", '{"title": "A new entry from Dad"}')]
+
+
+async def test_becoming_an_editor_sends_nothing_for_what_was_private(
+    client, db_session, relay, family
+):
+    dad, grandma, diary, permission, _ = family
+    dad.subscription_tier = "family"
+    await _publish(db_session, diary, NOW - AGO, status="just_us")
+    r = await client.patch(
+        f"/v1/diaries/{diary.id}/permissions/{grandma.id}",
+        json={"role": "editor"},
+        headers={"Authorization": f"Bearer {create_access_token(str(dad.id))}"},
+    )
+    assert r.status_code == 200, r.text
+    await _run_for_a_day()
+    assert relay.asked == 0
+    # The next one is told as usual. The role was changed at the real time, so go from there.
+    await db_session.refresh(permission)
+    later = permission.entries_notified_at.replace(hour=20) + timedelta(days=1)
+    await _publish(db_session, diary, later - AGO, status="just_us")
+    await run(later)
+    assert relay.titles == ["A new entry from Dad"]
 
 
 async def test_only_entries_from_after_the_phone_was_turned_on(db_session, relay, family):

@@ -4,7 +4,8 @@ Worked out every 2 minutes from the entries themselves, by the Feed's own rule f
 new to a person (`app/services/feed.py`), so an entry unpublished, deleted or seen meanwhile,
 or a person removed from the diary, needs no clean-up: it is no longer in the answer. That
 rule also leaves out drafts and whatever the person published or wrote. Photos added later to
-an entry they have seen are not a new entry and send nothing.
+an entry they have seen are not a new entry and send nothing. An entry that is "Just for us"
+is told to editors only; others hear of it when it is shared with everyone, as published then.
 
 - One notice per sitting: wait until nothing was published in the diary for SETTLE (at most
   MAX_WAIT after the first), then stay quiet about it for GAP.
@@ -41,6 +42,7 @@ from app.models import (
 )
 from app.services import web_push
 from app.services.email.roundup import zone_for
+from app.services.entry_access import FINISHED
 from app.services.feed import new_entries
 
 log = structlog.get_logger()
@@ -102,7 +104,7 @@ async def people_with_news(db: AsyncSession, now: datetime) -> list[uuid.UUID]:
         .distinct()
         .join(DiaryPermission, DiaryPermission.user_id == PushSubscription.user_id)
         .join(Entry, Entry.diary_id == DiaryPermission.diary_id)
-        .where(Entry.status == "published", *_untold(now))
+        .where(Entry.status.in_(FINISHED), *_untold(now))
     )
     return list(rows.all())
 
