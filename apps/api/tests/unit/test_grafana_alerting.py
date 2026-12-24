@@ -7,6 +7,7 @@ errors email only. Nothing personal (addresses, numbers, keys) is kept in these 
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import re
@@ -101,6 +102,7 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         "pd-api-errors": "email",
         "pd-nuc-silent": "email",
         **dict.fromkeys(NUC_HEALTH, "email"),
+        "pd-real-visitor-failing": "email",
     }
     assert rules["pd-website-down"]["for"] == rules["pd-api-down"]["for"] == "5m"
     # Missing data means trouble for checks and host numbers; for traffic it means a quiet night.
@@ -114,6 +116,10 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         # exception: no backup numbers while the host's still come means the file is gone.
         **dict.fromkeys(NUC_HEALTH, "OK"),
         "pd-backup-problem": "Alerting",
+        # A failed run still reports probe_success 0, so no data only means no run yet: a
+        # new check would otherwise alert at once (final review I1). "Website down" and
+        # "API down" tell of the probes themselves going quiet.
+        "pd-real-visitor-failing": "OK",
     }
     for rule in rules.values():
         assert rule["condition"] == "C"
@@ -225,8 +231,15 @@ def test_dry_run_needs_no_token(
     assert "nothing sent" in capsys.readouterr().out
 
 
+SYNTHETIC = ROOT / "deploy" / "grafana" / "synthetic"
+
+
+def _checks() -> list[dict[str, Any]]:
+    return json.loads((SYNTHETIC / "checks.json").read_text())
+
+
 def test_outside_checks_fit_the_free_tier_and_feed_the_down_rules() -> None:
-    checks = json.loads((ROOT / "deploy" / "grafana" / "synthetic" / "checks.json").read_text())
+    checks = [c for c in _checks() if "script_file" not in c]
     assert {c["job"]: c["target"] for c in checks} == {
         "website": "https://perfectday.andrewlass.com/",
         "api": "https://perfectday-api.andrewlass.com/readyz",
@@ -235,6 +248,54 @@ def test_outside_checks_fit_the_free_tier_and_feed_the_down_rules() -> None:
         assert len(check["probe_names"]) == 2, "two probes, so one probe's trouble is not an outage"
         assert check["frequency"] == 120_000
     assert apply.executions_per_month(checks) == 86_400 <= apply.FREE_EXECUTIONS
+    # The browser check is billed separately: it adds nothing to the API runs.
+    assert apply.executions_per_month(_checks()) == 86_400
+
+
+# --- The real-visitor browser check (row 135) ------------------------------------------
+
+
+def _real_visitor() -> dict[str, Any]:
+    return next(c for c in _checks() if c["job"] == "real-visitor")
+
+
+def test_browser_check_runs_fit_the_free_allowance() -> None:
+    assert apply.browser_executions_per_month(_checks()) == 5_760 <= apply.FREE_BROWSER_EXECUTIONS
+
+
+def test_real_visitor_check_is_a_browser_check_from_both_probes() -> None:
+    check = _real_visitor()
+    assert check["target"] == "https://perfectday.andrewlass.com/login"
+    assert check["probe_names"] == ["Oregon", "NorthVirginia"]
+    assert (check["frequency"], check["timeout"]) == (900_000, 60_000)
+    body = apply.check_body(check, SYNTHETIC)
+    assert "probe_names" not in body and "script_file" not in body
+    script = base64.b64decode(body["settings"]["browser"]["script"]).decode()
+    assert script == (SYNTHETIC / "real-visitor.js").read_text()
+
+
+def test_the_script_signs_in_with_the_secret_and_waits_for_the_photo() -> None:
+    script = (SYNTHETIC / "real-visitor.js").read_text()
+    assert "secrets.get('pd-real-visitor-password')" in script
+    assert "'real-visitor-check@example.com'" in script
+    assert "ul.photo-grid img.thumbnail" in script
+    assert "LIMIT_MS = 30000" in script
+    # It signs out afterwards, through the account menu, so each run's session is ended
+    # rather than left for 30 days (final review I3).
+    assert "getByRole('button', { name: 'Account menu' })" in script
+    assert "getByRole('menuitem', { name: 'Sign out' })" in script
+    # The test account's address is the only address in it: no real person's.
+    assert re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", script) == ["real-visitor-check@example.com"]
+
+
+def test_real_visitor_rule_waits_for_both_probes_for_35_minutes() -> None:
+    rule = _rules()["pd-real-visitor-failing"]
+    assert _query("pd-real-visitor-failing") == (
+        'max by (job) (max_over_time(probe_success{job="real-visitor"}[35m]))'
+    )
+    assert _threshold("pd-real-visitor-failing") == ("lt", 1)
+    assert rule["for"] == "0s"
+    assert rule["labels"] == {"notify": "email", "app": "perfect-day"}
 
 
 class _FakeIrm:
@@ -390,3 +451,50 @@ def test_deploy_marker_never_prints_the_key_to_a_terminal(monkeypatch: pytest.Mo
     monkeypatch.setenv("GRAFANA_URL", "https://stack.grafana.example.test")
     monkeypatch.setenv("GRAFANA_ADMIN_TOKEN", "x")
     assert apply.main(["deploy-marker"]) == 1
+
+
+class _FakeSecrets:
+    """Just enough of Grafana for put_secret: its namespace, and secure values by name."""
+
+    def __init__(self, existing: bool) -> None:
+        self.existing = existing
+        self.sent: list[tuple[str, str, Any]] = []
+
+    def call(self, method: str, path: str, body: Any = None, **kw: Any) -> Any:
+        if path == "/api/frontend/settings":
+            return {"namespace": "stacks-1"}
+        self.sent.append((method, path, body))
+        if method == "GET":
+            if not self.existing:
+                assert kw.get("ok_missing")
+                return None
+            return {"metadata": {"name": "pd-real-visitor-password", "resourceVersion": "7"}}
+        return {}
+
+
+@pytest.mark.parametrize("existing", [False, True], ids=["new", "replaced"])
+def test_the_check_password_goes_to_a_secret_only_synthetic_monitoring_reads(
+    existing: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = _FakeSecrets(existing)
+
+    apply.put_secret(fake, "pd-real-visitor-password", "s3cret-value")  # type: ignore[arg-type]
+
+    method, path, body = fake.sent[-1]
+    base = "/apis/secret.grafana.app/v1beta1/namespaces/stacks-1/securevalues"
+    if existing:
+        assert (method, path) == ("PUT", f"{base}/pd-real-visitor-password")
+        assert body["metadata"]["resourceVersion"] == "7"
+    else:
+        assert (method, path) == ("POST", base)
+    assert body["metadata"]["name"] == "pd-real-visitor-password"
+    assert body["spec"]["value"] == "s3cret-value"
+    assert body["spec"]["decrypters"] == ["synthetic-monitoring"]
+    out = capsys.readouterr().out
+    assert "s3cret-value" not in out
+    assert out == f"  the check's password: {'replaced' if existing else 'stored'} in Grafana\n"
+
+
+def test_the_secret_step_refuses_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    assert apply.main(["real-visitor-secret"]) == 1

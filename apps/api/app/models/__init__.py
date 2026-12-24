@@ -116,6 +116,8 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     notify_comments: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     notify_reactions: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     bell_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Row 128: "Diary notifications", what the diary itself has to say (new drafts so far).
+    notify_diary: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     # Row 127: the weekly round-up email, and when one was last queued for this person.
     notify_roundup: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     roundup_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -1229,6 +1231,7 @@ class LLMGeneration(TimestampMixin, Base):
 
     __table_args__ = (
         Index("ix_llm_generations_reservation_key", "reservation_key"),
+        Index("ix_llm_generations_entry_id", "entry_id"),
         CheckConstraint("status IN ('success','failed')", name="ck_llm_generations_status"),
         CheckConstraint(
             "mode IN ('events','polish','hybrid','none')", name="ck_llm_generations_mode"

@@ -52,6 +52,10 @@ def create_app() -> FastAPI:
         # The guest photo page retries a busy upload after Retry-After seconds; a
         # cross-origin page can read only the headers listed here.
         expose_headers=["Retry-After"],
+        # The browser asks permission before every photo, each at its own address, and
+        # remembers the answer this long (10 minutes by default; Chrome allows 2 hours).
+        # The answer is only about our web address: each request still proves who it is.
+        max_age=7200,
     )
 
     # Exception handlers
@@ -80,6 +84,7 @@ def create_app() -> FastAPI:
         parties,
         people,
         photo_imports,
+        photo_inbox,
         photo_requests,
         photo_shares,
         photos,
@@ -105,6 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(photo_requests.router, prefix="/v1")
     app.include_router(photo_shares.router, prefix="/v1")
     app.include_router(guest_photos.router, prefix="/v1")
+    app.include_router(photo_inbox.router, prefix="/v1")
     app.include_router(public.router, prefix="/v1")
     app.include_router(entries.router, prefix="/v1")
     app.include_router(feed.router, prefix="/v1")
