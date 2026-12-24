@@ -29,6 +29,7 @@ from app.routers.v1.diaries import _get_diary_or_404
 from app.services import erasing
 from app.services.ai_draft_jobs import AiStatus, ai_statuses, diary_ai_statuses
 from app.services.ai_drafts import ai_draft_usage
+from app.services.child_age import entry_child_age
 from app.services.draft_review import review_version
 from app.services.entry_access import (
     FINISHED,
@@ -193,6 +194,8 @@ class EntryOut(BaseModel):
     diary_id: uuid.UUID
     entry_date: date
     entry_end_date: date | None
+    # How old the child was, as text ("3 years, 2 months"). Never the birth date itself.
+    child_age: str | None = None
     title: str | None
     body_markdown: str | None
     flagged_tokens: list[str] | None
@@ -253,9 +256,9 @@ def _event_out_from_orm(event: Event, *, exact_places: bool = False) -> EventOut
 
 
 def _entry_out_from_orm(
-    entry: Entry, *, can_edit: bool = False, exact_places: bool = False
+    entry: Entry, diary: Diary, *, can_edit: bool = False, exact_places: bool = False
 ) -> EntryOut:
-    """The API view of *entry*. A pending AI suggestion is shown only to editors.
+    """The API view of *entry*, in *diary*. A pending AI suggestion is shown only to editors.
 
     *exact_places*: the caller is the diary owner. Only then do the entry's
     place and its photos carry coordinates, and its events their location
@@ -314,6 +317,7 @@ def _entry_out_from_orm(
         diary_id=entry.diary_id,
         entry_date=entry.entry_date,
         entry_end_date=entry.entry_end_date,
+        child_age=entry_child_age(diary, entry.entry_date, entry.entry_end_date),
         title=entry.title,
         body_markdown=entry.body_markdown,
         flagged_tokens=entry.flagged_tokens,
@@ -458,7 +462,8 @@ async def list_deleted_entries(
     result = await db.execute(
         select(Diary).where(Diary.id == diary_id, Diary.owner_user_id == user.id)
     )
-    if result.scalar_one_or_none() is None:
+    diary = result.scalar_one_or_none()
+    if diary is None:
         raise HTTPException(status_code=404, detail="not_found")
     entry_result = await db.execute(
         select(Entry)
@@ -476,7 +481,7 @@ async def list_deleted_entries(
     since = await erasing.erasing_since(db)
     out = []
     for entry in entry_result.scalars():
-        item = _entry_out_from_orm(entry, can_edit=True, exact_places=True)
+        item = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=True)
         assert entry.deleted_at is not None  # the query above
         item.erases_at = erasing.erases_at(entry.deleted_at, since)
         out.append(item)
@@ -592,7 +597,7 @@ async def list_entries(
 
     result = await db.execute(q)
     outs = [
-        _entry_out_from_orm(e, can_edit=role != "viewer", exact_places=role is None)
+        _entry_out_from_orm(e, diary, can_edit=role != "viewer", exact_places=role is None)
         for e in result.scalars()
     ]
     counts = await talk_counts(db, [o.id for o in outs if is_finished(o.status)])
@@ -635,7 +640,7 @@ async def create_entry(
     await db.refresh(
         entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"]
     )
-    out = _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
     # Work out its place (home place, for now) so it gets weather (item 24).
     await db.commit()  # so the worker sees the entry
     from app.workers.tasks import queue_location_refresh
@@ -651,7 +656,7 @@ async def get_entry(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> EntryOut | ViewerEntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db)
-    out = _entry_out_from_orm(entry, can_edit=role != "viewer", exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
     owner = await db.get(User, diary.owner_user_id)
     out.temperature_unit = "C" if owner and owner.temperature_unit == "C" else "F"
     if role == "viewer":
@@ -724,7 +729,7 @@ async def patch_entry(
     if (entry.entry_date, entry.entry_end_date) != dates_before:
         refetch_weather = True  # weather is per day
 
-    out = _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
     if refetch_weather:
         await db.commit()  # so the worker sees the change
         from app.workers.tasks import queue_location_refresh
@@ -757,7 +762,7 @@ async def publish_entry(
         .execution_options(populate_existing=True)
     )
     if is_finished(entry.status):
-        return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+        return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
     if body is not None and body.version is not None and body.version != review_version(entry):
         raise HTTPException(status_code=409, detail="draft_changed")
 
@@ -769,7 +774,7 @@ async def publish_entry(
     # Publishing is the parent's sign-off: warnings and any pending suggestion go.
     entry.flagged_tokens = []
     _clear_suggestion(entry)
-    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
 @router.put("/entries/{entry_id}/audience", response_model=EntryOut)
@@ -795,7 +800,7 @@ async def set_audience(
         if wanted == PUBLISHED:
             entry.published_at = datetime.now(tz=UTC)
             entry.published_by_user_id = user.id
-    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
 @router.post("/entries/{entry_id}/suggestion/accept", response_model=EntryOut)
@@ -823,7 +828,7 @@ async def accept_suggestion(
     # Accepting into a published entry is the parent's sign-off, as publishing is.
     entry.flagged_tokens = [] if published else warnings
     _clear_suggestion(entry)
-    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
 @router.delete("/entries/{entry_id}/suggestion", response_model=EntryOut)
@@ -838,7 +843,7 @@ async def dismiss_suggestion(
     if entry.suggested_body_markdown is None:
         raise HTTPException(status_code=409, detail="no_suggestion")
     _clear_suggestion(entry)
-    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
 @router.post("/entries/{entry_id}/unpublish", response_model=EntryOut)
@@ -855,7 +860,7 @@ async def unpublish_entry(
         raise HTTPException(status_code=409, detail="just_us")
     entry.status = "draft"
     entry.published_at = None
-    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
 @router.delete("/entries/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -910,7 +915,7 @@ async def restore_entry(
     if still_there.scalar_one_or_none() is None:
         raise HTTPException(status_code=404, detail="not_found")
     entry.deleted_at = None
-    return _entry_out_from_orm(entry, can_edit=role != "viewer", exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
 
 
 @router.post("/entries/{entry_id}/regenerate", response_model=EntryOut)
@@ -947,6 +952,6 @@ async def regenerate_entry(
 
     # Nothing about the entry changes here, so there is no commit to wait for.
     await enqueue_entry_draft(entry.id, trigger="regenerate", requested_by=user.id)
-    out = _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
     out.ai_status = (await ai_statuses(db, [entry.id])).get(entry.id)
     return out

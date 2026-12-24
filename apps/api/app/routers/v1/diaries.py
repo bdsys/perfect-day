@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 import pytz
@@ -18,6 +18,7 @@ from app.core.text import InputModel
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
 from app.services import erasing
 from app.services.bell import new_on_own_diaries
+from app.services.child_age import birth_date_problem
 from app.services.diary_slugs import unique_slug
 from app.services.feed import new_counts, new_photos
 from app.services.guest_photos import GuestPhotosWaitingOut, waiting_for_diaries
@@ -63,6 +64,7 @@ class DiaryCreate(InputModel):
     timezone: Timezone
     subject_name: Annotated[str, Field(max_length=200)] | None = None
     subject_relation: SubjectRelation = "self"
+    birth_date: date | None = None  # only for a diary about a child
     voice_override: VoiceOverride | None = None
     tone_hint: Annotated[str, Field(min_length=1, max_length=500)] = "warm, narrative"
     scan_interval_minutes: ScanIntervalMinutes = 60
@@ -75,6 +77,7 @@ class DiaryPatch(InputModel):
     slug: Annotated[str, Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)] | None = None
     subject_name: Annotated[str, Field(max_length=200)] | None = None
     subject_relation: SubjectRelation | None = None
+    birth_date: date | None = None  # only for a diary about a child
     voice_override: VoiceOverride | None = None
     tone_hint: Annotated[str, Field(min_length=1, max_length=500)] | None = None
     timezone: Timezone | None = None
@@ -106,6 +109,7 @@ class _DiaryFields(BaseModel):
     timezone: str
     subject_name: str | None
     subject_relation: str
+    birth_date: date | None = None  # owner only: members get each entry's child_age
     voice_override: str | None
     tone_hint: str
     scan_enabled: bool
@@ -188,7 +192,8 @@ def _diary_out(
     goes_to: User | None = None,
 ) -> DiaryOut:
     """Serialize a diary for `caller`. Home coordinates go to the owner only (TR-20),
-    like photo and entry coordinates (S-12); co-parents get the place name.
+    like photo and entry coordinates (S-12); co-parents get the place name. The child's
+    birth date goes to the owner only too.
 
     `role` is the caller's effective role. People counts go to the owner, the
     deletion notice to members.
@@ -198,6 +203,7 @@ def _diary_out(
     if not is_owner:
         fields["lat"] = None
         fields["lon"] = None
+        fields["birth_date"] = None
     out = DiaryOut(
         **fields, role=role, owner_name=member_name(owner), people=people if is_owner else None
     )
@@ -293,7 +299,7 @@ async def _diaries_out(
 # Columns a PATCH may set to NULL. An explicit null for any other field is
 # ignored, because those columns are NOT NULL.
 _CLEARABLE_DIARY_FIELDS = frozenset(
-    {"lat", "lon", "location_name", "voice_override", "subject_name"}
+    {"lat", "lon", "location_name", "voice_override", "subject_name", "birth_date"}
 )
 _HOME_PLACE_FIELDS = ("lat", "lon", "location_name")
 _NAME_FIELDS = ("subject_name", "subject_relation")  # what the name rule follows
@@ -306,6 +312,17 @@ def _diary_updates(body: DiaryPatch) -> dict:
         for field, value in body.model_dump(exclude_unset=True).items()
         if value is not None or field in _CLEARABLE_DIARY_FIELDS
     }
+
+
+def _check_birth_date(born: date | None, relation: str, tz: str) -> None:
+    """422 for a birth date the diary can't have. Never puts the date in the error."""
+    if born is None:
+        return
+    if relation != "child":
+        raise HTTPException(status_code=422, detail="birth_date_needs_child")
+    problem = birth_date_problem(born, datetime.now(pytz.timezone(tz)).date())
+    if problem:
+        raise HTTPException(status_code=422, detail=problem)
 
 
 # ---------------------------------------------------------------------------
@@ -341,6 +358,7 @@ async def create_diary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> DiaryOut:
+    _check_birth_date(body.birth_date, body.subject_relation, body.timezone)
     limit = limits_for(user.subscription_tier).diaries
 
     # Advisory lock to prevent check-then-create race. The key is derived in
@@ -367,6 +385,7 @@ async def create_diary(
         timezone=body.timezone,
         subject_name=body.subject_name,
         subject_relation=body.subject_relation,
+        birth_date=body.birth_date,
         voice_override=body.voice_override,
         tone_hint=body.tone_hint,
         scan_interval_minutes=body.scan_interval_minutes,
@@ -427,6 +446,10 @@ async def patch_diary(
     home_before = tuple(getattr(diary, f) for f in _HOME_PLACE_FIELDS)
     for field, value in _diary_updates(body).items():
         setattr(diary, field, value)
+
+    _check_birth_date(body.birth_date, diary.subject_relation, diary.timezone)
+    if diary.subject_relation != "child":
+        diary.birth_date = None  # nothing uses it any more, so it isn't kept
 
     # A home place has both coordinates or neither; without them it has no name.
     if (diary.lat is None) != (diary.lon is None):

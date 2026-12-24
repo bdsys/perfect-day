@@ -74,6 +74,7 @@ class ViewerEntryOut(BaseModel):
     diary_id: uuid.UUID
     entry_date: date
     entry_end_date: date | None
+    child_age: str | None
     title: str | None
     body_markdown: str | None
     status: str

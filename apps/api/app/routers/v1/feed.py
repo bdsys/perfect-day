@@ -17,6 +17,7 @@ from app.core.database import get_db
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.bell import mark_own_diary_seen, new_notices
+from app.services.child_age import entry_child_age
 from app.services.entry_access import JUST_US
 from app.services.feed import (
     feed_conditions,
@@ -43,6 +44,7 @@ class FeedEntryOut(BaseModel):
     owner: PersonOut
     entry_date: date
     entry_end_date: date | None
+    child_age: str | None  # as text; never the birth date
     title: str | None
     body_markdown: str | None
     photo_ids: list[uuid.UUID]
@@ -122,7 +124,7 @@ async def get_feed(
     as_of = datetime.now(UTC)
     news_at = last_news_at()
     stmt = (
-        select(Entry, Diary.name, User, news_at)
+        select(Entry, Diary, User, news_at)
         .join(Diary, Diary.id == Entry.diary_id)
         .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
         .join(User, User.id == Diary.owner_user_id)
@@ -153,10 +155,11 @@ async def get_feed(
             FeedEntryOut(
                 id=entry.id,
                 diary_id=entry.diary_id,
-                diary_name=diary_name,
+                diary_name=diary.name,
                 owner=member_out(owner),
                 entry_date=entry.entry_date,
                 entry_end_date=entry.entry_end_date,
+                child_age=entry_child_age(diary, entry.entry_date, entry.entry_end_date),
                 title=entry.title,
                 body_markdown=entry.body_markdown,
                 photo_ids=shown_photo_ids(entry),
@@ -165,7 +168,7 @@ async def get_feed(
                 reactions=reactions.get(entry.id, []),
                 comment_count=talk[entry.id].comments,
             )
-            for entry, diary_name, owner, _ in page
+            for entry, diary, owner, _ in page
         ],
         next_cursor=_cursor(page[-1][3], page[-1][0]) if len(rows) > limit else None,
         as_of=as_of,

@@ -89,6 +89,16 @@ it('many short lines stop after six', () => {
   expect(screen.queryByText(/l7/)).toBeNull()
 })
 
+it('shows how old the child was, when the diary has a birth date', () => {
+  card({ child_age: '3 years, 2 months' })
+  expect(screen.getByText(/^Sam · .*12.* · 3 years, 2 months$/)).toBeInTheDocument()
+})
+
+it('shows nothing after the date without one', () => {
+  card({ child_age: null })
+  expect(screen.getByText(/^Sam · .*2026$/)).toBeInTheDocument()
+})
+
 it('marks an entry that only the owner and editors see', () => {
   const { unmount } = card()
   expect(screen.queryByText('Just for us')).toBeNull()

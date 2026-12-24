@@ -72,7 +72,7 @@ async def waiting_drafts(
     owner = await db.get(User, diary.owner_user_id)
     return WaitingDraftsOut(
         entries=[
-            _entry_out_from_orm(e, can_edit=True, exact_places=role is None).model_copy(
+            _entry_out_from_orm(e, diary, can_edit=True, exact_places=role is None).model_copy(
                 update={"ai_status": statuses.get(e.id)}
             )
             for e in page

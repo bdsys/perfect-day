@@ -34,6 +34,11 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(mail).not.toHaveAttribute('target')
   })
 
+  it('says who sees a child’s birth date', () => {
+    expect(text()).toContain('Your child’s birth date, if you choose to add it.')
+    expect(text()).toContain('only you see the date')
+  })
+
   // What Google expects a policy to cover: accessed, used, shared, protected, kept, deleted.
   it('says what is read from Google, and follows Limited Use', () => {
     expect(text()).toContain('read-only')

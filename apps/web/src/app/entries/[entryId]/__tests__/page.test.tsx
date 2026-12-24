@@ -750,6 +750,25 @@ describe('reactions and comments (row 122)', () => {
   })
 })
 
+describe('entry page: the child’s age', () => {
+  beforeEach(() => {
+    ;(api.integrations.list as jest.Mock).mockResolvedValue([])
+    listForEntry.mockResolvedValue([])
+  })
+
+  it('is beside the date', async () => {
+    get.mockResolvedValue({ ...entry([]), child_age: '3 years, 2 months' })
+    render(<EntryDetailPage />)
+    expect(await screen.findByText(/16.* · 3 years, 2 months$/)).toBeInTheDocument()
+  })
+
+  it('leaves the date alone without one', async () => {
+    get.mockResolvedValue({ ...entry([]), child_age: null })
+    render(<EntryDetailPage />)
+    expect(await screen.findByText(/^[^·]*16[^·]*2026$/)).toBeInTheDocument()
+  })
+})
+
 describe('entry page: opened from the drafts to review', () => {
   const search = useSearchParams() as unknown as URLSearchParams
   const { push } = jest.requireMock('next/navigation').useRouter()

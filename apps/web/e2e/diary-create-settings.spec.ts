@@ -62,6 +62,43 @@ test.describe('Diary create → settings round-trip', () => {
     await expect(page.getByRole('heading', { name: /Emma's diary/i })).toBeVisible()
   })
 
+  test('a birth date puts the child’s age on entries, and clearing it takes it away', async ({ page }) => {
+    const user = await registerUser()
+    await page.setViewportSize({ width: 360, height: 740 })
+    await mockAuthAndGo(page, '/diaries/new', user)
+    await page.getByLabel('Name', { exact: true }).fill('Swings')
+    await expect(page.getByLabel(/their birth date/i)).toHaveCount(0)
+    await page.getByRole('button', { name: 'My child' }).click()
+    await page.getByLabel(/their birth date/i).fill('2023-03-14')
+    await page.getByRole('button', { name: 'Create diary' }).click()
+    await page.waitForURL(/\/diaries\/(?!new)[^/]+$/, { timeout: 15_000 })
+    const diaryId = new URL(page.url()).pathname.split('/').pop()
+
+    const ctx = await playwrightRequest.newContext()
+    const made = await ctx.post(`${API}/v1/diaries/${diaryId}/entries`, {
+      headers: { Authorization: `Bearer ${user.token}` },
+      data: { entry_date: '2026-05-16', title: 'At the park', body_markdown: 'We went to the park.' },
+    })
+    if (!made.ok()) throw new Error(`Create entry failed: ${made.status()} ${await made.text()}`)
+    const { id: entryId } = (await made.json()) as { id: string }
+    await ctx.dispose()
+
+    await page.goto(`/entries/${entryId}`)
+    await expect(page.getByText(/2026 · 3 years, 2 months$/)).toBeVisible({ timeout: 10_000 })
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    ).toBe(0)
+
+    await page.goto(`/diaries/${diaryId}/settings`)
+    await expect(page.getByLabel(/their birth date/i)).toHaveValue('2023-03-14')
+    await page.getByLabel(/their birth date/i).fill('')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await page.waitForURL(`**/diaries/${diaryId}`, { timeout: 10_000 })
+    await page.goto(`/entries/${entryId}`)
+    await expect(page.getByRole('heading', { name: 'At the park' })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText(/3 years/)).toHaveCount(0)
+  })
+
   test('settings page pre-fills form and saves changes', async ({ page }) => {
     const user = await registerUser()
 

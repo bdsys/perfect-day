@@ -53,7 +53,7 @@ export const AI_SECTIONS: AiSection[] = [
       '- your diary’s name for your child, how you are related, and the tone you chose;',
       '- when the entry already has your own writing, that text and the entry’s title.',
       'To suggest rules, it is sent the titles and places of events behind entries you published.',
-      'It is never sent your photos, where they were taken, anyone’s email address, even one typed into an event, or Perfect Day’s own private links (invitations and photo links). Nothing of a diary is sent until the diary’s owner has agreed.',
+      'It is never sent your photos, where they were taken, anyone’s email address, even one typed into an event, the birth date you can add for your child, or Perfect Day’s own private links (invitations and photo links). Nothing of a diary is sent until the diary’s owner has agreed.',
     ],
   },
   {
