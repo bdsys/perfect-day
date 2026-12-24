@@ -220,7 +220,7 @@ export interface UserProfile {
   notify_reactions: boolean
   // Row 128: whether the bell tells you about new drafts.
   notify_diary: boolean
-  // Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in.
+  // Row 127: the weekly round-up email, and the zone its Saturday 09:00 is read in.
   notify_roundup: boolean
   time_zone: string | null
   // R23: unconfirmed, and a confirm link is out (unused, unexpired). Accounts from
