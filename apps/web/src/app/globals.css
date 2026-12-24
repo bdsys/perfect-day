@@ -1168,6 +1168,11 @@ input:focus {
   margin: 0.75rem 0 0.75rem 1.25rem;
 }
 
+/* Phone notices: the invitation on the Feed, and the iPhone steps there and in Profile. */
+.phone-notices ol { margin: 0.75rem 0 0.75rem 1.25rem; }
+section.phone-notices { margin-bottom: 1rem; }
+.phone-notices-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+
 /* On this day (P-1): a small card above the Feed, and above the entries of your own diary. */
 .on-this-day {
   margin-bottom: 1rem;

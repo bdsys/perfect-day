@@ -26,6 +26,8 @@ AVATAR_UPLOAD_LIMIT = "20/hour"
 # Comments per person, over all entries together (row 122): use it with `shared_limit`,
 # because `limit` counts every entry's URL on its own.
 COMMENT_LIMIT = "10/minute"
+# Turning phone notices on: a person does it once per phone.
+PUSH_SUBSCRIBE_LIMIT = "20/hour"
 # POST /v1/photos stores up to 50 MB a time: a bound for a script that a big batch of phone
 # photos never meets. The web queue sends 3 at a time and the server decodes 2 at a time
 # (services/photos.py DECODE_SLOTS), so passing 100 a minute for ten minutes in a row takes

@@ -7,6 +7,7 @@ import AppHeader from '@/components/AppHeader'
 import { FeedCard } from '@/components/FeedCard'
 import { OnThisDayCard, useOnThisDay } from '@/components/OnThisDayCard'
 import { PeoplePictures } from '@/components/PersonAvatar'
+import { PhoneNoticesInvite } from '@/components/PhoneNotices'
 import { api, type FeedEntry, type FeedPage as FeedPageOut, type FeedSummary } from '@/lib/api'
 import { stillThere } from '@/lib/entryAudience'
 import { useAuth } from '@/lib/auth-context'
@@ -162,6 +163,7 @@ export default function FeedPage() {
             {newerFailed && <p className="error-message" role="alert">They could not be loaded. Try again.</p>}
           </div>
         )}
+        {feed?.hasShared && <PhoneNoticesInvite />}
         {feed && <OnThisDayCard found={onThisDay} showDiary />}
         {feed && (
           <PeoplePictures>
