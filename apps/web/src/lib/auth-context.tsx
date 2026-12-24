@@ -110,7 +110,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
       }
       setUser(me)
       replaceAvatarUrl(url)
-      // Row 127: the round-up's Sunday 09:00 is read in the browser's zone; tell the server once.
+      // Row 127: the round-up's Saturday 09:00 is read in the browser's zone; tell the server once.
       const zone = browserZone()
       if (me && zone && me.time_zone !== zone && zoneSentFor.current !== me.id) {
         zoneSentFor.current = me.id

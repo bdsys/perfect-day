@@ -775,7 +775,7 @@ Turn it off on the card. To take the settings out too, remove both with `sudo py
 
 ## B-Email — sending email through Resend (row 127)
 
-Perfect Day sends three kinds of email: confirm your email (new accounts), password reset, and the weekly round-up (Sunday morning, a link and counts only). They go through Resend's API from `Perfect Day <no-reply@perfectday.andrewlass.com>`. Design: `docs/superpowers/specs/2026-12-20-email-design.md`.
+Perfect Day sends three kinds of email: confirm your email (new accounts), password reset, and the weekly round-up (Saturday morning, a link and counts only). They go through Resend's API from `Perfect Day <no-reply@perfectday.andrewlass.com>`. Design: `docs/superpowers/specs/2026-12-20-email-design.md`.
 
 ### First deploy of this release (row 127)
 

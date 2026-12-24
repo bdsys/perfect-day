@@ -63,11 +63,11 @@ export async function confirmEmail(email: string): Promise<void> {
 }
 
 /**
- * Queue this week's round-up for one person now, as the Sunday beat task would at their
+ * Queue this week's round-up for one person now, as the Saturday beat task would at their
  * 09:00 (the beat only picks who is due; `queue_roundup` builds and queues it). Returns
  * whether one was queued.
  *
- * The test stack's own beat may have queued one already (Sunday 09:05 UTC is 09:05 in a
+ * The test stack's own beat may have queued one already (Saturday 09:05 UTC is 09:05 in a
  * UTC diary's zone): `roundup_sent_at` is cleared in the same transaction first, so this
  * always queues a fresh one with everything set up so far, and it is the newest in the
  * mailbox. The cleared row stays locked until the commit, so the beat can't slip in.
