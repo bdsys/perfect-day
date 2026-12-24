@@ -5,6 +5,8 @@ from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from app.core.text import storable
+
 
 class ErrorDetail(BaseModel):
     code: str
@@ -64,7 +66,8 @@ async def request_validation_handler(request: Request, exc: Exception) -> JSONRe
         code="validation_error",
         message="Request validation failed",
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        details={"errors": errors},
+        # The errors repeat the input, and half an emoji in it can't be written as UTF-8.
+        details=storable({"errors": errors}),
     )
 
 

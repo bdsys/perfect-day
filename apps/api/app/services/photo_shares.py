@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
+from app.core.text import InputModel
 from app.models import (
     Diary,
     Entry,
@@ -42,7 +43,7 @@ class PhotoShareCreate(BaseModel):
     photo_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_PHOTOS)
 
 
-class ClaimIn(BaseModel):
+class ClaimIn(InputModel):
     token: str = Field(min_length=1, max_length=200)
 
 

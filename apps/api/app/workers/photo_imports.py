@@ -13,13 +13,15 @@ file names or bytes.
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
 import structlog
-from sqlalchemy import CursorResult, and_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import CursorResult, and_, func, select, update
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.models import (
     Diary,
@@ -50,6 +52,7 @@ LIST_RETRIES = 3  # Ruling P1: retries after the first try, then "failed"
 ACTIVE = ("waiting", "copying")
 WAITING_GRACE = timedelta(minutes=5)  # past expires_at, the worker's own expiry gets first go
 COPYING_IDLE = timedelta(minutes=30)  # no per-item commit for this long: the chain died
+BUSY_RETRY_S = 60.0  # another run is copying this import: look again, in case it dies
 
 
 @dataclass(frozen=True)
@@ -110,6 +113,30 @@ async def delete_session_quietly(db: AsyncSession, imp: PhotoImport) -> None:
         log.info(
             "photo_import_session_delete_failed", import_id=str(imp.id), error=type(exc).__name__
         )
+
+
+@asynccontextmanager
+async def _only_copier(db: AsyncSession, import_id: uuid.UUID) -> AsyncIterator[bool]:
+    """True while this run is the only one copying the import; False if another one is.
+
+    The broker can deliver a task twice, and both runs would download and count every pick.
+    The lock belongs to a database connection kept open for the whole copy (the session's
+    own changes at every commit), so a worker that dies lets go of it at once and the
+    re-delivered task resumes the copy.
+    """
+    key = func.hashtextextended(f"photo_import:{import_id}", 0)
+    async with cast(AsyncEngine, db.bind).connect() as conn:
+        # No open transaction for the minutes a copy can take.
+        await conn.execution_options(isolation_level="AUTOCOMMIT")
+        mine = bool(await conn.scalar(select(func.pg_try_advisory_lock(key))))
+        try:
+            yield mine
+        finally:
+            if mine:
+                try:
+                    await conn.execute(select(func.pg_advisory_unlock(key)))
+                except Exception:  # noqa: BLE001 — closing the connection lets go of it too
+                    await conn.invalidate()
 
 
 async def _load(db: AsyncSession, import_id: uuid.UUID) -> PhotoImport | None:
@@ -180,7 +207,7 @@ async def run_photo_import(
         imp = await _load(db, import_id)
         if imp is None:
             return None
-        if imp.status == "cancelled":
+        if imp.status in ("cancelled", "expired"):  # ended by the person, or by a newer pick
             await delete_session_quietly(db, imp)
             return None
         if imp.status not in ACTIVE:
@@ -191,7 +218,17 @@ async def run_photo_import(
                 if not isinstance(step, _CopyNow):
                     return step
                 poll_s = step.poll_s
-            return await _copy(db, imp, list_attempt, poll_s)
+            async with _only_copier(db, import_id) as mine:
+                if not mine:
+                    log.info("photo_import_already_copying", import_id=str(import_id))
+                    return Requeue(BUSY_RETRY_S, list_attempt, poll_s)
+                # The other run may have ended the import between the load and the lock.
+                imp = await _load(db, import_id)
+                if imp is None or imp.status != "copying":
+                    if imp is not None and imp.status == "cancelled":
+                        await delete_session_quietly(db, imp)
+                    return None
+                return await _copy(db, imp, list_attempt, poll_s)
         except GoogleAuthError:
             await db.rollback()
             imp = await _load(db, import_id)
@@ -233,7 +270,7 @@ async def _poll(
     await db.refresh(imp)
     if cast(CursorResult, claimed).rowcount == 1:
         return _CopyNow(session.poll_interval_s)
-    if imp.status == "cancelled":
+    if imp.status in ("cancelled", "expired"):
         await delete_session_quietly(db, imp)
     return None
 

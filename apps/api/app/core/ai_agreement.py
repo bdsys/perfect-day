@@ -9,4 +9,4 @@ the AI: an account whose `ai_agreement_version` is that date or later accepted a
 An older version, or none, means the terms were never accepted.
 """
 
-AI_TERMS_VERSION = "2026-12-23"
+AI_TERMS_VERSION = "2026-12-24"
