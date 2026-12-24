@@ -146,3 +146,11 @@ describe('LoginPage return path', () => {
     expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot')
   })
 })
+
+it('has the logo at the top, leading to the public home page', () => {
+  render(<LoginPage />)
+  const logo = screen.getByRole('link', { name: 'Perfect Day' })
+  expect(logo).toHaveAttribute('href', '/')
+  expect(logo.querySelector('svg')).toBeInTheDocument()
+  expect(logo.compareDocumentPosition(screen.getByRole('heading', { level: 1 }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
