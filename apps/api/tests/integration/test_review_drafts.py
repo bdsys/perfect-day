@@ -344,7 +344,8 @@ async def test_viewers_get_no_version(client: AsyncClient, db_session: AsyncSess
     entry = await make_entry(db_session, diary, status="published")
     await _join(db_session, diary, viewer, "viewer")
     r = await client.get(f"/v1/entries/{entry.id}", headers=_auth(viewer))
-    assert r.json()["review_version"] is None
+    assert r.status_code == 200
+    assert "review_version" not in r.json()  # nor any other field that isn't theirs
 
 
 # --- "Not this one" ---------------------------------------------------------------------
