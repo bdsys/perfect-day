@@ -32,7 +32,7 @@ def test_existing_photos_stay_empty_and_it_goes_back(scratch_db_url):
     def columns() -> set[str]:
         return {c["name"] for c in sa.inspect(engine).get_columns("entry_photos")}
 
-    command.upgrade(cfg, "0052")
+    command.upgrade(cfg, "0057")
     with engine.begin() as conn:
         conn.execute(
             sa.text(
@@ -64,7 +64,7 @@ def test_existing_photos_stay_empty_and_it_goes_back(scratch_db_url):
         # The previous release, which knows neither column, can still add photos.
         conn.execute(sa.text("UPDATE entry_photos SET added_by_user_id = (SELECT id FROM users)"))
 
-    command.downgrade(cfg, "0052")
+    command.downgrade(cfg, "0057")
     assert not NEW_COLUMNS & columns()
     with engine.connect() as conn:
         assert conn.scalar(sa.text("SELECT count(*) FROM entry_photos")) == 1

@@ -6,7 +6,7 @@ empty, so nothing old looks new on release day. A person's name goes with their 
 back needs no downgrade.
 
 Revision ID: 0056
-Revises: 0052
+Revises: 0057
 Create Date: 2026-12-22
 """
 
@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "0056"
-down_revision = "0052"
+down_revision = "0057"
 branch_labels = None
 depends_on = None
 
