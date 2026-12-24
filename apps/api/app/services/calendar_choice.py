@@ -82,7 +82,19 @@ async def save_choice(
         job = (
             await db.execute(select(ScanJob).where(ScanJob.diary_id == diary.id))
         ).scalar_one_or_none()
-        read = job is not None and job.last_calendar_cursor is not None
+        # Its events show it was read too: migration 0058 cleared the tokens.
+        read = job is not None and (
+            job.last_calendar_cursor is not None
+            or await db.scalar(
+                select(
+                    exists().where(
+                        Event.diary_id == diary.id,
+                        Event.source == "google_calendar",
+                        Event.calendar_id == MAIN_CALENDAR,
+                    )
+                )
+            )
+        )
         rows[MAIN_CALENDAR] = DiaryCalendarFilter(
             diary_id=diary.id,
             google_calendar_id=MAIN_CALENDAR,

@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select, update
 
 import app.workers.tasks as tasks
-from app.models import BackfillRun, Diary, DiaryCalendarFilter, Entry, Event
+from app.models import BackfillRun, Diary, DiaryCalendarFilter, Entry, Event, ScanJob
 from tests.integration.test_choose_calendars import (  # noqa: F401 (fixtures)
     FAMILY,
     MAIN,
@@ -250,3 +250,17 @@ async def test_one_deleted_while_there_was_no_token(mine):  # noqa: F811
     await mine.scan({MAIN: [swim]})
     await mine.scan({MAIN: [{**swim, "status": "cancelled"}]})
     assert await _picker(mine) == []
+
+
+async def test_the_main_calendar_carries_on_after_the_tokens_were_cleared(mine):  # noqa: F811
+    """Migration 0058 clears them. Another calendar ticked before the next scan must not make
+    the main one look new, with a second choice among its past events."""
+    await mine.scan({MAIN: [event(1)]})
+    await mine.db.execute(
+        update(ScanJob).where(ScanJob.diary_id == mine.id).values(last_calendar_cursor=None)
+    )
+    await mine.db.commit()
+    await mine.choose(MAIN, FAMILY)
+    rows = await mine.rows()
+    assert (rows[MAIN].choose_past, rows[FAMILY].choose_past) == (False, True)
+    assert rows[MAIN].last_read_at is not None
