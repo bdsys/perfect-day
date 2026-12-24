@@ -1,0 +1,72 @@
+import { render, screen } from '@testing-library/react'
+import PrivacyPage from '../page'
+import { formatTermsDate } from '@/lib/aiPage'
+import { PRIVACY_SECTIONS, PRIVACY_VERSION } from '@/lib/privacyPage'
+
+jest.mock('@/components/AppHeader', () => ({
+  __esModule: true,
+  default: () => <header data-testid="app-header" />,
+}))
+
+const text = () => document.body.textContent!.replace(/\s+/g, ' ')
+
+describe('Privacy policy (row 35: Google asks for it before publishing)', () => {
+  beforeEach(() => {
+    render(<PrivacyPage />)
+  })
+
+  it('shows the title, every section and the Last changed date', () => {
+    expect(screen.getByRole('heading', { level: 1, name: 'Privacy policy' })).toBeInTheDocument()
+    for (const s of PRIVACY_SECTIONS) {
+      expect(screen.getByRole('heading', { level: 2, name: s.question })).toBeInTheDocument()
+    }
+    expect(PRIVACY_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(screen.getByText(`Last changed ${formatTermsDate(PRIVACY_VERSION)}`)).toBeInTheDocument()
+  })
+
+  it('says who runs it and how to reach them, in the same tab', () => {
+    expect(text()).toContain('Perfect Day is run by Andrew Lass in Everett, Washington.')
+    const site = screen.getByRole('link', { name: 'Andrew Lass in Everett, Washington' })
+    expect(site).toHaveAttribute('href', 'https://www.andrewlass.com')
+    expect(site).toHaveAttribute('rel', 'noopener noreferrer')
+    const mail = screen.getByRole('link', { name: 'pd@bdsys.net' })
+    expect(mail).toHaveAttribute('href', 'mailto:pd@bdsys.net')
+    expect(mail).not.toHaveAttribute('target')
+  })
+
+  // What Google expects a policy to cover: accessed, used, shared, protected, kept, deleted.
+  it('says what is read from Google, and follows Limited Use', () => {
+    expect(text()).toContain('read-only')
+    expect(text()).toContain('only the photos you pick')
+    expect(text()).toContain('including its Limited Use requirements')
+    expect(text()).toContain('We don’t sell it, use it for ads, or use it to train AI models.')
+  })
+
+  it('names every company that receives data', () => {
+    for (const name of ['Anthropic', 'Open-Meteo', 'Resend', 'Cloudflare', 'Grafana']) {
+      expect(text()).toContain(name)
+    }
+  })
+
+  it('covers phone notices, before they ship: what is kept, who delivers it, how it ends', () => {
+    expect(text()).toContain('the address your browser gives us for sending them')
+    expect(text()).toContain('It goes when you turn them off, sign out or delete your account.')
+    expect(text()).toContain('Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on.')
+  })
+
+  // Andrew, 2026-12-23: the two pages point at each other.
+  it('links to What we do with AI', () => {
+    const links = screen.getAllByRole('link', { name: 'What we do with AI' })
+    expect(links).toHaveLength(2)
+    for (const l of links) expect(l).toHaveAttribute('href', '/ai')
+  })
+
+  it('says how long data is kept and what deleting really does today', () => {
+    expect(text()).toContain('Server logs are kept for 90 days.')
+    expect(text()).toContain('erased 7 days after you delete it')
+    expect(text()).toContain('erased 30 days after you delete it')
+    // PR #252 erases these after 30 days: change the text and this line together.
+    expect(text()).toContain('A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.')
+    expect(text()).toContain('within about 4 months')
+  })
+})

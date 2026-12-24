@@ -145,6 +145,12 @@ export const AI_SECTIONS: AiSection[] = [
     ],
   },
   {
+    question: 'Where is the privacy policy?',
+    answer: [
+      'Our [privacy policy](/privacy) says what else we collect, how long we keep it and how to delete it.',
+    ],
+  },
+  {
     question: 'How do I reach you?',
     answer: [
       `Signed in, use [Contact the developers](/contact). We reply by email from ${REPLY_EMAIL}.`,
@@ -153,13 +159,15 @@ export const AI_SECTIONS: AiSection[] = [
 ]
 
 /**
- * The agreement: the sign-up checkbox's label and the one-time screen say the same.
- * The words "What we do with AI" at the end are the link to /ai.
+ * The agreement every new account gives (rows 112 and 35): the sign-up checkbox's label,
+ * and the one-time screen after a Google sign-up. One box for the terms, the privacy policy
+ * and the AI (Andrew, 2026-12-23). It must go on naming what the AI is sent: that is the
+ * consent. `[label](url)` is a link. The account records AI_TERMS_VERSION with it, and
+ * from 2026-12-23 that version covers the terms and the privacy policy too, so a change to
+ * this text, or one to those pages that people must accept again, moves it.
  */
 export const AGREEMENT_TEXT =
-  'Perfect Day’s AI writes your draft entries and suggests rules. To do that, we send our AI partners your calendar events (titles, times, places, notes and the names of the people on them), the day’s weather, your diary’s name for your child, and any text you’ve written on an entry it drafts. We never send our AI partners your photos, where they were taken, or anyone’s email address. Account emails, such as confirming your address or resetting your password, are sent through Resend. We may change partners and add features, and we tell you first on What we do with AI.'
-
-export const AGREEMENT_LINK_TEXT = 'What we do with AI'
+  'I’m an adult, and I agree to the [Terms of service](/terms) and [Privacy policy](/privacy). Perfect Day’s AI writes my draft entries and suggests rules. For that, its AI partners are sent my calendar events (titles, times, places, notes and the names of the people on them), the day’s weather, my diary’s name for my child, and any text I’ve written on an entry it drafts. They are never sent my photos, where they were taken, or anyone’s email address. You tell me about changes first, on [What we do with AI](/ai).'
 
 /** "16 December 2026": the page's Last changed line. */
 export function formatTermsDate(version: string = AI_TERMS_VERSION): string {

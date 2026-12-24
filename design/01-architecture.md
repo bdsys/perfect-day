@@ -133,7 +133,9 @@ Every line our containers print, and the NUC's own lines that are ours, go to **
                     ▼                                           ▼
  ┌─────────────────────────────────────────────────────────────────────────────┐
  │ Fluent Bit (`logs` container, 128 MB)                                       │
- │ 1. multiline: a Python traceback becomes one entry (containers only)        │
+ │ 1. multiline: a Python traceback becomes one entry (containers only; each   │
+ │    container's stderr has its own stream, so a stdout line never cuts one,  │
+ │    row 131)                                                                 │
  │ 2. Lua filter (perfect-day.lua): keep Perfect Day's lines only, set         │
  │    service and severity, drop lines a "Don't keep" rule matches   ◄─────────┼──┐
  │ 3. pgsql output as pd_log_writer; waits on disk (≤512 MB) if the            │  │
@@ -167,7 +169,7 @@ flowchart TD
     journal["NUC journal<br/>kernel, our systemd units,<br/>docker and containerd warnings"]
 
     subgraph fbc["Fluent Bit, logs container"]
-        ml["multiline<br/>traceback = one entry"]
+        ml["multiline<br/>traceback = one entry<br/>stderr its own stream"]
         lua["Lua filter<br/>ours only, service, severity,<br/>Don't keep rules"]
         out["pgsql output<br/>disk buffer if the database is down"]
         ml --> lua --> out

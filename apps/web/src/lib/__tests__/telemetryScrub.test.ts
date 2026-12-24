@@ -64,11 +64,20 @@ describe('scrubSpanName', () => {
     expect(scrubSpanName('render route (app) /p/[token]')).toBe('render route (app) /p/[token]')
   })
 
+  it('keeps only a whole route template after a secret prefix', () => {
+    expect(scrubSpanName('GET /p/{x}S3CRET')).toBe('GET /p/{token}')
+    expect(scrubSpanName('GET /p/[x]S3CRET/y')).toBe('GET /p/{token}/y')
+    expect(scrubSpanName('GET /s/{S3CRET')).toBe('GET /s/{token}')
+    expect(scrubSpanName('GET /p/{token}/x')).toBe('GET /p/{token}/x')
+    expect(scrubSpanName('/invite/[code]')).toBe('/invite/[code]')
+  })
+
   it.each([
     ['GET /s/abc', 'GET /s/{token}'],
     ['GET /invite/abc', 'GET /invite/{token}'],
     ['GET /confirm/abc', 'GET /confirm/{token}'],
     ['GET /reset/abc', 'GET /reset/{token}'],
+    ['GET /restore/abc', 'GET /restore/{token}'],
     ['GET /v1/public/abc', 'GET /v1/public/{token}'],
   ])('replaces the secret after %s', (name, want) => {
     expect(scrubSpanName(name)).toBe(want)
@@ -401,5 +410,31 @@ describe('otelConfig', () => {
       const parent = trace.setSpanContext(ROOT_CONTEXT, CTX)
       expect(decide(WEB_PROBE_PATH, parent)).toBe(SamplingDecision.NOT_RECORD)
     })
+  })
+})
+
+describe('instrumentation scope', () => {
+  it('keeps a known scope with its version, without attributes', () => {
+    const { sent } = exportOne(
+      span({
+        instrumentationScope: {
+          name: '@vercel/otel/fetch',
+          version: '1.13.0',
+          schemaUrl: 'https://opentelemetry.io/schemas/1.11.0',
+          attributes: { who: 'ada@example.com' },
+        },
+      }),
+    )
+    expect(sent.instrumentationScope).toEqual({
+      name: '@vercel/otel/fetch',
+      version: '1.13.0',
+      schemaUrl: 'https://opentelemetry.io/schemas/1.11.0',
+    })
+  })
+
+  it('renames an unknown scope and drops its version and schema', () => {
+    const scope = { name: 'https://x/p/S3CRET', version: 'Ivy 1', schemaUrl: 'https://evil/S3CRET' }
+    const { sent } = exportOne(span({ instrumentationScope: scope }))
+    expect(sent.instrumentationScope).toEqual({ name: 'other' })
   })
 })

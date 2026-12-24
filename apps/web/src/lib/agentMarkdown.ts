@@ -11,8 +11,10 @@
  * without signing in. Signed-in pages and link-only pages (/p/, /s/, /invite/) get a fixed note
  * that holds nothing from the diary or the link; the proxy never calls the API for them.
  */
-import { AI_PAGE_TITLE, AI_SECTIONS, formatTermsDate } from '@/lib/aiPage'
+import { AI_PAGE_TITLE, AI_SECTIONS, AI_TERMS_VERSION, formatTermsDate, type AiSection } from '@/lib/aiPage'
 import { PLANS, PLAN_ROWS, PLANS_NOTE } from '@/lib/plans'
+import { PRIVACY_PAGE_TITLE, PRIVACY_SECTIONS, PRIVACY_VERSION } from '@/lib/privacyPage'
+import { TERMS_PAGE_TITLE, TERMS_SECTIONS, TERMS_VERSION } from '@/lib/termsPage'
 
 export const MARKDOWN_TYPE = 'text/markdown; charset=utf-8'
 
@@ -112,6 +114,8 @@ the parent publishes it.
 - [Create an account](/register)
 - [Plans](/plans)
 - [What we do with AI](/ai)
+- [Privacy policy](/privacy)
+- [Terms of service](/terms)
 `
 }
 
@@ -164,14 +168,27 @@ ${PLANS_NOTE}
 `
 }
 
-function aiPage(): string {
-  const sections = AI_SECTIONS.map((s) => `## ${s.question}\n\n${s.answer.join('\n\n').replace(/\n\n- /g, '\n- ')}`)
-  return `${frontmatter(`${AI_PAGE_TITLE} · Perfect Day`)}# ${AI_PAGE_TITLE}
+/** A page of questions and answers, as /ai, /privacy and /terms show it. */
+function answersPage(title: string, version: string, sections: AiSection[]): string {
+  const body = sections.map((s) => `## ${s.question}\n\n${s.answer.join('\n\n').replace(/\n\n- /g, '\n- ')}`)
+  return `${frontmatter(`${title} · Perfect Day`)}# ${title}
 
-Last changed ${formatTermsDate()}
+Last changed ${formatTermsDate(version)}
 
-${sections.join('\n\n')}
+${body.join('\n\n')}
 `
+}
+
+function aiPage(): string {
+  return answersPage(AI_PAGE_TITLE, AI_TERMS_VERSION, AI_SECTIONS)
+}
+
+function privacyPage(): string {
+  return answersPage(PRIVACY_PAGE_TITLE, PRIVACY_VERSION, PRIVACY_SECTIONS)
+}
+
+function termsPage(): string {
+  return answersPage(TERMS_PAGE_TITLE, TERMS_VERSION, TERMS_SECTIONS)
 }
 
 function signedIn(title: string): string {
@@ -206,6 +223,8 @@ const ROUTES: Route[] = [
   { pattern: '/forgot', kind: 'public', title: 'Forgot password', render: forgot },
   { pattern: '/plans', kind: 'public', title: 'Plans', render: plans },
   { pattern: '/ai', kind: 'public', title: AI_PAGE_TITLE, render: aiPage },
+  { pattern: '/privacy', kind: 'public', title: PRIVACY_PAGE_TITLE, render: privacyPage },
+  { pattern: '/terms', kind: 'public', title: TERMS_PAGE_TITLE, render: termsPage },
 
   { pattern: '/p/:token', kind: 'private-link', title: 'Private link' },
   { pattern: '/s/:token', kind: 'private-link', title: 'Private link' },
