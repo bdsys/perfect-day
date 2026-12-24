@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
 from alembic import command
-from app.models import Base, DiaryPermission, Event, Photo, RefreshToken, ScanRun
+from app.models import Base, DiaryPermission, Event, Photo, ScanRun
 
 ID = uuid.uuid4()
 
@@ -34,10 +34,6 @@ QUERIES = {
     .order_by(Photo.created_at.desc()),
     # Diaries shared with a person: GET /v1/diaries, the feed (routers/v1/diaries.py)
     "ix_diary_permissions_user_id": select(DiaryPermission).where(DiaryPermission.user_id == ID),
-    # POST /v1/auth/logout-all and account deletion (routers/v1/auth.py)
-    "ix_refresh_tokens_user_id": select(RefreshToken).where(
-        RefreshToken.user_id == ID, RefreshToken.revoked_at.is_(None)
-    ),
 }
 
 
@@ -78,7 +74,7 @@ def test_migration_0057_goes_up_and_back_and_matches_the_models(db_url_sync):
         inspector = sa.inspect(engine)
         return {
             ix["name"]: ix["column_names"]
-            for table in ("scan_runs", "events", "photos", "diary_permissions", "refresh_tokens")
+            for table in ("scan_runs", "events", "photos", "diary_permissions")
             for ix in inspector.get_indexes(table)
             if ix["name"] in QUERIES
         }

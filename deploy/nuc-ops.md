@@ -570,7 +570,8 @@ the Anthropic Console's bill now and then.
 the menu; the home page says "N new messages" while any are open). Each shows the
 account, when it was sent, the text and the callback email: click it to reply from
 pd@bdsys.net in your own email app, then press Done. Done messages move to a second list
-and are kept until you delete them or the family's account is deleted.
+and are kept until you delete them or the family's account is deleted; the page shows 20 at a
+time, with **Older** for the rest.
 
 An open message also shows the account as it is now (Google Calendar connection, entries,
 shares, each diary's last scan and its error), and every message shows the browser,
