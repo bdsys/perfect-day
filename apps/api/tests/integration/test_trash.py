@@ -298,7 +298,8 @@ class TestRestoreEntryPermissions:
 
         r = await client.post(f"/v1/entries/{entry['id']}/restore", headers=viewer_auth)
 
-        assert r.status_code == 403
+        # As for an entry that was never there: a viewer isn't told what is in the trash.
+        assert r.status_code == 404
         db_session.expire_all()
         stored = (
             await db_session.execute(select(Entry).where(Entry.id == uuid.UUID(entry["id"])))
