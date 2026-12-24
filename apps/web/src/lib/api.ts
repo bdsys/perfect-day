@@ -218,6 +218,8 @@ export interface UserProfile {
   // Row 122: whether the bell and the Diaries page tell you about each.
   notify_comments: boolean
   notify_reactions: boolean
+  // Row 128: whether the bell tells you about new drafts.
+  notify_diary: boolean
   // Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in.
   notify_roundup: boolean
   time_zone: string | null
@@ -458,12 +460,16 @@ export interface FeedPage {
   has_shared_diaries: boolean
 }
 
-/** One line of the bell (row 122). */
+/** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'reactions'
-  entry_id: string
+  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts'
+  /** Null when the line is about the diary, not one entry. */
+  entry_id: string | null
   entry_title: string | null
+  diary_id: string
   diary_name: string
+  /** How many drafts are new to you, for "drafts". */
+  drafts: number
   /** Newest first. */
   names: string[]
   reactions: ReactionKind[]
@@ -475,6 +481,8 @@ export interface FeedSummary {
   new_entries: number
   /** The number on the bell. */
   new_notices: number
+  /** The number on the photo inbox: photos ready to file. */
+  waiting_photos: number
   /** Where signing in lands. */
   home: '/feed' | '/diaries'
   own_diaries: { id: string; name: string }[]
@@ -507,6 +515,32 @@ export interface GuestPhoto {
   suggested_date: string
   created_at: string
   delete_after: string
+}
+
+export interface InboxGuestPhoto extends GuestPhoto {
+  kind: 'guest'
+  diary_id: string
+}
+
+export interface InboxSentPhoto extends ReceivedPhoto {
+  kind: 'sent'
+}
+
+export interface InboxDiary {
+  id: string
+  name: string
+  read_only: boolean
+  plan_name: string
+}
+
+/** Photos someone gave this person, waiting to be filed (row 126). */
+export interface PhotoInbox {
+  /** Newest first. */
+  photos: (InboxGuestPhoto | InboxSentPhoto)[]
+  /** Guests' photos still being prepared. */
+  processing: number
+  /** Those of the guests' photos, and the one asked for. */
+  diaries: InboxDiary[]
 }
 
 /** A place from the city search (GET /v1/geocode). */
@@ -956,6 +990,7 @@ export const api = {
       avatar_icon?: AvatarIconName | null
       notify_comments?: boolean
       notify_reactions?: boolean
+      notify_diary?: boolean
       notify_roundup?: boolean
       time_zone?: string
     }): Promise<UserProfile> {
@@ -1156,10 +1191,14 @@ export const api = {
     },
   },
 
-  receivedPhotos: {
-    async list(): Promise<ReceivedPhoto[]> {
-      return apiFetch('/v1/received-photos')
+  photoInbox: {
+    /** Everything waiting, or one diary's guest photos. Newest first. */
+    async list(diaryId?: string): Promise<PhotoInbox> {
+      return apiFetch(`/v1/photo-inbox${diaryId ? `?diary_id=${encodeURIComponent(diaryId)}` : ''}`)
     },
+  },
+
+  receivedPhotos: {
     async remove(id: string): Promise<void> {
       return apiFetch(`/v1/received-photos/${id}`, { method: 'DELETE' })
     },
@@ -1172,9 +1211,6 @@ export const api = {
   },
 
   guestPhotos: {
-    async list(diaryId: string): Promise<{ photos: GuestPhoto[]; processing: number }> {
-      return apiFetch(`/v1/diaries/${diaryId}/guest-photos`)
-    },
     /** The decrypted picture, fetched with the sign-in header: an <img> can't send it. */
     image: (id: string, kind: 'thumb' | 'full' = 'thumb'): Promise<Blob> =>
       apiFetchBlob(`/v1/guest-photos/${id}/image?kind=${kind}`),
@@ -1672,6 +1708,9 @@ export const api = {
     /** `screen`: at most 1280 px, for the Feed. */
     get: (photoId: string, kind: PhotoKind = 'full'): Promise<Blob> =>
       apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`),
+
+    /** Full size, to save: without location or camera data, whoever asks. */
+    copy: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}/copy`),
 
     delete: (photoId: string) =>
       apiFetch<void>(`/v1/photos/${photoId}`, { method: 'DELETE' }),

@@ -28,7 +28,7 @@ test('a visitor reads the page and can start an account or sign in', async ({ pa
   await page.goto('/')
   await page.getByRole('link', { name: 'See the plans' }).click()
   await expect(page.getByRole('heading', { name: 'Plans' })).toBeVisible()
-  await expect(page.getByRole('link', { name: '← Diaries' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '← Home' })).toHaveCount(0)
 })
 
 for (const path of ['/login', '/register']) {

@@ -7,12 +7,12 @@ import uuid
 from datetime import timedelta
 from typing import Literal
 
-from sqlalchemy import func, select, text
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
 from app.models import Diary, DiaryPermission, Invitation, User
-from app.services.tier import limits_for, tier_limit_error
+from app.services.tier import PLAN_LIMITS, limits_for, tier_limit_error
 
 INVITE_TTL = timedelta(days=7)
 
@@ -38,6 +38,38 @@ def effective_role(stored_role: str, owner_tier: str) -> Literal["editor", "view
     if stored_role == "editor" and limits_for(owner_tier).editors:
         return "editor"
     return "viewer"
+
+
+def may_edit_diary(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """`effective_role` as SQL, for a query over many diaries: the person owns the Diary row,
+    or is an editor and the owner's plan allows editors. Only Diary comes from the query
+    around it, so that one may join DiaryPermission or User itself."""
+    allows_editors = [tier for tier, limits in PLAN_LIMITS.items() if limits.editors]
+    return or_(
+        Diary.owner_user_id == user_id,
+        and_(
+            exists()
+            .where(
+                DiaryPermission.diary_id == Diary.id,
+                DiaryPermission.user_id == user_id,
+                DiaryPermission.role == "editor",
+            )
+            .correlate(Diary),
+            exists()
+            .where(User.id == Diary.owner_user_id, User.subscription_tier.in_(allows_editors))
+            .correlate(Diary),
+        ),
+    )
+
+
+async def managed_diaries(db: AsyncSession, user_id: uuid.UUID) -> list[tuple[Diary, str]]:
+    """The live diaries the person owns or acts as an editor of, each with its owner's plan."""
+    rows = await db.execute(
+        select(Diary, User.subscription_tier)
+        .join(User, User.id == Diary.owner_user_id)
+        .where(Diary.deleted_at.is_(None), may_edit_diary(user_id))
+    )
+    return [(diary, tier) for diary, tier in rows]
 
 
 def person_name(user: User) -> str:

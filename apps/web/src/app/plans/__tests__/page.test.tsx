@@ -25,13 +25,13 @@ describe('PlansPage', () => {
     expect(screen.getByText('Paid plans are coming soon.')).toBeInTheDocument()
   })
 
-  it('offers the way back to the diaries only to someone signed in', () => {
+  it('offers the way back home only to someone signed in', () => {
     mockUser = null
     const { unmount } = render(<PlansPage />)
-    expect(screen.queryByText('← Diaries')).toBeNull()
+    expect(screen.queryByText('← Home')).toBeNull()
     unmount()
     mockUser = { email: 'a@example.com', avatar: null }
     render(<PlansPage />)
-    expect(screen.getByText('← Diaries')).toHaveAttribute('href', '/diaries')
+    expect(screen.getByText('← Home')).toHaveAttribute('href', '/')
   })
 })

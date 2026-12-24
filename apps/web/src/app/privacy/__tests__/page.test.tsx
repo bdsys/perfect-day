@@ -63,4 +63,8 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.')
     expect(text()).toContain('within about 4 months')
   })
+
+  it('says a photo somebody saved is out of our reach', () => {
+    expect(text()).toContain('People you invite can save photos to their own devices. We can’t delete those copies.')
+  })
 })
