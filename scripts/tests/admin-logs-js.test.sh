@@ -32,6 +32,7 @@ const T1 = "2026-12-17T10:00:00.123456+00:00", T2 = "2026-12-17T10:00:05+00:00";
 const page = (live) => `<!doctype html><body>
 <div id="log-live" data-live="${live}" data-query="severity=error&amp;since=24h" data-now="${T1}" hidden><button id="log-pause">Pause</button><label>Every <select id="log-every"><option value="10">10 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option></select></label><progress id="log-next" max="10" value="0"></progress><span id="log-live-status"></span></div>
 <table class="log-lines"><tbody id="log-rows">${row("k1", T1, "error", "first")}</tbody></table>
+<p id="log-older" hidden><a href="/logs">Older</a></p>
 <aside id="log-panel" hidden><div class="log-panel-bar"><button data-tab="pretty" aria-pressed="true">Pretty</button><button data-tab="raw" aria-pressed="false">Raw</button><button id="log-copy">Copy</button><span id="log-copy-status"></span><a id="log-add-rule" href="/log-rules/new">Add</a><button id="log-close">Close</button></div><div id="log-panel-body"></div></aside>
 </body>`;
 
@@ -293,6 +294,59 @@ function load(live, fetchImpl, before) {
   for (let i = 0; i < 10; i++) { hh.__now += 1000; hh.pdLogs.step(); }
   await settle();
   ok(hung === 2, "and the next one is asked for (" + hung + ")");
+
+  // ---- A page left open: the table stops growing at 500 rows ----
+  const base = Date.parse("2026-12-17T11:00:00Z");
+  const many = (from, count) => { // oldest first in `from`; the server sends newest first
+    let html = "";
+    for (let i = from + count - 1; i >= from; i--) html += row("n" + i, new Date(base + i * 1000).toISOString(), "error", "line " + i);
+    return html;
+  };
+  const shownKeys = (w) => [...w.document.querySelectorAll("#log-rows tr")].map((r) => r.dataset.key);
+  let send = "";
+  const g = load("1", async () => ({ ok: true, status: 200, text: async () => send }));
+  const older = g.document.getElementById("log-older");
+  for (let b = 0; b < 2; b++) { send = many(b * 200, 200); await g.pdLogs.tick(); }
+  ok(shownKeys(g).length === 401 && older.hidden, "under 500 rows nothing is dropped, and nothing is older (" + shownKeys(g).length + ")");
+  send = many(400, 200);
+  await g.pdLogs.tick();
+  const left = shownKeys(g);
+  ok(left.length === 500 && left[0] === "n599" && left[499] === "n100", "past 500 the oldest rows go (" + left.length + ", " + left[0] + " to " + left[left.length - 1] + ")");
+  const lastTime = g.document.querySelector('tr[data-key="n100"]').dataset.time;
+  ok(!older.hidden && older.querySelector("a").getAttribute("href") === "/logs?severity=error&since=24h&before=" + encodeURIComponent(lastTime), "Older starts right after the last row left (" + older.querySelector("a").getAttribute("href") + ")");
+  // Whatever the page's attributes hold, Older stays a /logs address with every value escaped.
+  const hostile = load("1", async () => ({ ok: true, status: 200, text: async () => many(0, 501) }));
+  hostile.document.getElementById("log-live").setAttribute("data-query", 'service="><img src=x onerror=alert(1)>&since=javascript:alert(1)');
+  await hostile.pdLogs.tick();
+  const link = hostile.document.querySelector("#log-older a");
+  ok(link.pathname === "/logs" && link.protocol === "http:" && !/[<>"]|javascript:/.test(link.getAttribute("href")) && hostile.document.querySelector("img") === null, "Older can't carry markup or a script (" + link.getAttribute("href") + ")");
+  // The refresh asks for the last 5 minutes again, so it is sent rows it just dropped.
+  send = many(400, 200) + many(50, 50);
+  await g.pdLogs.tick();
+  ok(JSON.stringify(shownKeys(g)) === JSON.stringify(left), "a dropped row isn't added again");
+  ok(said(g) === "Refreshing every 10 seconds.", "nor counted as new (" + said(g) + ")");
+  send = many(600, 1) + many(399, 1).replace("n399", "late399");
+  await g.pdLogs.tick();
+  ok(shownKeys(g).length === 500 && shownKeys(g)[0] === "n600" && shownKeys(g).includes("late399"), "new and late lines still arrive");
+
+  // ---- Stopped: the page is left alone, not rewritten every second ----
+  const quiet = async (w, what, why) => {
+    await steps(w, 1);
+    let changes = 0;
+    const watch = new w.MutationObserver((list) => { changes += list.length; });
+    watch.observe(w.document.getElementById("log-live"), { subtree: true, childList: true, characterData: true, attributes: true });
+    await steps(w, 5);
+    changes += watch.takeRecords().length;
+    watch.disconnect();
+    ok(changes === 0 && said(w) === why, what + ": nothing is rewritten each second (" + changes + " changes, " + said(w) + ")");
+  };
+  const qp = load("1", counter().fetch);
+  await steps(qp, 3);
+  qp.document.getElementById("log-pause").click();
+  await quiet(qp, "paused", "Paused.");
+  const qd = load("1", counter().fetch);
+  qd.document.querySelector(".row-open").click();
+  await quiet(qd, "Details open", "Paused while Details is open.");
 
   finished = true;
   if (fails) { console.log("admin-logs-js: " + fails + " failed"); process.exit(1); }

@@ -972,7 +972,11 @@ async def _generate_draft(
     )
 
     async with db_session() as db:
-        entry_result = await db.execute(select(Entry).where(Entry.id == entry_id))
+        # Locked, as the page's own save and publish do: what is decided from its status and
+        # text below still holds when the AI's text is written.
+        entry_result = await db.execute(
+            select(Entry).where(Entry.id == entry_id).with_for_update(key_share=True)
+        )
         entry_update = entry_result.scalar_one_or_none()
         if entry_update is None:
             await release_ai_draft(db, reservation_key)
