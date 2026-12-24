@@ -228,7 +228,9 @@ def test_dry_run_needs_no_token(
 ) -> None:
     monkeypatch.delenv("GRAFANA_ADMIN_TOKEN", raising=False)
     assert apply.main(["--dry-run"]) == 0
-    assert "nothing sent" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "nothing sent" in out
+    assert "  slo: 1\n" in out
 
 
 SYNTHETIC = ROOT / "deploy" / "grafana" / "synthetic"
@@ -498,3 +500,93 @@ def test_the_check_password_goes_to_a_secret_only_synthetic_monitoring_reads(
 def test_the_secret_step_refuses_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     assert apply.main(["real-visitor-secret"]) == 1
+
+
+# --- Uptime target (row 135 item 3): a Grafana SLO kept in deploy/grafana/slo/ -----------
+
+SLO_FILE = ROOT / "deploy" / "grafana" / "slo" / "api-uptime.json"
+SLO_API = "/api/plugins/grafana-slo-app/resources/v1/slo"
+
+
+def _slo() -> dict[str, Any]:
+    return json.loads(SLO_FILE.read_text())
+
+
+def _labels(items: list[dict[str, str]]) -> dict[str, str]:
+    return {i["key"]: i["value"] for i in items}
+
+
+def test_uptime_target_is_the_one_andrew_approved() -> None:
+    slo = _slo()
+    assert slo["objectives"] == [{"value": 0.995, "window": "28d"}]
+    assert "uuid" not in slo, "the stack assigns it"
+    ratio = slo["query"]["ratio"]
+    assert slo["query"]["type"] == "ratio" and ratio["groupByLabels"] == []
+    good = ratio["successMetric"]["prometheusMetric"]
+    total = ratio["totalMetric"]["prometheusMetric"]
+    for expr in (good, total):
+        assert 'service_name="api"' in expr
+        assert 'http_route!~"/readyz|/healthz"' in expr
+        assert 'http_request_method!="OPTIONS"' in expr
+    assert good.startswith("http_server_request_duration_seconds_bucket{")
+    assert 'le="1"' in good and 'http_response_status_code!~"5.."' in good
+    assert total.startswith("http_server_request_duration_seconds_count{")
+    assert "le=" not in total and "status_code" not in total
+
+
+def test_uptime_alerts_follow_our_routes() -> None:
+    alerting = _slo()["alerting"]
+    assert _labels(alerting["labels"]) == {"app": "perfect-day"}
+    assert alerting["advancedOptions"]["minFailures"] == 10
+    assert _labels(alerting["fastBurn"]["labels"]) == {"notify": "page"}
+    assert _labels(alerting["slowBurn"]["labels"]) == {"notify": "email"}
+    routes = _load("policy.json")["routes"]
+    routed = {m[2] for r in routes for m in r["object_matchers"] if m[0] == "notify"}
+    assert {"page", "email"} <= routed
+
+
+class _FakeSlo:
+    """The SLO plugin's API: a list of SLOs; records every write."""
+
+    def __init__(self, slos: list[dict[str, Any]], reply: dict[str, Any] | None = None) -> None:
+        self.slos = slos
+        self.reply = {"uuid": "new-uuid", "message": "ok"} if reply is None else reply
+        self.writes: list[tuple[str, str, Any]] = []
+
+    def call(self, method: str, path: str, body: Any = None, **_: Any) -> Any:
+        if method == "GET" and path == SLO_API:
+            return {"slos": self.slos}
+        if method in ("POST", "PUT") and path.startswith(SLO_API):
+            self.writes.append((method, path, body))
+            return self.reply if method == "POST" else {"message": "ok"}
+        raise AssertionError(f"unexpected {method} {path}")
+
+
+def test_apply_slo_creates_when_missing() -> None:
+    fake = _FakeSlo([{"uuid": "other", "name": "Someone else's"}])
+    apply.apply_slos(fake, [_slo()])
+    assert len(fake.writes) == 1
+    method, path, body = fake.writes[0]
+    assert (method, path) == ("POST", SLO_API) and "uuid" not in body
+
+
+def test_apply_slo_updates_the_one_with_its_name() -> None:
+    fake = _FakeSlo([{"uuid": "abc123", "name": _slo()["name"]}])
+    apply.apply_slos(fake, [_slo()])
+    assert len(fake.writes) == 1
+    method, path, body = fake.writes[0]
+    assert (method, path) == ("PUT", f"{SLO_API}/abc123") and body["uuid"] == "abc123"
+
+
+def test_apply_slo_refuses_two_with_the_same_name() -> None:
+    name = _slo()["name"]
+    fake = _FakeSlo([{"uuid": "a", "name": name}, {"uuid": "b", "name": name}])
+    with pytest.raises(apply.ApplyError, match=name):
+        apply.apply_slos(fake, [_slo()])
+    assert fake.writes == []
+
+
+def test_apply_slo_needs_a_uuid_back() -> None:
+    fake = _FakeSlo([], reply={"message": "ok"})
+    with pytest.raises(apply.ApplyError, match="uuid"):
+        apply.apply_slos(fake, [_slo()])

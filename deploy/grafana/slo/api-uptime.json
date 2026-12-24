@@ -1,0 +1,78 @@
+{
+  "name": "API answers well",
+  "description": "99.5% of API requests answer without a server error and in under 1 second, over 28 days. Health checks and browser preflights don't count.",
+  "objectives": [
+    {
+      "value": 0.995,
+      "window": "28d"
+    }
+  ],
+  "destinationDatasource": {
+    "uid": "grafanacloud-prom"
+  },
+  "query": {
+    "type": "ratio",
+    "ratio": {
+      "successMetric": {
+        "prometheusMetric": "http_server_request_duration_seconds_bucket{service_name=\"api\",le=\"1\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\",http_response_status_code!~\"5..\"}"
+      },
+      "totalMetric": {
+        "prometheusMetric": "http_server_request_duration_seconds_count{service_name=\"api\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\"}"
+      },
+      "groupByLabels": []
+    }
+  },
+  "labels": [
+    {
+      "key": "app",
+      "value": "perfect-day"
+    }
+  ],
+  "alerting": {
+    "labels": [
+      {
+        "key": "app",
+        "value": "perfect-day"
+      }
+    ],
+    "advancedOptions": {
+      "minFailures": 10
+    },
+    "fastBurn": {
+      "labels": [
+        {
+          "key": "notify",
+          "value": "page"
+        }
+      ],
+      "annotations": [
+        {
+          "key": "summary",
+          "value": "The API is failing or slow for many requests right now (uptime target burning fast)."
+        },
+        {
+          "key": "dashboard",
+          "value": "/d/pd-at-a-glance"
+        }
+      ]
+    },
+    "slowBurn": {
+      "labels": [
+        {
+          "key": "notify",
+          "value": "email"
+        }
+      ],
+      "annotations": [
+        {
+          "key": "summary",
+          "value": "The API has been failing or slow more than it should for hours (uptime target burning slowly)."
+        },
+        {
+          "key": "dashboard",
+          "value": "/d/pd-at-a-glance"
+        }
+      ]
+    }
+  }
+}
