@@ -394,9 +394,9 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `id` UUID PK  *(also Resend's `Idempotency-Key`)*
 - `user_id` UUID FK → users ON DELETE CASCADE
 - `to_address` text NOT NULL
-- `kind` text NOT NULL  *(`confirm_email | password_reset | weekly_roundup`, check `ck_email_outbox_kind`)*
+- `kind` text NOT NULL  *(`confirm_email | password_reset | weekly_roundup | account_restore` (the last: migration 0051), check `ck_email_outbox_kind`)*
 - `subject` text NOT NULL
-- `text_body`, `html_body` text NULL  *(cleared once a confirm or reset email is sent or fails; other bodies after 7 days)*
+- `text_body`, `html_body` text NULL  *(cleared once a confirm, reset or restore email is sent or fails; other bodies after 7 days)*
 - `headers` jsonb NOT NULL DEFAULT `'{}'`  *(the round-up's `List-Unsubscribe` pair)*
 - `status` text NOT NULL DEFAULT `'pending'`  *(`pending | sent | failed | skipped`, check `ck_email_outbox_status`)*
 - `attempts` int NOT NULL DEFAULT 0
@@ -414,13 +414,13 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - Days over 30 days old are deleted by `prune_email_outbox`.
 
 ### `email_tokens`
-*(row 127, migration 0047)* Single-use link tokens for confirming an address or resetting a password.
+*(row 127, migration 0047)* Single-use link tokens for confirming an address, resetting a password or restoring a deleted account (row 49).
 - `id` UUID PK
 - `user_id` UUID FK → users ON DELETE CASCADE  *(index `ix_email_tokens_user_purpose` with `purpose`)*
-- `purpose` text NOT NULL  *(`confirm | reset`, check `ck_email_tokens_purpose`)*
+- `purpose` text NOT NULL  *(`confirm | reset | restore` (the last: migration 0051), check `ck_email_tokens_purpose`)*
 - `token_hash` text UNIQUE NOT NULL  *(the raw token is only in the emailed link)*
-- `expires_at` timestamptz NOT NULL  *(confirm 7 days, reset 1 hour)*
-- `used_at` timestamptz NULL  *(also set when a newer token, a reset or a takeover voids it)*
+- `expires_at` timestamptz NOT NULL  *(confirm 7 days, reset 1 hour, restore: the account's `hard_delete_after`)*
+- `used_at` timestamptz NULL  *(also set when a newer token, a reset, a takeover or, for a restore link, any restore voids it)*
 - `created_at` timestamptz NOT NULL DEFAULT now()
 
 ### `refresh_tokens`
