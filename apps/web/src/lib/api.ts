@@ -683,6 +683,51 @@ export interface Entry {
   plan?: OwnerPlan | null
   /** Row 122: how many; only in a diary's list, and only for published entries. */
   talk?: TalkCounts | null
+  /** Drafts only: what this copy of the draft says. Publish sends it back (see api.entries.publish). */
+  review_version?: string | null
+}
+
+/** Who will see an entry of this diary, apart from the caller. */
+export interface DraftAudience {
+  /** Others in the diary; for an editor this includes the owner. */
+  people: number
+  /** The owner only: the display names among them, never an email address. */
+  names: string[]
+  /** The owner only: invited and not in yet. */
+  invited: number
+}
+
+/** A page of a diary's waiting drafts, oldest day first. Owner and editors only. */
+export interface WaitingDrafts {
+  entries: Entry[]
+  next_cursor: string | null
+  audience: DraftAudience
+  plan: OwnerPlan
+  temperature_unit: TemperatureUnit
+}
+
+/** An entry as the month view lists it: enough to show it and open it. */
+export type FoundEntry = Pick<Entry, 'id' | 'title' | 'entry_date' | 'entry_end_date' | 'status'>
+
+/** A search result: the entry and the words around the first match. */
+export interface SearchHit extends FoundEntry {
+  snippet: string
+}
+
+export interface EntrySearchResult {
+  entries: SearchHit[]
+  /** There are older ones that aren't listed */
+  more: boolean
+}
+
+/** One month of a diary. Months are "2026-03"; first and last are null in an empty diary. */
+export interface DiaryMonth {
+  month: string
+  first_month: string | null
+  last_month: string | null
+  /** Every month an entry starts in, oldest first */
+  months: string[]
+  entries: FoundEntry[]
 }
 
 /** What PATCH /v1/entries/{id} accepts. location: null = use the automatic place. */
@@ -1433,6 +1478,14 @@ export const api = {
       const q = new URLSearchParams(params).toString()
       return apiFetch(`/v1/diaries/${diaryId}/entries${q ? '?' + q : ''}`)
     },
+    /** Entries with every word in their title or text. In the body: addresses are logged. */
+    async search(diaryId: string, q: string): Promise<EntrySearchResult> {
+      return apiFetch(`/v1/diaries/${diaryId}/entries/search`, { method: 'POST', body: JSON.stringify({ q }) })
+    },
+    /** The entries that cover a day of the month; without one, the newest month with an entry. */
+    async month(diaryId: string, month?: string | null): Promise<DiaryMonth> {
+      return apiFetch(`/v1/diaries/${diaryId}/entries/month${month ? `?month=${month}` : ''}`)
+    },
     async create(
       diaryId: string,
       data: {
@@ -1478,8 +1531,23 @@ export const api = {
     async listTrash(diaryId: string): Promise<Entry[]> {
       return apiFetch(`/v1/diaries/${diaryId}/entries/trash`)
     },
-    async publish(id: string): Promise<Entry> {
-      return apiFetch(`/v1/entries/${id}/publish`, { method: 'POST' })
+    /** The waiting drafts in full, oldest day first. 404 for a viewer. */
+    async waitingDrafts(diaryId: string, cursor?: string): Promise<WaitingDrafts> {
+      return apiFetch(`/v1/diaries/${diaryId}/drafts${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
+    },
+    /**
+     * With the `review_version` on screen, publishes only what was read: 409 `draft_changed`
+     * when the draft is no longer what that version says.
+     */
+    async publish(id: string, reviewVersion?: string | null): Promise<Entry> {
+      return apiFetch(`/v1/entries/${id}/publish`, {
+        method: 'POST',
+        ...(reviewVersion ? { body: JSON.stringify({ version: reviewVersion }) } : {}),
+      })
+    },
+    /** Moves a draft to the trash; 409 `not_a_draft` when someone published it meanwhile. */
+    async discardDraft(id: string): Promise<void> {
+      return apiFetch(`/v1/entries/${id}?only_draft=true`, { method: 'DELETE' })
     },
     async unpublish(id: string): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}/unpublish`, { method: 'POST' })
