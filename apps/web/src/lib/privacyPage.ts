@@ -82,6 +82,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.',
       '- Deleted data leaves our backups within about 4 months.',
       '- Disconnecting Google ends our access. Entries already made from your calendar stay until you delete them.',
+      '- People you invite can save photos to their own devices. We can’t delete those copies.',
     ],
   },
   {

@@ -55,3 +55,13 @@ describe('next.config headers for emailed links (rows 127, 49)', () => {
     })
   })
 })
+
+describe('next.config redirects (row 126)', () => {
+  it('sends the two old photo pages to the photo inbox', async () => {
+    const rules = await config.redirects()
+    expect(rules).toEqual([
+      { source: '/shared', destination: '/photo-inbox', permanent: false },
+      { source: '/diaries/:diaryId/guest-photos', destination: '/photo-inbox?diary=:diaryId', permanent: false },
+    ])
+  })
+})

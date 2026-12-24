@@ -1,11 +1,13 @@
-"""The bell (row 122): what others said about entries a person cares about.
+"""The bell: what others said about entries a person cares about (row 122), and what the
+diary itself has for them (row 128): so far, new drafts to look at.
 
-Nothing is stored per notice. Every read works the notices out from the comments and
-reactions themselves, the person's access right now and when they last looked, so a deleted
-comment, a reaction taken back or a lost membership disappears by itself.
+Nothing is stored per notice. Every read works the notices out from the comments, reactions
+and drafts themselves, the person's access right now and when they last looked, so a deleted
+comment, a published draft or a lost membership disappears by itself.
 
 Who hears what: a diary's owner about every comment and reaction on its entries since they
-own it; someone who commented about later comments on that entry; nobody about themselves.
+own it; someone who commented about later comments on that entry; owners and editors about
+drafts new to them, one line per diary, never a viewer; nobody about themselves.
 """
 
 from __future__ import annotations
@@ -15,7 +17,18 @@ from datetime import datetime, timedelta
 from typing import Literal, cast
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, and_, distinct, exists, func, or_, select, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    distinct,
+    exists,
+    func,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -28,7 +41,9 @@ from app.models import (
     EntryReaction,
     User,
 )
+from app.services.new_drafts import new_drafts
 from app.services.profile import member_name
+from app.services.sharing import may_edit_diary
 from app.services.talk import ReactionKind
 
 WINDOW = timedelta(days=30)
@@ -36,12 +51,14 @@ MAX_LINES = 50
 
 
 class NoticeOut(BaseModel):
-    """One line. Never what a comment says."""
+    """One line. Never what a comment or a draft says."""
 
-    kind: Literal["comment", "also_commented", "reactions"]
-    entry_id: uuid.UUID
+    kind: Literal["comment", "also_commented", "reactions", "drafts"]
+    entry_id: uuid.UUID | None  # None: about the diary, not one entry
     entry_title: str | None
+    diary_id: uuid.UUID
     diary_name: str
+    drafts: int = 0  # how many are new, for "drafts"
     names: list[str]  # newest first, one per person
     reactions: list[ReactionKind]
     at: datetime
@@ -90,8 +107,15 @@ def _reactions(user: User, since: datetime) -> list[ColumnElement[bool]]:
     ]
 
 
+def _drafts(user: User, since: datetime) -> Select:
+    """One row per diary with drafts new to *user*, the newest of them after *since*."""
+    stmt = new_drafts(user.id, may_edit_diary(user.id))
+    return stmt.having(stmt.selected_columns["at"] > since)
+
+
 async def notices(db: AsyncSession, user: User, now: datetime) -> list[NoticeOut]:
-    """The person's notices, newest first. Reactions to one entry are one line."""
+    """The person's notices, newest first. Reactions to one entry are one line, and so are
+    the new drafts of one diary."""
     since = now - WINDOW
     seen = user.bell_seen_at
 
@@ -115,6 +139,7 @@ async def notices(db: AsyncSession, user: User, now: datetime) -> list[NoticeOut
                     kind="comment" if diary.owner_user_id == user.id else "also_commented",
                     entry_id=entry.id,
                     entry_title=entry.title,
+                    diary_id=diary.id,
                     diary_name=diary.name,
                     names=[member_name(author)],
                     reactions=[],
@@ -139,6 +164,7 @@ async def notices(db: AsyncSession, user: User, now: datetime) -> list[NoticeOut
                     kind="reactions",
                     entry_id=entry.id,
                     entry_title=entry.title,
+                    diary_id=diary.id,
                     diary_name=diary.name,
                     names=[],
                     reactions=[],
@@ -151,6 +177,22 @@ async def notices(db: AsyncSession, user: User, now: datetime) -> list[NoticeOut
         for line in by_entry.values():
             line.reactions.sort(key=REACTION_KINDS.index)
         lines.extend(by_entry.values())
+    if user.notify_diary:
+        for row in (await db.execute(_drafts(user, since))).all():
+            lines.append(
+                NoticeOut(
+                    kind="drafts",
+                    entry_id=None,
+                    entry_title=None,
+                    diary_id=row.diary_id,
+                    diary_name=row.diary_name,
+                    drafts=row.drafts,
+                    names=[],
+                    reactions=[],
+                    at=row.at,
+                    is_new=is_new(row.at),
+                )
+            )
     return sorted(lines, key=lambda n: n.at, reverse=True)[:MAX_LINES]
 
 
@@ -176,6 +218,9 @@ async def new_notices(db: AsyncSession, user: User, now: datetime) -> int:
             .join(Diary, Diary.id == Entry.diary_id)
             .where(*_reactions(user, since))
         )
+        total += await db.scalar(stmt) or 0
+    if user.notify_diary:
+        stmt = select(func.count()).select_from(_drafts(user, since).subquery())
         total += await db.scalar(stmt) or 0
     return total
 

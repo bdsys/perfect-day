@@ -233,6 +233,7 @@ export default function SharingPage() {
                 </select>
               </label>
             )}
+            <p>People you invite can save your photos, and a saved copy can&apos;t be taken back.</p>
             <button type="submit" className="btn btn-primary" disabled={busy || !email.trim()}>
               Make invite link
             </button>

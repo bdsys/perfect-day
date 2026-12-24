@@ -365,6 +365,23 @@ f=/var/backups/perfect-day/pre-<change>-$(date +%Y%m%d-%H%M%S).sql.gz
 sudo sh -c "umask 077; docker exec perfect-day-postgres-1 sh -c 'pg_dump -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' | gzip > $f"
 ```
 
+**Old dumps delete themselves** (Andrew, 2026-12-22): they are unencrypted copies of the
+whole database. At the end of each nightly backup whose `result` is `ok`,
+`backup-run.sh` deletes the dumps over 30 days old, by the file's modified time.
+
+- Only regular files directly in `/var/backups/perfect-day/` named `pre-*.sql.gz` or
+  `pre-*.dump`. Never `nightly/`, a symlink, or any other file, so **keep to those names**:
+  a dump called anything else stays until you delete it. To keep one for longer, rename it
+  (`keep-….sql.gz`).
+- The newest 3 always stay, whatever their age.
+- `restore.sh`'s safety dumps (`pre-restore-<time>.sql.gz`) follow the same rule and count
+  towards the 3. After a restore you have 30 days to go back to one.
+- After a failed night, a failed NAS copy or a clock that looks wrong, nothing is deleted.
+- `backup.log` names what was deleted. `backup-status.json` has the last clean-up under
+  `dumps` (`checked_at`, `deleted`, `error`). If a dump can't be deleted, `result` stays
+  `ok`, `dumps.error` names it, the Backups card shows a warning, and the next good night
+  tries again. Look at the file: `sudo ls -la /var/backups/perfect-day/; sudo lsattr /var/backups/perfect-day/`.
+
 **Losing the NUC: rebuild on a new machine.** The order matters.
 
 1. Install the OS and run `sudo ./scripts/nuc/00-bootstrap.sh`. **Do not run
@@ -609,7 +626,7 @@ a blank):
 
 | Card | Problem | Warning |
 |---|---|---|
-| Backups | last NAS success over 36 h ago; last result failed or nas_failed; the last drill failed; `backup-status.json` unreadable | last result warning (clock looked wrong); no drill yet or none in 90 days; no offsite copy recorded or none in 90 days |
+| Backups | last NAS success over 36 h ago; last result failed or nas_failed; the last drill failed; `backup-status.json` unreadable | last result warning (clock looked wrong); an old database dump could not be deleted (§ B7); no drill yet or none in 90 days; no offsite copy recorded or none in 90 days |
 | Storage | Garage unhealthy or unreachable; disk free under 10% | disk free under 20% |
 | Site | last deploy failed, or `deploy-status.json` unreadable; API, web or worker not answering, or beat's heartbeat over 15 min old; certificate under 14 days, or its date not set | certificate under 60 days |
 | Scans and AI | its numbers unreadable | failed or partial scans in 24 h; Google connections dropped in 7 days; AI fallbacks this month; the weekly model check warned, is over 8 days old or never ran |
@@ -618,7 +635,7 @@ a blank):
 "Offsite copy taken" on the Backups card records today's date, for the external-drive copy.
 
 **The status folder:** `/var/log/perfect-day/status/` (root only, 0700) holds
-`backup-status.json` (nightly backup, with `nas_nights`), `drill-status.json` (`drill.sh`)
+`backup-status.json` (nightly backup, with `nas_nights` and `dumps`), `drill-status.json` (`drill.sh`)
 and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` only.
 `40-update.sh` creates it and moves the older `backup-status.json` in, leaving a symlink.
 
@@ -917,8 +934,29 @@ Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:
 - **Backup problem:** the Backups card on the admin panel's home page, or `sudo cat /var/log/perfect-day/status/backup-status.json`, says why; § B7. If that shows last night's run ok, the numbers file is stale or missing: `ls -l /var/log/perfect-day/metrics/` (rewritten on every status write).
 - **Deploy failed:** the newest `/var/log/perfect-day/update-*.log`. Production may be on the old version or half-way: `sudo ./scripts/nuc/50-rollback.sh` goes back one deploy (§ B-Update). Clears with the next good deploy.
 - **Background work stopped:** no scans, drafts or emails. `sudo docker compose --profile nuc ps`: are `worker`, `beat` and `redis` up? Then their lines on the admin panel's Logs page. `sudo docker compose --profile nuc restart worker beat` once the cause is known.
+- **Real visitor check failing:** a browser could not sign in, open the diary and entry, or see the photo, from either place, for 35 minutes, even though the home page may load. Grafana **Testing & synthetics → Synthetics → real-visitor** shows which step failed, with the run's log. If every step fails at sign-in after a password change, the NUC's copy and Grafana's secret differ: set both again (§ Real-visitor check below).
 
 Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.
+
+### Real-visitor check (row 135)
+
+The test account `real-visitor-check@example.com` (made-up data only; `deploy/grafana/README.md` § Real-visitor check). Its password never goes on a command line or to a terminal. To set it the first time, or to change it:
+
+```bash
+# On the NUC: a new password, readable by root only.
+sudo sh -c 'umask 077; openssl rand -base64 24 > /etc/perfect-day/real-visitor.password'
+# The account (the first time). There is no password change for it: to change the password, delete
+# it for good (`sudo ./scripts/admin.sh users delete --hard --email real-visitor-check@example.com`;
+# the account is gone once the hard-delete job has run), then make it again here and seed it again.
+sudo sh -c './scripts/admin.sh users create --email real-visitor-check@example.com --tier free --password-stdin < /etc/perfect-day/real-visitor.password'
+
+# On the laptop: its diary, then Grafana's copy of the password (GRAFANA_URL and GRAFANA_ADMIN_TOKEN set).
+ssh-nuc 'sudo cat /etc/perfect-day/real-visitor.password' | apps/api/.venv/bin/python scripts/grafana/real_visitor_account.py --api https://perfectday-api.andrewlass.com
+ssh-nuc 'sudo cat /etc/perfect-day/real-visitor.password' | python3 scripts/grafana/apply.py real-visitor-secret
+python3 scripts/grafana/apply.py checks rules dashboards
+```
+
+Seeding again changes nothing. The account's sessions are deleted a week after they expire, like everyone's (the nightly `delete_expired_sessions`).
 
 ### What it does not collect
 

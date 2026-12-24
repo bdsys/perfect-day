@@ -534,3 +534,39 @@ def test_make_admin_has_no_password_option(manage) -> None:
         manage.cli, ["users", "make-admin", "--email", "op@example.com", "--password", "x"]
     )
     assert result.exit_code == 2
+
+
+# --- users create --password-stdin: the password never reaches the command line (row 135) --
+
+
+def test_users_create_reads_the_password_from_stdin(manage, sync_engine) -> None:
+    from app.core.security import verify_password
+
+    result = CliRunner().invoke(
+        manage.cli,
+        ["users", "create", "--email", "stdin@example.com", "--password-stdin"],
+        input="pw-from-stdin-123\n",
+    )
+    assert result.exit_code == 0, result.output
+    assert "pw-from-stdin-123" not in result.output
+    with sync_engine.connect() as conn:
+        hashed = conn.execute(
+            sa.text("SELECT password_hash FROM users WHERE email = 'stdin@example.com'")
+        ).scalar_one()
+    assert verify_password("pw-from-stdin-123", hashed)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--password", "x-password-123", "--password-stdin"],
+        [],
+    ],
+    ids=["both", "neither"],
+)
+def test_users_create_needs_exactly_one_password_option(manage, args) -> None:
+    result = CliRunner().invoke(
+        manage.cli, ["users", "create", "--email", "one@example.com", *args], input="pw\n"
+    )
+    assert result.exit_code != 0
+    assert "--password" in result.output and "--password-stdin" in result.output
