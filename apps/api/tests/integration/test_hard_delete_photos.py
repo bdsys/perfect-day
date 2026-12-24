@@ -135,7 +135,7 @@ async def test_diary_photo_delete_failure_keeps_rows(
 
     with patch.object(get_s3(), "delete_object", side_effect=_storage_down()):
         with pytest.raises(ClientError):
-            await hard_delete_diary(diary_id)
+            await hard_delete_diary(diary_id, even_if_not_due=True)
 
     db_session.expire_all()
     photo_row = (await db_session.execute(select(Photo.id).where(Photo.id == photo_id))).first()

@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from PIL import Image
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from app.models import DiaryPermission, User
 from tests.fixtures.factories import make_photo
@@ -261,3 +261,27 @@ async def test_viewer_of_published_entry_cannot_read_photo_only_on_other_diarys_
 
     r = await client.get(f"/v1/photos/{only_b}?kind={kind}", headers=viewer)
     assert r.status_code == 404, r.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["thumb", "screen", "full"])
+async def test_access_ends_at_the_next_picture(client, db_session, kind):
+    """The access query is built once per process; its answer must not be."""
+    auth, pid, _ = await _setup(client, db_session, f"ends-{kind}", published=True)
+    url = f"/v1/photos/{pid}?kind={kind}"
+    assert (await client.get(url, headers=auth["viewer"])).status_code == 200
+
+    await db_session.execute(
+        delete(DiaryPermission).where(
+            DiaryPermission.user_id.in_(
+                select(User.id).where(User.email == f"ends-{kind}-viewer@example.com")
+            )
+        )
+    )
+    await db_session.commit()
+    assert (await client.get(url, headers=auth["viewer"])).status_code == 404
+    assert (await client.get(url, headers=auth["owner"])).status_code == 200
+
+    # Signed out everywhere: the token that worked a moment ago no longer does.
+    assert (await client.post("/v1/auth/logout-all", headers=auth["owner"])).status_code < 300
+    assert (await client.get(url, headers=auth["owner"])).status_code == 401

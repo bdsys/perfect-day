@@ -5,8 +5,10 @@
         python3 scripts/grafana/apply.py [--dry-run] [what ...]
 
 what: dashboards mute-timings contact-points policy rules checks (default: all, in that
-order). --dry-run checks every file and prints what would be sent, without a token and
-without any request.
+order). Alone instead: deploy-marker (makes the NUC's deploy-mark key), or
+real-visitor-secret (stores the test account's password, read from a pipe, row 135).
+--dry-run checks every file and prints what would be sent, without a token and without any
+request.
 
 Never prints the token, the alert email address or the IRM integration's link. Those two
 are filled in at apply time, never kept in the repo:
@@ -21,6 +23,7 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import sys
@@ -41,6 +44,10 @@ OUR_RECEIVERS = {"pd-email", "pd-text"}
 IRM_INTEGRATION_NAME = "Perfect Day alerts"
 IRM_CHAIN_NAME = "Perfect Day: text Andrew"
 FREE_EXECUTIONS = 100_000  # synthetic API test executions a month, free tier (2026-12-23)
+FREE_BROWSER_EXECUTIONS = 10_000  # browser check executions a month, free tier (2026-12-23)
+SYNTHETIC_DIR = GRAFANA_DIR / "synthetic"
+# The real-visitor check's password (row 135): `apply.py real-visitor-secret < password`.
+REAL_VISITOR_SECRET = "pd-real-visitor-password"  # noqa: S105 - the secret's name, not its value
 STEPS = ("dashboards", "mute-timings", "contact-points", "policy", "rules", "checks")
 
 
@@ -276,6 +283,10 @@ def plan() -> dict[str, Any]:
         raise ApplyError("rules must live in the Perfect Day folder")
     if executions_per_month(files["checks"]) > FREE_EXECUTIONS:
         raise ApplyError("the checks would cost more than the free tier's synthetic executions")
+    if browser_executions_per_month(files["checks"]) > FREE_BROWSER_EXECUTIONS:
+        raise ApplyError("the browser checks would cost more than the free tier's browser runs")
+    for check in files["checks"]:
+        check_body(check, SYNTHETIC_DIR)  # a missing script fails here, before any request
     return files
 
 
@@ -331,9 +342,57 @@ def apply(grafana: Grafana, files: dict[str, Any], steps: list[str]) -> None:
         apply_checks(grafana, files["checks"])
 
 
+def _runs(check: dict[str, Any]) -> int:
+    """Runs a 30-day month: probes x (43,200 / minutes between runs)."""
+    return len(check["probe_names"]) * 43_200 * 60_000 // check["frequency"]
+
+
 def executions_per_month(checks: list[dict[str, Any]]) -> int:
-    """Synthetic API test executions a 30-day month costs: probes x (43,200 / minutes)."""
-    return sum(len(c["probe_names"]) * 43_200 * 60_000 // c["frequency"] for c in checks)
+    """Synthetic API test executions a month: every check but the browser ones."""
+    return sum(_runs(c) for c in checks if "script_file" not in c)
+
+
+def browser_executions_per_month(checks: list[dict[str, Any]]) -> int:
+    """Browser check executions a month, a separate allowance (row 135)."""
+    return sum(_runs(c) for c in checks if "script_file" in c)
+
+
+def check_body(check: dict[str, Any], here: Path) -> dict[str, Any]:
+    """The check as the Synthetic Monitoring API takes it, without our own keys. A check
+    with a script_file is a k6 browser check: its script goes in base64."""
+    body = {k: v for k, v in check.items() if k not in ("probe_names", "script_file")}
+    if "script_file" in check:
+        path = here / check["script_file"]
+        if not path.is_file():
+            raise ApplyError(f"check {check['job']}: no script {path.name}")
+        body["settings"] = {"browser": {"script": base64.b64encode(path.read_bytes()).decode()}}
+    return body
+
+
+def put_secret(grafana: Grafana, name: str, value: str) -> None:
+    """Create or replace a secure value only Synthetic Monitoring can decrypt. Never
+    prints the value."""
+    namespace = grafana.call("GET", "/api/frontend/settings")["namespace"]
+    base = f"/apis/secret.grafana.app/v1beta1/namespaces/{namespace}/securevalues"
+    body: dict[str, Any] = {
+        "apiVersion": "secret.grafana.app/v1beta1",
+        "kind": "SecureValue",
+        "metadata": {"name": name},
+        "spec": {
+            "description": "The real-visitor check's test account password (row 135)",
+            "value": value,
+            "decrypters": ["synthetic-monitoring"],
+        },
+    }
+    current = grafana.call("GET", f"{base}/{name}", ok_missing=True)
+    # Fixed words only: CodeQL reads anything derived from the secret's name as the secret.
+    if current is None:
+        grafana.call("POST", base, body)
+        print("  the check's password: stored in Grafana")
+    else:
+        body["metadata"]["resourceVersion"] = current["metadata"]["resourceVersion"]
+        grafana.call("PUT", f"{base}/{name}", body)
+        print("  the check's password: replaced in Grafana")
 
 
 def apply_checks(grafana: Grafana, checks: list[dict[str, Any]]) -> None:
@@ -347,7 +406,7 @@ def apply_checks(grafana: Grafana, checks: list[dict[str, Any]]) -> None:
     probes = {p["name"]: p["id"] for p in grafana.call("GET", f"{sm}/probe/list")}
     existing = {c["job"]: c for c in grafana.call("GET", f"{sm}/check/list")}
     for check in checks:
-        body = {k: v for k, v in check.items() if k != "probe_names"}
+        body = check_body(check, SYNTHETIC_DIR)
         body["probes"] = [probes[name] for name in check["probe_names"]]
         body["tenantId"] = tenant
         if check["job"] in existing:
@@ -361,10 +420,14 @@ def apply_checks(grafana: Grafana, checks: list[dict[str, Any]]) -> None:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("what", nargs="*", help=" ".join(STEPS) + "; or deploy-marker alone")
+    parser.add_argument(
+        "what", nargs="*", help=" ".join(STEPS) + "; or deploy-marker or real-visitor-secret alone"
+    )
     args = parser.parse_args(argv)
     if args.what == ["deploy-marker"]:
         return deploy_marker_main()
+    if args.what == ["real-visitor-secret"]:
+        return real_visitor_secret_main()
     unknown = [w for w in args.what if w not in STEPS]
     if unknown:
         parser.error(f"unknown: {' '.join(unknown)} (choose from {' '.join(STEPS)})")
@@ -395,6 +458,29 @@ def main(argv: list[str]) -> int:
         print(f"apply: {exc}", file=sys.stderr)
         return 1
     print("applied")
+    return 0
+
+
+def real_visitor_secret_main() -> int:
+    """`... | apply.py real-visitor-secret`: the test account's password, from a pipe only."""
+    if sys.stdin.isatty():
+        print(
+            "apply: real-visitor-secret reads the password from a pipe "
+            "(deploy/nuc-ops.md § Real-visitor check), never from a terminal",
+            file=sys.stderr,
+        )
+        return 1
+    password = sys.stdin.readline().rstrip("\n")
+    url, token = os.environ.get("GRAFANA_URL"), os.environ.get("GRAFANA_ADMIN_TOKEN")
+    try:
+        if not password:
+            raise ApplyError("no password on stdin")
+        if not url or not token:
+            raise ApplyError("set GRAFANA_URL and GRAFANA_ADMIN_TOKEN")
+        put_secret(Grafana(url, token), REAL_VISITOR_SECRET, password)
+    except ApplyError as exc:
+        print(f"apply: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

@@ -518,6 +518,162 @@
    }
   },
   {
+   "id": 18,
+   "type": "row",
+   "title": "Sign-in to photo",
+   "collapsed": false,
+   "panels": [],
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 5
+   }
+  },
+  {
+   "id": 19,
+   "type": "state-timeline",
+   "title": "Sign-in to photo works",
+   "description": "Every 15 minutes, from Oregon and Northern Virginia, a browser signs in as a test account (made-up data only), opens its diary and entry, and waits for the photo. Red = that run failed. The alert waits for both places to fail for 35 minutes.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     },
+     "refId": "A",
+     "expr": "max by (probe) (last_over_time(probe_success{job=\"real-visitor\"}[16m]))",
+     "legendFormat": "{{probe}}",
+     "range": true,
+     "instant": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "No runs yet",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 1
+       }
+      ]
+     },
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Failed",
+         "color": "red"
+        },
+        "1": {
+         "text": "Worked",
+         "color": "green"
+        }
+       }
+      }
+     ]
+    },
+    "overrides": []
+   },
+   "options": {
+    "showValue": "never",
+    "mergeValues": true,
+    "rowHeight": 0.8,
+    "legend": {
+     "showLegend": false
+    }
+   },
+   "gridPos": {
+    "h": 6,
+    "w": 16,
+    "x": 0,
+    "y": 6
+   }
+  },
+  {
+   "id": 20,
+   "type": "stat",
+   "title": "Sign-in to photo, time taken",
+   "description": "How long the last run took, from opening the sign-in page to the photo showing. Over 30 seconds counts as a failure.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     },
+     "refId": "A",
+     "expr": "max by (probe) (last_over_time(probe_duration_seconds{job=\"real-visitor\"}[16m]))",
+     "legendFormat": "{{probe}}",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "decimals": 1,
+     "noValue": "No runs yet",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 20
+       },
+       {
+        "color": "red",
+        "value": 30
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "gridPos": {
+    "h": 6,
+    "w": 8,
+    "x": 16,
+    "y": 6
+   }
+  },
+  {
    "id": 8,
    "type": "row",
    "title": "Speed",
@@ -527,7 +683,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 5
+    "y": 12
    }
   },
   {
@@ -596,7 +752,7 @@
     "h": 8,
     "w": 12,
     "x": 0,
-    "y": 6
+    "y": 13
    }
   },
   {
@@ -630,7 +786,7 @@
     "h": 8,
     "w": 12,
     "x": 12,
-    "y": 6
+    "y": 13
    }
   },
   {
@@ -643,7 +799,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 14
+    "y": 21
    }
   },
   {
@@ -784,7 +940,7 @@
     "h": 10,
     "w": 12,
     "x": 0,
-    "y": 15
+    "y": 22
    }
   },
   {
@@ -826,7 +982,7 @@
     "h": 10,
     "w": 12,
     "x": 12,
-    "y": 15
+    "y": 22
    }
   },
   {
@@ -839,7 +995,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 25
+    "y": 32
    }
   },
   {
@@ -874,7 +1030,7 @@
     "h": 7,
     "w": 8,
     "x": 0,
-    "y": 26
+    "y": 33
    }
   },
   {
@@ -910,7 +1066,7 @@
     "h": 7,
     "w": 8,
     "x": 8,
-    "y": 26
+    "y": 33
    }
   },
   {
@@ -945,7 +1101,7 @@
     "h": 7,
     "w": 8,
     "x": 16,
-    "y": 26
+    "y": 33
    }
   }
  ]
