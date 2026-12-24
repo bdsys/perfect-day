@@ -625,7 +625,7 @@
         "overrides": []
       },
       "options": {},
-      "description": "Every AI provider call, retries included. answered: a usable draft or suggestion; unusable: the model answered but cut off or declined; error: the provider said no; abandoned: we stopped waiting."
+      "description": "Every AI provider call, retries included. answered: the provider sent a full reply (our JSON and fact checks may still reject it, so this is not \"the draft was good\"); unusable: the model answered but cut off or declined; error: the provider said no; abandoned: we stopped waiting."
     },
     {
       "id": 19,

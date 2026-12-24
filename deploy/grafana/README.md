@@ -116,7 +116,8 @@ Every AI provider call, retries and failures included, goes through `AiMeter`
 | `pd_ai_tokens_total` | tokens billed | provider, model, kind, direction (`in`, `out`, `cache_write`, `cache_read`) |
 | `pd_ai_cost_usd_total` | cost, when known | provider, model, kind |
 
-- outcome: `answered`, `unusable` (answered but cut off or declined), `error` (the provider
+- outcome: `answered` (the provider sent a full reply; our JSON and fact checks may still
+  reject it, so it does not mean the draft was good), `unusable` (answered but cut off or declined), `error` (the provider
   said no), `abandoned` (we stopped waiting; cost not known, so none is recorded). kind:
   `draft` (the worker) or `rule_suggestions` (the API).
 - `model` is the configured model, not the name the reply gives back, so a dated version never

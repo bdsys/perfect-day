@@ -197,3 +197,7 @@ def test_overview_has_the_ai_row() -> None:
     assert units["Fell back to Gemini, share of draft calls per day"] == "percentunit"
     assert units["AI cost per day (US$)"] == "currencyUSD"
     assert "admin panel" in panels["AI cost per day (US$)"]["description"]
+    # answered means a full reply came back, not a usable draft: our checks may still reject
+    # it (final review). The description must not promise more.
+    outcomes = panels["AI calls per hour, by outcome"]["description"]
+    assert "full reply" in outcomes and "usable draft" not in outcomes
