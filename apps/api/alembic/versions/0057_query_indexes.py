@@ -8,8 +8,8 @@ Postgres does not index a foreign key's own column, so each of these read a whol
   entry deletes them. The other events indexes start with the diary.
 * photos by owner, newest first: the photo library (GET /v1/photos). The unique index on
   the owner covers only photos that came from Google.
-* diary_permissions by person: the list of diaries, the feed and the Shares page. The
-  unique index starts with the diary.
+* diary_permissions by person: the list of diaries, the feed and the email round-up.
+  The unique index starts with the diary.
 
 The tables are small; plain CREATE INDEX takes a short lock. The previous release never
 needs these, so this is safe to roll back past.
