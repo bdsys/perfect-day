@@ -27,8 +27,8 @@ from tests.fixtures.factories import (
 )
 from tests.integration.photo_helpers import register_and_login
 
-# Sunday 20 December 2026, 17:30 UTC: 09:30 in Los Angeles (winter, UTC-8).
-NOW = datetime(2026, 12, 20, 17, 30, tzinfo=UTC)
+# Saturday 19 December 2026, 17:30 UTC: 09:30 in Los Angeles (winter, UTC-8).
+NOW = datetime(2026, 12, 19, 17, 30, tzinfo=UTC)
 LA = "America/Los_Angeles"
 UNSUBSCRIBE = "/v1/email/unsubscribe"
 
@@ -288,23 +288,24 @@ async def test_keeper_name_sixty_characters_kept(db_session):
     assert await _lines(db_session, member) == [f"From Grandma {'x' * 52}: 1 new entry."]
 
 
-async def test_sunday_nine_to_noon_local_only(db_session):
-    """R22: 09:00-11:59 local, so a beat down for a Sunday-morning deploy costs no week."""
+async def test_saturday_nine_to_noon_local_only(db_session):
+    """R22: 09:00-11:59 local, so a beat down for a Saturday-morning deploy costs no week."""
     from app.services.email.roundup import due_user_ids
 
     la = await _person(db_session, "Andrew", zone=LA)
-    sunday = datetime(2026, 12, 20, tzinfo=UTC)
-    assert await due_user_ids(db_session, sunday.replace(hour=16, minute=5)) == []
-    assert await due_user_ids(db_session, sunday.replace(hour=17, minute=5)) == [la.id]
-    assert await due_user_ids(db_session, sunday.replace(hour=17, minute=59)) == [la.id]
-    assert await due_user_ids(db_session, sunday.replace(hour=19, minute=5)) == [la.id]  # 11:05
-    assert await due_user_ids(db_session, sunday.replace(hour=19, minute=59)) == [la.id]
-    assert await due_user_ids(db_session, sunday.replace(hour=20, minute=5)) == []  # 12:05
-    saturday = sunday - timedelta(days=1)
-    assert await due_user_ids(db_session, saturday.replace(hour=17, minute=5)) == []
+    saturday = datetime(2026, 12, 19, tzinfo=UTC)
+    assert await due_user_ids(db_session, saturday.replace(hour=16, minute=5)) == []
+    assert await due_user_ids(db_session, saturday.replace(hour=17, minute=5)) == [la.id]
+    assert await due_user_ids(db_session, saturday.replace(hour=17, minute=59)) == [la.id]
+    assert await due_user_ids(db_session, saturday.replace(hour=19, minute=5)) == [la.id]  # 11:05
+    assert await due_user_ids(db_session, saturday.replace(hour=19, minute=59)) == [la.id]
+    assert await due_user_ids(db_session, saturday.replace(hour=20, minute=5)) == []  # 12:05
+    for other in (-1, 1):  # Friday, and Sunday: no email on a Sunday
+        day = saturday + timedelta(days=other)
+        assert await due_user_ids(db_session, day.replace(hour=17, minute=5)) == []
 
 
-async def test_one_per_sunday_across_the_window(db_session, monkeypatch):
+async def test_one_per_saturday_across_the_window(db_session, monkeypatch):
     owner = await _person(db_session, "Andrew")
     diary = await make_diary(db_session, owner)
     await _draft(db_session, diary, timedelta(days=1))
@@ -462,7 +463,7 @@ async def test_unsubscribe_one_click_turns_off(client, db_session, monkeypatch):
     # A second click (or the mail app retrying) is fine too.
     assert (await client.post(path)).status_code == 200
 
-    # Next Sunday: nothing, though there is news.
+    # Next Saturday: nothing, though there is news.
     await _draft(db_session, (await make_diary(db_session, owner, name="Again")), timedelta(0))
     assert len(await _run(db_session, monkeypatch, NOW + timedelta(days=7))) == 1
 
