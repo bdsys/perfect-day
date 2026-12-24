@@ -735,7 +735,7 @@ async def restore_account(
     await account_restore.restore_signed_in(db, user.id)
 
 
-class RestoreLinkIn(BaseModel):
+class RestoreLinkIn(InputModel):
     token: str
 
 
