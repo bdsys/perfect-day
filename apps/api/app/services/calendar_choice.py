@@ -72,7 +72,7 @@ async def save_choice(
     now = datetime.now(tz=UTC)
     rows = {row.google_calendar_id: row for row in await chosen_rows(db, diary.id)}
     on = {id_ for id_, row in rows.items() if row.enabled} if rows else {MAIN_CALENDAR}
-    if wanted - on - listed.keys():
+    if wanted - on - listed.keys() - {MAIN_CALENDAR}:  # the main one may be hidden in Google
         raise UnknownCalendar
     if wanted == on:
         return False

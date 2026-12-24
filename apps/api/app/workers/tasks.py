@@ -105,7 +105,7 @@ async def _scan_diary(
     from app.services.calendar_connection import calendar_state
     from app.services.read_only import is_diary_read_only
     from app.workers import name_picks, twins
-    from app.workers.calendar_sync import CalendarSync, sync_calendar
+    from app.workers.calendar_sync import CalendarSync, error_text, sync_calendar
     from app.workers.token_refresh import ensure_fresh_access_token
     from app.workers.utils import db_session
 
@@ -224,13 +224,13 @@ async def _scan_diary(
                 else:
                     errors.append(dict(_CALENDAR_UNAVAILABLE))
             except Exception as e:
-                log.error("calendar_sync_error", diary_id=diary_id_str, error=e)
+                log.error("calendar_sync_error", diary_id=diary_id_str, error=error_text(e))
                 errors.append(
                     {
                         "source": "google_calendar",
                         "error_class": type(e).__name__,
                         "message": "Couldn't read Google Calendar. We'll try again at the next scan.",
-                        "detail": safe_error_text(e),
+                        "detail": error_text(e),
                         "retried_count": 0,
                     }
                 )

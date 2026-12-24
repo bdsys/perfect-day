@@ -11,6 +11,7 @@ from urllib.parse import quote
 import httpx
 import structlog
 
+from app.core.redact import safe_error_text
 from app.services.calendar_choice import MAIN_CALENDAR
 from app.workers.utils import db_session
 
@@ -79,6 +80,14 @@ def _problem(calendar_id: str, exc: Exception) -> Problem:
         if exc.response.status_code in (403, 404) and not rate_limited(exc.response):
             return "gone"
     return "failed"
+
+
+def error_text(exc: Exception) -> str:
+    """What a scan logs and keeps of a failure. An HTTP error's own text holds the address
+    asked for, and with it the calendar's id: often an email address, maybe not the owner's."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{type(exc).__name__}: {exc.response.status_code}"
+    return safe_error_text(exc)
 
 
 def token_refused(exc: Exception) -> bool:
