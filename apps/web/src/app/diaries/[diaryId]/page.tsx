@@ -909,6 +909,7 @@ export default function DiaryDetailPage() {
                 <button type="button" className="btn btn-secondary" onClick={() => chooseFilter('draft')}>
                   Show drafts
                 </button>
+                <Link href={`/diaries/${diaryId}/review`} className="btn btn-primary">Review them</Link>
               </>
             )}
           </div>
@@ -932,6 +933,13 @@ export default function DiaryDetailPage() {
           ))}
           <Link href={`/diaries/${diaryId}/calendar`} className="btn btn-secondary">Month view</Link>
         </div>
+
+        {/* The card above is gone once the drafts were seen, and never shows for someone the bell brought here. */}
+        {!isViewer && statusFilter === 'draft' && entries.length > 0 && (
+          <p style={{ marginBottom: '1rem' }}>
+            <Link href={`/diaries/${diaryId}/review`} className="btn btn-primary">Review them</Link>
+          </p>
+        )}
 
         {entries.length === 0 ? (
           <div className="empty-state">
