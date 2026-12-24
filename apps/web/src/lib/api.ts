@@ -218,6 +218,8 @@ export interface UserProfile {
   // Row 122: whether the bell and the Diaries page tell you about each.
   notify_comments: boolean
   notify_reactions: boolean
+  // Row 128: whether the bell tells you about new drafts.
+  notify_diary: boolean
   // Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in.
   notify_roundup: boolean
   time_zone: string | null
@@ -458,12 +460,16 @@ export interface FeedPage {
   has_shared_diaries: boolean
 }
 
-/** One line of the bell (row 122). */
+/** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'reactions'
-  entry_id: string
+  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts'
+  /** Null when the line is about the diary, not one entry. */
+  entry_id: string | null
   entry_title: string | null
+  diary_id: string
   diary_name: string
+  /** How many drafts are new to you, for "drafts". */
+  drafts: number
   /** Newest first. */
   names: string[]
   reactions: ReactionKind[]
@@ -956,6 +962,7 @@ export const api = {
       avatar_icon?: AvatarIconName | null
       notify_comments?: boolean
       notify_reactions?: boolean
+      notify_diary?: boolean
       notify_roundup?: boolean
       time_zone?: string
     }): Promise<UserProfile> {

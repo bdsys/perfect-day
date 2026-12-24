@@ -42,6 +42,43 @@ status_write_json() {
     chmod 0600 "${tmp}"
     jq . <<<"${json}" > "${tmp}" || { rm -f "${tmp}"; return 1; }
     mv "${tmp}" "${PD_STATUS_DIR}/${name}"
+    status_metrics_write
+}
+
+# The numbers Grafana alerts on (tracker row 134): backup and deploy results and times,
+# from the status files, as ${PD_METRICS_DIR}/perfect-day.prom. The collector runs
+# unprivileged and cannot open the status folder, so this one is world-readable (0755,
+# file 0644): it holds numbers only, never a commit, an error text or a size.
+PD_METRICS_DIR="${PD_LOG_DIR}/metrics"
+
+# status_metrics_write: rewrites the file atomically from whatever status files are
+# readable now; a missing or broken one only leaves its own numbers out. Never fails.
+status_metrics_write() {
+    local tmp
+    { mkdir -p "${PD_METRICS_DIR}" && chmod 0755 "${PD_METRICS_DIR}"; } 2>/dev/null || return 0
+    tmp="$(mktemp "${PD_METRICS_DIR}/.perfect-day.prom.XXXX" 2>/dev/null)" || return 0
+    {
+        _status_metrics backup-status.json '
+            gauge("pd_backup_ok"; if .result == "ok" then 1 else 0 end),
+            gauge("pd_backup_last_attempt_timestamp_seconds"; .last_attempt | ts),
+            gauge("pd_backup_last_local_success_timestamp_seconds"; .last_local_success | ts),
+            gauge("pd_backup_last_nas_success_timestamp_seconds"; .last_nas_success | ts)'
+        _status_metrics deploy-status.json '
+            gauge("pd_deploy_ok"; if .result == "ok" then 1 else 0 end),
+            gauge("pd_deploy_finished_timestamp_seconds"; .finished_at | ts)'
+    } > "${tmp}" && chmod 0644 "${tmp}" && mv "${tmp}" "${PD_METRICS_DIR}/perfect-day.prom" \
+        || rm -f "${tmp}"
+    return 0
+}
+
+# _status_metrics <status file> <jq lines>: prints the file's numbers, or nothing.
+_status_metrics() {
+    local file="${PD_STATUS_DIR}/$1"
+    [ -r "${file}" ] || return 0
+    jq -r '
+        def ts: if type == "string" then (try fromdateiso8601 catch empty) else empty end;
+        def gauge(name; value): value | "# TYPE \(name) gauge\n\(name) \(. | floor)";
+        '"$2" "${file}" 2>/dev/null || true
 }
 
 # pd_lan_ip / pd_lan_subnet: the NUC's IPv4 address and home subnet, from the

@@ -18,10 +18,41 @@ concurrency:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # Is this a pull request that changes only markdown? Then the slow jobs below are skipped
+  # (Andrew, 2026-12-23). GitHub counts a job skipped by its `if` as passed, so the merge
+  # rule on main still works: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks
+  # `!cancelled()` and `!= 'true'` make them run if this job fails or says nothing.
+  # Unit tests and Security scan are quick and always run, and so does everything on main.
+  # ---------------------------------------------------------------------------
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    outputs:
+      docs_only: ${{ steps.check.outputs.docs_only }}
+    steps:
+      # A pull request's checkout is its merge with main; depth 2 brings main's side too.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Only documentation?
+        id: check
+        run: |
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+            cat "$RUNNER_TEMP/changed.txt"
+            docs_only="$(bash scripts/ci/docs-only.sh < "$RUNNER_TEMP/changed.txt")"
+          fi
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
   # Lint: ruff + eslint + tsc + mypy
   # ---------------------------------------------------------------------------
   lint:
     name: Lint
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -123,6 +154,8 @@ jobs:
   # ---------------------------------------------------------------------------
   test-integration:
     name: Integration tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -170,6 +203,8 @@ jobs:
   # ---------------------------------------------------------------------------
   test-web:
     name: Web build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -265,6 +300,8 @@ jobs:
   # ---------------------------------------------------------------------------
   docker-build:
     name: Docker build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     env:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}

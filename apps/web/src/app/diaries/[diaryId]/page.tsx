@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import AppHeader from '@/components/AppHeader'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { api, ApiError, type Diary, type Entry, type Integration, type ScanRun, type ScanConfig, type BackfillRun } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
@@ -12,7 +12,7 @@ import { AiStatusBadge } from '@/components/AiStatusBadge'
 import { usePolling } from '@/lib/usePolling'
 import { formatDateRange } from '@/lib/date'
 import { navigateTo } from '@/lib/navigate'
-import { countsLine } from '@/lib/talk'
+import { countsLine, onShowDrafts } from '@/lib/talk'
 import { useResetOnBfcacheRestore } from '@/lib/useResetOnBfcacheRestore'
 import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
@@ -89,6 +89,14 @@ export default function DiaryDetailPage() {
   const [leaving, setLeaving] = useState(false)
   // Published first and selected on open (row 93, Andrew 2026-12-07).
   const [statusFilter, setStatusFilter] = useState('published')
+  // Row 128: a line in the bell leads to the drafts (?show=drafts). Nothing loads until
+  // they are marked seen; see openDrafts.
+  const searchParams = useSearchParams()
+  const [openingDrafts, setOpeningDrafts] = useState(() => searchParams.get('show') === 'drafts')
+  // Asking for the drafts again loads them again: newer ones were just marked seen.
+  const [draftsAsked, setDraftsAsked] = useState(0)
+  const scrollToListRef = useRef(openingDrafts)
+  const listTopRef = useRef<HTMLDivElement>(null)
   const [showScanOptions, setShowScanOptions] = useState(false)
   const [pastDays, setPastDays] = useState(90)
   const [futureDays, setFutureDays] = useState(90)
@@ -133,7 +141,7 @@ export default function DiaryDetailPage() {
   }, [user, diaryId])
 
   useEffect(() => {
-    if (!user || !diaryId) return
+    if (!user || !diaryId || openingDrafts) return
     Promise.all([
       api.diaries.get(diaryId),
       api.entries.list(diaryId, statusFilter ? { status: statusFilter } : {}),
@@ -144,7 +152,7 @@ export default function DiaryDetailPage() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
-  }, [user, diaryId, statusFilter])
+  }, [user, diaryId, statusFilter, openingDrafts, draftsAsked])
 
   // Now open: on someone else's diary its entries are no longer new (row 121), on your own
   // what others said isn't (row 122). Whose it is is known only once it has loaded. Only
@@ -461,20 +469,43 @@ export default function DiaryDetailPage() {
   // Opening the Draft list marks its drafts seen *before* loading it, so a draft that
   // finishes in between is on screen rather than marked seen unseen. A failure to mark
   // still opens the list.
-  const chooseFilter = useCallback(
-    async (f: string) => {
-      if (f === 'draft') {
-        try {
-          await api.entries.markDraftsSeen(diaryId)
-          setDraftSummary((s) => ({ ...s, newDrafts: 0 }))
-        } catch {
-          // The number stays until the next look; the list still opens.
-        }
+  const openDrafts = useCallback(() => {
+    const showList = (marked: boolean) => {
+      // Not marked: the number stays until the next look; the list still opens.
+      if (marked) {
+        setDraftSummary((s) => ({ ...s, newDrafts: 0 }))
+        void refreshCount() // the bell's line for them is gone too (row 128)
       }
-      setStatusFilter(f)
-    },
-    [diaryId],
+      setDraftsAsked((n) => n + 1)
+      setOpeningDrafts(false)
+      setStatusFilter('draft')
+    }
+    api.entries.markDraftsSeen(diaryId).then(() => showList(true), () => showList(false))
+  }, [diaryId, refreshCount])
+
+  const chooseFilter = (f: string) => (f === 'draft' ? openDrafts() : setStatusFilter(f))
+
+  useEffect(() => {
+    if (user && openingDrafts) openDrafts()
+  }, [user, openingDrafts, openDrafts])
+
+  // The bell, tapped while this diary is already open.
+  useEffect(
+    () =>
+      onShowDrafts(diaryId, () => {
+        scrollToListRef.current = true
+        openDrafts()
+      }),
+    [diaryId, openDrafts],
   )
+
+  // On a phone the buttons above fill the screen, and whoever came from the bell came for
+  // the drafts.
+  useEffect(() => {
+    if (!scrollToListRef.current || loading || statusFilter !== 'draft') return
+    scrollToListRef.current = false
+    listTopRef.current?.scrollIntoView()
+  }, [loading, statusFilter, draftsAsked])
 
   // Scan and Backfill read the owner's Google Calendar and only the owner may
   // start them (decision 2026-11-12). The hint says why they are switched off.
@@ -883,7 +914,7 @@ export default function DiaryDetailPage() {
           </div>
         )}
 
-        {!isViewer && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
+        {!isViewer && <div ref={listTopRef} style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', scrollMarginTop: '4.5rem' }}>
           {/* Published first (row 93, Andrew 2026-12-06), and selected on open (2026-12-07). */}
           {['published', 'draft', ''].map((f) => (
             <button

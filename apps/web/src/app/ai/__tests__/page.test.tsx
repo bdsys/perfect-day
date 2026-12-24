@@ -58,6 +58,11 @@ describe('What we do with AI (row 95)', () => {
     ).toBeInTheDocument()
   })
 
+  it('links to the privacy policy (row 35)', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('link', { name: 'privacy policy' })).toHaveAttribute('href', '/privacy')
+  })
+
   it('says photos are never sent', () => {
     render(<AiPage />)
     expect(screen.getByText(/It is never sent your photos/)).toBeInTheDocument()
@@ -138,14 +143,16 @@ describe('email, before it ships (row 127)', () => {
     )
   })
 
-  it('the sign-up agreement says account emails go through Resend', () => {
-    expect(AGREEMENT_TEXT).toContain(
-      'Account emails, such as confirming your address or resetting your password, are sent through Resend.',
-    )
+  // The consent has to name what is sent; the terms and the privacy policy share its box (row 35).
+  it('the sign-up agreement names what the AI is sent, and the terms and the privacy policy', () => {
+    for (const sent of ['calendar events (titles, times, places, notes and the names of the people on them)', 'the day’s weather', 'my diary’s name for my child', 'any text I’ve written']) {
+      expect(AGREEMENT_TEXT).toContain(sent)
+    }
+    expect(AGREEMENT_TEXT).toContain('[Terms of service](/terms) and [Privacy policy](/privacy)')
   })
 
   it('the terms version is the release date', () => {
-    expect(AI_TERMS_VERSION).toBe('2026-12-22')
+    expect(AI_TERMS_VERSION).toBe('2026-12-23')
   })
 })
 
