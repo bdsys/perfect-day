@@ -83,7 +83,7 @@ export const AI_SECTIONS: AiSection[] = [
     answer: [
       'Not AI, but worth knowing:',
       '- Open-Meteo, a weather service: to look up the day’s weather we send it the date and the entry’s place as map coordinates, rounded to about 1 km, which can come from where a photo was taken. When you search for a place, or an event names one, we send it that place’s name to find it on the map.',
-      '- Google: we read your calendar, and the photos you pick, from your Google account.',
+      '- Google: we read your main calendar, any other calendar you tick in a diary’s settings, and the photos you pick, from your Google account. A calendar you don’t tick is never read.',
       '- Resend, which sends our email (see Who sends our email?).',
       '- Cloudflare carries the site’s traffic (see below).',
       '- Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are.',

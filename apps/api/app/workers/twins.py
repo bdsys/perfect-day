@@ -29,9 +29,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol
 
 import structlog
-from sqlalchemy import delete, exists, func, select, text, update
+from sqlalchemy import delete, exists, func, or_, select, text, update
 
 from app.models import Diary, Entry, EntryRuleMatch, Event, PhotoImport, RuleSeriesClaim
+from app.services.calendar_choice import turned_on
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -116,7 +117,10 @@ async def lock_happening(
 
 
 async def twins_of(db: AsyncSession, event: Event) -> list[Event]:
-    """The other events of *event*'s diary that are its twins, oldest stored first."""
+    """The other events of *event*'s diary that are its twins, oldest stored first.
+
+    One from a calendar that is off counts only if it is already on an entry (row 76).
+    """
     if event.source != CALENDAR or event.occurred_at is None:
         return []
     rows = await db.execute(
@@ -126,6 +130,7 @@ async def twins_of(db: AsyncSession, event: Event) -> list[Event]:
             Event.source == CALENDAR,
             Event.occurred_at == event.occurred_at,
             Event.id != event.id,
+            or_(Event.entry_id.is_not(None), turned_on()),
         )
         .order_by(Event.created_at, Event.id)
     )

@@ -668,6 +668,27 @@ export interface ScanConfig {
   consecutive_failures: number
 }
 
+/** One of the owner's Google calendars, in the diary's settings (row 76). */
+export interface CalendarChoice {
+  id: string
+  /** null: the main calendar, when Google's name for it can't be had */
+  name: string | null
+  main: boolean
+  /** Someone else's calendar, shared with the owner */
+  shared: boolean
+  /** The diary reads it */
+  selected: boolean
+  /** The last scan couldn't read it. 'gone': deleted, or no longer shared with the owner */
+  problem: 'gone' | 'failed' | null
+}
+
+export interface CalendarChoices {
+  calendar: ScanConfig['calendar']
+  /** How many a diary may read */
+  max: number
+  calendars: CalendarChoice[]
+}
+
 export interface ScanRun {
   id: string
   diary_id: string
@@ -1353,6 +1374,16 @@ export const api = {
     },
     async getScanConfig(id: string): Promise<ScanConfig> {
       return apiFetch(`/v1/diaries/${id}/scan`)
+    },
+    /** Owner only. Asks Google, so it can take a moment. */
+    async getCalendars(id: string): Promise<CalendarChoices> {
+      return apiFetch(`/v1/diaries/${id}/calendars`)
+    },
+    async setCalendars(id: string, calendarIds: string[]): Promise<CalendarChoices> {
+      return apiFetch(`/v1/diaries/${id}/calendars`, {
+        method: 'PUT',
+        body: JSON.stringify({ calendar_ids: calendarIds }),
+      })
     },
     async listScanRuns(id: string): Promise<ScanRun[]> {
       return apiFetch(`/v1/diaries/${id}/scan/runs`)

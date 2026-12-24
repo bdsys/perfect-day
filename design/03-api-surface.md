@@ -231,6 +231,8 @@ A leaf's `op` is `contains`, `contains_word`, `equals` or `not_contains`. `conta
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/diaries/{id}/scan` | Scan config + last status. |
+| GET | `/v1/diaries/{id}/calendars` | The owner's Google calendars and which the diary reads: `{calendar, max, calendars: [{id, name, main, shared, selected, problem}]}`. Owner only. Asks Google; 503 `google_unavailable`. |
+| PUT | `/v1/diaries/{id}/calendars` | `{calendar_ids}` (1 to 10): read exactly these. Owner only. 422 `calendar_unknown` for an id the owner's account doesn't have, 409 `calendar_not_connected`. Turning one on starts a scan. |
 | POST | `/v1/diaries/{id}/scan/run` | On-demand scan now. Owner only: scans read the owner's Google Calendar (decision 2026-11-12, `design/code-review-2026-11.md`). |
 | GET | `/v1/diaries/{id}/scan/runs` | Scan history. Each run has `triggered_by` (`manual` when started from the API, `beat` when scheduled) and `entries_created`. |
 | POST | `/v1/diaries/{id}/scan/backfill` | Queue backfill. `{from_date, to_date, sources}`. Owner only. `entries_created` counts only entries created during the run. If another scan holds the diary's lock, the backfill waits and retries (60 s, 5 times), then fails with "Another scan was still running. Try the backfill again in a few minutes." An event that cannot be saved, or an event in the dates that the rules cannot be run on, is skipped, and the run's note says how many ("N events couldn't be saved or checked. Run the backfill again to retry them."). |

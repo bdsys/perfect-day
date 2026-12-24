@@ -42,7 +42,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     question: 'What we get from Google',
     answer: [
       'If you sign in with Google, we get your name and email address.',
-      'If you connect Google, we read your calendar events (title, time, place, notes and guests), and only the photos you pick. Access is read-only: we never change your calendar or your photos.',
+      'If you connect Google, we read the events in your main calendar and in any other calendar you tick in a diary’s settings (title, time, place, notes and guests), the names of your calendars so that you can choose, and only the photos you pick. A calendar you don’t tick is never read. Access is read-only: we never change your calendar or your photos.',
     ],
   },
   {

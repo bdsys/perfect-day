@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import (
     AutoCreationRule,
     Diary,
+    DiaryCalendarFilter,
     Entry,
     EntryRuleMatch,
     Event,
@@ -204,11 +205,18 @@ def _past_name_limit(event: Event, now: datetime) -> bool:
     return over is not None and over < now - timedelta(days=NAME_RULE_DAYS)
 
 
-def name_rule_may_take(rule: AutoCreationRule, event: Event, now: datetime) -> bool:
+def name_rule_may_take(
+    rule: AutoCreationRule,
+    event: Event,
+    now: datetime,
+    calendar: DiaryCalendarFilter | None = None,
+) -> bool:
     """True when the name rule may make an entry from this event, which is over.
 
     A pick, always. Any other event only if it ended (with no end: started) in the last
     NAME_RULE_DAYS and after the rule chose its picks. One with no time at all, always.
+    *calendar* is the event's row, if it has one: a calendar chosen later has a choice of its
+    own, and nothing of it is taken until that is made (row 76).
     """
     if str(event.id) in (rule.past_picks or []):
         return True
@@ -217,7 +225,13 @@ def name_rule_may_take(rule: AutoCreationRule, event: Event, now: datetime) -> b
         return True
     if _past_name_limit(event, now):
         return False
-    return rule.past_until is not None and over > rule.past_until
+    if rule.past_until is None or over <= rule.past_until:
+        return False
+    if calendar is None:
+        return True
+    return not calendar.choose_past and (
+        calendar.past_until is None or over > calendar.past_until
+    )
 
 
 async def evaluate_event_against_rules(
@@ -291,6 +305,18 @@ async def evaluate_event_against_rules(
     if event.entry_id is not None:
         return
 
+    calendar = (
+        await db.execute(
+            select(DiaryCalendarFilter).where(
+                DiaryCalendarFilter.diary_id == event.diary_id,
+                DiaryCalendarFilter.google_calendar_id == event.calendar_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if calendar is not None and not calendar.enabled:
+        # Turned off (row 76). Left unevaluated, for when it is turned on again.
+        return
+
     now = datetime.now(tz=UTC)
     if event.ends_at is not None and event.ends_at > now:
         # Not over yet. The scan after it ends picks it up.
@@ -308,7 +334,7 @@ async def evaluate_event_against_rules(
     )
     if only_rule_id is not None:
         rules_query = rules_query.where(AutoCreationRule.id == only_rule_id)
-    if name_rule is not None and not name_rule_may_take(name_rule, event, now):
+    if name_rule is not None and not name_rule_may_take(name_rule, event, now, calendar):
         rules_query = rules_query.where(AutoCreationRule.source != "auto_name")
     rules_result = await db.execute(rules_query)
     payload = event.payload or {}

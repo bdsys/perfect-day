@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { api, type Diary } from '@/lib/api'
 import { limitMessage } from '@/lib/plan'
 import { useAuth } from '@/lib/auth-context'
+import CalendarsCard from '@/components/CalendarsCard'
 import { DiaryForm, type DiaryFormValues } from '@/components/DiaryForm'
 
 export default function DiarySettingsPage() {
@@ -122,6 +123,8 @@ export default function DiarySettingsPage() {
             </label>
           </div>
         </div>
+
+        <CalendarsCard diaryId={diary.id} scanEnabled={scanEnabled} />
 
         <div className="card">
           <DiaryForm mode="edit" initialValues={initialValues} saving={saving} showNameRule={nameRuleOn} onSave={handleSave} />

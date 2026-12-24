@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
         auth,
         bell,
         calendar_events,
+        calendars,
         developer_messages,
         diaries,
         email,
@@ -111,6 +112,7 @@ def create_app() -> FastAPI:
     app.include_router(talk.router, prefix="/v1")
     app.include_router(bell.router, prefix="/v1")
     app.include_router(calendar_events.router, prefix="/v1")
+    app.include_router(calendars.router, prefix="/v1")
     app.include_router(integrations.router, prefix="/v1")
     app.include_router(rules.router, prefix="/v1")
     app.include_router(scan.router, prefix="/v1")

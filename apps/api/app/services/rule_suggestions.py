@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dependencies import get_redis
 from app.models import AutoCreationRule, Entry, Event
 from app.services.ai_meter import AiMeter
+from app.services.calendar_choice import turned_on
 from app.services.llm_gateway import RULES_SECONDS, note_gateway_failure, provider_chain
 from app.services.private_links import strip_for_ai
 from app.workers.llm import _neutralize_delimiters, _parse_json_reply
@@ -168,6 +169,7 @@ async def load_input(
             Event.source == "google_calendar",
             over >= now - timedelta(days=DAYS),
             over <= now,
+            turned_on(),
         )
         .order_by(Event.occurred_at.desc(), Event.id)
         .limit(MAX_RECENT)

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from urllib.parse import quote
 
 import httpx
 import structlog
 
+from app.services.calendar_choice import MAIN_CALENDAR
 from app.workers.utils import db_session
 
 log = structlog.get_logger()
@@ -19,8 +22,6 @@ DEFAULT_SCAN_FUTURE_DAYS = 90
 # How many 429 responses one fetch tolerates before giving up. Without a cap a
 # calendar that keeps answering 429 holds the scan lock (and its heartbeat) forever.
 MAX_RATE_LIMIT_WAITS = 5
-# Google's own name for a person's main calendar, whichever account is connected.
-MAIN_CALENDAR = "primary"
 # "Errors can return either 403 or 429": https://developers.google.com/workspace/calendar/api/guides/errors
 _RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"})
 
@@ -57,14 +58,41 @@ def _scan_window(
     return (now - timedelta(days=past_days), now + timedelta(days=future_days))
 
 
+Problem = Literal["gone", "failed"]
+
+
+@dataclass(frozen=True)
+class CalendarSync:
+    """What one read of a diary's calendars did."""
+
+    events: int = 0  # read, whether or not they were new
+    read: frozenset[str] = frozenset()  # calendars read to the end
+    gone: int = 0  # calendars Google no longer lets the owner read
+    failed: int = 0  # calendars that couldn't be read this time
+    # Those read whose past events wait for the name rule's choice (row 76).
+    to_choose: frozenset[str] = frozenset()
+
+
+def _problem(calendar_id: str, exc: Exception) -> Problem:
+    """Gone: deleted, or no longer shared with the owner. A person's main calendar can't be."""
+    if calendar_id != MAIN_CALENDAR and isinstance(exc, httpx.HTTPStatusError):
+        if exc.response.status_code in (403, 404) and not rate_limited(exc.response):
+            return "gone"
+    return "failed"
+
+
+def token_refused(exc: Exception) -> bool:
+    return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 401
+
+
 async def sync_calendar(
     diary_id: uuid.UUID,
     access_token: str,
     diary_timezone: str,
     past_days: int | None = None,
     future_days: int | None = None,
-) -> int:
-    """Read the diary's calendars, store and cancel their events; returns how many were read.
+) -> CalendarSync:
+    """Read the diary's calendars, store and cancel their events.
 
     Events are stored here, not queued, and left for the caller's sweep
     (evaluate_due_events) to run the rules on once, so the scan counts the entries they
@@ -75,6 +103,10 @@ async def sync_calendar(
     until every calendar's events are stored, so an event moved from one calendar to another
     is there to take over the entry. The tokens are saved last: if this stops halfway, the
     next scan reads the same changes again.
+
+    A calendar that can't be read doesn't stop the others; what is wrong is kept on its row
+    for the settings page. When none could be read, or Google refuses the owner's token,
+    this raises.
     """
     # Giving either window argument makes this a windowed fetch: no sync token is
     # sent (Google ignores timeMin/timeMax when one is) and the stored tokens are
@@ -82,44 +114,58 @@ async def sync_calendar(
     windowed = past_days is not None or future_days is not None
     from sqlalchemy import select
 
-    from app.models import DiaryCalendarFilter, ScanJob
-    from app.workers.rules import oldest_first
+    from app.models import ScanJob
+    from app.services.calendar_choice import chosen_rows
+    from app.workers.rules import NAME_RULE_DAYS, oldest_first
 
     async with db_session() as db:
         job_result = await db.execute(select(ScanJob).where(ScanJob.diary_id == diary_id))
         scan_job = job_result.scalar_one_or_none()
 
-        # Determine calendars to scan (default: the main one)
-        filter_result = await db.execute(
-            select(DiaryCalendarFilter)
-            .where(
-                DiaryCalendarFilter.diary_id == diary_id,
-                DiaryCalendarFilter.enabled.is_(True),
-            )
-            .order_by(DiaryCalendarFilter.created_at, DiaryCalendarFilter.id)
-        )
-        filters = filter_result.scalars().all()
-        tokens: dict[str, str | None] = {f.google_calendar_id: f.sync_token for f in filters}
-        if not filters or MAIN_CALENDAR in tokens:
+        rows = await chosen_rows(db, diary_id)
+        tokens: dict[str, str | None] = {
+            row.google_calendar_id: row.sync_token for row in rows if row.enabled
+        }
+        if not rows or MAIN_CALENDAR in tokens:
             tokens[MAIN_CALENDAR] = scan_job.last_calendar_cursor if scan_job else None
+        waiting = {row.google_calendar_id for row in rows if row.enabled and row.choose_past}
         newest_first = not await oldest_first(db, diary_id)
 
     total_events = 0
     headers = {"Authorization": f"Bearer {access_token}"}
     cancelled: list[tuple[str, str]] = []
-    new_tokens: dict[str, str] = {}
+    read: dict[str, str | None] = {}  # calendar -> the token for next time
+    problems: dict[str, Problem] = {}
+    error: Exception | None = None
 
     for calendar_id, stored_token in tokens.items():
         time_min, time_max = _scan_window(
             past_days or DEFAULT_SCAN_PAST_DAYS, future_days or DEFAULT_SCAN_FUTURE_DAYS
         )
-        raw_events, new_sync_token = await _fetch_events(
-            calendar_id,
-            None if windowed else stored_token,
-            headers,
-            time_min=time_min,
-            time_max=time_max,
-        )
+        try:
+            raw_events, new_sync_token = await _fetch_events(
+                calendar_id,
+                None if windowed else stored_token,
+                headers,
+                time_min=time_min,
+                time_max=time_max,
+            )
+        except Exception as exc:
+            if token_refused(exc):
+                raise  # the same for every calendar
+            problem = _problem(calendar_id, exc)
+            problems[calendar_id] = problem
+            if problem == "failed":
+                error = error or exc
+            # Neither the calendar's id nor the error's text, which holds it: it is often
+            # an email address.
+            log.warning(
+                "calendar_read_failed",
+                diary_id=str(diary_id),
+                problem=problem,
+                error_class=type(exc).__name__,
+            )
+            continue
         # Taken before the window filter: an incremental sync reports a deleted event as id +
         # status only, with no start to filter on.
         cancelled += [
@@ -132,39 +178,63 @@ async def sync_calendar(
         for _, event in in_window:
             total_events += 1
             await _store(event, diary_id, diary_timezone, calendar_id)
-        if new_sync_token and not windowed:
-            new_tokens[calendar_id] = new_sync_token
+        read[calendar_id] = new_sync_token
 
     for external_id, calendar_id in cancelled:
         await _cancel(external_id, diary_id, calendar_id)
 
-    if new_tokens:
-        async with db_session() as db:
-            await _save_tokens(db, diary_id, new_tokens)
+    await _save_outcome(diary_id, read, problems, windowed=windowed)
+    if error is not None and not read:
+        raise error
 
-    return total_events
+    # A short window may not hold the newest events there are to choose from.
+    whole = (past_days or DEFAULT_SCAN_PAST_DAYS) >= NAME_RULE_DAYS
+    kinds = list(problems.values())
+    return CalendarSync(
+        events=total_events,
+        read=frozenset(read),
+        gone=kinds.count("gone"),
+        failed=kinds.count("failed"),
+        to_choose=frozenset(waiting & read.keys()) if whole else frozenset(),
+    )
 
 
-async def _save_tokens(db, diary_id: uuid.UUID, tokens: dict[str, str]) -> None:
+async def _save_outcome(
+    diary_id: uuid.UUID,
+    read: dict[str, str | None],
+    problems: dict[str, Problem],
+    *,
+    windowed: bool,
+) -> None:
+    """Keep each calendar's new token, when it was read and what went wrong."""
     from sqlalchemy import update
 
     from app.models import DiaryCalendarFilter, ScanJob
 
-    for calendar_id, token in tokens.items():
-        if calendar_id == MAIN_CALENDAR:
-            await db.execute(
-                update(ScanJob)
-                .where(ScanJob.diary_id == diary_id)
-                .values(last_calendar_cursor=token)
-            )
-        else:
+    now = datetime.now(tz=UTC)
+    async with db_session() as db:
+        for calendar_id in [*read, *problems]:
+            values: dict[str, object] = {"problem": problems.get(calendar_id)}
+            token = read.get(calendar_id)
+            if calendar_id in read and not windowed:
+                values["last_read_at"] = now
+                if token and calendar_id == MAIN_CALENDAR:
+                    await db.execute(
+                        update(ScanJob)
+                        .where(ScanJob.diary_id == diary_id)
+                        .values(last_calendar_cursor=token)
+                    )
+                elif token:
+                    values["sync_token"] = token
             await db.execute(
                 update(DiaryCalendarFilter)
                 .where(
                     DiaryCalendarFilter.diary_id == diary_id,
                     DiaryCalendarFilter.google_calendar_id == calendar_id,
+                    # One turned off meanwhile has no problem to show.
+                    DiaryCalendarFilter.enabled.is_(True),
                 )
-                .values(sync_token=token)
+                .values(**values)
             )
 
 

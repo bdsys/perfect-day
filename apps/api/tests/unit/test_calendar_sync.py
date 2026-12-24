@@ -197,11 +197,12 @@ async def test_post_filter_drops_out_of_window_events():
 
     filter_result = MagicMock()
     filter_result.scalars = MagicMock(
-        return_value=MagicMock(all=MagicMock(return_value=[]))
+        return_value=[]
     )  # no filters → "primary"
 
     fake_session.execute = AsyncMock(
-        side_effect=[scan_job_result, filter_result, MagicMock()]  # the last: which order
+        side_effect=[scan_job_result, filter_result, MagicMock(), MagicMock()]
+        # the last two: which order, and saving the outcome
     )
     fake_session.commit = AsyncMock()
 
@@ -224,7 +225,7 @@ async def test_post_filter_drops_out_of_window_events():
 
         from app.workers.calendar_sync import sync_calendar
 
-        total = await sync_calendar(
+        synced = await sync_calendar(
             diary_id=diary_id,
             access_token="x",  # noqa: S106
             diary_timezone="UTC",
@@ -233,7 +234,7 @@ async def test_post_filter_drops_out_of_window_events():
         )
 
     # Only the in-window event should have been enqueued.
-    assert total == 1, f"Expected 1 ingested event, got {total}"
+    assert synced.events == 1
     assert ingest_mock.await_count == 1, (
         f"_ingest_calendar_event awaited {ingest_mock.await_count} times, expected 1"
     )
@@ -317,11 +318,12 @@ async def test_post_filter_handles_all_day_events():
 
     filter_result = MagicMock()
     filter_result.scalars = MagicMock(
-        return_value=MagicMock(all=MagicMock(return_value=[]))
+        return_value=[]
     )
 
     fake_session.execute = AsyncMock(
-        side_effect=[scan_job_result, filter_result, MagicMock()]  # the last: which order
+        side_effect=[scan_job_result, filter_result, MagicMock(), MagicMock()]
+        # the last two: which order, and saving the outcome
     )
     fake_session.commit = AsyncMock()
 
@@ -343,7 +345,7 @@ async def test_post_filter_handles_all_day_events():
 
         from app.workers.calendar_sync import sync_calendar
 
-        total = await sync_calendar(
+        synced = await sync_calendar(
             diary_id=diary_id,
             access_token="x",  # noqa: S106
             diary_timezone="UTC",
@@ -351,9 +353,7 @@ async def test_post_filter_handles_all_day_events():
             future_days=90,
         )
 
-    assert total == 1, (
-        f"Expected all-day event to be included (total=1), got total={total}"
-    )
+    assert synced.events == 1, "an all-day event is in the window"
     assert ingest_mock.await_count == 1, (
         f"_ingest_calendar_event awaited {ingest_mock.await_count} times, expected 1"
     )
@@ -468,9 +468,10 @@ async def test_cancelled_event_without_a_start_is_cancelled():
     scan_job_result = MagicMock()
     scan_job_result.scalar_one_or_none = MagicMock(return_value=None)
     filter_result = MagicMock()
-    filter_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))
+    filter_result.scalars = MagicMock(return_value=[])
     fake_session.execute = AsyncMock(
-        side_effect=[scan_job_result, filter_result, MagicMock()]  # the last: which order
+        side_effect=[scan_job_result, filter_result, MagicMock(), MagicMock()]
+        # the last two: which order, and saving the outcome
     )
 
     @asynccontextmanager
@@ -489,7 +490,7 @@ async def test_cancelled_event_without_a_start_is_cancelled():
     ):
         from app.workers.calendar_sync import sync_calendar
 
-        total = await sync_calendar(
+        synced = await sync_calendar(
             diary_id=diary_id,
             access_token="x",  # noqa: S106
             diary_timezone="UTC",
@@ -499,4 +500,4 @@ async def test_cancelled_event_without_a_start_is_cancelled():
     cancel_now.assert_awaited_once_with("evt-gone", str(diary_id), calendar_id="primary")
     cancel_task.delay.assert_not_called()
     ingest_task.delay.assert_not_called()
-    assert total == 0
+    assert synced.events == 0
