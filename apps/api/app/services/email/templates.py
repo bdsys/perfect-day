@@ -89,7 +89,7 @@ def account_restore(link: str, when: str) -> Rendered:
     """*when* is the deadline as the person would read it (`moment`)."""
     paras = [
         f"Your Perfect Day account will be deleted on {when}.",
-        "Changed your mind? This link restores your account until then. After that you "
+        "Changed your mind? This link restores your account until then. Once it's restored, "
         "sign in as usual.",
         "If you didn't delete your account, restore it, then use Forgot password on the "
         "sign-in page to choose a new password. If you did, there's nothing more to do.",

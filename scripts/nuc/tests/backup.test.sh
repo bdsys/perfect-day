@@ -137,6 +137,7 @@ check "status_json_fields: every field is there" \
     bash -c 'jq -e "has(\"last_attempt\") and has(\"last_local_success\") and has(\"last_nas_success\") and has(\"result\") and has(\"error\") and has(\"night\") and has(\"sizes\")" "$1" >/dev/null' _ "${PD_LOG_DIR}/status/backup-status.json"
 check "status says ok" test "$(status .result)" = "ok"
 check "status night" test "$(status .night)" = "2026-11-18"
+check "the numbers Grafana alerts on say ok (row 134)" grep -qx "pd_backup_ok 1" "${PD_LOG_DIR}/metrics/perfect-day.prom"
 check "logs to backup.log" grep -q "2026-11-18" "${PD_LOG_DIR}/backup.log"
 check "files are private (umask 077)" test "$(stat -c %a "${NIGHT}/db.sql.gz.age")" = "600"
 # Row 119: the photo export streams the whole bucket through a one-off container's
@@ -160,6 +161,7 @@ RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
 check "exits 1" test "${RC}" -eq 1
 check "no night folder for today" test ! -e "${PD_BACKUP_ROOT}/nightly/2026-11-18"
 check "status failed and says why" bash -c '[ "$(jq -r .result "$1")" = failed ] && jq -r .error "$1" | grep -qi dump' _ "${PD_LOG_DIR}/status/backup-status.json"
+check "and the numbers say not ok" grep -qx "pd_backup_ok 0" "${PD_LOG_DIR}/metrics/perfect-day.prom"
 
 echo "verify_rejects_object_count_mismatch"
 setup; export EXPORT_COUNT=3

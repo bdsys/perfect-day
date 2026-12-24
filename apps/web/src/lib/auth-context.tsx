@@ -47,7 +47,7 @@ const AuthContext = createContext<AuthState>({
 // Row 127: the pages an email's link opens (/forgot, /unsubscribe, /confirm/, /reset/, /restore/)
 // work for anyone, agreed or not: none sends anything to the AI.
 const OPEN_WITHOUT_AGREEMENT = [
-  '/', '/ai', '/plans', '/login', '/register', '/profile', '/contact', '/forgot', '/unsubscribe',
+  '/', '/ai', '/privacy', '/terms', '/plans', '/login', '/register', '/profile', '/contact', '/forgot', '/unsubscribe',
 ]
 const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/', '/confirm/', '/reset/', '/restore/']
 

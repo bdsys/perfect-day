@@ -841,6 +841,25 @@ input:focus {
 .guest-theme { padding-top: 1rem; padding-bottom: 2rem; font-size: 0.875rem; color: var(--text-muted); }
 .guest-theme h2 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.35rem; }
 
+/* Row 35: / in a browser someone was signed in on waits instead of flashing the public page
+   (lib/signedInMark.ts, components/HomeGate.tsx). */
+.home-waiting { display: none; }
+:root[data-signed-in] .home-waiting { display: block; }
+:root[data-signed-in] .home-public { display: none; }
+
+/* The logo above the sign-in and sign-up forms. */
+.brand-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: fit-content;
+  margin: 0 auto 1.25rem;
+  color: var(--text);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
 /* Row 87: the footer on every page. */
 .site-footer {
   max-width: 720px;

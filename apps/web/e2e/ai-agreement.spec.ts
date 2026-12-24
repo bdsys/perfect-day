@@ -76,3 +76,17 @@ test('/ai is public', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'What we do with AI' })).toBeVisible()
   await expect(page.getByText(/^Last changed /)).toBeVisible()
 })
+
+test('the sign-up box links to the terms and the privacy policy, and both are public', async ({ page }) => {
+  await page.goto('/register')
+  const label = page.locator('label.ai-agreement')
+  await expect(label.getByRole('link', { name: 'Terms of service' })).toHaveAttribute('href', '/terms')
+  await expect(label.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
+  for (const [path, title] of [['/privacy', 'Privacy policy'], ['/terms', 'Terms of service']]) {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    const footer = page.getByRole('contentinfo')
+    await expect(footer.getByRole('link', { name: 'Privacy policy' })).toBeVisible()
+    await expect(footer.getByRole('link', { name: 'Terms of service' })).toBeVisible()
+  }
+})
