@@ -395,6 +395,7 @@ async def _ingest_calendar_event(
     from sqlalchemy import select
 
     from app.models import Event
+    from app.services.private_events import is_private
     from app.workers.event_changes import event_edit_changes
     from app.workers.tz_utils import google_event_times, google_event_to_entry_date
     from app.workers.utils import db_session
@@ -418,6 +419,7 @@ async def _ingest_calendar_event(
         "start": event_data.get("start", {}),
         "end": event_data.get("end", {}),
         "status": event_data.get("status", ""),
+        "visibility": event_data.get("visibility", "default"),  # Google leaves "default" out
         "recurringEventId": event_data.get("recurringEventId"),
         # Google's id for one meeting in every calendar it is in: tells copies apart (row 101).
         "iCalUID": event_data.get("iCalUID"),
@@ -443,6 +445,8 @@ async def _ingest_calendar_event(
         edit_redraft: tuple[uuid.UUID, list[str]] | None = None
         if event is not None:
             changed = event_edit_changes(event.payload, payload)
+            if is_private(event.payload) and not is_private(payload) and event.entry_id is None:
+                event.rules_evaluated_at = None  # no longer private: the rules may have it
             event.payload = payload
             event.occurred_at = occurred_at
             event.ends_at = ends_at
@@ -462,7 +466,7 @@ async def _ingest_calendar_event(
                 # Row 33: the title, place, notes or guests of an event that has happened
                 # changed. A draft catches up; the drafting code keeps a parent's own text
                 # and makes it a suggestion. A move to the future is the move rule's alone.
-                if await _edit_should_redraft(db, event.entry_id):
+                if await _edit_should_redraft(db, event.entry_id, private=is_private(payload)):
                     edit_redraft = (event.entry_id, changed)
         else:
             event = Event(
@@ -598,12 +602,13 @@ async def _release_from_untouched_draft(db, event) -> uuid.UUID | None:
     return await release_event_from_entry(db, event, photos_count_as_touched=True)
 
 
-async def _edit_should_redraft(db, entry_id: uuid.UUID) -> bool:
+async def _edit_should_redraft(db, entry_id: uuid.UUID, *, private: bool) -> bool:
     """True when an edited event's entry is a live draft whose diary owner is active.
 
     Only an entry the AI has already drafted successfully: that is what makes a
     background redraft free (generate_draft_for_entry). Any other redraft would
     spend one of the owner's monthly drafts, and an edit must never do that.
+    Nor when the event is now *private* and a rule, not a person, made the entry.
     """
     from sqlalchemy import select
 
@@ -622,6 +627,8 @@ async def _edit_should_redraft(db, entry_id: uuid.UUID) -> bool:
         return False
     entry, owner = row
     if entry.status != "draft" or entry.deleted_at is not None:
+        return False
+    if private and entry.creation_source == "rule":
         return False
     if deletion_state(owner) != "active":
         return False

@@ -306,7 +306,9 @@ async def _fetch_events(
 ) -> tuple[list[dict], str | None]:
     """Fetch events with incremental sync. Returns (events, next_sync_token)."""
     url = events_url(calendar_id)
-    params: dict = {"maxResults": 250, "singleEvents": "true"}
+    # Deleted events too, also in a full read: one deleted while we had no token would
+    # otherwise stay stored for ever.
+    params: dict = {"maxResults": 250, "singleEvents": "true", "showDeleted": "true"}
 
     if sync_token:
         params["syncToken"] = sync_token
@@ -341,6 +343,7 @@ async def _fetch_events(
                         params = {
                             "maxResults": 250,
                             "singleEvents": "true",
+                            "showDeleted": "true",
                             "timeMin": time_min.isoformat(),
                             "timeMax": time_max.isoformat(),
                             "orderBy": "startTime",

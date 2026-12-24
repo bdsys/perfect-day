@@ -20,6 +20,7 @@ from app.models import (
     Event,
     RuleSeriesClaim,
 )
+from app.services.private_events import is_private
 from app.services.read_only import is_diary_read_only
 from app.workers.tz_utils import google_event_to_entry_date
 
@@ -32,8 +33,11 @@ NAME_RULE_DAYS = 30
 def match_event(condition: dict, payload: dict) -> bool:
     """Recursively evaluate a condition tree against an event payload.
 
-    Empty groups → False. Empty leaf value → False.
+    Empty groups → False. Empty leaf value → False. An event marked private in Google
+    matches nothing: only a person's pick makes an entry from it.
     """
+    if is_private(payload):
+        return False
     op = condition.get("op")
 
     if op in ("AND", "OR"):
@@ -347,10 +351,11 @@ async def evaluate_event_against_rules(
     # Another copy of this happening is already in the diary (row 101): this one joins it,
     # whatever the rules say, and makes no draft. One in the trash was thrown out: none.
     twin_entry_id, twin_trashed = await twins.twin_entry(db, event)
-    if twin_entry_id is not None:
+    private = is_private(payload)  # it stays off entries until a person picks it
+    if twin_entry_id is not None and not private:
         entry_id = twin_entry_id
         joined_without_draft = True  # this copy may be the one with the address
-    elif twin_trashed:
+    elif twin_trashed or private or await twins.has_private_copy(db, event):
         matching = []
     elif matching:
         entry_id, needs_draft, joined_without_draft, joined_existing = await _entry_for_event(

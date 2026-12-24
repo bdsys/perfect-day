@@ -222,7 +222,7 @@ A leaf's `op` is `contains`, `contains_word`, `equals` or `not_contains`. `conta
 
 **PATCH and `conditions_edited`.** The edit page sends `condition` every time, so the server compares it, after tidying, with the stored one. Only a different condition sets `conditions_edited`. Saving a new name, options or `enabled` alone does not.
 
-**Event picker list.** `GET /v1/diaries/{id}/calendar-events` takes `limit` 1 to 1000 (default 50). The picker page asks for 1000, so a busy month shows all its events.
+**Event picker list.** `GET /v1/diaries/{id}/calendar-events` takes `limit` 1 to 1000 (default 50). The picker page asks for 1000, so a busy month shows all its events. `private` is true when the event is marked private in Google, in any of the diary's calendars; one without a title is left out.
 
 **Name rule.** Creating a diary, a PATCH that sends its `subject_name` or `subject_relation` (changed or not), and restoring it make or update the diary's name rule (`services/name_rule.py`). When all is well they change nothing. See [06-scan-worker.md](06-scan-worker.md) § The name rule.
 

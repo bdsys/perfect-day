@@ -582,6 +582,7 @@ export interface CalendarEventSummary {
   end: Record<string, string>
   attendees: Array<{ displayName?: string; email?: string; organizer?: boolean; responseStatus?: string }>
   status: string
+  private: boolean // marked private in Google: makes no entry unless it is picked
 }
 
 export interface LLMGenerationSummary {

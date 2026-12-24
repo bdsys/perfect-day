@@ -67,6 +67,23 @@ describe('calendar pick page', () => {
     }
   })
 
+  it('labels an event marked private in Google, which can still be picked', async () => {
+    const now = new Date()
+    const noon = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-15T12:00:00`
+    const event = { occurred_at: noon, start: { dateTime: noon }, end: {}, attendees: [], location: '' }
+    ;(api.diaries.getScanConfig as jest.Mock).mockResolvedValue(scanConfig('connected'))
+    ;(api.calendarEvents.list as jest.Mock).mockResolvedValue([
+      { ...event, id: 'ev-1', summary: 'Clinic', private: true },
+      { ...event, id: 'ev-2', summary: 'Swim', private: false },
+    ])
+    render(<CalendarPickPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Clinic' }))
+    const clinic = screen.getByRole('button', { name: /Clinic.*Private in Google/ })
+    expect(screen.getAllByText('Private in Google')).toHaveLength(1)
+    fireEvent.click(clinic)
+    await waitFor(() => expect(api.calendarEvents.createFromEvent).toHaveBeenCalledWith(expect.anything(), 'ev-1'))
+  })
+
   it('row 61: moving to the next month shows Loading, then that month', async () => {
     ;(api.diaries.getScanConfig as jest.Mock).mockResolvedValue(scanConfig('connected'))
     render(<CalendarPickPage />)

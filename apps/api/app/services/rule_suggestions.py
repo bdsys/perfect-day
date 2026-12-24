@@ -23,6 +23,7 @@ from app.models import AutoCreationRule, Entry, Event
 from app.services.ai_meter import AiMeter
 from app.services.calendar_choice import turned_on
 from app.services.llm_gateway import RULES_SECONDS, note_gateway_failure, provider_chain
+from app.services.private_events import not_private
 from app.services.private_links import strip_for_ai
 from app.workers.llm import _neutralize_delimiters, _parse_json_reply
 from app.workers.llm_providers import (
@@ -133,7 +134,7 @@ async def _sent(db: AsyncSession, diary_id: uuid.UUID, conditions: list[dict]) -
     rows = await db.stream(
         select(Event.payload)
         .join(Entry, Event.entry_id == Entry.id)
-        .where(*_published(diary_id))
+        .where(*_published(diary_id), not_private())
         .order_by(Event.occurred_at.desc().nulls_last(), Event.id)
         .limit(MAX_RECENT)
         .execution_options(yield_per=200)

@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.redact import safe_error_text, scrubbing_on
 from app.services.ai_meter import AiMeter
 from app.services.llm_gateway import DRAFT_SECONDS, note_gateway_failure, provider_chain
+from app.services.private_events import is_private
 from app.services.private_links import strip_for_ai, strip_private_links
 from app.services.temperature import TemperatureUnit, enrichment_line, enrichment_source_text
 from app.workers.llm_providers import (
@@ -680,9 +681,26 @@ async def _generate_draft(
         temperature_unit: TemperatureUnit = "C" if owner and owner.temperature_unit == "C" else "F"
 
         # Each happening once (row 101): two copies of one swim lesson are one swim lesson.
-        events = collapse_twins(
-            sorted(entry.events, key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC))
+        in_order = sorted(
+            entry.events, key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC)
         )
+        events = collapse_twins(in_order)
+        if trigger == "background" and entry.creation_source == "rule":
+            # Marked private since the rule took it, and no person asked for this draft: it
+            # stays out of the prompt. With nothing else to write from, the text stays as it
+            # is; an entry that has none yet gets the plain list, which no AI sees.
+            open_events = collapse_twins([e for e in in_order if not is_private(e.payload)])
+            if events and not open_events:
+                log.info("generate_draft_skipped_private", entry_id=str(entry_id))
+                if not (entry.body_markdown or "").strip():
+                    entry.title, entry.body_markdown = _build_fallback_body(
+                        events, entry.entry_date
+                    )
+                    entry.body_source = "fallback"
+                    entry.flagged_tokens = []
+                entry.updated_at = datetime.now(UTC)
+                return
+            events = open_events
         enrichments = entry.enrichments
         body = (entry.body_markdown or "").strip() if isinstance(entry.body_markdown, str) else ""
         has_body = bool(body)

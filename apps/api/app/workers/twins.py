@@ -33,6 +33,7 @@ from sqlalchemy import delete, exists, func, or_, select, text, update
 
 from app.models import Diary, Entry, EntryRuleMatch, Event, PhotoImport, RuleSeriesClaim
 from app.services.calendar_choice import turned_on
+from app.services.private_events import is_private
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -135,6 +136,11 @@ async def twins_of(db: AsyncSession, event: Event) -> list[Event]:
         .order_by(Event.created_at, Event.id)
     )
     return [other for other in rows.scalars() if are_twins(event, other)]
+
+
+async def has_private_copy(db: AsyncSession, event: Event) -> bool:
+    """Whether the happening is marked private in another of the diary's calendars."""
+    return any(is_private(other.payload) for other in await twins_of(db, event))
 
 
 async def join_copies(db: AsyncSession, event: Event, entry_id: uuid.UUID) -> None:
