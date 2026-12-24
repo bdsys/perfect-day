@@ -57,6 +57,9 @@ QUERIES: dict[str, list[dict[str, str]]] = {
     "/v1/photos/{photo_id}": [{"kind": k} for k in ("thumb", "original", "screen")],
 }
 
+# POST endpoints that only answer a question, such as a search, and what to ask them.
+POSTS_THAT_READ: dict[str, dict[str, Any]] = {}
+
 # Different on every call, or reaching Google; none of them reads a diary.
 SKIP = {"/v1/integrations/google/authorize", "/v1/integrations/google/callback"}
 
@@ -147,13 +150,16 @@ async def _everything(client, db, f, who) -> dict[str, Any]:
     ids = {**PATH_IDS, "diary_id": f.diary_id, "photo_id": f.photo_id, "user_id": f.editor.id}
     told: dict[str, Any] = {}
     for method, path in _routes(client):
-        if method != "GET" or path in SKIP:
+        body = POSTS_THAT_READ.get(path) if method == "POST" else None
+        if (method != "GET" and body is None) or path in SKIP:
             continue
         new = set(re.findall(r"{(\w+)}", path)) - ids.keys()
         assert not new, f"{path}: say in PATH_IDS what to put in {new}"
         url = path.format(**ids)
         for query in [{}, *QUERIES.get(path, [])]:
-            r = await client.get(url, params=query, headers=auth(who) if who else {})
+            r = await client.request(
+                method, url, params=query, json=body, headers=auth(who) if who else {}
+            )
             is_json = r.headers.get("content-type", "").startswith("application/json")
             said = _same_every_time(r.json()) if is_json else hashlib.sha256(r.content).hexdigest()
             told[f"{path} {query}"] = (r.status_code, said)
