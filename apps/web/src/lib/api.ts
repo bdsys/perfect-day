@@ -561,7 +561,8 @@ export interface EntryLocation {
   name: string | null
   lat: number | null
   lon: number | null
-  source: 'parent' | 'photo' | 'event' | 'home'
+  /** null for a viewer when it is neither of 'photo' and 'home' */
+  source: 'parent' | 'photo' | 'event' | 'home' | null
   /** A photo place whose nearest town is more than 25 km away (row 89). */
   far?: boolean
 }
@@ -728,6 +729,30 @@ export interface DiaryMonth {
   /** Every month an entry starts in, oldest first */
   months: string[]
   entries: FoundEntry[]
+}
+
+/**
+ * What only the owner and editors are sent about an entry (app/services/viewer_entry.py in
+ * the API). A viewer's answer has none of these fields, so they are filled in as empty here
+ * and the pages can read every entry the same way.
+ */
+const NOT_SENT_TO_VIEWERS = {
+  body_source: 'user',
+  creation_source: 'manual',
+  created_by: 'manual',
+  flagged_tokens: null,
+  events: [],
+  rule_matches: [],
+  last_generation: null,
+  suggestion: null,
+  ai_status: null,
+  plan: null,
+} satisfies Partial<Entry>
+
+type EntryAnswer = Omit<Entry, keyof typeof NOT_SENT_TO_VIEWERS> & Partial<Entry>
+
+function readEntry(answer: EntryAnswer): Entry {
+  return { ...NOT_SENT_TO_VIEWERS, ...answer }
 }
 
 /** What PATCH /v1/entries/{id} accepts. location: null = use the automatic place. */
@@ -1476,7 +1501,8 @@ export const api = {
   entries: {
     async list(diaryId: string, params: Record<string, string> = {}): Promise<Entry[]> {
       const q = new URLSearchParams(params).toString()
-      return apiFetch(`/v1/diaries/${diaryId}/entries${q ? '?' + q : ''}`)
+      const answers = await apiFetch<EntryAnswer[]>(`/v1/diaries/${diaryId}/entries${q ? '?' + q : ''}`)
+      return answers.map(readEntry)
     },
     /** Entries with every word in their title or text. In the body: addresses are logged. */
     async search(diaryId: string, q: string): Promise<EntrySearchResult> {
@@ -1517,7 +1543,7 @@ export const api = {
       await apiFetch(`/v1/diaries/${diaryId}/drafts/seen`, { method: 'POST' })
     },
     async get(id: string): Promise<Entry> {
-      return apiFetch(`/v1/entries/${id}`)
+      return readEntry(await apiFetch<EntryAnswer>(`/v1/entries/${id}`))
     },
     async patch(id: string, data: EntryPatch): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}`, { method: 'PATCH', body: JSON.stringify(data) })

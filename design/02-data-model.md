@@ -466,7 +466,7 @@ privacy: `design/08-security-privacy.md` § Collected logs.
 
 ## Behavior decisions locked
 
-- **Sharing visibility:** Owner sees raw `events` + drafts + published. Editors see drafts + published. Viewers see published entries + their attached photos only. Enforced at API layer.
+- **Sharing visibility:** Owner sees raw `events` + drafts + published. Editors see drafts + published, and an entry's events without address and attendees. Viewers see published entries + their attached photos only, never the events behind them (Andrew, 2026-12-22). Enforced at API layer: a viewer's entry is built from the allow list in `services/viewer_entry.py`.
 - **Photo ownership on account deletion (2026-11-22):** Photos stay with the diary they are in. When an account is hard-deleted, each diary the owner chose a recipient for moves to that person; then every photo of the departing user that is attached to an entry in someone else's diary moves to the owner of the diary holding its earliest attachment (`entries.created_at`, then id). A move re-wraps the photo's DEK for the new owner and copies the objects server-side to the new owner's prefix; the old copies go with the prefix scrub. A diary with no chosen recipient is deleted with the account, and its photos with it unless another diary still links them. Migration `0021_diary_sharing`.
 - **Photo attribution heuristic (PoC):** Time + location only. Layered roadmap:
   - L1 (PoC): time + location heuristic — narrower entry range wins.
