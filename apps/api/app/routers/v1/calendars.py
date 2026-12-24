@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.dependencies import get_redis
+from app.core.text import InputModel
 from app.models import Diary, DiaryCalendarFilter, OAuthToken, ScanJob, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services import google_calendars
@@ -50,7 +51,7 @@ class CalendarsOut(BaseModel):
     calendars: list[CalendarOut]
 
 
-class CalendarsIn(BaseModel):
+class CalendarsIn(InputModel):
     calendar_ids: Annotated[
         list[Annotated[str, Field(min_length=1, max_length=1024)]],
         Field(min_length=1, max_length=MAX_CALENDARS),
