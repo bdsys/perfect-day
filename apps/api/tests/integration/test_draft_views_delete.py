@@ -20,7 +20,7 @@ async def test_hard_delete_diary_removes_seen_times(client, db_session):
     await db_session.commit()
     diary_id = diary.id
 
-    await hard_delete_diary(diary_id)
+    await hard_delete_diary(diary_id, even_if_not_due=True)
 
     db_session.expire_all()
     rows = (

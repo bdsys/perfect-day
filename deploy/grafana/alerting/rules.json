@@ -686,6 +686,63 @@
         "dashboard": "/d/pd-at-a-glance"
       },
       "isPaused": false
+    },
+    {
+      "uid": "pd-real-visitor-failing",
+      "title": "Real visitor check failing",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 2400,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "max by (job) (max_over_time(probe_success{job=\"real-visitor\"}[35m]))",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "lt",
+                  "params": [
+                    1
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "Signing in and seeing a photo is failing",
+        "description": "The real-visitor check (a browser signing in as the test account, opening its diary and entry, and waiting for the photo) has failed from both Oregon and Northern Virginia for 35 minutes. The home page may still load. Open the check in Synthetics to see which step failed.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
     }
   ]
 }

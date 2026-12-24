@@ -77,7 +77,7 @@ it('arrow keys move between the items', () => {
   render(<AppHeader />)
   fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
   const profile = screen.getByRole('menuitem', { name: 'Profile' })
-  const shared = screen.getByRole('menuitem', { name: 'Photos sent to you' })
+  const shared = screen.getByRole('menuitem', { name: 'Photo inbox' })
   const signOut = screen.getByRole('menuitem', { name: 'Sign out' })
   expect(profile).toHaveFocus()
   fireEvent.keyDown(profile, { key: 'ArrowDown' })
@@ -111,11 +111,11 @@ it('Sign out logs out and goes to /login', async () => {
   expect(navigateTo).toHaveBeenCalledWith('/login')
 })
 
-it('has_shared_with_you', () => {
+it('has the photo inbox (row 126)', () => {
   render(<AppHeader />)
   fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
-  const shared = screen.getByRole('menuitem', { name: 'Photos sent to you' })
-  expect(shared).toHaveAttribute('href', '/shared')
+  const shared = screen.getByRole('menuitem', { name: 'Photo inbox' })
+  expect(shared).toHaveAttribute('href', '/photo-inbox')
   const profile = screen.getByRole('menuitem', { name: 'Profile' })
   fireEvent.keyDown(profile, { key: 'ArrowDown' })
   expect(shared).toHaveFocus()
@@ -194,4 +194,26 @@ it('from another page, or into a new tab, Feed is an ordinary link', () => {
   rerender(<AppHeader />)
   fireEvent.click(screen.getByRole('link', { name: 'Feed, 3 new' }), { ctrlKey: true })
   expect(navigateTo).not.toHaveBeenCalled()
+})
+
+it.each([
+  [1, '1', '1 photo waiting'],
+  [9, '9', '9 photos waiting'],
+  [12, '9+', '12 photos waiting'],
+])('%i waiting photos show as %s, on the picture and in the menu', (n, shown, label) => {
+  mockFeed = { summary: { new_entries: 0, waiting_photos: n, home: '/diaries', own_diaries: [] }, pathname: '/diaries' }
+  render(<AppHeader />)
+  const button = screen.getByRole('button', { name: `Account menu, ${label}` })
+  expect(button).toHaveTextContent(shown)
+  fireEvent.click(button)
+  expect(screen.getByRole('menuitem', { name: `Photo inbox, ${label}` })).toHaveTextContent(`Photo inbox ${shown}`)
+})
+
+it('shows no photo count when none wait, or the count is not known', () => {
+  mockFeed = { summary: { new_entries: 0, waiting_photos: 0, home: '/diaries', own_diaries: [] }, pathname: '/diaries' }
+  const { container, unmount } = render(<AppHeader />)
+  expect(container.querySelector('.count-badge')).toBeNull()
+  unmount()
+  feed(null)
+  expect(render(<AppHeader />).container.querySelector('.count-badge')).toBeNull()
 })
