@@ -62,7 +62,7 @@ jobs:
 
       # Docker Hub's pull limit failed many runs on 2026-12-23 ("toomanyrequests").
       - name: Pull Docker Hub images from Google's copy first
-        run: ./scripts/ci/docker-hub-mirror.sh
+        run: ./scripts/ci/pull-from-mirror.sh postgres:16-alpine python:3.12-alpine caddy:2-alpine
 
       # For what the copy doesn't have. Signed in, because Docker Hub refused GitHub's
       # runners anonymously on 2026-12-16 ("too many failed login attempts for username or
@@ -171,7 +171,7 @@ jobs:
 
       # Docker Hub's pull limit failed many runs on 2026-12-23 ("toomanyrequests").
       - name: Pull Docker Hub images from Google's copy first
-        run: ./scripts/ci/docker-hub-mirror.sh
+        run: ./scripts/ci/pull-from-mirror.sh postgres:16-alpine redis:7-alpine testcontainers/ryuk:0.8.1 dxflrs/garage:v2.6.0
 
       # For what the copy doesn't have. Signed in, because Docker Hub refused GitHub's
       # runners anonymously on 2026-12-16 ("too many failed login attempts for username or
@@ -321,10 +321,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Docker Hub's pull limit failed many runs on 2026-12-23 ("toomanyrequests").
-      - name: Pull Docker Hub images from Google's copy first
-        run: ./scripts/ci/docker-hub-mirror.sh
-
       # For what the copy doesn't have. Signed in, because Docker Hub refused GitHub's
       # runners anonymously on 2026-12-16 ("too many failed login attempts for username or
       # IP address"). Skipped when the secrets are missing (forks). Docker Hub refusing the
@@ -340,7 +336,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
         with:
-          # The builder doesn't read the daemon's setting.
+          # Google's copy of Docker Hub first: Docker Hub's pull limit failed many runs on
+          # 2026-12-23. The builder itself is an image from there too.
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
           buildkitd-config-inline: |
             [registry."docker.io"]
               mirrors = ["mirror.gcr.io"]
