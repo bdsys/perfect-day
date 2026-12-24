@@ -353,3 +353,22 @@ async def test_the_page_offers_refresh_choices_and_a_bar(admin_client, sync_engi
     values = re.findall(r'<option value="(\d+)"[^>]*>([^<]+)</option>', choice.group(1))
     assert values == [("10", "10 s"), ("30", "30 s"), ("60", "1 min"), ("300", "5 min")]
     assert '<progress id="log-next" max="10" value="0"' in html
+    # The text inside <progress> is only for browsers without one: the name is this.
+    assert re.search(r'<progress id="log-next"[^>]* aria-label="Time to the next refresh"', html)
+
+
+async def test_the_older_link_waits_hidden_until_the_page_trims_rows(
+    admin_client, sync_engine, logs_url
+):
+    """The refresh drops the oldest rows past 500 (static/logs.js) and points this link at
+    them, so it is on every page that refreshes, hidden while nothing is older."""
+    add_line(logs_url, NOW - timedelta(minutes=1), "api", "error", "only one")
+    make_admin(sync_engine)
+    await admin_client_signed(admin_client)
+    assert '<p id="log-older" hidden><a href="/logs">Older</a></p>' in await _page(admin_client)
+    for i in range(105):
+        add_line(logs_url, NOW - timedelta(minutes=i + 2), "api", "error", f"line {i:03d}.")
+    assert re.search(
+        r'<p id="log-older"><a href="/logs\?[^"]*before=[^"]+">Older</a></p>',
+        await _page(admin_client),
+    )
