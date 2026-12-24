@@ -177,6 +177,7 @@ export default function UserPhotosPage() {
             index={openIndex}
             onIndexChange={setOpenIndex}
             onClose={() => setOpenIndex(null)}
+            day={photos[openIndex]?.taken_at}
           />
         )}
       </main>

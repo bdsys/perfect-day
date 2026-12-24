@@ -346,5 +346,199 @@ RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
 check "exits 4 (warning)" test "${RC}" -eq 4
 check "nas_nights is 4" test "$(status .nas_nights)" = 4
 
+# ── hand-made dumps (pre-*.sql.gz, pre-*.dump) ──────────────────────────────
+NOW_S=1800000000   # a fixed "now", so the 30-day boundary is exact
+DAY=86400
+dump_aged() { # dump_aged <seconds before NOW_S> <name>
+    echo x > "${PD_BACKUP_ROOT}/$2"; touch -d "@$((NOW_S - $1))" "${PD_BACKUP_ROOT}/$2"
+}
+newest_three() { # three fresh dumps, so the "keep the newest 3" rule is not what saves a file
+    dump_aged 60 pre-new1.sql.gz; dump_aged 61 pre-new2.sql.gz; dump_aged 62 pre-new3.dump
+}
+there() { [ -e "${PD_BACKUP_ROOT}/$1" ] || [ -L "${PD_BACKUP_ROOT}/$1" ]; }
+gone() { ! there "$1"; }
+# setup() leaves earlier worlds' bin folders on PATH, so take a one-off shim away after use.
+unshim() { /bin/rm -f "${WORK}/bin/$1"; hash -r; }
+prune() { # prune: runs backup_prune_dumps at NOW_S, in a fresh shell; output in OUT, code in RC
+    RC=0
+    OUT="$(bash -c 'set -euo pipefail; source "$1"; backup_prune_dumps "$2" || rc=$?
+        echo "deleted=${DUMPS_DELETED} error=${DUMPS_ERROR}"; exit "${rc:-0}"' _ "${LIB}" "${NOW_S}" 2>&1)" || RC=$?
+}
+
+echo "dumps: the 30-day boundary"
+setup; newest_three
+dump_aged $((30 * DAY + 1)) pre-over.sql.gz
+dump_aged $((30 * DAY + 1)) pre-over.dump
+dump_aged $((30 * DAY)) pre-exact.sql.gz
+dump_aged $((30 * DAY - 1)) pre-under.sql.gz
+prune
+check "exits 0" test "${RC}" -eq 0
+check "30 days and a second: deleted (.sql.gz)" gone pre-over.sql.gz
+check "30 days and a second: deleted (.dump)" gone pre-over.dump
+check "exactly 30 days: kept" there pre-exact.sql.gz
+check "a second under 30 days: kept" there pre-under.sql.gz
+check "logs the count" grep -q "deleted 2 " <<<"${OUT}"
+check "logs the names" bash -c 'grep -q "pre-over.sql.gz" <<<"$1" && grep -q "pre-over.dump" <<<"$1"' _ "${OUT}"
+check "reports 2 and no error" grep -qx "deleted=2 error=" <<<"${OUT}"
+
+echo "dumps: the newest 3 stay whatever their age"
+setup
+for i in 1 2 3 4 5; do dump_aged $(((100 + i) * DAY)) "pre-old${i}.sql.gz"; done
+prune
+check "the newest 3 of 5 old ones are kept" bash -c 'cd "$1" && [ -e pre-old1.sql.gz ] && [ -e pre-old2.sql.gz ] && [ -e pre-old3.sql.gz ]' _ "${PD_BACKUP_ROOT}"
+check "the other two are deleted" bash -c 'cd "$1" && [ ! -e pre-old4.sql.gz ] && [ ! -e pre-old5.sql.gz ]' _ "${PD_BACKUP_ROOT}"
+prune
+check "a second run deletes nothing more" grep -qx "deleted=0 error=" <<<"${OUT}"
+
+echo "dumps: restore.sh's safety dumps follow the same rule"
+setup; newest_three
+dump_aged $((31 * DAY)) pre-restore-20261101-120000.sql.gz
+dump_aged $((29 * DAY)) pre-restore-20261103-120000.sql.gz
+prune
+check "an old safety dump is deleted" gone pre-restore-20261101-120000.sql.gz
+check "a recent one is kept" there pre-restore-20261103-120000.sql.gz
+
+echo "dumps: odd names"
+setup; newest_three
+NL=$'pre-new\nline.sql.gz'
+dump_aged $((40 * DAY)) "pre-with two  spaces.sql.gz"
+dump_aged $((40 * DAY)) "pre-*.sql.gz"
+dump_aged $((40 * DAY)) "${NL}"
+dump_aged $((40 * DAY)) "with"
+prune
+check "a name with spaces is deleted" gone "pre-with two  spaces.sql.gz"
+check "a name with a star is deleted" gone "pre-*.sql.gz"
+check "a name with a newline is deleted" gone "${NL}"
+check "a file named like one word of it is kept" there "with"
+check "the star did not take the fresh dumps" there pre-new1.sql.gz
+check "the names are on one log line" test "$(grep -c "deleted 3 " <<<"${OUT}")$(grep -c "^line" <<<"${OUT}")" = 10
+
+echo "dumps: everything else in the folder stays"
+setup; newest_three
+mkdir -p "${PD_BACKUP_ROOT}/nightly/2026-01-01" "${PD_BACKUP_ROOT}/sub" "${PD_BACKUP_ROOT}/pre-folder.dump"
+OTHERS=(app.env.pre-row127 users-before-restore.txt backup-status.json pre-notes.txt pre-x.sql.gz.age
+    pre-x.sql.gz.bak xpre-y.sql.gz PRE-x.sql.gz pre.sql.gz sub/pre-in.sql.gz nightly/pre-in.sql.gz
+    nightly/2026-01-01/pre-in.dump pre-folder.dump/pre-in.dump)
+for n in "${OTHERS[@]}"; do dump_aged $((90 * DAY)) "${n}"; done
+dump_aged $((90 * DAY)) target.txt
+ln -s target.txt "${PD_BACKUP_ROOT}/pre-link.sql.gz"
+ln -s nowhere "${PD_BACKUP_ROOT}/pre-dangling.dump"
+touch -h -d "@$((NOW_S - 90 * DAY))" "${PD_BACKUP_ROOT}/pre-link.sql.gz" "${PD_BACKUP_ROOT}/pre-dangling.dump"
+touch -d "@$((NOW_S - 90 * DAY))" "${PD_BACKUP_ROOT}/pre-folder.dump"
+prune
+check "exits 0" test "${RC}" -eq 0
+for n in "${OTHERS[@]}"; do check "kept: ${n}" there "${n}"; done
+check "a symlink is kept" test -L "${PD_BACKUP_ROOT}/pre-link.sql.gz"
+check "and what it points at" there target.txt
+check "a dangling symlink is kept" test -L "${PD_BACKUP_ROOT}/pre-dangling.dump"
+check "deleted nothing" grep -qx "deleted=0 error=" <<<"${OUT}"
+
+echo "dumps: symlinks don't use up the newest 3"
+setup
+for i in 1 2 3 4; do dump_aged $(((40 + i) * DAY)) "pre-old${i}.sql.gz"; done
+for i in 1 2 3; do ln -s target.txt "${PD_BACKUP_ROOT}/pre-link${i}.sql.gz"; done
+prune
+check "3 real dumps are left" test "$(find "${PD_BACKUP_ROOT}" -maxdepth 1 -type f -name 'pre-*' | wc -l)" -eq 3
+
+echo "dumps: an empty folder"
+setup
+prune
+check "exits 0" test "${RC}" -eq 0
+check "deleted nothing" grep -qx "deleted=0 error=" <<<"${OUT}"
+
+echo "dumps: one that can't be deleted doesn't stop the others"
+setup; newest_three
+dump_aged $((40 * DAY)) pre-stuck.sql.gz
+dump_aged $((41 * DAY)) pre-goes.sql.gz
+rm_shim() { # an rm that refuses pre-stuck.sql.gz
+    printf '#!/usr/bin/env bash\n[[ "$*" == *pre-stuck* ]] && { echo "rm: Operation not permitted" >&2; exit 1; }\nexec %s "$@"\n' \
+        "$(PATH=/usr/bin:/bin command -v rm)" > "${WORK}/bin/rm"; chmod +x "${WORK}/bin/rm"
+}
+rm_shim
+prune
+check "returns 1" test "${RC}" -eq 1
+check "the other is deleted" gone pre-goes.sql.gz
+check "the error names the stuck one" bash -c 'grep "^deleted=1 error=" <<<"$1" | grep -q "pre-stuck.sql.gz"' _ "${OUT}"
+unshim rm
+
+echo "dumps: an unreadable folder is an error, not \"nothing to do\""
+setup
+printf '#!/usr/bin/env bash\necho "find: Permission denied" >&2\nexit 1\n' > "${WORK}/bin/find"; chmod +x "${WORK}/bin/find"
+prune
+check "returns 1" test "${RC}" -eq 1
+check "says it could not list them" grep -q "deleted=0 error=could not list" <<<"${OUT}"
+unshim find
+
+# The nightly run around it. These ages are from the real clock, as backup-run.sh's are.
+real_dumps() { # three fresh dumps and one 31 days old
+    NOW_S="$(date +%s)"; newest_three; dump_aged $((31 * DAY)) pre-old.sql.gz
+}
+
+echo "dumps: a good night prunes them"
+setup; real_dumps
+RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
+check "exits 0" test "${RC}" -eq 0
+check "the old dump is gone" gone pre-old.sql.gz
+check "the fresh ones stay" there pre-new1.sql.gz
+check "backup.log has the count and the name" grep -q "deleted 1 .*pre-old.sql.gz" "${PD_LOG_DIR}/backup.log"
+check "status: ok, 1 deleted, no error" test "$(status '[.result, .error, .dumps.deleted, .dumps.error] | map(tostring) | join(",")')" = "ok,null,1,null"
+check "status: when" bash -c '[[ "$1" == 20*Z ]]' _ "$(status .dumps.checked_at)"
+
+echo "dumps: a failed backup deletes none"
+setup; real_dumps
+export FAIL_PGDUMP=1
+RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
+check "exits 1" test "${RC}" -eq 1
+check "the old dump is kept" there pre-old.sql.gz
+
+echo "dumps: a failed NAS copy deletes none"
+setup; real_dumps
+export RSYNC_EXIT=10
+RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
+check "exits 2" test "${RC}" -eq 2
+check "the old dump is kept" there pre-old.sql.gz
+
+echo "dumps: a clock that looks wrong deletes none"
+setup; real_dumps; old_nights 2026-11-17
+export TODAY="2027-06-01"
+RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
+check "exits 4" test "${RC}" -eq 4
+check "the old dump is kept" there pre-old.sql.gz
+
+echo "dumps: a pruning failure shows, and the backup still counts as good"
+setup; real_dumps
+dump_aged $((31 * DAY)) pre-stuck.sql.gz
+rm_shim
+RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
+check "exits 0" test "${RC}" -eq 0
+check "result ok, no backup error" test "$(status '[.result, .error] | map(tostring) | join(",")')" = "ok,null"
+check "the NAS copy counts" test "$(status .last_nas_success)" != null
+check "status says which dump" bash -c '[[ "$1" == *pre-stuck.sql.gz* ]]' _ "$(status .dumps.error)"
+check "backup.log has a warning" grep -q "WARNING: .*pre-stuck.sql.gz" "${PD_LOG_DIR}/backup.log"
+echo "dumps: a failed night after that keeps the note"
+export FAIL_PGDUMP=1
+bash "${RUN}" >/dev/null 2>&1 || true
+check "result failed" test "$(status .result)" = failed
+check "the dump error is still there" bash -c '[[ "$1" == *pre-stuck.sql.gz* ]]' _ "$(status .dumps.error)"
+echo "dumps: the next good prune clears it"
+unset FAIL_PGDUMP
+unshim rm
+bash "${RUN}" >/dev/null 2>&1
+check "the error is gone" test "$(status .dumps.error)" = null
+check "so is the dump" gone pre-stuck.sql.gz
+
+echo "dumps: a run stopped while pruning keeps the good result"
+setup; real_dumps
+printf '#!/usr/bin/env bash\n[[ "$*" == *pre-old* ]] && { touch "${CALLS}/pruning"; sleep 5; }\nexec %s "$@"\n' \
+    "$(PATH=/usr/bin:/bin command -v rm)" > "${WORK}/bin/rm"; chmod +x "${WORK}/bin/rm"
+setsid bash "${RUN}" >/dev/null 2>&1 &
+PID=$!
+for _ in $(seq 1 150); do [ -e "${CALLS}/pruning" ] && break; sleep 0.1; done
+check "it got as far as pruning" test -e "${CALLS}/pruning"
+kill -TERM -- "-${PID}" 2>/dev/null || true
+wait "${PID}" 2>/dev/null || true
+check "result ok" test "$(status .result)" = ok
+unshim rm
+
 echo ""
 if [ "${FAILS}" -eq 0 ]; then echo "backup: all passed"; else echo "backup: ${FAILS} failed"; exit 1; fi

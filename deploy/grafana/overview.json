@@ -483,7 +483,7 @@
       "id": 15,
       "type": "timeseries",
       "title": "Largest paint, slowest page of each run",
-      "description": "When the biggest thing on the page appeared, for the slowest of the check's pages (sign-in, diary, entry). Under 2.5 s is good.",
+      "description": "When the biggest thing on the page appeared, for the slowest of the check's pages (sign-in, diary, entry). Under 2,500 ms is good.",
       "datasource": {
         "type": "prometheus",
         "uid": "grafanacloud-prom"
@@ -503,7 +503,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
+          "unit": "ms",
           "custom": {
             "drawStyle": "points",
             "pointSize": 5
@@ -531,7 +531,7 @@
       "id": 16,
       "type": "timeseries",
       "title": "First byte, slowest page of each run",
-      "description": "How long the server took to start answering, for the slowest of the check's pages. Under 0.8 s is good.",
+      "description": "How long the server took to start answering, for the slowest of the check's pages. Under 800 ms is good.",
       "datasource": {
         "type": "prometheus",
         "uid": "grafanacloud-prom"
@@ -551,7 +551,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
+          "unit": "ms",
           "custom": {
             "drawStyle": "points",
             "pointSize": 5
