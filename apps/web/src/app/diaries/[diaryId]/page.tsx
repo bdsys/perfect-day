@@ -909,9 +909,9 @@ export default function DiaryDetailPage() {
           </div>
         )}
 
-        {!isViewer && <div ref={listTopRef} style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', scrollMarginTop: '4.5rem' }}>
+        <div ref={listTopRef} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem', scrollMarginTop: '4.5rem' }}>
           {/* Published first (row 93, Andrew 2026-12-06), and selected on open (2026-12-07). */}
-          {['published', 'draft', ''].map((f) => (
+          {!isViewer && ['published', 'draft', ''].map((f) => (
             <button
               key={f}
               className={`btn ${statusFilter === f ? 'btn-primary' : 'btn-secondary'}`}
@@ -924,7 +924,8 @@ export default function DiaryDetailPage() {
                   : f.charAt(0).toUpperCase() + f.slice(1)}
             </button>
           ))}
-        </div>}
+          <Link href={`/diaries/${diaryId}/calendar`} className="btn btn-secondary">Month view</Link>
+        </div>
 
         {entries.length === 0 ? (
           <div className="empty-state">

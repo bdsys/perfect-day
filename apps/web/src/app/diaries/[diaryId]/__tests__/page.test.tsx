@@ -992,3 +992,11 @@ it('the list shows how many reacted and commented, only where someone did (row 1
     expect(screen.getByRole('link', { name: new RegExp(`Entry ${id}`) })).not.toHaveTextContent(/reaction|comment/)
   }
 })
+
+describe('Month view link', () => {
+  it.each(['owner', 'editor', 'viewer'])('is there for a diary\'s %s', async (role) => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role, owner_name: 'Me' })
+    render(<DiaryDetailPage />)
+    expect(await screen.findByRole('link', { name: 'Month view' })).toHaveAttribute('href', '/diaries/diary-1/calendar')
+  })
+})
