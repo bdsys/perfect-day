@@ -10,7 +10,7 @@
  */
 import { AI_PAGE_TITLE, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
-export const PRIVACY_VERSION = '2026-12-23'
+export const PRIVACY_VERSION = '2026-12-24'
 
 export const PRIVACY_PAGE_TITLE = 'Privacy policy'
 
