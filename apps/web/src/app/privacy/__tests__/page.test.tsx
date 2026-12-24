@@ -60,7 +60,7 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('erased 7 days after you delete it')
     expect(text()).toContain('erased 30 days after you delete it')
     // PR #252 erases these after 30 days: change the text and this line together.
-    expect(text()).toContain('A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.')
+    expect(text()).toContain('A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.')
     expect(text()).toContain('within about 4 months')
   })
 })
