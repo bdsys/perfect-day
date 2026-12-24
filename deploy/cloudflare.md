@@ -29,6 +29,7 @@ SSL covers "the root domain … and first-level subdomains" only; deeper names "
 valid certificate"
 ([Cloudflare](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/)).
 The original `diary.perfectday.andrewlass.com` names were two levels deep and never worked.
+**One exception:** `www.perfectday.andrewlass.com`, which a Worker serves with a certificate of its own ([below](#www-a-redirect-worker)).
 
 ### DNS records
 
@@ -43,6 +44,31 @@ The original `diary.perfectday.andrewlass.com` names were two levels deep and ne
 - With the proxy on, `dig` returns Cloudflare's IPs (104.21.x.x, 172.67.x.x), never the WAN IP.
 - The old `diary.perfectday`, `api.diary.perfectday` and `media.diary.perfectday` records are to be
   deleted once the app is deployed on the new names.
+
+### www: a redirect Worker
+
+`www.perfectday.andrewlass.com` sends people to `https://perfectday.andrewlass.com`, keeping the path (Andrew, 2026-12-23). A plain DNS record would show a certificate error, because the name is two levels deep. A Worker's Custom Domain gets "an Advanced Certificate on your target zone for your target hostname" ([Cloudflare](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)), also on the Free plan: `preview.www.andrewlass.com` already worked this way.
+
+- **Worker:** `perfectday-www-redirect`, made through the API on 2026-12-23. Its `workers.dev` address is off. It stores and logs nothing.
+- **DNS:** Cloudflare made the record and manages it. Don't add one by hand; the DDNS updater doesn't touch it.
+- **Remove it:** Workers & Pages → `perfectday-www-redirect` → Settings → Domains & Routes, remove the domain, then delete the Worker.
+- **With the new domain** (tracker row 137), point it at the new address.
+
+```js
+export default {
+  fetch(request) {
+    const url = new URL(request.url)
+    return new Response(null, {
+      status: 301,
+      headers: {
+        Location: 'https://perfectday.andrewlass.com' + url.pathname + url.search,
+        'Cache-Control': 'public, max-age=3600',
+        'Referrer-Policy': 'no-referrer',
+      },
+    })
+  },
+}
+```
 
 ### SSL/TLS settings
 
