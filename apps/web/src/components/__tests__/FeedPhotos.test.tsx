@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { api } from '@/lib/api'
 import { FeedPhotos } from '@/components/FeedPhotos'
 
-jest.mock('@/lib/api', () => ({ api: { photos: { get: jest.fn() } } }))
+jest.mock('@/lib/api', () => ({ api: { photos: { get: jest.fn(), copy: jest.fn() } } }))
 const get = api.photos.get as jest.Mock
 
 let observers: { cb: (e: { isIntersecting: boolean }[]) => void; options?: { rootMargin?: string } }[]

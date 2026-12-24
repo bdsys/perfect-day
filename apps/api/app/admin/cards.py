@@ -259,6 +259,16 @@ def backups_card(
                 f"Last night's backup finished with a warning{why}. See deploy/nuc-ops.md § B7.",
             )
         )
+    dumps = status.get("dumps")
+    if isinstance(dumps, dict) and dumps.get("error"):
+        found.append(
+            Finding(
+                "old-dumps",
+                "warning",
+                f"Clearing old database dumps failed: {dumps['error']}. "
+                "The backups themselves aren't affected. See deploy/nuc-ops.md § B7.",
+            )
+        )
     lines.append(("Last NAS copy", _ago(nas, now)))
     if now - nas > NAS_STALE:
         hours = int((now - nas).total_seconds() // 3600)

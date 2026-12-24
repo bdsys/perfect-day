@@ -146,7 +146,7 @@ async def test_keeper_comments_by_others(db_session):
 
 
 async def test_own_actions_never_count(db_session):
-    owner = await _person(db_session, "Andrew")
+    owner = await _person(db_session, "Andrew", subscription_tier="family")
     editor = await _person(db_session, "Mum")
     diary = await make_diary(db_session, owner)
     await _share(db_session, diary, editor, role="editor")
@@ -181,6 +181,47 @@ async def test_follower_counts_only_unseen(db_session, monkeypatch):
     await mark_seen(db_session, member.id, up_to=NOW - timedelta(minutes=5))
     assert await _lines(db_session, member) == []
     # Only the owner (whose draft is news) gets an email.
+    rows = await _run(db_session, monkeypatch)
+    assert [r.user_id for r in rows] == [owner.id]
+
+
+@pytest.mark.parametrize("tier", ["family", "plus", "free"])
+async def test_an_editor_counts_as_what_they_can_do_now(db_session, monkeypatch, tier):
+    """A stored editor whose owner's plan doesn't allow editors only views the diary (the
+    owner left Family): no drafts, no comments, and the family's line instead."""
+    owner = await _person(db_session, "Sam", subscription_tier=tier)
+    editor = await _person(db_session, "Mum")
+    viewer = await _person(db_session, "Grandma")
+    diary = await make_diary(db_session, owner)
+    await _share(db_session, diary, editor, role="editor")
+    await _share(db_session, diary, viewer)
+    await _draft(db_session, diary, timedelta(days=1))
+    entry = await _published(db_session, diary, timedelta(days=2), photos=1)
+    await _comment(db_session, entry, viewer, timedelta(hours=5))
+
+    keeper = "1 draft waiting, 1 new comment."
+    family = "1 new entry and 1 photo."
+    assert await _lines(db_session, owner) == [f"Your diary: {keeper}"]
+    assert await _lines(db_session, viewer) == [f"From Sam: {family}"]
+    theirs = keeper if tier == "family" else family
+    assert await _lines(db_session, editor) == [f"From Sam: {theirs}"]
+
+    rows = await _run(db_session, monkeypatch)
+    [mail] = [r for r in rows if r.user_id == editor.id]
+    assert theirs in mail.text_body
+    assert ("draft" in mail.text_body) == (tier == "family")
+
+
+async def test_no_email_for_an_editor_who_only_views_and_has_seen_it_all(db_session, monkeypatch):
+    owner = await _person(db_session, "Sam", subscription_tier="plus")
+    editor = await _person(db_session, "Mum")
+    diary = await make_diary(db_session, owner)
+    await _share(db_session, diary, editor, role="editor", seen_at=NOW)
+    entry = await _published(db_session, diary, timedelta(days=2))
+    await _comment(db_session, entry, await _person(db_session, "Leo"), timedelta(hours=5))
+    await _draft(db_session, diary, timedelta(days=1))
+
+    assert await _lines(db_session, editor) == []
     rows = await _run(db_session, monkeypatch)
     assert [r.user_id for r in rows] == [owner.id]
 

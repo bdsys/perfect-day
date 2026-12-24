@@ -498,7 +498,7 @@ describe('PartyPage', () => {
     setup(party({ guest_photo_count: 3 }))
     render(<PartyPage />)
     const a = await screen.findByRole('link', { name: '3 photos from guests' })
-    expect(a).toHaveAttribute('href', '/diaries/diary-1/guest-photos')
+    expect(a).toHaveAttribute('href', '/photo-inbox?diary=diary-1')
   })
 
   it('has no guest photos link when none are waiting', async () => {

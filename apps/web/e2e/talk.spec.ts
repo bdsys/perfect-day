@@ -84,6 +84,11 @@ test('family reacts and comments; the bell tells the right people', async ({ bro
   await watch(gPage, emails.grandma)
   await gPage.reload()
   const card = gPage.getByRole('article')
+  // A tap elsewhere puts the choices away.
+  await card.getByRole('button', { name: 'React' }).click()
+  await expect(card.getByRole('group', { name: 'Reactions' })).toBeVisible()
+  await card.getByText('We spent the morning at the park.').click()
+  await expect(card.getByRole('group', { name: 'Reactions' })).toHaveCount(0)
   await card.getByRole('button', { name: 'React' }).click()
   await card.getByRole('group', { name: 'Reactions' }).getByRole('button', { name: 'Love' }).click()
   await card.getByLabel('What should the family call you?').fill('Grandma Jo')
