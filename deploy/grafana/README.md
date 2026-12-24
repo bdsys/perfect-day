@@ -49,7 +49,7 @@ GRAFANA_URL=https://<stack>.grafana.net GRAFANA_ADMIN_TOKEN=<admin service-accou
 ALERT_EMAIL='<address>[;<address>]' python3 scripts/grafana/apply.py [--dry-run] [what ...]
 ```
 
-`what` is any of `dashboards mute-timings contact-points policy rules checks` (default all).
+`what` is any of `dashboards mute-timings contact-points policy rules slo checks` (default all).
 Every object has a fixed uid or name, so running it again changes things in place. It never
 prints the key or the addresses. Without `ALERT_EMAIL` it emails the stack's one human Admin
 user. Grafana Cloud only emails members of the organization: invite an address as a Viewer
@@ -62,6 +62,7 @@ before adding it (found 2026-12-23).
 | `alerting/policy.json` | Our three routes. The stack's root route (receiver `empty`, which Grafana's own Knowledge-graph rules use) and any other route are kept. |
 | `alerting/mute-timings.json` | `night`: 21:00 to 09:00 `America/Los_Angeles`, on the text route only. |
 | `synthetic/checks.json` | The two outside checks. |
+| `slo/*.json` | The uptime target (row 135), sent to the SLO plugin and matched by name. |
 
 The contact-points step also makes, once, the IRM side: integration "Perfect Day alerts",
 escalation chain "Perfect Day: text Andrew", and Andrew's IRM steps "text me" (normal and
@@ -85,6 +86,8 @@ that. Andrew's phone number is his own IRM setting, never here.
 | Deploy failed | the last `40-update.sh` run did not finish; clears with the next good deploy | email |
 | Background work stopped | the 5-minute "diaries due a scan" task has not finished once in 30 minutes: worker, beat or Redis stopped | email |
 | Real visitor check failing | signing in, opening the diary and the entry and seeing its photo has failed from both places for 35 minutes (row 135) | email |
+| Uptime target burning fast | the SLO plugin's fast-burn rule for "API answers well": at this rate the 28-day allowance is gone in about 2 days; at least 10 bad requests | email and text |
+| Uptime target burning slowly | the SLO plugin's slow-burn rule: the allowance is going faster than it should over hours; at least 10 bad requests | email |
 
 The last seven (row 134, 2026-12-23) watch the NUC failing slowly, before the site goes
 down. Backup and deploy results reach Grafana through
@@ -101,6 +104,27 @@ unprivileged collector can read it; the status files themselves stay root-only.
   numbers at all).
 - Tested 2026-12-23: a test email reached `pd-email`; a temporary always-firing "down" rule
   reached IRM and texted Andrew. The test rule was deleted.
+
+## Uptime target (row 135)
+
+`slo/api-uptime.json`, "API answers well": **99.5% of API requests answer without a server
+error and in under 1 second, over 28 days.** Health checks (`/readyz`, `/healthz`) and browser
+preflights (`OPTIONS`) don't count. It reads the request-time numbers the API already sends
+(`http_server_request_duration_seconds`, its 1 s bucket). 0.5% of 28 days is about 3.4 hours of
+bad time.
+
+- `apply.py slo` sends it to the Grafana SLO plugin (Alerts & IRM, SLO). The plugin makes its
+  own recording rules and its two burn-rate rules, with our `notify` labels, so they follow
+  our routes. A rerun updates the same SLO: it is matched by name, and two with our name
+  stop the apply.
+- Both rules wait for at least 10 bad requests (`minFailures`): with about 170 requests an
+  hour, 2 slow photos in a quiet hour would otherwise text Andrew.
+- At a glance, row "Uptime target": the 28-day share and the allowance left, from the same
+  numbers the SLO counts (a test keeps them the same).
+- It started red (2026-12-24): before #289 (photo queue) many photos took over 1 s, and those
+  days stay in the 28-day window until about 2027-01-21.
+- Most API requests today come from the real-visitor check (8 runs an hour, about 20 requests
+  each), so until families use it more, the number mostly measures that check.
 
 ## Deploy marks (2026-12-23)
 
