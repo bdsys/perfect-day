@@ -90,6 +90,11 @@ def create_celery() -> Celery:
                 # A clock time, not an interval: frequent deploys restart beat.
                 "schedule": crontab(minute=40, hour=4),
             },
+            # Row 135: sign-in sessions go a week after they expire.
+            "delete-expired-sessions": {
+                "task": "app.workers.beat_tasks.delete_expired_sessions",
+                "schedule": crontab(minute=50, hour=4),
+            },
             "sweep-guest-photos": {
                 "task": "app.workers.beat_tasks.sweep_guest_photos",
                 "schedule": timedelta(minutes=10),
