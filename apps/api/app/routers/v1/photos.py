@@ -382,6 +382,9 @@ async def attach_photo_to_entry(
             # which makes the diary owner's copy and empties the box.
             ~exists().where(ReceivedPhoto.photo_id == Photo.id),
         )
+        # FOR KEY SHARE, what the new link's foreign key takes anyway, but asked for here:
+        # a photo being erased at this moment is "not found", not a failed insert.
+        .with_for_update(read=True, key_share=True)
     )
     photo = result.scalar_one_or_none()
     if photo is None:

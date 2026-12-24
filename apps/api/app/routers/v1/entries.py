@@ -26,6 +26,7 @@ from app.models import (
     User,
 )
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services import erasing
 from app.services.ai_draft_jobs import AiStatus, ai_statuses, diary_ai_statuses
 from app.services.ai_drafts import ai_draft_usage
 from app.services.draft_review import review_version
@@ -180,6 +181,8 @@ class EntryOut(BaseModel):
     created_by: str
     published_at: datetime | None
     deleted_at: datetime | None
+    # When an entry in the trash is erased for good. Set by the trash list only.
+    erases_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     body_source: str = "llm"
@@ -444,9 +447,14 @@ async def list_deleted_entries(
         .order_by(Entry.deleted_at.desc())
     )
     # Owner-only (the query above checks owner_user_id).
-    return [
-        _entry_out_from_orm(e, can_edit=True, exact_places=True) for e in entry_result.scalars()
-    ]
+    since = await erasing.erasing_since(db)
+    out = []
+    for entry in entry_result.scalars():
+        item = _entry_out_from_orm(entry, can_edit=True, exact_places=True)
+        assert entry.deleted_at is not None  # the query above
+        item.erases_at = erasing.erases_at(entry.deleted_at, since)
+        out.append(item)
+    return out
 
 
 class AiStatusMapOut(BaseModel):
@@ -829,6 +837,13 @@ async def restore_entry(
     if role == "viewer":
         raise HTTPException(status_code=403, detail="forbidden")
     await ensure_diary_writable(db, diary)
+    # The nightly erasing takes the same lock and looks again under it: this lands first
+    # and the entry stays, or it waits and finds the entry gone.
+    still_there = await db.execute(
+        select(Entry.id).where(Entry.id == entry_id).with_for_update(key_share=True)
+    )
+    if still_there.scalar_one_or_none() is None:
+        raise HTTPException(status_code=404, detail="not_found")
     entry.deleted_at = None
     return _entry_out_from_orm(entry, can_edit=role != "viewer", exact_places=role is None)
 

@@ -691,6 +691,8 @@ export interface Entry {
   creation_source: 'manual' | 'calendar_pick' | 'rule' | 'legacy_auto'
   published_at: string | null
   deleted_at: string | null
+  /** When an entry in the trash is erased for good; only in the trash list */
+  erases_at?: string | null
   created_at: string
   updated_at: string
   events: EventItem[]

@@ -129,8 +129,8 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | PATCH | `/v1/entries/{id}` | Edit title/body/dates, `location` (`{name, lat, lon}`, or `null` = automatic) and `tz_override` (IANA name or `null`). Editor or owner. A place, date or time zone change queues `refresh_entry_location` so weather follows. |
 | POST | `/v1/entries/{id}/publish` | Draft → published. |
 | POST | `/v1/entries/{id}/unpublish` | Back to draft. |
-| DELETE | `/v1/entries/{id}` | Soft delete. |
-| POST | `/v1/entries/{id}/restore` | Undo soft delete. |
+| DELETE | `/v1/entries/{id}` | Soft delete; erased for good 30 days later. |
+| POST | `/v1/entries/{id}/restore` | Undo soft delete; 404 once erased. `GET /v1/diaries/{id}/entries/trash` gives each entry's `erases_at`. |
 | POST | `/v1/entries/{id}/regenerate` | Re-run LLM with current events. New `llm_generations` row. 409 `ai_agreement_required` (`details.yours`) until the diary's owner agrees to the AI (row 112). 60 an hour per account. |
 | POST | `/v1/entries/{id}/merge` | Reserved/optional for PoC. |
 | POST | `/v1/entries/{id}/photos` | Attach photos. |
@@ -149,7 +149,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. Sent `private, no-store`: access is checked at every view, and no browser or proxy keeps a copy. |
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
 | GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. 300 per 10 minutes per account, over all photos, then 429 with `Retry-After`. |
-| DELETE | `/v1/photos/{id}` | Soft delete (uploader only). |
+| DELETE | `/v1/photos/{id}` | Soft delete (uploader only); no restore; erased for good 30 days later. |
 | POST | `/v1/entries/{id}/photos` | Attach photos to an entry. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
 
