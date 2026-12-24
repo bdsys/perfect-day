@@ -1670,9 +1670,9 @@ export const api = {
   },
 
   geocode: {
-    /** City search. Throws ApiError with status 503 when search is down. */
+    /** City search. Throws ApiError with status 503 when search is down. In the body: addresses are logged. */
     async search(q: string): Promise<GeocodeResult[]> {
-      return apiFetch(`/v1/geocode?${new URLSearchParams({ q }).toString()}`)
+      return apiFetch('/v1/geocode', { method: 'POST', body: JSON.stringify({ q }) })
     },
   },
 
