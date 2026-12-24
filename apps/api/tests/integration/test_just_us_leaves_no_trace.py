@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -75,26 +76,41 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
 }
 
 
+def _api_routes(routes) -> Iterator[APIRoute]:
+    # FastAPI wraps an included router, so app.routes alone lists only the top level.
+    for route in routes:
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            yield from _api_routes(inner.routes)
+        elif isinstance(route, APIRoute):
+            yield route
+
+
 def _routes(client) -> list[tuple[str, str]]:
+    """Every endpoint with its full path, which only the schema has."""
     app = client._transport.app
-    return sorted(
-        (method, route.path)
-        for route in app.routes
-        if isinstance(route, APIRoute) and route.path.startswith("/v1/")
-        for method in route.methods
+    hidden = [r.path for r in _api_routes(app.routes) if not r.include_in_schema]
+    assert hidden == [], "not in the schema, so this test wouldn't ask them"
+    found = sorted(
+        (method.upper(), path)
+        for path, methods in app.openapi()["paths"].items()
+        if path.startswith("/v1/")
+        for method in methods
     )
+    assert len(found) > 100, "the test no longer finds the app's endpoints"
+    return found
 
 
 @pytest.fixture
 async def f(client, db_session) -> SimpleNamespace:
-    """Nora's Diary with one published entry. Mary views it, Ana edits it, Eve isn't in it."""
+    """Nora's Diary with one published entry. Mary and Ana view it, Uma edits it, Eve isn't in it."""
     f = await make_family(db_session)
     f.diary_id = f.diary.id
     editor = await share_as_editor(db_session, f)
     f.editor = editor
     await comment(db_session, f.entry, f.mary, "Lovely")
     f.photo_id = await upload_photo(client, auth(f.owner), jpeg_with_exif())
-    # Ana has a picture, so asking for it would show that she commented somewhere.
+    # Uma has a picture, so asking for it would show that she commented somewhere.
     r = await client.put(
         "/v1/auth/me/avatar",
         content=jpeg_with_exif(),

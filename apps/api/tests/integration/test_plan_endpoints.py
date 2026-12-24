@@ -72,9 +72,10 @@ async def test_editor_on_free_owner_diary_cannot_regenerate(
     await db_session.commit()
     with patch(DELAY, new=MagicMock()) as delay:
         r = await client.post(f"/v1/entries/{entry.id}/regenerate", headers=_auth(editor))
-    # Off Family the editor acts as a viewer, so the request is refused before any quota check.
-    assert r.status_code == 403
-    assert r.json()["error"]["message"] == "forbidden"  # not a tier_limit from the quota
+    # Off Family the editor acts as a viewer, so the request is refused before any quota
+    # check, as if the draft weren't there.
+    assert r.status_code == 404
+    assert r.json()["error"]["message"] == "not_found"  # not a tier_limit from the quota
     delay.assert_not_called()
 
 

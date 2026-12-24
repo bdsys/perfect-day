@@ -621,7 +621,8 @@ class TestViewers:
         )
         dismiss = await client.delete(f"/v1/entries/{entry['id']}/suggestion", headers=viewer_auth)
 
-        assert (accept.status_code, dismiss.status_code) == (403, 403)
+        # 404: a viewer isn't told that the draft exists.
+        assert (accept.status_code, dismiss.status_code) == (404, 404)
         after = await _reload(db_session, uuid.UUID(entry["id"]))
         assert after.suggested_body_markdown is not None
 
