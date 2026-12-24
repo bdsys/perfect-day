@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import Avatar from '@/components/Avatar'
+import { PhoneNoticesSwitch } from '@/components/PhoneNotices'
 import ThemeChoice from '@/components/ThemeChoice'
 import {
   api, ApiError, setAccessToken, type AvatarChoice, type AvatarIconName, type HandoverOption, type Integration, type KeptAvatar, type TemperatureUnit,
@@ -514,6 +515,7 @@ export default function ProfilePage() {
             reactions still show on the entry, and drafts in the diary.
           </p>
           {noticesError && <p className="error-message" role="alert">{noticesError}</p>}
+          <PhoneNoticesSwitch />
         </section>
 
         <section className="card profile-section" aria-labelledby="google-h">

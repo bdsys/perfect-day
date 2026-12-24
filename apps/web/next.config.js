@@ -26,6 +26,8 @@ const nextConfig = {
       { source: '/confirm/:path*', headers: privateLink },
       { source: '/reset/:path*', headers: privateLink },
       { source: '/unsubscribe', headers: privateLink },
+      // Phone notices' service worker: neither Cloudflare nor a browser may keep an old one.
+      { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
     ]
   },
 }

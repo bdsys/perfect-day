@@ -1266,6 +1266,22 @@ export const api = {
     },
   },
 
+  /** Phone notices. The browser's push address goes in bodies only, never in a URL. */
+  push: {
+    async state(): Promise<{ available: boolean; public_key: string | null }> {
+      return apiFetch('/v1/auth/me/push')
+    },
+    async turnOn(subscription: PushSubscriptionJSON): Promise<void> {
+      return apiFetch('/v1/auth/me/push', { method: 'PUT', body: JSON.stringify(subscription) })
+    },
+    async check(endpoint: string): Promise<{ on: boolean }> {
+      return apiFetch('/v1/auth/me/push/check', { method: 'POST', body: JSON.stringify({ endpoint }) })
+    },
+    async turnOff(endpoint: string): Promise<void> {
+      return apiFetch('/v1/auth/me/push/off', { method: 'POST', body: JSON.stringify({ endpoint }) })
+    },
+  },
+
   bell: {
     async list(): Promise<{ notices: Notice[]; as_of: string }> {
       return apiFetch('/v1/bell')
