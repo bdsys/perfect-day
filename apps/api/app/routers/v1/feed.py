@@ -19,6 +19,7 @@ from app.routers.v1.diaries import _get_diary_or_404
 from app.services.bell import mark_own_diary_seen, new_notices
 from app.services.entry_access import JUST_US
 from app.services.feed import (
+    FEED_PAGE,
     feed_conditions,
     last_news_at,
     mark_seen,
@@ -27,6 +28,7 @@ from app.services.feed import (
     new_photos,
     shown_photo_ids,
 )
+from app.services.last_looked import record_feed_look, record_look
 from app.services.photo_inbox import waiting_photos
 from app.services.profile import PersonOut, member_out
 from app.services.talk import ReactionOut, reactions_for, talk_counts
@@ -113,7 +115,7 @@ async def _has_shared_diaries(db: AsyncSession, user: User) -> bool:
 @router.get("/feed", response_model=FeedOut)
 async def get_feed(
     cursor: str | None = None,
-    limit: int = Query(10, ge=1, le=30),
+    limit: int = Query(FEED_PAGE, ge=1, le=30),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> FeedOut:
@@ -182,7 +184,9 @@ async def mark_feed_seen(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """The caller saw the Feed as it was at `up_to` (the first page's `as_of`)."""
-    await mark_seen(db, user.id, up_to=min(body.up_to, datetime.now(UTC)))
+    up_to = min(body.up_to, datetime.now(UTC))
+    await mark_seen(db, user.id, up_to=up_to)
+    await record_feed_look(db, user.id, up_to=up_to)
 
 
 @router.post("/diaries/{diary_id}/entries/seen", status_code=status.HTTP_204_NO_CONTENT)
@@ -200,6 +204,19 @@ async def mark_diary_seen(
         await mark_own_diary_seen(db, diary_id, now)
     else:
         await mark_seen(db, user.id, up_to=now, diary_id=diary_id)
+        await record_look(db, user.id, {diary.id: diary.timezone}, now)
+
+
+@router.post("/diaries/{diary_id}/looked", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_diary_looked(
+    diary_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The caller has one of this diary's entries on screen. Its other new entries stay new,
+    unlike opening the diary. Nothing is kept for the owner."""
+    diary, _ = await _get_diary_or_404(diary_id, user, db)
+    await record_look(db, user.id, {diary.id: diary.timezone}, datetime.now(UTC))
 
 
 @router.get("/feed/summary", response_model=FeedSummaryOut)

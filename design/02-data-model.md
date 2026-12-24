@@ -111,6 +111,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `role` text NOT NULL  *(`viewer | editor`)*  *(owner is implied by `diaries.owner_user_id`)*
 - `notifications_muted` boolean NOT NULL DEFAULT false
 - `entries_seen_at` timestamptz NULL  *(row 121, migration 0044: when this person last saw the diary's entries. An entry is new to them when it was published after this and within the last 7 days, and they neither published nor hand-made it. NULL = the last 7 days are new. It only moves forward.)*
+- `last_looked_on` date NULL  *(migration 0066: the latest day, in the diary's time zone, this person looked at the diary, one of its entries, or a Feed page showing it. NULL = not yet; `0001-01-01` = in the diary since before looks were counted, and nothing is said about them until they look again. Only the owner sees it, on Plus and Family, as one of five coarse words.)*
 - UNIQUE (`diary_id`, `user_id`)
 - INDEX `ix_diary_permissions_user_id` (`user_id`)  *(migration 0057: the diaries shared with a person)*
 

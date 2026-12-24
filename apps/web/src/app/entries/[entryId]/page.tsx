@@ -193,6 +193,13 @@ function EntryDetailPageInner() {
       })
   })
 
+  // On screen now: the diary's owner may see roughly when a person last looked. If this
+  // fails, only that is out of date.
+  const openedDiaryId = entry?.diary_id
+  useEffect(() => {
+    if (openedDiaryId) api.diaries.looked(openedDiaryId).catch(() => {})
+  }, [openedDiaryId])
+
   function startEdit() {
     if (!entry) return
     setEditTitle(entry.title ?? '')

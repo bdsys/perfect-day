@@ -9,6 +9,7 @@ import LimitNote from '@/components/LimitNote'
 import { api, inviteUrl, type Diary, type Invitation, type Member, type MyPlan } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { formatShortDate } from '@/lib/date'
+import { LAST_LOOKED_LABELS, LAST_LOOKED_PLAN_NOTE } from '@/lib/lastLooked'
 import { limitMessage, peopleCounter, peopleLimitNote } from '@/lib/plan'
 
 const roleLabel = (role: string) => role.charAt(0).toUpperCase() + role.slice(1)
@@ -311,6 +312,9 @@ export default function SharingPage() {
                     ) : (
                       <span>{`${m.name} · ${needsFamily ? 'Editor — needs Family' : roleLabel(m.role)}`}</span>
                     )}
+                    {m.last_looked && (
+                      <span className="limit-note">{`Last looked: ${LAST_LOOKED_LABELS[m.last_looked]}`}</span>
+                    )}
                     <button type="button" className="btn btn-secondary" onClick={() => removeMember(m)} disabled={busy}>
                       Remove
                     </button>
@@ -318,6 +322,8 @@ export default function SharingPage() {
                 )
               })}
             </ul>
+            {/* One plan line is enough: at the people limit the page already has one. */}
+            {plan && !plan.last_looked && !atLimit && <LimitNote>{LAST_LOOKED_PLAN_NOTE}</LimitNote>}
           </section>
         )}
       </div>

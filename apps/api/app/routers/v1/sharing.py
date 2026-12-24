@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -17,6 +17,7 @@ from app.core.security import hash_token
 from app.core.text import InputModel
 from app.models import Diary, DiaryPermission, Invitation, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services.last_looked import LastLooked, diary_day, last_looked_label
 from app.services.profile import member_name, need_a_name
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import (
@@ -30,6 +31,7 @@ from app.services.sharing import (
     normalize_email,
     person_name,
 )
+from app.services.tier import limits_for
 
 router = APIRouter(prefix="/diaries", tags=["sharing"])
 
@@ -62,6 +64,21 @@ class MemberOut(BaseModel):
     email: str
     role: str
     effective_role: str
+    # null: the owner's plan doesn't show it, or nothing was counted for them yet
+    last_looked: LastLooked | None
+
+
+def _member_out(perm: DiaryPermission, member: User, owner_tier: str, today: date) -> MemberOut:
+    return MemberOut(
+        user_id=member.id,
+        name=person_name(member),
+        email=member.email,
+        role=perm.role,
+        effective_role=effective_role(perm.role, owner_tier),
+        last_looked=last_looked_label(perm.last_looked_on, today)
+        if limits_for(owner_tier).last_looked
+        else None,
+    )
 
 
 def _invitation_out(inv: Invitation, token: str | None = None) -> InvitationOut:
@@ -263,16 +280,8 @@ async def _members(db: AsyncSession, diary: Diary) -> list[MemberOut]:
             .where(DiaryPermission.diary_id == diary.id)
         )
     ).all()
-    out = [
-        MemberOut(
-            user_id=u.id,
-            name=person_name(u),
-            email=u.email,
-            role=p.role,
-            effective_role=effective_role(p.role, owner_tier),
-        )
-        for p, u in rows
-    ]
+    today = diary_day(diary.timezone, datetime.now(UTC))
+    out = [_member_out(p, u, owner_tier, today) for p, u in rows]
     return sorted(out, key=lambda m: m.name.lower())
 
 
@@ -318,13 +327,7 @@ async def change_member_role(
     perm.role = body.role
     await db.flush()
     member = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
-    return MemberOut(
-        user_id=member.id,
-        name=person_name(member),
-        email=member.email,
-        role=perm.role,
-        effective_role=effective_role(perm.role, owner_tier),
-    )
+    return _member_out(perm, member, owner_tier, diary_day(diary.timezone, datetime.now(UTC)))
 
 
 @router.delete("/{diary_id}/permissions/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
