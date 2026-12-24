@@ -385,6 +385,8 @@ export interface Diary {
   owner?: Person | null
   /** Members only: published since they last looked, 7 days at most */
   new_entries?: number | null
+  /** Members only: added since they last looked to entries they had seen, 7 days at most */
+  new_photos?: number | null
   /** Owner only */
   people?: PeopleCount | null
   /** Members only */
@@ -457,7 +459,28 @@ export interface FeedPage {
   as_of: string
   /** On the first page only. */
   new_entry_ids: string[] | null
+  /** Entry id to how many photos were added since the person saw it. First page only. */
+  new_photo_counts?: Record<string, number> | null
   has_shared_diaries: boolean
+}
+
+/** One row of the "On this day" card (P-1). */
+export interface Memory {
+  id: string
+  diary_id: string
+  diary_name: string
+  entry_date: string
+  entry_end_date: string | null
+  title: string | null
+  photo_id: string | null
+  /** 0 when `kind` is `month`. */
+  years_ago: number
+}
+
+export interface OnThisDay {
+  /** `month`: a month ago today, for a diary with nothing a year old. */
+  kind: 'years' | 'month'
+  memories: Memory[]
 }
 
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
@@ -478,7 +501,10 @@ export interface Notice {
 }
 
 export interface FeedSummary {
+  /** Entries with something new: just published, or with new photos. */
   new_entries: number
+  /** How many of those have only new photos. */
+  new_photo_entries?: number
   /** The number on the bell. */
   new_notices: number
   /** The number on the photo inbox: photos ready to file. */
@@ -561,7 +587,8 @@ export interface EntryLocation {
   name: string | null
   lat: number | null
   lon: number | null
-  source: 'parent' | 'photo' | 'event' | 'home'
+  /** null for a viewer when it is neither of 'photo' and 'home' */
+  source: 'parent' | 'photo' | 'event' | 'home' | null
   /** A photo place whose nearest town is more than 25 km away (row 89). */
   far?: boolean
 }
@@ -685,6 +712,75 @@ export interface Entry {
   plan?: OwnerPlan | null
   /** Row 122: how many; only in a diary's list, and only for published entries. */
   talk?: TalkCounts | null
+  /** Drafts only: what this copy of the draft says. Publish sends it back (see api.entries.publish). */
+  review_version?: string | null
+}
+
+/** Who will see an entry of this diary, apart from the caller. */
+export interface DraftAudience {
+  /** Others in the diary; for an editor this includes the owner. */
+  people: number
+  /** The owner only: the display names among them, never an email address. */
+  names: string[]
+  /** The owner only: invited and not in yet. */
+  invited: number
+}
+
+/** A page of a diary's waiting drafts, oldest day first. Owner and editors only. */
+export interface WaitingDrafts {
+  entries: Entry[]
+  next_cursor: string | null
+  audience: DraftAudience
+  plan: OwnerPlan
+  temperature_unit: TemperatureUnit
+}
+
+/** An entry as the month view lists it: enough to show it and open it. */
+export type FoundEntry = Pick<Entry, 'id' | 'title' | 'entry_date' | 'entry_end_date' | 'status'>
+
+/** A search result: the entry and the words around the first match. */
+export interface SearchHit extends FoundEntry {
+  snippet: string
+}
+
+export interface EntrySearchResult {
+  entries: SearchHit[]
+  /** There are older ones that aren't listed */
+  more: boolean
+}
+
+/** One month of a diary. Months are "2026-03"; first and last are null in an empty diary. */
+export interface DiaryMonth {
+  month: string
+  first_month: string | null
+  last_month: string | null
+  /** Every month an entry starts in, oldest first */
+  months: string[]
+  entries: FoundEntry[]
+}
+
+/**
+ * What only the owner and editors are sent about an entry (app/services/viewer_entry.py in
+ * the API). A viewer's answer has none of these fields, so they are filled in as empty here
+ * and the pages can read every entry the same way.
+ */
+const NOT_SENT_TO_VIEWERS = {
+  body_source: 'user',
+  creation_source: 'manual',
+  created_by: 'manual',
+  flagged_tokens: null,
+  events: [],
+  rule_matches: [],
+  last_generation: null,
+  suggestion: null,
+  ai_status: null,
+  plan: null,
+} satisfies Partial<Entry>
+
+type EntryAnswer = Omit<Entry, keyof typeof NOT_SENT_TO_VIEWERS> & Partial<Entry>
+
+function readEntry(answer: EntryAnswer): Entry {
+  return { ...NOT_SENT_TO_VIEWERS, ...answer }
 }
 
 /** What PATCH /v1/entries/{id} accepts. location: null = use the automatic place. */
@@ -1297,6 +1393,16 @@ export const api = {
     },
   },
 
+  onThisDay: {
+    /** From the diaries other people share with you. */
+    async feed(): Promise<OnThisDay> {
+      return apiFetch('/v1/feed/on-this-day')
+    },
+    async diary(diaryId: string): Promise<OnThisDay> {
+      return apiFetch(`/v1/diaries/${diaryId}/on-this-day`)
+    },
+  },
+
   bell: {
     async list(): Promise<{ notices: Notice[]; as_of: string }> {
       return apiFetch('/v1/bell')
@@ -1433,7 +1539,16 @@ export const api = {
   entries: {
     async list(diaryId: string, params: Record<string, string> = {}): Promise<Entry[]> {
       const q = new URLSearchParams(params).toString()
-      return apiFetch(`/v1/diaries/${diaryId}/entries${q ? '?' + q : ''}`)
+      const answers = await apiFetch<EntryAnswer[]>(`/v1/diaries/${diaryId}/entries${q ? '?' + q : ''}`)
+      return answers.map(readEntry)
+    },
+    /** Entries with every word in their title or text. In the body: addresses are logged. */
+    async search(diaryId: string, q: string): Promise<EntrySearchResult> {
+      return apiFetch(`/v1/diaries/${diaryId}/entries/search`, { method: 'POST', body: JSON.stringify({ q }) })
+    },
+    /** The entries that cover a day of the month; without one, the newest month with an entry. */
+    async month(diaryId: string, month?: string | null): Promise<DiaryMonth> {
+      return apiFetch(`/v1/diaries/${diaryId}/entries/month${month ? `?month=${month}` : ''}`)
     },
     async create(
       diaryId: string,
@@ -1466,7 +1581,7 @@ export const api = {
       await apiFetch(`/v1/diaries/${diaryId}/drafts/seen`, { method: 'POST' })
     },
     async get(id: string): Promise<Entry> {
-      return apiFetch(`/v1/entries/${id}`)
+      return readEntry(await apiFetch<EntryAnswer>(`/v1/entries/${id}`))
     },
     async patch(id: string, data: EntryPatch): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}`, { method: 'PATCH', body: JSON.stringify(data) })
@@ -1480,8 +1595,23 @@ export const api = {
     async listTrash(diaryId: string): Promise<Entry[]> {
       return apiFetch(`/v1/diaries/${diaryId}/entries/trash`)
     },
-    async publish(id: string): Promise<Entry> {
-      return apiFetch(`/v1/entries/${id}/publish`, { method: 'POST' })
+    /** The waiting drafts in full, oldest day first. 404 for a viewer. */
+    async waitingDrafts(diaryId: string, cursor?: string): Promise<WaitingDrafts> {
+      return apiFetch(`/v1/diaries/${diaryId}/drafts${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
+    },
+    /**
+     * With the `review_version` on screen, publishes only what was read: 409 `draft_changed`
+     * when the draft is no longer what that version says.
+     */
+    async publish(id: string, reviewVersion?: string | null): Promise<Entry> {
+      return apiFetch(`/v1/entries/${id}/publish`, {
+        method: 'POST',
+        ...(reviewVersion ? { body: JSON.stringify({ version: reviewVersion }) } : {}),
+      })
+    },
+    /** Moves a draft to the trash; 409 `not_a_draft` when someone published it meanwhile. */
+    async discardDraft(id: string): Promise<void> {
+      return apiFetch(`/v1/entries/${id}?only_draft=true`, { method: 'DELETE' })
     },
     async unpublish(id: string): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}/unpublish`, { method: 'POST' })

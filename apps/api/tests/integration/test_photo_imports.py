@@ -14,7 +14,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 from sqlalchemy import delete as sa_delete
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 
 from app.core.security import encrypt_oauth_token
 from app.models import DiaryPermission, EntryPhoto, OAuthToken, Photo, PhotoImport, User
@@ -483,6 +483,9 @@ async def test_finished_pick_copies_attaches_and_counts(client, db_session):
     assert by_item["g-item-1"].taken_at == CREATED  # no EXIF: Google's createTime
     assert by_item["g-item-3"].taken_at != CREATED  # EXIF wins
     assert fake.downloads == ["g-item-1", "g-item-3"]  # the video is never fetched
+    links = (await db_session.scalars(select(EntryPhoto))).all()
+    assert {link.added_by_user_id for link in links} == {p.user_id for p in photos}
+    assert all(link.added_at is not None for link in links)
 
     assert fake.deleted == ["sess-1"]
     location.assert_called_once()
@@ -1281,3 +1284,91 @@ async def test_full_entry_still_counts_a_pick_already_on_it(client, db_session):
 
     row = await _import_row(db_session, again["id"])
     assert (row.status, row.added_count, row.already_there) == ("done", 0, 1)
+
+
+# ---------------------------------------------------------------------------
+# The same import delivered twice: one copy at a time, and a dead one is resumed
+# ---------------------------------------------------------------------------
+
+
+async def test_a_copy_delivered_twice_runs_once(client, db_session):
+    from app.workers.photo_imports import BUSY_RETRY_S, Requeue, run_photo_import
+
+    auth, entry = await _owner_with_entry(client, db_session, "pi-twice")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg")), _photo(2, jpeg_with_exif())])
+    imp = await _start(client, auth, entry["id"], fake)
+    second: list[Requeue | None] = []
+
+    async def deliver_again(item: PickedItem) -> None:
+        if not second:
+            second.append(None)  # only during the first download
+            second[0] = await run_photo_import(uuid.UUID(imp["id"]))
+
+    fake.on_download = deliver_again
+    await _run_worker(imp["id"], fake)
+
+    assert second == [Requeue(BUSY_RETRY_S)]  # it looks again later, in case the first dies
+    assert fake.downloads == ["g-item-1", "g-item-2"]
+    row = await _import_row(db_session, imp["id"])
+    assert (row.status, row.added_count, row.already_there) == ("done", 2, 0)
+
+
+async def test_a_copy_whose_worker_died_is_resumed(client, db_session, db_engine):
+    from app.workers.photo_imports import _only_copier, run_photo_import
+
+    auth, entry = await _owner_with_entry(client, db_session, "pi-died")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg"))])
+    imp = await _start(client, auth, entry["id"], fake)
+    await _redeliver(db_session, imp["id"])  # "copying", as the dead worker left it
+    import_id = uuid.UUID(imp["id"])
+
+    async with _only_copier(db_session, import_id) as mine:
+        assert mine
+        with _google(fake):
+            assert (await run_photo_import(import_id)) is not None
+        assert fake.downloads == []
+        # The worker is killed: the server drops its connections.
+        async with db_engine.connect() as other:
+            killed = await other.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_locks"
+                    " WHERE locktype = 'advisory' AND pid <> pg_backend_pid()"
+                )
+            )
+            assert killed.scalars().all() == [True]
+        await _run_worker(imp["id"], fake)
+
+    row = await _import_row(db_session, imp["id"])
+    assert (row.status, row.added_count) == ("done", 1)
+
+
+# ---------------------------------------------------------------------------
+# Picks left waiting: each one asks Google every few seconds, so only the newest few do
+# ---------------------------------------------------------------------------
+
+
+async def test_only_the_newest_waiting_picks_keep_waiting(client, db_session):
+    from app.routers.v1.photo_imports import MAX_WAITING
+
+    auth, entry = await _owner_with_entry(client, db_session, "pi-many")
+    other_auth, other_entry = await _owner_with_entry(client, db_session, "pi-many-other")
+    fake = FakeGoogle([_photo(1, read_fixture("sample.jpg"))])
+    others = await _start(client, other_auth, other_entry["id"], fake)
+    copying = await _start(client, auth, entry["id"], fake)
+    await _redeliver(db_session, copying["id"])  # past waiting: left alone
+    started = [
+        await _start(client, auth, entry["id"], fake)
+        if i % 2
+        else await _start_library(client, auth, fake)
+        for i in range(MAX_WAITING + 2)
+    ]
+
+    statuses = [(await _import_row(db_session, imp["id"])).status for imp in started]
+    assert statuses == ["expired"] * 2 + ["waiting"] * MAX_WAITING
+    assert (await _import_row(db_session, copying["id"])).status == "copying"
+    assert (await _import_row(db_session, others["id"])).status == "waiting"
+
+    # The replaced pick's own next run stops, and closes its session at Google.
+    countdowns, _ = await _run_worker(started[0]["id"], fake)
+    assert countdowns == []
+    assert len(fake.deleted) == 1

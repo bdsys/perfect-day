@@ -3,7 +3,7 @@
  * photo. Mom, who only has diaries shared with her, lands on the Feed and sees the story
  * and the photo; the count she had is gone on her next page. The owner lands on Diaries.
  * Neither page scrolls sideways on a narrow phone, in light or dark. Once the owner removes
- * her, her Feed explains sharing instead.
+ * her, her Feed explains sharing instead. Photos added to an entry she has seen are new to her.
  */
 
 import fs from 'node:fs'
@@ -106,7 +106,37 @@ test('the Feed: family lands on it, the count clears, removal empties it', async
   // The one published last is on top, although its day is earlier.
   await expect(momPage.getByRole('article').first()).toContainText('An older day')
 
-  // 5. The owner lands on Diaries, and the logo leads there too.
+  // 5. Two more photos on the first entry, which she has already seen: one piece of news, on
+  // the header, on the diary and on the card, which is back on top. Seeing it clears it.
+  const cleared = momPage.waitForResponse((r) => r.url().endsWith('/v1/feed/seen') && r.ok())
+  await momPage.goto('/feed')
+  await cleared
+  for (let i = 0; i < 2; i++) {
+    const more = await ctx.post(`${API}/v1/photos`, {
+      headers: { ...owner, 'Content-Type': 'image/jpeg' },
+      data: fs.readFileSync(path.join(__dirname, 'fixtures/sample.jpg')),
+    })
+    if (!more.ok()) throw new Error(`Upload: ${more.status()} ${await more.text()}`)
+    const { id } = (await more.json()) as { id: string }
+    await post(`/v1/entries/${entryId}/photos`, owner, { photo_id: id })
+  }
+  await momPage.goto('/diaries')
+  await expect(momPage.getByRole('link', { name: 'Feed, 1 new' })).toBeVisible({ timeout: 10_000 })
+  await expect(shared.getByText('2 new photos')).toBeVisible()
+  await expect(shared.getByText(/new entr/)).toHaveCount(0)
+  expect(await overflow(momPage)).toBe(0)
+  const seenAgain = momPage.waitForResponse((r) => r.url().endsWith('/v1/feed/seen') && r.ok())
+  await momPage.goto('/feed')
+  const top = momPage.getByRole('article').first()
+  await expect(top).toContainText('Swings at the park')
+  await expect(top.getByText('2 new photos')).toBeVisible()
+  expect(await overflow(momPage)).toBe(0)
+  await seenAgain
+  await momPage.goto('/diaries')
+  await expect(shared.getByText('Shared by Sam')).toBeVisible({ timeout: 10_000 })
+  await expect(shared.getByText(/new photo/)).toHaveCount(0)
+
+  // 6. The owner lands on Diaries, and the logo leads there too.
   const ownerCtx = await browser.newContext({ viewport: PHONE })
   const ownerPage = await ownerCtx.newPage()
   await signIn(ownerPage, ownerEmail)
@@ -118,7 +148,7 @@ test('the Feed: family lands on it, the count clears, removal empties it', async
   await ownerPage.getByRole('link', { name: 'Perfect Day' }).click()
   await ownerPage.waitForURL(/\/diaries$/, { timeout: 10_000 })
 
-  // 6. Removed from the diary: her Feed explains sharing, and shows nothing of it.
+  // 7. Removed from the diary: her Feed explains sharing, and shows nothing of it.
   const me = (await (await ctx.get(`${API}/v1/auth/me`, { headers: mom })).json()) as { id: string }
   const removed = await ctx.delete(`${API}/v1/diaries/${diaryId}/permissions/${me.id}`, { headers: owner })
   if (!removed.ok()) throw new Error(`Remove: ${removed.status()} ${await removed.text()}`)

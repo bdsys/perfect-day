@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.text import InputModel
 from app.models import Party, PartyPollAnswer, PartyQuestion, PartyQuestionChoice, PartyRsvp
 
 MAX_QUESTIONS = 10
@@ -24,18 +25,18 @@ MAX_CHOICE = 100
 MAX_TEXT_ANSWER = 500
 
 
-class QuestionIn(BaseModel):
+class QuestionIn(InputModel):
     prompt: str
     kind: Literal["one", "many", "text"]
     choices: list[str] = []
 
 
-class ChoiceIn(BaseModel):
+class ChoiceIn(InputModel):
     id: uuid.UUID | None = None
     label: str
 
 
-class QuestionPatch(BaseModel):
+class QuestionPatch(InputModel):
     prompt: str | None = None
     choices: list[ChoiceIn] | None = None
 
@@ -58,7 +59,7 @@ class PollAnswerOut(BaseModel):
     text: str | None
 
 
-class PollAnswerIn(BaseModel):
+class PollAnswerIn(InputModel):
     question_id: uuid.UUID
     choice_ids: list[uuid.UUID] = []
     text: str | None = None

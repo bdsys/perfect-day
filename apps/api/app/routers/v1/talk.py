@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.middleware.rate_limit import COMMENT_LIMIT, limiter
 from app.models import Diary, Entry, EntryComment, EntryReaction, User
 from app.routers.v1.diaries import _get_diary_or_404
@@ -32,7 +33,7 @@ router = APIRouter(prefix="/entries/{entry_id}", tags=["talk"])
 
 
 def _clean_body(body: str) -> str:
-    body = body.replace("\x00", "").strip()  # Postgres can't store a null character
+    body = body.strip()
     if not 1 <= len(body) <= COMMENT_MAX_CHARS:
         raise ValueError(f"a comment must be 1 to {COMMENT_MAX_CHARS} characters")
     return body
@@ -42,7 +43,7 @@ class ReactionIn(BaseModel):
     kind: ReactionKind
 
 
-class CommentIn(BaseModel):
+class CommentIn(InputModel):
     body: Annotated[str, AfterValidator(_clean_body)]
 
 
