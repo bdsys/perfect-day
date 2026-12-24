@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import Link from 'next/link'
 import { api, type Notice } from '@/lib/api'
 import { useFeedSummary } from '@/lib/feed-summary'
-import { noticeText, showComments, timeAgo } from '@/lib/talk'
+import { noticeHref, noticeText, showComments, showDrafts, timeAgo } from '@/lib/talk'
 
 /**
- * Row 122: what others said on your entries, and after your own comments. The count comes
+ * Row 122: what others said on your entries, and after your own comments. Row 128: drafts
+ * new to you, a line per diary. The count comes
  * with the header's summary; the list is asked for each time it is opened.
  */
 export function Bell() {
@@ -63,11 +64,16 @@ export function Bell() {
   function follow(e: MouseEvent, notice: Notice) {
     if (e.ctrlKey || e.metaKey || e.shiftKey) return
     setOpen(false)
-    if (pathname !== `/entries/${notice.entry_id}`) return
-    // Already on that entry: its comments load again in place. Never a page load, which
-    // would throw away an edit or a comment being written.
-    e.preventDefault()
-    showComments(notice.entry_id)
+    // Already on that page: what the notice is about loads again in place. Never a page
+    // load, which would throw away an edit or a comment being written.
+    if (notice.entry_id !== null) {
+      if (pathname !== `/entries/${notice.entry_id}`) return
+      e.preventDefault()
+      showComments(notice.entry_id)
+    } else if (pathname === `/diaries/${notice.diary_id}`) {
+      e.preventDefault()
+      showDrafts(notice.diary_id)
+    }
   }
 
   return (
@@ -100,11 +106,14 @@ export function Bell() {
           ) : (
             <ul>
               {notices.map((n) => (
-                <li key={`${n.kind} ${n.entry_id} ${n.at}`}>
-                  <Link href={`/entries/${n.entry_id}#comments`} onClick={(e) => follow(e, n)}>
+                <li key={`${n.kind} ${n.entry_id ?? n.diary_id} ${n.at}`}>
+                  <Link href={noticeHref(n)} onClick={(e) => follow(e, n)}>
                     <span className="bell-line">
                       {noticeText(n)}
-                      <small>{`${n.diary_name} · ${timeAgo(n.at, new Date())}`}</small>
+                      <small>
+                        {/* A line about the diary has already named it. */}
+                        {`${n.kind === 'drafts' ? '' : `${n.diary_name} · `}${timeAgo(n.at, new Date())}`}
+                      </small>
                     </span>
                     {n.is_new && <span className="new-tag">New</span>}
                   </Link>

@@ -18,17 +18,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Primary use case: a parent's diary of their child's life.
 
-## Planned Tech Stack
+## Tech Stack
 
 | Layer | Technology |
 |---|---|
 | Web frontend | Next.js (React) — SSR required for Open Graph social sharing previews |
-| Mobile frontend | Expo (React Native) — iOS and Android |
+| Mobile frontend | Expo (React Native) — iOS and Android; not built yet |
 | Backend API | Python, FastAPI |
 | Database | PostgreSQL |
 | File/photo storage | Garage (`dxflrs/garage`, S3-compatible, self-hosted; replaced MinIO on 2026-11-18, tracker row 41) — use the S3 API for portability to AWS S3 |
 | LLM | Anthropic Claude (Opus/Sonnet preferred); Gemini as fallback. Optional, switched (row 28, off by default): Andrew's local LiteLLM gateway (laptop GPU) tried first; see `design/04-llm-integration.md` § Local AI gateway |
-| Auth | Google OAuth, Facebook OAuth, email+password |
+| Auth | Google OAuth, email+password; Facebook OAuth planned, not built |
 
 ## Infrastructure
 
@@ -37,12 +37,12 @@ Primary use case: a parent's diary of their child's life.
 - Domains (P-9, 2026-11-16): `perfectday.andrewlass.com` (web), `perfectday-api.andrewlass.com` (API), `perfectday-media.andrewlass.com` (DNS only, unused). Every public name has exactly one label before `andrewlass.com`: Cloudflare's free Universal SSL does not cover deeper names, so `api.perfectday.andrewlass.com` would not work. Setup: `deploy/cloudflare.md`, `deploy/nuc.md`
 - Hybrid deployment supported: fully self-hosted on NUC, or NUC + cloud offload for LLM/heavy processing
 
-## Core Data Model (planned)
+## Core Data Model
 
-Key entities:
+Key entities (full schema: `design/02-data-model.md`):
 - **User** — includes `subscription_tier`, `stripe_customer_id` (placeholder), `notification_preferences`
-- **Diary** — owned by a User; up to 4 per user; has `scan_interval_minutes` (default 60)
-- **Permission** — links a User to a Diary with `view` or `edit` role
+- **Diary** — owned by a User; 1, 2 or 4 per owner on Free, Plus or Family (`apps/api/app/services/tier.py`); has `scan_interval_minutes` (default 60)
+- **DiaryPermission** — links a User to a Diary with `view` or `edit` role
 - **Entry** — belongs to a Diary; has `status: draft | published`; contains narrative body, photos, date, title, location, weather (optional), music (optional)
 - **Event** — raw calendar/photo/location data attached to an Entry
 - **Photo** — stored in the S3 object store (Garage); linked to Entry; contains EXIF/location metadata
@@ -83,27 +83,14 @@ Key entities:
 The primary competitor is Day One (`dayoneapp.com`). Perfect Day's core differentiator is that AI *generates* diary entries from a user's real life data (Calendar, Photos, weather, music) — not assists the user in writing them. See `COMPETITION.md` for: Day One pricing snapshot, where they're weak, our tier model, and a parity tracker covering AI differentiators (AI-1..AI-7), UX table stakes (P-1..P-7), premium content types (C-1..C-4), ambient capture integrations (I-1..I-5), and export/physical products (X-1..X-4).
 
 **Notifications:**
-- Push notifications via Expo Push Notifications when a draft entry is ready
-- Email notification as fallback/alternative
+- Email, through Resend, is live (tracker row 127; `design/07-notifications.md` § Email): confirm your email, password reset, the weekly round-up. Expo push waits for the mobile app, which isn't built
 - Notification preferences stored per user and respected before sending
 
-## PoC Scope Priority
+## Scope and status
 
-Build first:
-1. Auth (Google OAuth + email/password), JWT lifecycle
-2. Diary and Entry data model, CRUD API
-3. Google Calendar integration + scan worker (basic interval)
-4. LLM draft generation from Calendar events
-5. Web UI: diary view, draft review/approve flow
+The first build (sign-in, diaries and entries, Calendar scan, AI drafts, review and publish) is live, and so are photos, weather, sharing, email and plan limits. Per-feature status: `design/09-poc-scope.md`. The tracker, whose "row N" numbers this file uses: `POC_PHASE2_TODO.md`.
 
-Defer:
-- Google Photos integration
-- Weather and Spotify enrichment
-- Mobile (Expo) app
-- Export (PDF/JPG/PNG)
-- Social sharing
-- Notification system
-- Stripe / subscription enforcement
+Not built: Spotify enrichment, the mobile (Expo) app, export (PDF/JPG/PNG), Stripe billing.
 
 ## NUC operations (production, since 2026-11-16)
 
@@ -119,4 +106,4 @@ Defer:
 ## Development Notes
 
 - Original product brief and open architectural questions archived at `docs/archive/OPUS_INITIAL_PLAN.md`
-- When the stack is scaffolded, update this file with actual build/run/test commands
+- Commands (all in the `Makefile`; details in `docs/local-dev.md`): `make bootstrap` for first-time setup; `make up` / `make down` for the full stack in Docker; `make infra`, then `make api`, `make worker`, `make beat` and `make web` for hot reload; `make lint`; `make typecheck`; `make test-fast` (API unit tests); `make test` (API unit and integration); `make test-web` (Jest); `make test-all` (lint, script tests, typecheck, API, web and e2e; not `test-live` or `test-smoke`)

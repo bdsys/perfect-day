@@ -1,0 +1,16 @@
+[
+  {
+    "uid": "pd-email",
+    "name": "pd-email",
+    "type": "email",
+    "settings": {"addresses": "$ALERT_EMAIL", "singleEmail": true},
+    "disableResolveMessage": false
+  },
+  {
+    "uid": "pd-text",
+    "name": "pd-text",
+    "type": "oncall",
+    "settings": {"url": "$IRM_INTEGRATION_URL"},
+    "disableResolveMessage": true
+  }
+]

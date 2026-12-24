@@ -467,7 +467,7 @@ sudo ./scripts/nuc/40-update.sh abc1234     # specific SHA
 ```
 
 The script:
-1. `git fetch`, then `git checkout main && git pull --ff-only` (or `git checkout <sha>`). If that changed `40-update.sh` itself, the script starts again with the new copy ("40-update.sh changed in this update; running the new copy", and a second log file). Without this, bash would finish the deploy with the old copy, so a fix to the script would apply one deploy late (`scripts/nuc/lib/self-update.sh`; this works from the deploy after the one that brings it)
+1. `git fetch`, then `git checkout main && git pull --ff-only` (or `git checkout <sha>`). If that changed `40-update.sh` itself, or any of its helpers in `scripts/nuc/lib/` (since 2026-12-23), the script starts again with the new copy ("40-update.sh or its lib/ helpers changed in this update; running the new copy", and a second log file). Without this, bash would finish the deploy with the old copy and the helpers it had already loaded, so a fix to either would apply one deploy late (`scripts/nuc/lib/self-update.sh`; each change to this works from the deploy after the one that brings it)
 2. Re-renders `Caddyfile` from `Caddyfile.tmpl` using `FORTIGATE_LAN_IP` from `app.env`
 3. If the commit differs from the one deployed, tags the running `perfect-day-{api,worker,beat,web}` images `:previous` and records that commit in `previous-deployed-sha`
 4. `docker compose build api worker beat web` (the web bakes in `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` from `app.env`), and pulls the Caddy image
@@ -886,6 +886,61 @@ sudo docker compose --profile telemetry up -d --no-deps telemetry      # start a
 ### After a reboot
 
 The boot unit (`--profile nuc up -d`) neither starts nor stops the collector, and couldn't: it runs as `perfectday`, who can't read `grafana.env`. Docker brings the collector back itself (`restart: unless-stopped`) and the unit's `down` leaves it alone. A collector you stopped by hand with `docker stop` stays stopped.
+
+### Deploy marks (2026-12-23)
+
+Each deploy and rollback draws a line on the Grafana dashboards: blue for a deploy, orange for a rollback, red for a failure (`deploy/grafana/README.md` § Deploy marks). The deploy prints `Deploy mark: sent (…)`, or why not: `not set up` (no `/etc/perfect-day/grafana-deploy-mark.env`), `not sent (HTTP 401)` (the key was deleted or replaced: make a new one) or `not sent (Grafana did not answer)`. None of these fails the deploy.
+
+Make or replace the key from a machine with the Grafana admin key (it is never shown):
+
+```
+python3 scripts/grafana/apply.py deploy-marker | ssh-nuc 'sudo install -m 600 -o root -g root /dev/stdin /etc/perfect-day/grafana-deploy-mark.env'
+```
+
+Turn the marks off: `sudo rm /etc/perfect-day/grafana-deploy-mark.env`, and delete the service account `pd-nuc-deploy-marks` in Grafana (Administration, Users and access, Service accounts).
+
+### When an alert arrives (2026-12-23)
+
+Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:00 Pacific. What each alert means and how it is set up: `deploy/grafana/README.md`. First open the front page, Grafana **Dashboards → Perfect Day → at a glance**.
+
+- **Website down or API down:** nothing answers from outside.
+  1. Is the NUC on, and reachable at home? `ssh-nuc`.
+  2. `cd /opt/perfect-day && sudo docker compose --profile nuc ps`: every service `Up`?
+  3. `curl -s localhost/readyz` on the NUC: which of postgres, redis and storage is not ok? (Storage down still answers 200; the outside check reads the body.)
+  4. If the NUC is fine, the trouble is the home internet, the FortiGate or Cloudflare (`deploy/cloudflare.md`, `deploy/nuc.md`).
+- **Site slow:** open the front page's "Slowest requests" and open the slowest. The timeline shows whether the time went to the database, Redis, photo storage or an outside call. "The NUC" row shows whether memory or processor was short then.
+- **API errors:** the admin panel's Logs page (level error), and the front page's slowest-requests list. A failed request shows its exception type.
+- **NUC silent:** the collector stopped sending. `sudo docker compose --profile telemetry ps` and `... logs --tail=50 telemetry`. If the NUC itself is off, "down" fires as well.
+- **NUC disk filling:** `df -h`, then `sudo du -xh --max-depth=2 /var | sort -h | tail`. Usual suspects: hand-made dumps in `/var/backups/perfect-day/`, Docker's old images (`sudo docker image prune`; keep `:previous`), crash dumps in `/var/crash/`.
+- **NUC memory low:** `free -m` and `sudo docker stats --no-stream`; the components dashboard's "Memory by app". The NUC is shared, so the culprit may not be ours.
+- **NUC running hot:** check the fan and the vents. It slows itself at 100 °C, which shows as "Site slow".
+- **NUC restarted:** if nobody restarted it, the watchdog did (§ B-Watchdog): look for a dump in `/var/crash/` and the previous boot's last lines, `sudo journalctl -b -1 -n 100`.
+- **Backup problem:** the Backups card on the admin panel's home page, or `sudo cat /var/log/perfect-day/status/backup-status.json`, says why; § B7. If that shows last night's run ok, the numbers file is stale or missing: `ls -l /var/log/perfect-day/metrics/` (rewritten on every status write).
+- **Deploy failed:** the newest `/var/log/perfect-day/update-*.log`. Production may be on the old version or half-way: `sudo ./scripts/nuc/50-rollback.sh` goes back one deploy (§ B-Update). Clears with the next good deploy.
+- **Background work stopped:** no scans, drafts or emails. `sudo docker compose --profile nuc ps`: are `worker`, `beat` and `redis` up? Then their lines on the admin panel's Logs page. `sudo docker compose --profile nuc restart worker beat` once the cause is known.
+- **Real visitor check failing:** a browser could not sign in, open the diary and entry, or see the photo, from either place, for 35 minutes, even though the home page may load. Grafana **Testing & synthetics → Synthetics → real-visitor** shows which step failed, with the run's log. If every step fails at sign-in after a password change, the NUC's copy and Grafana's secret differ: set both again (§ Real-visitor check below).
+
+Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.
+
+### Real-visitor check (row 135)
+
+The test account `real-visitor-check@example.com` (made-up data only; `deploy/grafana/README.md` § Real-visitor check). Its password never goes on a command line or to a terminal. To set it the first time, or to change it:
+
+```bash
+# On the NUC: a new password, readable by root only.
+sudo sh -c 'umask 077; openssl rand -base64 24 > /etc/perfect-day/real-visitor.password'
+# The account (the first time). There is no password change for it: to change the password, delete
+# it for good (`sudo ./scripts/admin.sh users delete --hard --email real-visitor-check@example.com`;
+# the account is gone once the hard-delete job has run), then make it again here and seed it again.
+sudo sh -c './scripts/admin.sh users create --email real-visitor-check@example.com --tier free --password-stdin < /etc/perfect-day/real-visitor.password'
+
+# On the laptop: its diary, then Grafana's copy of the password (GRAFANA_URL and GRAFANA_ADMIN_TOKEN set).
+ssh-nuc 'sudo cat /etc/perfect-day/real-visitor.password' | apps/api/.venv/bin/python scripts/grafana/real_visitor_account.py --api https://perfectday-api.andrewlass.com
+ssh-nuc 'sudo cat /etc/perfect-day/real-visitor.password' | python3 scripts/grafana/apply.py real-visitor-secret
+python3 scripts/grafana/apply.py checks rules dashboards
+```
+
+Seeding again changes nothing. The account's sessions are deleted a week after they expire, like everyone's (the nightly `delete_expired_sessions`).
 
 ### What it does not collect
 

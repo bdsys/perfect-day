@@ -33,6 +33,17 @@ source "$(dirname "$(readlink -f "$0")")/lib/compose-files.sh"
 source "$(dirname "$(readlink -f "$0")")/lib/logs-db.sh"
 # shellcheck source=lib/telemetry.sh
 source "$(dirname "$(readlink -f "$0")")/lib/telemetry.sh"
+# A mark on the Grafana dashboards (lib/deploy-mark.sh; never fails): "rollback" when
+# this script reaches its end, "rollback-failed" for any other way out after the restart.
+# shellcheck source=lib/deploy-mark.sh
+source "$(dirname "$(readlink -f "$0")")/lib/deploy-mark.sh"
+ROLLBACK_OK=0
+rollback_finish() {
+    [ -n "${MARK_FROM_MS:-}" ] || return 0
+    if [ "${ROLLBACK_OK}" = 1 ]; then deploy_mark rollback "${PREV_SHA:-}" "${MARK_FROM_MS}" || true
+    else deploy_mark rollback-failed "${PREV_SHA:-}" "${MARK_FROM_MS}" || true; fi
+}
+trap rollback_finish EXIT
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "ERROR: This script must be run as root (use sudo)." >&2
@@ -105,6 +116,7 @@ telemetry_env_update /etc/perfect-day/app.env ||
     echo "  WARNING: could not update the telemetry settings in /etc/perfect-day/app.env" >&2
 
 echo '[2/4] Restoring the previous images...'
+MARK_FROM_MS="$(date +%s%3N)"
 for svc in ${APP_SERVICES}; do
     docker tag "${IMAGE_PREFIX}-${svc}:previous" "${IMAGE_PREFIX}-${svc}:latest"
 done
@@ -144,6 +156,7 @@ if ! readyz_storage_ok "${HEALTH_URL}"; then
 fi
 
 echo "[4/4] Rollback complete: ${PREV_SHA}"
+ROLLBACK_OK=1
 echo "Log: ${LOG_FILE}"
 echo ''
 echo 'NOTE: Database migrations are NOT rolled back. If the older code fails on the'

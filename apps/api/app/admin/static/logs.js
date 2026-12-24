@@ -18,7 +18,7 @@
   var AGE_STEPS = [5, 30, 120, 360, 1440];
   var ADD_RULE_CHARS = 80;
   // Ask again for the last 5 minutes: a line can be stored after newer ones (a traceback
-  // waits a second to be joined; Fluent Bit replays its buffer after an outage). Rows
+  // waits up to a second to be joined; Fluent Bit replays its buffer after an outage). Rows
   // already shown are skipped by their key.
   var OVERLAP_MS = 5 * 60000;
   // Most rows kept on a page left open; the oldest go, and Older starts after the last one
