@@ -202,6 +202,8 @@ A link-only token left in a log would be a working key for months, so none of th
 - The unhandled-exception handler logs the redacted path.
 - slowapi's "ratelimit ... exceeded at endpoint" warning: the public limiter counts per route (`key_style="endpoint"`), so it names the view function, not the URL; the app-wide limiter still counts per URL, and `PublicTokenArgsFilter` on the `slowapi` logger redacts its path.
 
+**What people type never goes in an address either.** Caddy's and uvicorn's access logs record the query string, so a search sends its words in the body of a POST: entry search (`POST /v1/diaries/{id}/entries/search`) and the town typed in a place box (`POST /v1/geocode`, 2026-12-24; before that it was in the address, and in these logs, for as long as they are kept). `GET /v1/geocode?q=` stays for one release, for browser tabs opened before the change.
+
 A guest's RSVP secret is kept out of all of them by design. It is in the URL fragment (`/p/{token}#rsvp=<secret>`), which a browser never sends to a server. It travels in the `X-Rsvp-Secret` header on `/v1/public/{token}/rsvp`, which Caddy deletes from both of its logs and which nothing in the API logs. A wish-list claim's `X-Claim-Secret` header and a photo sender's `X-Photo-Secret` header (fragment `#photos=<secret>`) are treated the same way. None is in a path or a query string. Each is stored only as a SHA-256 hash.
 
 `scripts/nuc/tests/edge-client-ip.test.sh`, `apps/api/tests/unit/test_redact.py` and `apps/api/tests/integration/test_public_rate_limit.py` check each place.
