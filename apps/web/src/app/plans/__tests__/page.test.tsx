@@ -1,6 +1,11 @@
 import { render, screen } from '@testing-library/react'
 import PlansPage from '../page'
 
+let mockUser: { email: string; avatar: null } | null = null
+jest.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: mockUser, avatarUrl: null, logout: jest.fn() }) }))
+jest.mock('@/components/Bell', () => ({ Bell: () => null }))
+jest.mock('@/components/Avatar', () => ({ __esModule: true, default: () => null }))
+
 describe('PlansPage', () => {
   it('lists the plans, their limits and the coming-soon line', () => {
     render(<PlansPage />)
@@ -18,5 +23,15 @@ describe('PlansPage', () => {
     expect(values('People who can read')).toEqual(['3', '10 per diary', 'Unlimited'])
     expect(values('Editors')).toEqual(['—', '—', '✓'])
     expect(screen.getByText('Paid plans are coming soon.')).toBeInTheDocument()
+  })
+
+  it('offers the way back home only to someone signed in', () => {
+    mockUser = null
+    const { unmount } = render(<PlansPage />)
+    expect(screen.queryByText('← Home')).toBeNull()
+    unmount()
+    mockUser = { email: 'a@example.com', avatar: null }
+    render(<PlansPage />)
+    expect(screen.getByText('← Home')).toHaveAttribute('href', '/')
   })
 })

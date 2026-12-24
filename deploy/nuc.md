@@ -85,6 +85,9 @@ Commands: [`nuc-ops.md` § B7](nuc-ops.md#b7--backups).
   whatever was on the share when it was last copied: replace its copy with the
   share's current contents, rather than adding to it, for the same promise to hold
   there.
+- **Hand-made dumps** taken before a deploy, and `restore.sh`'s safety dumps, are
+  unencrypted and stay on the NUC. The nightly job deletes those over 30 days old and
+  always keeps the newest 3 (Andrew, 2026-12-22): [`nuc-ops.md` § B7](nuc-ops.md#b7--backups).
 - **Known limit (Andrew's call, 2026-11-18):** the NAS's rsync service has no password.
   Anyone on the home network can delete the backups, though not read them. The
   external drive is the cover.

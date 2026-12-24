@@ -1,10 +1,16 @@
+'use client'
+
 import AppHeader from '@/components/AppHeader'
+import { useAuth } from '@/lib/auth-context'
 import { PLANS, PLAN_ROWS, PLANS_NOTE } from '@/lib/plans'
 
 export default function PlansPage() {
+  // The public home page links here too, and a visitor has nothing to go back to. Home, not
+  // Diaries: family may only have a Feed.
+  const { user } = useAuth()
   return (
     <>
-      <AppHeader back={{ href: '/diaries', label: '← Diaries' }} />
+      <AppHeader back={user ? { href: '/', label: '← Home' } : undefined} />
 
       <div className="page-container">
         <div className="page-header">

@@ -15,7 +15,7 @@ interface Props {
 
 const INACTIVE = "This link isn't working any more."
 const ALREADY_OPENED = 'These photos were already opened.'
-const BOX_FULL = 'Your “Photos sent to you” box is full. Add or delete some photos first.'
+const BOX_FULL = 'Your photo inbox is full. Add or delete some photos first.'
 
 const CLAIM_COPY: Record<string, string> = {
   already_opened: ALREADY_OPENED,
@@ -45,13 +45,13 @@ export default function ShareLanding({ token, initial }: Props) {
       .claim(token)
       .then(({ received, of }) => {
         if (cancelled) return
-        router.replace(received < of ? `/shared?got=${received}&of=${of}` : '/shared')
+        router.replace(received < of ? `/photo-inbox?got=${received}&of=${of}` : '/photo-inbox')
       })
       .catch((err: unknown) => {
         if (cancelled) return
         const code = err instanceof ApiError ? err.code : undefined
         if (code === 'already_yours') {
-          router.replace('/shared')
+          router.replace('/photo-inbox')
           return
         }
         setProblem((code && CLAIM_COPY[code]) || 'Something went wrong. Please try again.')
@@ -70,7 +70,7 @@ export default function ShareLanding({ token, initial }: Props) {
     body = problem ? (
       <>
         <p>{problem}</p>
-        {problem === BOX_FULL && <p><Link href="/shared">Open Photos sent to you</Link></p>}
+        {problem === BOX_FULL && <p><Link href="/photo-inbox">Open your photo inbox</Link></p>}
       </>
     ) : (
       <div className="loading">Getting your photos…</div>

@@ -17,18 +17,21 @@ const DIARY_PAGES = /^\/(diaries|entries|rules)(\/|$)/
 
 /**
  * The one header on every signed-in page: brand, Feed with its unseen count, Diaries,
- * the bell and the account menu. A page's back link sits on its own line below: a phone has no room
- * for both (row 121).
+ * the bell and the account menu, with the number of photos waiting in the photo inbox
+ * (row 126). A page's back link sits on its own line below: a phone has no room for both
+ * (row 121).
  */
 export default function AppHeader({ back }: Props) {
   const { user, avatarUrl, logout } = useAuth()
   const { summary, pathname } = useFeedSummary()
   const fresh = summary?.new_entries ?? 0
+  const waiting = summary?.waiting_photos ?? 0
+  const waitingLabel = `${waiting} photo${waiting === 1 ? '' : 's'} waiting`
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const profileRef = useRef<HTMLAnchorElement>(null)
-  const sharedRef = useRef<HTMLAnchorElement>(null)
+  const inboxRef = useRef<HTMLAnchorElement>(null)
   const signOutRef = useRef<HTMLButtonElement>(null)
 
   const close = useCallback(() => {
@@ -56,7 +59,7 @@ export default function AppHeader({ back }: Props) {
   function onMenuKey(e: KeyboardEvent) {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const items = [profileRef.current, sharedRef.current, signOutRef.current]
+    const items = [profileRef.current, inboxRef.current, signOutRef.current]
     const at = items.indexOf(document.activeElement as HTMLAnchorElement | HTMLButtonElement | null)
     const step = e.key === 'ArrowDown' ? 1 : -1
     items[(Math.max(at, 0) + step + items.length) % items.length]?.focus()
@@ -109,18 +112,26 @@ export default function AppHeader({ back }: Props) {
               className="avatar-btn"
               aria-haspopup="menu"
               aria-expanded={open}
-              aria-label="Account menu"
+              aria-label={waiting > 0 ? `Account menu, ${waitingLabel}` : 'Account menu'}
               onClick={() => setOpen((o) => !o)}
             >
               <Avatar avatar={user.avatar} email={user.email} photoUrl={avatarUrl ?? null} size={34} />
+              {waiting > 0 && <span className="count-badge">{waiting > 9 ? '9+' : waiting}</span>}
             </button>
             {open && (
               <div className="app-menu" role="menu" onKeyDown={onMenuKey}>
                 <Link ref={profileRef} href="/profile" role="menuitem" className="app-menu-item" onClick={() => setOpen(false)}>
                   Profile
                 </Link>
-                <Link ref={sharedRef} href="/shared" role="menuitem" className="app-menu-item" onClick={() => setOpen(false)}>
-                  Photos sent to you
+                <Link
+                  ref={inboxRef}
+                  href="/photo-inbox"
+                  role="menuitem"
+                  className="app-menu-item"
+                  aria-label={waiting > 0 ? `Photo inbox, ${waitingLabel}` : undefined}
+                  onClick={() => setOpen(false)}
+                >
+                  Photo inbox{waiting > 0 && <>{' '}<span className="count-badge">{waiting > 9 ? '9+' : waiting}</span></>}
                 </Link>
                 <button ref={signOutRef} type="button" role="menuitem" className="app-menu-item" onClick={onSignOut}>
                   Sign out

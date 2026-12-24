@@ -79,7 +79,8 @@ describe('reacting', () => {
     talk.react.mockReturnValueOnce(new Promise((_, no) => (refuse = no)))
     await pick('Love')
     expect(screen.getByText('❤️ You')).toBeInTheDocument()
-    expect(button('❤️ Love')).toBeDisabled() // one at a time
+    fireEvent.click(button('❤️ Love')) // one at a time
+    expect(screen.queryByRole('group', { name: 'Reactions' })).toBeNull()
     await act(async () => refuse(new TypeError('Failed to fetch')))
     expect(screen.queryByText('❤️ You')).toBeNull()
     expect(button('React')).toBeEnabled()
@@ -92,6 +93,53 @@ describe('reacting', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Love' }), { key: 'Escape' })
     expect(screen.queryByRole('group', { name: 'Reactions' })).toBeNull()
     expect(button('React')).toHaveFocus()
+  })
+
+  it('the button keeps the focus while the choice is being saved', async () => {
+    render(<EntryTalk entryId="e1" start={start()} />)
+    talk.react.mockReturnValueOnce(new Promise(() => {}))
+    await pick('Love')
+    // A disabled button loses it: the keyboard would start again from the top of the page.
+    expect(button('❤️ Love')).not.toHaveAttribute('disabled')
+    expect(button('❤️ Love')).toHaveAttribute('aria-disabled', 'true')
+    expect(button('❤️ Love')).toHaveFocus()
+  })
+
+  it('one that was not saved says so above the comments', async () => {
+    render(<EntryTalk entryId="e1" start={start([], 1)} />)
+    talk.get.mockResolvedValue(loaded({ comments: [said('c1', 'Ana', 'Hi')] }))
+    await openComments()
+    talk.react.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await pick('Love')
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Your reaction was not saved. Try again.')
+    expect(alert.compareDocumentPosition(screen.getByText('Hi'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
+  describe('a tap outside', () => {
+    beforeEach(() => jest.useFakeTimers())
+    afterEach(() => jest.useRealTimers())
+    const choices = () => screen.queryByRole('group', { name: 'Reactions' })
+    const settle = () => act(() => { jest.advanceTimersByTime(1000) })
+
+    it('closes the choices, once the tap itself has landed', () => {
+      render(<><p>elsewhere</p><EntryTalk entryId="e1" start={start()} /></>)
+      fireEvent.click(button('React'))
+      fireEvent.pointerUp(screen.getByText('elsewhere'))
+      // Closing moves what is below, so not between the finger lifting and the click.
+      expect(choices()).toBeInTheDocument()
+      settle()
+      expect(choices()).toBeNull()
+    })
+
+    it('one inside does not', () => {
+      render(<EntryTalk entryId="e1" start={start()} />)
+      fireEvent.pointerUp(button('React'))
+      fireEvent.click(button('React'))
+      fireEvent.pointerUp(choices()!)
+      settle()
+      expect(choices()).toBeInTheDocument()
+    })
   })
 })
 
@@ -133,6 +181,47 @@ describe('comments', () => {
     expect(screen.getAllByText(/First|Second|Third/).map((n) => n.textContent)).toEqual(['First', 'Second', 'Third'])
     expect(screen.queryByRole('button', { name: 'Show earlier comments' })).toBeNull()
     expect(button('💬 3 comments')).toBeInTheDocument()
+  })
+
+  it('shows earlier ones even when the oldest on screen was deleted meanwhile', async () => {
+    const gone = new ApiError(400, 'invalid_cursor', 'invalid_cursor')
+    render(<EntryTalk entryId="e1" start={start([], 4)} />)
+    talk.get.mockResolvedValueOnce(
+      loaded({ comments: [said('c2', 'Ana', 'Second'), said('c3', 'Ana', 'Third'), said('c4', 'Ana', 'Fourth')], has_earlier: true }),
+    )
+    await openComments()
+    talk.get.mockRejectedValueOnce(gone).mockRejectedValueOnce(gone)
+    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c1', 'Ana', 'First')] }))
+    await act(async () => fireEvent.click(button('Show earlier comments')))
+    expect(talk.get.mock.calls.slice(1)).toEqual([['e1', 'c2'], ['e1', 'c3'], ['e1', 'c4']])
+    expect(screen.getAllByText(/First|Second|Third|Fourth/).map((n) => n.textContent)).toEqual(['First', 'Fourth'])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(button('💬 2 comments')).toBeInTheDocument()
+  })
+
+  it('starts over when every comment on screen is gone', async () => {
+    render(<EntryTalk entryId="e1" start={start([], 2)} />)
+    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c2', 'Mary', 'Second', true)], has_earlier: true }))
+    await openComments()
+    jest.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    talk.deleteComment.mockResolvedValueOnce(undefined)
+    await act(async () => fireEvent.click(button('Delete')))
+    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c1', 'Ana', 'First')] }))
+    await act(async () => fireEvent.click(button('Show earlier comments')))
+    expect(talk.get).toHaveBeenLastCalledWith('e1', undefined)
+    expect(screen.getByText('First')).toBeInTheDocument()
+    expect(button('💬 1 comment')).toBeInTheDocument()
+  })
+
+  it('earlier ones that do not load can be tried again', async () => {
+    render(<EntryTalk entryId="e1" start={start([], 2)} />)
+    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c2', 'Ana', 'Second')], has_earlier: true }))
+    await openComments()
+    talk.get.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await act(async () => fireEvent.click(button('Show earlier comments')))
+    expect(screen.getByRole('alert')).toHaveTextContent('Earlier comments could not be loaded. Try again.')
+    expect(screen.getByText('Second')).toBeInTheDocument()
+    expect(button('Show earlier comments')).toBeEnabled()
   })
 
   it('sends one, shows it and empties the box; a double tap sends once', async () => {

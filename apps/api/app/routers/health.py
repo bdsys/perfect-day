@@ -17,7 +17,15 @@ async def liveness() -> JSONResponse:
 @router.get("/readyz")
 async def readiness() -> JSONResponse:
     # Polled by the admin panel and deploys: its database, Redis and storage calls make no
-    # telemetry (row 81), like the route itself.
+    # telemetry (row 81), like the route itself. The engine is made first, outside: after a
+    # restart this is often the first caller, and an engine made with telemetry suppressed
+    # never traces a query for the life of the process (12-23).
+    from app.core.database import get_engine
+
+    try:
+        get_engine()
+    except Exception:  # noqa: S110  # the Postgres check below reports it, safely
+        pass
     with suppress_instrumentation():
         return await _readiness()
 

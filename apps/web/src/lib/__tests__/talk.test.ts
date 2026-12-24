@@ -1,5 +1,5 @@
 import type { Notice, Reaction } from '@/lib/api'
-import { countsLine, noticeText, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
+import { countsLine, noticeHref, noticeText, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
 
 const r = (kind: Reaction['kind'], name: string, mine = false): Reaction => ({ kind, name, mine })
 
@@ -44,7 +44,7 @@ it.each([
 
 describe('what a notice says', () => {
   const notice = (over: Partial<Notice>): Notice => ({
-    kind: 'comment', entry_id: 'e1', entry_title: 'Swings at Maple Park', diary_name: "Nora's Diary",
+    kind: 'comment', entry_id: 'e1', entry_title: 'Swings at Maple Park', diary_id: 'd1', diary_name: "Nora's Diary", drafts: 0,
     names: ['Ana'], reactions: [], at: '2026-12-18T10:00:00Z', is_new: true, ...over,
   })
 
@@ -57,7 +57,14 @@ describe('what a notice says', () => {
     [{ kind: 'reactions', names: ['Joe', 'Leo'], reactions: ['love', 'laugh'] }, "Joe and Leo reacted ❤️ 😂 to 'Swings at Maple Park'"],
     [{ kind: 'reactions', names: ['Joe', 'Leo', 'Ana'], reactions: ['yay'] }, "Joe, Leo and 1 other reacted 🎉 to 'Swings at Maple Park'"],
     [{ kind: 'reactions', names: ['Joe', 'Leo', 'Ana', 'Mary'], reactions: ['yay'] }, "Joe, Leo and 2 others reacted 🎉 to 'Swings at Maple Park'"],
+    [{ kind: 'drafts', drafts: 1, names: [], entry_id: null, entry_title: null }, "1 new draft to look at in Nora's Diary"],
+    [{ kind: 'drafts', drafts: 3, names: [], entry_id: null, entry_title: null }, "3 new drafts to look at in Nora's Diary"],
   ])('%j', (over, words) => {
     expect(noticeText(notice(over))).toBe(words)
+  })
+
+  it('leads to the entry at its comments, or to the diary at its drafts (row 128)', () => {
+    expect(noticeHref(notice({}))).toBe('/entries/e1#comments')
+    expect(noticeHref(notice({ kind: 'drafts', entry_id: null }))).toBe('/diaries/d1?show=drafts')
   })
 })
