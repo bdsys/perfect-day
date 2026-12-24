@@ -19,6 +19,8 @@ from tests.integration.test_name_rule import name_condition
 from tests.integration.test_name_rule_limit import _add_rule
 
 FAMILY = "family@group.calendar.google.com"
+# Taken once: the same meeting asked for twice must start at the same second.
+NOW = datetime.now(tz=UTC).replace(microsecond=0)
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +49,7 @@ async def diary(db_session) -> Diary:
 
 
 def meeting(id_="swim", *, ended_days_ago: float = 2, title="Swim class", **extra) -> dict:
-    end = datetime.now(tz=UTC).replace(microsecond=0) - timedelta(days=ended_days_ago)
+    end = NOW - timedelta(days=ended_days_ago)
     return {
         "id": id_,
         "status": "confirmed",
