@@ -28,7 +28,7 @@ _RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded", "
 
 def events_url(calendar_id: str) -> str:
     """The calendar's events. Its id can hold "#" and "/" ("...#holiday@group...")."""
-    return CALENDAR_LIST_URL.format(calendarId=quote(calendar_id, safe="@"))
+    return CALENDAR_LIST_URL.format(calendarId=quote(calendar_id, safe=""))
 
 
 def rate_limited(resp: httpx.Response) -> bool:

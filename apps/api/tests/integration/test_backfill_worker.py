@@ -363,7 +363,7 @@ async def test_backfill_has_no_weather_step(client, db_session):
         patch("app.workers.tasks.generate_entry_draft"),
         patch("asyncio.sleep", new=AsyncMock()),
     ):
-        events, entries, _failed = await run_backfill(
+        events, entries, *_ = await run_backfill(
             backfill_run_id=run.id,
             diary_id=diary.id,
             from_date=run.from_date,
