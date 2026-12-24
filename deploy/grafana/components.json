@@ -18,7 +18,65 @@
     "list": []
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "Deploys",
+        "enable": true,
+        "hide": false,
+        "iconColor": "blue",
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "target": {
+          "type": "tags",
+          "tags": [
+            "perfect-day",
+            "deploy"
+          ],
+          "matchAny": false,
+          "limit": 100
+        }
+      },
+      {
+        "name": "Rollbacks",
+        "enable": true,
+        "hide": false,
+        "iconColor": "orange",
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "target": {
+          "type": "tags",
+          "tags": [
+            "perfect-day",
+            "rollback"
+          ],
+          "matchAny": false,
+          "limit": 100
+        }
+      },
+      {
+        "name": "Failed deploys and rollbacks",
+        "enable": true,
+        "hide": false,
+        "iconColor": "red",
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "target": {
+          "type": "tags",
+          "tags": [
+            "deploy-failed",
+            "rollback-failed"
+          ],
+          "matchAny": true,
+          "limit": 100
+        }
+      }
+    ]
   },
   "panels": [
     {
@@ -481,7 +539,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(api_s3_error_counter{job=\"garage\"}[5m]))",
+          "expr": "sum(rate(api_s3_error_counter{job=\"garage\"}[5m])) or vector(0)",
           "range": true,
           "legendFormat": "errors",
           "datasource": {

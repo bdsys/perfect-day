@@ -3,7 +3,8 @@
 # runs the production Fluent Bit config (deploy/fluent-bit/fluent-bit.yaml) with its
 # inputs and outputs swapped for a forward input and stdout, and a real Python container
 # logging through Docker's fluentd driver, as on the NUC.
-# run-alone: Fluent Bit ends an entry after 1 s without lines; a stall splits a traceback.
+# run-alone: it waits real seconds, and Fluent Bit flushes on a fixed 1 s tick, which can
+# (rarely) cut a traceback whose lines straddle it (row 131).
 # Usage: bash scripts/nuc/tests/fluent-bit-multiline.test.sh
 set -euo pipefail
 
@@ -36,6 +37,34 @@ docker run -d --name "${FB}" -p "127.0.0.1:${PORT}:24224" \
     "${IMAGE}" -c /fluent-bit/etc/fluent-bit.yaml >/dev/null
 sleep 3
 
+# Row 131: Docker reads a container's stdout and stderr separately, so a stdout line can
+# arrive between a traceback's stderr lines (seen at container start: 3 of 60). Sent here
+# straight to the forward input, in that order, as the worker's lines, so it is checked
+# every run and not by chance.
+python3 - "${PORT}" <<'PY'
+import socket, struct, sys, time
+def pack(o):
+    if isinstance(o, str):
+        b = o.encode()
+        return (bytes([0xa0 | len(b)]) if len(b) < 32 else b"\xd9" + bytes([len(b)]) if len(b) < 256 else b"\xda" + struct.pack(">H", len(b))) + b
+    if isinstance(o, int):
+        return b"\xce" + struct.pack(">I", o)
+    if isinstance(o, list):
+        return bytes([0x90 | len(o)]) + b"".join(pack(x) for x in o)
+    if isinstance(o, dict):
+        return bytes([0x80 | len(o)]) + b"".join(pack(k) + pack(v) for k, v in o.items())
+    raise TypeError(o)
+lines = [("stderr", "Traceback (most recent call last):"),
+         ("stderr", '  File "/app/tasks.py", line 3, in run'),
+         ("stdout", '{"level": "info", "event": "between"}'),
+         ("stderr", "ValueError: MID-ERROR"),
+         ("stderr", "INFO:     worker done")]
+with socket.create_connection(("127.0.0.1", int(sys.argv[1])), timeout=10) as c:
+    for source, log in lines:
+        rec = {"container_name": "/perfect-day-worker-1", "source": source, "log": log}
+        c.sendall(pack(["perfect-day/perfect-day-worker-1", int(time.time()), rec]))
+PY
+
 docker run --name "${APP}" --log-driver fluentd \
     --log-opt "fluentd-address=127.0.0.1:${PORT}" --log-opt "tag=perfect-day/{{.Name}}" \
     "${PY_IMAGE}" python -c '
@@ -62,7 +91,8 @@ docker logs "${FB}" 2>/dev/null | grep '^{' > "${WORK}/out" || true
 python3 - "${WORK}/out" <<'PY'
 import json, sys
 recs = [json.loads(l) for l in open(sys.argv[1])]
-msgs = [(r.get("severity"), r.get("message", "")) for r in recs]
+msgs = [(r.get("severity"), r.get("message", "")) for r in recs if r.get("service") == "api"]
+worker = [(r.get("severity"), r.get("message", "")) for r in recs if r.get("service") == "worker"]
 fails = []
 def check(ok, what):
     print(("  ok   " if ok else "  FAIL ") + what)
@@ -86,9 +116,13 @@ check(("info", '{"level": "info", "event": "after"}') in msgs, "the line after i
 check(any(m.startswith("INFO:     172.18.0.5") and s == "info" for s, m in msgs),
       "the uvicorn line after the traceback is its own info entry")
 check(any(m == "ERROR:root:boom" for s, m in msgs), "the logging line before the traceback stays")
+check(("error", 'Traceback (most recent call last):\n  File "/app/tasks.py", line 3, in run\nValueError: MID-ERROR') in worker,
+      "a stdout line arriving mid-traceback does not cut it (row 131)")
+check(("info", '{"level": "info", "event": "between"}') in worker, "that stdout line is its own entry")
+check(not any(m.startswith("ValueError") for s, m in worker), "no half traceback marked info")
 if fails:
     print("fluent-bit-multiline: %d failed" % len(fails))
-    for s, m in msgs: print("   ", s, repr(m)[:160])
+    for s, m in msgs + worker: print("   ", s, repr(m)[:160])
     sys.exit(1)
 print("fluent-bit-multiline: all passed")
 PY

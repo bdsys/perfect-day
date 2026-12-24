@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 DASHBOARD_DIR = Path(__file__).resolve().parents[4] / "deploy" / "grafana"
-DASHBOARDS = ("overview.json", "components.json", "tasks.json")
+DASHBOARDS = ("at-a-glance.json", "overview.json", "components.json", "tasks.json")
 ALLOWED_DATASOURCES = {"grafanacloud-prom", "grafanacloud-traces"}
 # The query text keys of the two data source kinds (Prometheus: expr; Tempo: query).
 QUERY_KEYS = ("expr", "query", "rawQuery")
@@ -65,7 +65,8 @@ def test_dashboard_parses_and_has_panels(name: str) -> None:
 def test_every_datasource_is_grafana_clouds(name: str) -> None:
     dashboard = _load(name)
     seen = set()
-    for node in _walk(dashboard):
+    # Deploy marks are Grafana's own annotations (datasource "-- Grafana --"), checked below.
+    for node in _walk({k: v for k, v in dashboard.items() if k != "annotations"}):
         if "datasource" in node:
             datasource = node["datasource"]
             assert isinstance(datasource, dict), node
@@ -91,3 +92,34 @@ def test_no_query_names_a_person_a_diary_or_a_client(name: str) -> None:
     assert queries
     for query in queries:
         assert not FORBIDDEN_QUERY.search(query), query
+
+
+# Deploy marks (2026-12-23): scripts/nuc/lib/deploy-mark.sh posts an organization
+# annotation at the end of each deploy and rollback, tagged perfect-day plus its kind.
+DEPLOY_MARKS = {
+    "Deploys": (["perfect-day", "deploy"], False, "blue"),
+    "Rollbacks": (["perfect-day", "rollback"], False, "orange"),
+    "Failed deploys and rollbacks": (["deploy-failed", "rollback-failed"], True, "red"),
+}
+
+
+@pytest.mark.parametrize("name", DASHBOARDS)
+def test_every_dashboard_draws_the_deploy_marks(name: str) -> None:
+    marks = {a["name"]: a for a in _load(name)["annotations"]["list"]}
+    for title, (tags, match_any, colour) in DEPLOY_MARKS.items():
+        mark = marks[title]
+        assert mark["enable"] is True
+        assert mark["datasource"] == {"type": "grafana", "uid": "-- Grafana --"}
+        assert mark["target"] == {
+            "type": "tags",
+            "tags": tags,
+            "matchAny": match_any,
+            "limit": 100,
+        }
+        assert mark["iconColor"] == colour
+
+
+@pytest.mark.parametrize("name", DASHBOARDS)
+def test_deploy_marks_read_only_grafanas_own_annotations(name: str) -> None:
+    for mark in _load(name)["annotations"]["list"]:
+        assert mark["datasource"]["uid"] == "-- Grafana --", mark["name"]
