@@ -113,7 +113,7 @@ async function openAs(page: Page, who: Who, url: string) {
       body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: who.id, email: who.email, display_name: null }),
     }),
   )
-  await page.route(`${API}/v1/geocode?**`, (route) =>
+  await page.route(`${API}/v1/geocode`, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([MUKILTEO]) }),
   )
   await page.goto(url)
