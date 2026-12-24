@@ -17,6 +17,7 @@ import structlog
 from app.core.config import get_settings
 from app.core.redact import safe_error_text, scrubbing_on
 from app.services.ai_meter import AiMeter
+from app.services.entry_access import is_finished
 from app.services.llm_gateway import DRAFT_SECONDS, note_gateway_failure, provider_chain
 from app.services.private_links import strip_for_ai, strip_private_links
 from app.services.temperature import TemperatureUnit, enrichment_line, enrichment_source_text
@@ -647,7 +648,7 @@ async def _generate_draft(
             log.info("generate_draft_skipped_deleted", entry_id=str(entry_id))
             return
 
-        if entry.status == "published" and trigger == "background":
+        if is_finished(entry.status) and trigger == "background":
             # Only a person's own Regenerate may suggest changes to published text.
             log.info("generate_draft_skipped_published", entry_id=str(entry_id))
             from sqlalchemy import update as sql_update
@@ -690,7 +691,7 @@ async def _generate_draft(
         parents_writing = has_body and entry.body_source not in MACHINE_ONLY_BODY_SOURCES
         # What the text looked like before the model call, to spot an edit made meanwhile.
         text_before = (entry.title, entry.body_markdown, entry.body_source)
-        write_in_place = entry.status != "published" and (
+        write_in_place = not is_finished(entry.status) and (
             not has_body or (trigger == "background" and not parents_writing)
         )
         # The parent's own words count as a source for the word check.
@@ -960,14 +961,14 @@ async def _generate_draft(
         # meanwhile, or published under a background redraft, the diarist's decision
         # wins: record nothing over it. Published text is never written over.
         if entry_update.deleted_at is not None or (
-            entry_update.status == "published" and trigger == "background"
+            is_finished(entry_update.status) and trigger == "background"
         ):
             log.info("generate_draft_discarded_entry_changed", entry_id=str(entry_id))
             entry_update.updated_at = datetime.now(UTC)
             await release_ai_draft(db, reservation_key)
             return
 
-        if entry_update.status == "published" or (
+        if is_finished(entry_update.status) or (
             (entry_update.title, entry_update.body_markdown, entry_update.body_source) != text_before
         ):
             # Published, or changed while the model was working: never write over it.

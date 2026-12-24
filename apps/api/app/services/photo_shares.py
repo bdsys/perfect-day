@@ -28,6 +28,7 @@ from app.models import (
     ReceivedPhoto,
     User,
 )
+from app.services.entry_access import JUST_US
 from app.services.public_links import active_link, link_token, resolve_link
 from app.services.tier import limits_for, tier_limit_error
 
@@ -101,7 +102,8 @@ async def ensure_photo_share_allowed(db: AsyncSession, diary: Diary, now: dateti
             select(func.count())
             .select_from(PhotoShare)
             .join(Diary, Diary.id == PhotoShare.diary_id)
-            # A link whose entry is gone can't be opened (or reached to turn off): no slot.
+            # A link whose entry is gone, or just for us now, can't be opened (or reached to
+            # turn off): no slot.
             .join(Entry, Entry.id == PhotoShare.entry_id)
             .join(
                 PublicLink,
@@ -111,6 +113,7 @@ async def ensure_photo_share_allowed(db: AsyncSession, diary: Diary, now: dateti
                 Diary.owner_user_id == owner.id,
                 Diary.deleted_at.is_(None),
                 Entry.deleted_at.is_(None),
+                Entry.status != JUST_US,
                 PublicLink.revoked_at.is_(None),
                 PhotoShare.claimed_at.is_(None),
                 PhotoShare.expires_at > now,
@@ -221,12 +224,15 @@ async def share_for_link(db: AsyncSession, link: PublicLink, *, lock: bool = Fal
 
 
 async def share_live(db: AsyncSession, share: PhotoShare, now: datetime) -> bool:
-    """An unclaimed share may still be opened: in its week, entry there, sender still may send."""
+    """An unclaimed share may still be opened: in its week, entry there and not just for us,
+    sender still may send."""
     if share.expires_at <= now or share.entry_id is None:
         return False
     entry = (
         await db.execute(
-            select(Entry).where(Entry.id == share.entry_id, Entry.deleted_at.is_(None))
+            select(Entry).where(
+                Entry.id == share.entry_id, Entry.deleted_at.is_(None), Entry.status != JUST_US
+            )
         )
     ).scalar_one_or_none()
     if entry is None:

@@ -13,7 +13,6 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
@@ -25,6 +24,7 @@ from app.core.photo_crypto import (
     unwrap_dek,
 )
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
+from app.services.entry_access import seen_by_member
 from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
 from app.services.photo_limits import ensure_photo_room
 from app.services.photos import MAX_BYTES, make_screen_jpeg, stream_object, strip_location
@@ -150,25 +150,22 @@ async def list_user_photos(
 # ---------------------------------------------------------------------------
 
 
+# No copy in the browser: who may see a photo can change (the entry made just for us, someone
+# removed from the diary), and the next look must ask again.
+NOT_KEPT = {"Cache-Control": "private, no-store"}
+
+
 async def _readable_photo(photo_id: uuid.UUID, user: User, db: AsyncSession) -> Photo | None:
     """The photo if *user* may read it, else None (design/03 "Photo authorization").
 
     Readable when the user uploaded it, or when it is attached to a live entry
-    in a live diary the user can read: the owner always, editors always while
-    the owner is on Family, everyone else only once the entry is published.
+    in a live diary the user is in and the entry is one they can see
+    (services/entry_access.py).
     """
-    owner = aliased(User)
-    role_ok = or_(
-        Diary.owner_user_id == user.id,
-        # "family" must match the tiers with PLAN_LIMITS[...].editors in services/tier.py.
-        and_(DiaryPermission.role == "editor", owner.subscription_tier == "family"),
-        and_(DiaryPermission.user_id.is_not(None), Entry.status == "published"),
-    )
     shared = exists(
         select(EntryPhoto.photo_id)
         .join(Entry, Entry.id == EntryPhoto.entry_id)
         .join(Diary, Diary.id == Entry.diary_id)
-        .join(owner, owner.id == Diary.owner_user_id)
         .outerjoin(
             DiaryPermission,
             and_(DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == user.id),
@@ -177,7 +174,8 @@ async def _readable_photo(photo_id: uuid.UUID, user: User, db: AsyncSession) -> 
             EntryPhoto.photo_id == Photo.id,
             Entry.deleted_at.is_(None),
             Diary.deleted_at.is_(None),
-            role_ok,
+            or_(Diary.owner_user_id == user.id, DiaryPermission.user_id.is_not(None)),
+            seen_by_member(user.id),
         )
     )
     result = await db.execute(
@@ -246,7 +244,7 @@ async def get_photo(
         except ValueError:
             logger.warning("photo %s could not be made screen size", photo.id)
             raise HTTPException(status_code=409, detail="unreadable_photo") from None
-        return Response(data, media_type="image/jpeg")
+        return Response(data, media_type="image/jpeg", headers=NOT_KEPT)
 
     if purpose == PURPOSE_FULL and photo.user_id != user.id:
         # Family sees the picture, not where it was taken (S-12).
@@ -259,7 +257,7 @@ async def get_photo(
         except ValueError:
             logger.warning("photo %s could not be re-saved without location", photo.id)
             raise HTTPException(status_code=409, detail="unreadable_photo")
-        return Response(data, media_type=media_type)
+        return Response(data, media_type=media_type, headers=NOT_KEPT)
 
     def _stream():
         s3_body = stream_object(key)
@@ -275,7 +273,7 @@ async def get_photo(
 
         yield from iter_decrypt_stream(exact_read, dek, purpose)
 
-    return StreamingResponse(_stream(), media_type=media_type)
+    return StreamingResponse(_stream(), media_type=media_type, headers=NOT_KEPT)
 
 
 # ---------------------------------------------------------------------------

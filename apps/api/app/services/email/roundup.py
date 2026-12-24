@@ -44,6 +44,7 @@ from app.models import (
 )
 from app.services.email.outbox import ROUNDUP, enqueue
 from app.services.email.templates import Rendered, RoundupLine, weekly_roundup
+from app.services.entry_access import finished_for
 from app.services.feed import new_entries
 from app.services.profile import member_name
 from app.services.sharing import may_edit_diary
@@ -267,8 +268,10 @@ async def lines_for(db: AsyncSession, user: User, now: datetime) -> list[Roundup
             select(Entry.diary_id, func.count())
             .select_from(EntryComment)
             .join(Entry, Entry.id == EntryComment.entry_id)
+            .join(Diary, Diary.id == Entry.diary_id)
             .where(
                 Entry.diary_id.in_(kept),
+                finished_for(uid),
                 Entry.deleted_at.is_(None),
                 EntryComment.created_at > since,
                 EntryComment.created_at <= now,

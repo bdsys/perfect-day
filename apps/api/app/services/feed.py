@@ -1,4 +1,5 @@
 """The Feed (row 121): published entries of the diaries other people share with a person.
+An editor's Feed also has the entries that are just for the owner and editors.
 
 Nothing is copied per person. Every read joins through the person's own
 `diary_permissions` rows, so removing someone takes effect on their next read.
@@ -13,6 +14,7 @@ from sqlalchemy import ColumnElement, Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Diary, DiaryPermission, Entry
+from app.services.entry_access import finished_for
 
 # Someone new, or back after a while, gets this much as new, never the whole history.
 NEW_WINDOW = timedelta(days=7)
@@ -24,7 +26,7 @@ def feed_conditions(user_id: uuid.UUID) -> list[ColumnElement[bool]]:
         DiaryPermission.user_id == user_id,
         Diary.owner_user_id != user_id,
         Diary.deleted_at.is_(None),
-        Entry.status == "published",
+        finished_for(user_id),
         Entry.deleted_at.is_(None),
         Entry.published_at.is_not(None),
     ]
