@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models import Enrichment, Entry, EntryPhoto
+from app.services.photo_order import photos_in_order
 from app.workers import open_meteo
 
 log = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ def _resolve_lat_lon(entry: Any) -> tuple[float, float] | None:
     ``entry.photos`` must be an iterable of objects with ``lat`` and ``lon``
     attributes (may be Decimal or float). When calling from
     ``enrich_entry_weather``, pass a view object with
-    ``photos = [ep.photo for ep in entry.entry_photos]``.
+    ``photos = photos_in_order(entry)``.
     """
     lat, lon = getattr(entry, "lat", None), getattr(entry, "lon", None)
     if lat is not None and lon is not None:
@@ -145,7 +146,7 @@ async def enrich_entry_weather(
         entry_end_date=entry.entry_end_date,
         lat=entry.lat,
         lon=entry.lon,
-        photos=[ep.photo for ep in entry.entry_photos if ep.photo is not None],
+        photos=photos_in_order(entry),
         diary=entry.diary,
     )
 

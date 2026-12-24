@@ -20,6 +20,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.auth import deletion_state
 from app.models import Diary, Entry, Event, LLMGeneration, User
+from app.services.entry_access import JUST_US
 from app.services.llm_gateway import DRAFT_SECONDS
 from app.services.temperature import TemperatureUnit
 from app.workers.llm import (
@@ -57,7 +58,7 @@ async def _entries(db: AsyncSession, limit: int) -> list[Entry]:
     rows = await db.execute(
         select(Entry)
         .join(newest, newest.c.entry_id == Entry.id)
-        .where(Entry.deleted_at.is_(None), has_event)
+        .where(Entry.deleted_at.is_(None), Entry.status != JUST_US, has_event)
         .order_by(newest.c.drafted_at.desc())
         .limit(limit)
         .options(selectinload(Entry.events), selectinload(Entry.enrichments))

@@ -89,7 +89,7 @@ Built 2026-11-22 (item 19). People limits count members plus pending, unexpired 
 | GET | `/v1/auth/account/handover-options` | Owned live diaries with at least one active member: `[{diary_id, diary_name, members: [{user_id, name}]}]`. |
 | DELETE | `/v1/auth/account` | Optional body `{handovers: {diaryId: recipientUserId}}`. Default is no hand-over (every diary is deleted). The whole request is validated first and replaces any earlier choice; 422 `invalid_handover` for a diary that is not theirs, a recipient who is not a member or is not active, or themself. The 200 response echoes `handovers` as recorded, so a client can tell when a proxy dropped the body. |
 
-`GET /v1/diaries` and `GET /v1/diaries/{id}` return, to members only, `owner` (`{id, name, avatar}`) and `new_entries` (row 121: published since they last looked; null for the owner), to the owner only `new_comments` and `new_reactions` (row 122: by others since they last opened the diary; 0 for a kind switched off; null for members), and to everyone `role` (`owner`, `editor`, `viewer`; the caller's effective role), `owner_name`, `people` (`{used, limit}`, owner only; `limit` null is unlimited) and `deletion_notice` (`{owner_name, deletes_on, becomes_yours, goes_to_name}`, members only, while the owner's account deletion is pending; `goes_to_name` is who the owner chose to receive the diary, or null). Every name here is a display name, or "Someone"; never an email address (row 125). Viewers get published entries only, and their entries carry no `rule_matches` and no `last_generation`.
+`GET /v1/diaries` and `GET /v1/diaries/{id}` return, to members only, `owner` (`{id, name, avatar}`) and `new_entries` (row 121: published since they last looked; null for the owner), to the owner only `new_comments` and `new_reactions` (row 122: by others since they last opened the diary; 0 for a kind switched off; null for members), and to everyone `role` (`owner`, `editor`, `viewer`; the caller's effective role), `owner_name`, `people` (`{used, limit}`, owner only; `limit` null is unlimited) and `deletion_notice` (`{owner_name, deletes_on, becomes_yours, goes_to_name}`, members only, while the owner's account deletion is pending; `goes_to_name` is who the owner chose to receive the diary, or null). Every name here is a display name, or "Someone"; never an email address (row 125). Viewers get published entries only, in a shorter form that has just the fields named in `services/viewer_entry.py` (Andrew, 2026-12-22): no `events`, `rule_matches`, `creation_source`, `created_by`, `body_source`, `flagged_tokens`, `last_generation`, `suggestion`, `ai_status` or `plan`, and no coordinates. A new field on `EntryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_entry.py` fails until someone decides.
 
 ## Feed (row 121)
 
@@ -129,9 +129,9 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | PATCH | `/v1/entries/{id}` | Edit title/body/dates, `location` (`{name, lat, lon}`, or `null` = automatic) and `tz_override` (IANA name or `null`). Editor or owner. A place, date or time zone change queues `refresh_entry_location` so weather follows. |
 | POST | `/v1/entries/{id}/publish` | Draft → published. |
 | POST | `/v1/entries/{id}/unpublish` | Back to draft. |
-| DELETE | `/v1/entries/{id}` | Soft delete. |
-| POST | `/v1/entries/{id}/restore` | Undo soft delete. |
-| POST | `/v1/entries/{id}/regenerate` | Re-run LLM with current events. New `llm_generations` row. |
+| DELETE | `/v1/entries/{id}` | Soft delete; erased for good 30 days later. |
+| POST | `/v1/entries/{id}/restore` | Undo soft delete; 404 once erased. `GET /v1/diaries/{id}/entries/trash` gives each entry's `erases_at`. |
+| POST | `/v1/entries/{id}/regenerate` | Re-run LLM with current events. New `llm_generations` row. 409 `ai_agreement_required` (`details.yours`) until the diary's owner agrees to the AI (row 112). 60 an hour per account. |
 | POST | `/v1/entries/{id}/merge` | Reserved/optional for PoC. |
 | POST | `/v1/entries/{id}/photos` | Attach photos. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
@@ -144,12 +144,12 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. |
+| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. 1,000 per 10 minutes per account, then 429 with `Retry-After`. |
 | GET | `/v1/photos` | The caller's own photo library, newest first. `?near=YYYY-MM-DD` sorts by closeness of the photo's date to that day (photos with no date last). |
 | GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. Sent `private, no-store`: access is checked at every view, and no browser or proxy keeps a copy. |
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
-| GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. |
-| DELETE | `/v1/photos/{id}` | Soft delete (uploader only). |
+| GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. 300 per 10 minutes per account, over all photos, then 429 with `Retry-After`. |
+| DELETE | `/v1/photos/{id}` | Soft delete (uploader only); no restore; erased for good 30 days later. |
 | POST | `/v1/entries/{id}/photos` | Attach photos to an entry. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
 
@@ -169,7 +169,7 @@ The parent picks photos in Google's own picker; the worker copies them into the 
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/v1/entries/{id}/photo-imports` | Start a picker session at Google. Returns `{id, picker_uri, status}` (201). 409 `photos_not_connected`, 503 `google_unavailable` or `queue_unavailable`, 502 `google_error`. Up to 50 items per pick. |
+| POST | `/v1/entries/{id}/photo-imports` | Start a picker session at Google. Returns `{id, picker_uri, status}` (201). 409 `photos_not_connected`, 503 `google_unavailable` or `queue_unavailable`, 502 `google_error`. Up to 50 items per pick. One person has at most 5 picks waiting, entries and library together: a sixth ends the oldest (`expired`). |
 | GET | `/v1/entries/{id}/photo-imports` | The caller's own imports into the entry that they have not dismissed, newest first. |
 | POST | `/v1/photo-imports` | Row 110: start a pick into the caller's library, onto no entry (the Photos page). Same reply and errors as an entry's; up to 50 photos; no plan limit (the library has none). |
 | GET | `/v1/photo-imports` | The caller's own library imports (no entry) that they have not dismissed, newest first. |
@@ -233,9 +233,9 @@ A leaf's `op` is `contains`, `contains_word`, `equals` or `not_contains`. `conta
 |---|---|---|
 | GET | `/v1/diaries/{id}/scan` | Scan config + last status. |
 | POST | `/v1/diaries/{id}/scan/run` | On-demand scan now. Owner only: scans read the owner's Google Calendar (decision 2026-11-12, `design/code-review-2026-11.md`). |
-| GET | `/v1/diaries/{id}/scan/runs` | Scan history. Each run has `triggered_by` (`manual` when started from the API, `beat` when scheduled) and `entries_created`. |
+| GET | `/v1/diaries/{id}/scan/runs` | Scan history. Owner and editors; 403 for viewers (it counts calendar events and drafts). Each run has `triggered_by` (`manual` when started from the API, `beat` when scheduled) and `entries_created`. |
 | POST | `/v1/diaries/{id}/scan/backfill` | Queue backfill. `{from_date, to_date, sources}`. Owner only. `entries_created` counts only entries created during the run. If another scan holds the diary's lock, the backfill waits and retries (60 s, 5 times), then fails with "Another scan was still running. Try the backfill again in a few minutes." An event that cannot be saved, or an event in the dates that the rules cannot be run on, is skipped, and the run's note says how many ("N events couldn't be saved or checked. Run the backfill again to retry them."). |
-| GET | `/v1/diaries/{id}/scan/backfill/{runId}` | Backfill job status. |
+| GET | `/v1/diaries/{id}/scan/backfill/{runId}` | Backfill job status. Owner and editors; 403 for viewers. |
 | DELETE | `/v1/diaries/{id}/scan/backfill/{runId}` | Cancel backfill. |
 
 ## Notifications

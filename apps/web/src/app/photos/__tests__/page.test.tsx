@@ -229,3 +229,18 @@ describe("coming back from Google's connect screen (row 110 review)", () => {
     expect(await screen.findByText('Google Photos connected. You can add photos from Google Photos now.')).toBeInTheDocument()
   })
 })
+
+describe('deleting a photo', () => {
+  it('says it leaves the entries too, that it can’t be undone, and when it is erased', async () => {
+    listForUser.mockResolvedValue([photo('p1')])
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    await renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete photo' }))
+    const said = confirm.mock.calls[0][0]
+    expect(said).toMatch(/every entry it’s on/)
+    expect(said).toMatch(/can’t undo this/)
+    expect(said).toMatch(/for good after 30 days/)
+    expect(api.photos.delete).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+})

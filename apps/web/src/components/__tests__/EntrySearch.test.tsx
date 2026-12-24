@@ -128,3 +128,23 @@ it('remembers the search when a result is opened, for that diary only and not in
   expect(rememberedSearch('d2')).toBe('')
   expect(JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage })).not.toContain('zoo')
 })
+
+it('labels an entry that is just for the owner and editors', async () => {
+  search.mockResolvedValue(found([hit('a', { status: 'just_us' })]))
+  render(<Harness start="zoo" />)
+  await settle()
+  expect(screen.getByRole('link')).toHaveTextContent('Just for us')
+})
+
+it('back on the page, a result that is gone is taken away, and a failure changes nothing', async () => {
+  search.mockResolvedValue(found([hit('a'), hit('b')]))
+  render(<Harness start="zoo" />)
+  await settle()
+  const back = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  search.mockRejectedValueOnce(new Error('down'))
+  await back()
+  expect(screen.getAllByRole('link')).toHaveLength(2)
+  search.mockResolvedValueOnce(found([hit('b')]))
+  await back()
+  expect(screen.getByRole('link')).toHaveTextContent('Title b')
+})

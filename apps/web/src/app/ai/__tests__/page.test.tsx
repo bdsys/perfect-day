@@ -114,6 +114,12 @@ describe('the page says what it can and cannot promise (review, 2026-12-16)', ()
     expect(text()).toContain('map coordinates, rounded to about 1 km')
   })
 
+  it('says the names of the people invited are sent, but not of anyone who had said no', () => {
+    render(<AiPage />)
+    expect(text()).toContain('the names of the people invited, except anyone who had already said no;')
+    expect(text()).not.toContain('names of the people on it')
+  })
+
   it('says email addresses are never sent, even typed into an event', () => {
     render(<AiPage />)
     expect(text()).toContain('anyone’s email address, even one typed into an event')

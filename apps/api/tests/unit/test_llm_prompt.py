@@ -212,7 +212,7 @@ class TestFormatEventLine:
             ],
         })
         line = _format_event_line(1, ev)
-        assert 'attendees: "Sara, Andrew"' in line
+        assert 'invited: "Sara, Andrew"' in line
 
     def test_attendee_without_display_name_is_counted_not_emailed(self):
         ev = _make_event(payload={
@@ -223,7 +223,7 @@ class TestFormatEventLine:
         })
         line = _format_event_line(1, ev)
         assert "boss@example.com" not in line
-        assert 'attendees: "1 person"' in line
+        assert 'invited: "1 person"' in line
 
     def test_attendee_skipped_when_both_name_and_email_empty(self):
         ev = _make_event(payload={
@@ -231,12 +231,12 @@ class TestFormatEventLine:
             "attendees": [{"displayName": "", "email": ""}],
         })
         line = _format_event_line(1, ev)
-        assert "attendees" not in line
+        assert "invited" not in line
 
     def test_empty_attendees_list_omits_attendees(self):
         ev = _make_event(payload={"summary": "Solo", "attendees": []})
         line = _format_event_line(1, ev)
-        assert "attendees" not in line
+        assert "invited" not in line
 
     def test_description_included_when_present(self):
         ev = _make_event(payload={
@@ -285,7 +285,7 @@ class TestFormatEventLine:
         assert "(30m)" in line
         assert '"Standup"' in line
         assert 'location: "Zoom"' in line
-        assert 'attendees: "Sara, Andrew"' in line
+        assert 'invited: "Sara, Andrew"' in line
         assert 'description: "Daily eng sync"' in line
 
     def test_ordering_location_before_attendees_before_description(self):
@@ -297,7 +297,7 @@ class TestFormatEventLine:
         })
         line = _format_event_line(1, ev)
         loc_idx = line.index("location")
-        att_idx = line.index("attendees")
+        att_idx = line.index("invited")
         desc_idx = line.index("description")
         assert loc_idx < att_idx < desc_idx
 
