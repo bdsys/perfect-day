@@ -168,12 +168,24 @@ def users_list() -> None:
 
 @users.command("create")
 @click.option("--email", required=True, help="User email address.")
-@click.option("--password", required=True, help="Plain-text password (will be hashed).")
+@click.option("--password", default=None, help="Plain-text password (will be hashed).")
+@click.option("--password-stdin", "password_stdin", is_flag=True, default=False,
+              help="Read the password from the first line of stdin instead (row 135), so it "
+              "never reaches the command line or shell history.")
 @click.option("--tier", default="free", show_default=True,
               type=click.Choice(["free", "plus", "family"]), help="Subscription tier.")
 @click.option("--admin", is_flag=True, default=False, help="Grant admin flag.")
-def users_create(email: str, password: str, tier: str, admin: bool) -> None:
+def users_create(
+    email: str, password: str | None, password_stdin: bool, tier: str, admin: bool
+) -> None:
     """Create a new user with email/password auth."""
+    if (password is None) == (not password_stdin):
+        raise click.UsageError("Give exactly one of --password or --password-stdin.")
+    if password_stdin:
+        password = sys.stdin.readline().rstrip("\n")
+        if not password:
+            raise click.UsageError("--password-stdin read an empty line.")
+    assert password is not None
     with _make_session() as db:
         user = _ops(
             admin_ops.create_user, db, email=email, password=password, tier=tier, is_admin=admin
@@ -576,6 +588,53 @@ def avatars_missing(forget: bool) -> None:
             return
     if gone:
         sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
+# trash (deleted photos and entries, erased after 30 days)
+# ---------------------------------------------------------------------------
+
+
+@cli.group()
+def trash() -> None:
+    """Deleted photos and entries."""
+
+
+@trash.command("erase")
+@click.option("--dry-run", is_flag=True, help="Only count; nothing is erased or changed.")
+@click.option(
+    "--days-ahead",
+    type=click.IntRange(min=0),
+    default=0,
+    help="With --dry-run: count as if it were this many days later.",
+)
+def trash_erase(dry_run: bool, days_ahead: int) -> None:
+    """Do now what the worker does every night at 08:20 UTC (app/workers/erase.py).
+
+    Prints counts only, never whose or what.
+    """
+    from dataclasses import asdict
+    from datetime import timedelta
+
+    if days_ahead and not dry_run:
+        raise click.ClickException("--days-ahead only goes with --dry-run.")
+    if not dry_run:
+        _confirm_destructive(
+            "Erases photos and entries deleted more than 30 days ago, for good. "
+            "See how many first with --dry-run."
+        )
+    from app.services.admin_ops import run_hard_delete
+    from app.workers.erase import erase_deleted
+
+    now = datetime.now(UTC) + timedelta(days=days_ahead)
+    reports = []
+
+    async def run() -> None:
+        reports.append(await erase_deleted(now=now, dry_run=dry_run))
+
+    run_hard_delete(run)  # a loop of its own, closed properly
+    for kind, counts in asdict(reports[0]).items():
+        click.echo(f"{kind}: " + ", ".join(f"{name}={n}" for name, n in counts.items()))
 
 
 # ---------------------------------------------------------------------------

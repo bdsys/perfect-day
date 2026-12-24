@@ -39,6 +39,7 @@ users ──┬──< social_identities
 - `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`, never overwritten. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
 - `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed)*
 - `notify_comments`, `notify_reactions` boolean NOT NULL DEFAULT true  *(row 122, migration 0045: whether the bell and the Diaries page tell this person about comments, and about reactions)*
+- `notify_diary` boolean NOT NULL DEFAULT true  *(row 128, migration 0052: "Diary notifications", whether the bell tells this person about new drafts)*
 - `bell_seen_at` timestamptz NULL  *(row 122: when they last opened the bell. It only moves forward.)*
 - `notify_roundup` boolean NOT NULL DEFAULT true  *(row 127, migration 0047: the weekly round-up email; off from Profile or one click in the email)*
 - `roundup_sent_at` timestamptz NULL  *(row 127: when the last round-up was queued; the next waits at least 6 days)*
@@ -111,6 +112,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `notifications_muted` boolean NOT NULL DEFAULT false
 - `entries_seen_at` timestamptz NULL  *(row 121, migration 0044: when this person last saw the diary's entries. An entry is new to them when it was published after this and within the last 7 days, and they neither published nor hand-made it. NULL = the last 7 days are new. It only moves forward.)*
 - UNIQUE (`diary_id`, `user_id`)
+- INDEX `ix_diary_permissions_user_id` (`user_id`)  *(migration 0057: the diaries shared with a person)*
 
 ### `invitations`
 - `id` UUID PK
@@ -170,6 +172,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `occurred_at` timestamptz NULL  *(used for ordering events within an entry)*
 - `payload` jsonb NOT NULL  *(provider-specific normalized data)*
 - UNIQUE (`source`, `external_id`) WHERE external_id IS NOT NULL
+- INDEX `ix_events_entry_id` (`entry_id`)  *(migration 0057: an entry's events, on every entry page and AI draft)*
 
 ### `places`
 *(the offline town list for naming a photo's place on the NUC: GeoNames `cities1000`, CC BY 4.0, about 170,000 towns in December 2026; row 89, migration 0037. Spec: [2026-12-15-photo-place-names-design.md](../docs/superpowers/specs/2026-12-15-photo-place-names-design.md))*
@@ -214,6 +217,11 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `finalized_at` timestamptz NULL  *(set after upload confirmed; orphan sweeper uses this)*
 - `deleted_at` timestamptz NULL
 - UNIQUE (`user_id`, `source`, `external_id`) WHERE external_id IS NOT NULL AND deleted_at IS NULL  *(`ux_photos_user_source_external_id`; per user, because two people may pick the same Google item)*
+- INDEX `ix_photos_user_created` (`user_id`, `created_at`)  *(migration 0057: the photo library, newest first)*
+
+### `erased_happenings`
+*(migration 0063)* The calendar events of entries erased from the trash, so no rule writes them again.
+- `diary_id` UUID FK → diaries ON DELETE CASCADE, `fingerprint` text; together the PK  *(HMAC-SHA256 of the event's Google id, or of its start with its iCalUID or title, or of a rule and a series; no text and no date)*
 
 ### `photo_imports`
 *(one Google Photos picker import into an entry, or into the library only; migrations 0013, 0015 and 0036)*
@@ -303,6 +311,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `entries_updated` int NOT NULL DEFAULT 0
 - `llm_calls_made` int NOT NULL DEFAULT 0
 - `errors` jsonb NULL  *(per-source error details — schema: `[{source, error_class, message, retried_count}]`)*
+- INDEX `ix_scan_runs_diary_started` (`diary_id`, `started_at`)  *(migration 0057: a diary's latest scans)*
 
 ### `backfill_runs`
 - `id` UUID PK
@@ -461,7 +470,7 @@ privacy: `design/08-security-privacy.md` § Collected logs.
 
 ## Behavior decisions locked
 
-- **Sharing visibility:** Owner sees raw `events` + drafts + published. Editors see drafts + published. Viewers see published entries + their attached photos only. Enforced at API layer.
+- **Sharing visibility:** Owner sees raw `events` + drafts + published. Editors see drafts + published, and an entry's events without address and attendees. Viewers see published entries + their attached photos only, never the events behind them (Andrew, 2026-12-22). Enforced at API layer: a viewer's entry is built from the allow list in `services/viewer_entry.py`.
 - **Photo ownership on account deletion (2026-11-22):** Photos stay with the diary they are in. When an account is hard-deleted, each diary the owner chose a recipient for moves to that person; then every photo of the departing user that is attached to an entry in someone else's diary moves to the owner of the diary holding its earliest attachment (`entries.created_at`, then id). A move re-wraps the photo's DEK for the new owner and copies the objects server-side to the new owner's prefix; the old copies go with the prefix scrub. A diary with no chosen recipient is deleted with the account, and its photos with it unless another diary still links them. Migration `0021_diary_sharing`.
 - **Photo attribution heuristic (PoC):** Time + location only. Layered roadmap:
   - L1 (PoC): time + location heuristic — narrower entry range wins.
@@ -471,7 +480,8 @@ privacy: `design/08-security-privacy.md` § Collected logs.
 - **Soft/hard delete hybrid:**
   - Account: soft on request, hard delete after 7-day grace.
   - Diary: soft on request, hard delete after 30-day grace.
-  - Single entries: soft indefinitely; recoverable from UI.
+  - Single entries: soft on request, recoverable from the UI, erased 30 days after `deleted_at`.
+  - Photos: soft on request, not recoverable from the UI, erased 30 days after `deleted_at`.
 - **`entry_edit_diffs` limitation (PoC):** Only the last LLM generation → published diff is captured per publish event. All intermediate regenerations between two publish events are not stored. This is a known PoC limitation — if fine-tuning data quality matters, we would store all generations. Revisit post-launch.
 - **Slug uniqueness:** UNIQUE per `(owner_user_id, slug)`, not global. Global uniqueness leaks diary existence; per-owner uniqueness is sufficient for URL routing.
 - **Table retention (Celery beat daily job):**

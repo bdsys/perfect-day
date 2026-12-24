@@ -19,7 +19,8 @@ async def claim_account(db: AsyncSession, user: User, now: datetime) -> None:
     """Sign every session out (refresh tokens and, through the session version, access
     tokens), void every unused confirm or reset link, confirm the address.
 
-    The caller sets the new way in (a password, a Google identity) and issues new tokens.
+    The caller holds `lock_user`, sets the new way in (a password, a Google identity) and
+    issues new tokens. Without the lock, a sign-in or refresh not yet saved is missed.
     """
     await db.execute(
         update(RefreshToken)

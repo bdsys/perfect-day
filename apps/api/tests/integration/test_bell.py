@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import delete, event, update
 
 from app.models import DiaryPermission, EntryComment, User
-from tests.fixtures.factories import make_diary, make_user, mark_due_for_hard_delete
+from tests.fixtures.factories import make_diary, make_entry, make_user, mark_due_for_hard_delete
 from tests.integration.talk_helpers import (
     ago,
     auth,
@@ -57,7 +57,9 @@ async def test_the_owner_hears_about_comments_and_reactions(client, db_session, 
     same = {
         "entry_id": str(f.entry.id),
         "entry_title": "Swings at Maple Park",
+        "diary_id": str(f.diary.id),
         "diary_name": "Nora's Diary",
+        "drafts": 0,
         "is_new": True,
     }
     assert [{k: v for k, v in n.items() if k != "at"} for n in notices] == [
@@ -334,13 +336,17 @@ async def test_query_counts_do_not_grow(client, db_session):
             mine = await make_diary(db_session, reader, name=f"Mine {other.id}")
             mine.owned_since = ago(days=9)
             await db_session.commit()
-            await share(db_session, theirs, reader)
+            await share(db_session, theirs, reader, role="editor")
             await share(db_session, mine, other)
             for diary in (theirs, mine):
                 entry = await published(db_session, diary)
                 await comment(db_session, entry, reader, at=ago(hours=1))
                 await comment(db_session, entry, other)
                 await react(db_session, entry, other)
+                # Row 128: a draft the reader may look at in each, theirs as an editor.
+                draft = await make_entry(db_session, diary)
+                draft.created_by_user_id = other.id
+                await db_session.commit()
         return str(mine.id)
 
     async def queries(url: str) -> int:
@@ -368,4 +374,6 @@ async def test_query_counts_do_not_grow(client, db_session):
     few = await all_of(diary_id)
     await add_diaries(3)
     assert await all_of(diary_id) == few
+    kinds = [n["kind"] for n in await _bell(client, reader)]
+    assert kinds.count("drafts") == 8  # both sides of all four
     assert min(few) > 0

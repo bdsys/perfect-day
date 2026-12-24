@@ -275,7 +275,7 @@ export default function InvitationPage() {
 
                 {(party.guest_photo_count ?? 0) > 0 && (
                   <p>
-                    <Link href={`/diaries/${diaryId}/guest-photos`}>
+                    <Link href={`/photo-inbox?diary=${diaryId}`}>
                       {`${party.guest_photo_count} photo${party.guest_photo_count === 1 ? '' : 's'} from guests`}
                     </Link>
                   </p>

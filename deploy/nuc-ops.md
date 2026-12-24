@@ -365,6 +365,23 @@ f=/var/backups/perfect-day/pre-<change>-$(date +%Y%m%d-%H%M%S).sql.gz
 sudo sh -c "umask 077; docker exec perfect-day-postgres-1 sh -c 'pg_dump -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' | gzip > $f"
 ```
 
+**Old dumps delete themselves** (Andrew, 2026-12-22): they are unencrypted copies of the
+whole database. At the end of each nightly backup whose `result` is `ok`,
+`backup-run.sh` deletes the dumps over 30 days old, by the file's modified time.
+
+- Only regular files directly in `/var/backups/perfect-day/` named `pre-*.sql.gz` or
+  `pre-*.dump`. Never `nightly/`, a symlink, or any other file, so **keep to those names**:
+  a dump called anything else stays until you delete it. To keep one for longer, rename it
+  (`keep-….sql.gz`).
+- The newest 3 always stay, whatever their age.
+- `restore.sh`'s safety dumps (`pre-restore-<time>.sql.gz`) follow the same rule and count
+  towards the 3. After a restore you have 30 days to go back to one.
+- After a failed night, a failed NAS copy or a clock that looks wrong, nothing is deleted.
+- `backup.log` names what was deleted. `backup-status.json` has the last clean-up under
+  `dumps` (`checked_at`, `deleted`, `error`). If a dump can't be deleted, `result` stays
+  `ok`, `dumps.error` names it, the Backups card shows a warning, and the next good night
+  tries again. Look at the file: `sudo ls -la /var/backups/perfect-day/; sudo lsattr /var/backups/perfect-day/`.
+
 **Losing the NUC: rebuild on a new machine.** The order matters.
 
 1. Install the OS and run `sudo ./scripts/nuc/00-bootstrap.sh`. **Do not run
@@ -467,7 +484,7 @@ sudo ./scripts/nuc/40-update.sh abc1234     # specific SHA
 ```
 
 The script:
-1. `git fetch`, then `git checkout main && git pull --ff-only` (or `git checkout <sha>`). If that changed `40-update.sh` itself, the script starts again with the new copy ("40-update.sh changed in this update; running the new copy", and a second log file). Without this, bash would finish the deploy with the old copy, so a fix to the script would apply one deploy late (`scripts/nuc/lib/self-update.sh`; this works from the deploy after the one that brings it)
+1. `git fetch`, then `git checkout main && git pull --ff-only` (or `git checkout <sha>`). If that changed `40-update.sh` itself, or any of its helpers in `scripts/nuc/lib/` (since 2026-12-23), the script starts again with the new copy ("40-update.sh or its lib/ helpers changed in this update; running the new copy", and a second log file). Without this, bash would finish the deploy with the old copy and the helpers it had already loaded, so a fix to either would apply one deploy late (`scripts/nuc/lib/self-update.sh`; each change to this works from the deploy after the one that brings it)
 2. Re-renders `Caddyfile` from `Caddyfile.tmpl` using `FORTIGATE_LAN_IP` from `app.env`
 3. If the commit differs from the one deployed, tags the running `perfect-day-{api,worker,beat,web}` images `:previous` and records that commit in `previous-deployed-sha`
 4. `docker compose build api worker beat web` (the web bakes in `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` from `app.env`), and pulls the Caddy image
@@ -570,7 +587,8 @@ the Anthropic Console's bill now and then.
 the menu; the home page says "N new messages" while any are open). Each shows the
 account, when it was sent, the text and the callback email: click it to reply from
 pd@bdsys.net in your own email app, then press Done. Done messages move to a second list
-and are kept until you delete them or the family's account is deleted.
+and are kept until you delete them or the family's account is deleted; the page shows 20 at a
+time, with **Older** for the rest.
 
 An open message also shows the account as it is now (Google Calendar connection, entries,
 shares, each diary's last scan and its error), and every message shows the browser,
@@ -609,7 +627,7 @@ a blank):
 
 | Card | Problem | Warning |
 |---|---|---|
-| Backups | last NAS success over 36 h ago; last result failed or nas_failed; the last drill failed; `backup-status.json` unreadable | last result warning (clock looked wrong); no drill yet or none in 90 days; no offsite copy recorded or none in 90 days |
+| Backups | last NAS success over 36 h ago; last result failed or nas_failed; the last drill failed; `backup-status.json` unreadable | last result warning (clock looked wrong); an old database dump could not be deleted (§ B7); no drill yet or none in 90 days; no offsite copy recorded or none in 90 days |
 | Storage | Garage unhealthy or unreachable; disk free under 10% | disk free under 20% |
 | Site | last deploy failed, or `deploy-status.json` unreadable; API, web or worker not answering, or beat's heartbeat over 15 min old; certificate under 14 days, or its date not set | certificate under 60 days |
 | Scans and AI | its numbers unreadable | failed or partial scans in 24 h; Google connections dropped in 7 days; AI fallbacks this month; the weekly model check warned, is over 8 days old or never ran |
@@ -618,7 +636,7 @@ a blank):
 "Offsite copy taken" on the Backups card records today's date, for the external-drive copy.
 
 **The status folder:** `/var/log/perfect-day/status/` (root only, 0700) holds
-`backup-status.json` (nightly backup, with `nas_nights`), `drill-status.json` (`drill.sh`)
+`backup-status.json` (nightly backup, with `nas_nights` and `dumps`), `drill-status.json` (`drill.sh`)
 and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` only.
 `40-update.sh` creates it and moves the older `backup-status.json` in, leaving a symlink.
 
@@ -650,7 +668,8 @@ sudo docker compose --profile nuc up -d --no-deps worker beat
 ```
 
 The worker prunes at 04:30 UTC. A value below 1 is refused (90 kept; the worker logs
-`log_retention_days_refused`).
+`log_retention_days_refused`). A value above 36500 (100 years) counts as 36500
+(`log_retention_days_capped`).
 
 **Check it:**
 
@@ -886,6 +905,61 @@ sudo docker compose --profile telemetry up -d --no-deps telemetry      # start a
 
 The boot unit (`--profile nuc up -d`) neither starts nor stops the collector, and couldn't: it runs as `perfectday`, who can't read `grafana.env`. Docker brings the collector back itself (`restart: unless-stopped`) and the unit's `down` leaves it alone. A collector you stopped by hand with `docker stop` stays stopped.
 
+### Deploy marks (2026-12-23)
+
+Each deploy and rollback draws a line on the Grafana dashboards: blue for a deploy, orange for a rollback, red for a failure (`deploy/grafana/README.md` § Deploy marks). The deploy prints `Deploy mark: sent (…)`, or why not: `not set up` (no `/etc/perfect-day/grafana-deploy-mark.env`), `not sent (HTTP 401)` (the key was deleted or replaced: make a new one) or `not sent (Grafana did not answer)`. None of these fails the deploy.
+
+Make or replace the key from a machine with the Grafana admin key (it is never shown):
+
+```
+python3 scripts/grafana/apply.py deploy-marker | ssh-nuc 'sudo install -m 600 -o root -g root /dev/stdin /etc/perfect-day/grafana-deploy-mark.env'
+```
+
+Turn the marks off: `sudo rm /etc/perfect-day/grafana-deploy-mark.env`, and delete the service account `pd-nuc-deploy-marks` in Grafana (Administration, Users and access, Service accounts).
+
+### When an alert arrives (2026-12-23)
+
+Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:00 Pacific. What each alert means and how it is set up: `deploy/grafana/README.md`. First open the front page, Grafana **Dashboards → Perfect Day → at a glance**.
+
+- **Website down or API down:** nothing answers from outside.
+  1. Is the NUC on, and reachable at home? `ssh-nuc`.
+  2. `cd /opt/perfect-day && sudo docker compose --profile nuc ps`: every service `Up`?
+  3. `curl -s localhost/readyz` on the NUC: which of postgres, redis and storage is not ok? (Storage down still answers 200; the outside check reads the body.)
+  4. If the NUC is fine, the trouble is the home internet, the FortiGate or Cloudflare (`deploy/cloudflare.md`, `deploy/nuc.md`).
+- **Site slow:** open the front page's "Slowest requests" and open the slowest. The timeline shows whether the time went to the database, Redis, photo storage or an outside call. "The NUC" row shows whether memory or processor was short then.
+- **API errors:** the admin panel's Logs page (level error), and the front page's slowest-requests list. A failed request shows its exception type.
+- **NUC silent:** the collector stopped sending. `sudo docker compose --profile telemetry ps` and `... logs --tail=50 telemetry`. If the NUC itself is off, "down" fires as well.
+- **NUC disk filling:** `df -h`, then `sudo du -xh --max-depth=2 /var | sort -h | tail`. Usual suspects: hand-made dumps in `/var/backups/perfect-day/`, Docker's old images (`sudo docker image prune`; keep `:previous`), crash dumps in `/var/crash/`.
+- **NUC memory low:** `free -m` and `sudo docker stats --no-stream`; the components dashboard's "Memory by app". The NUC is shared, so the culprit may not be ours.
+- **NUC running hot:** check the fan and the vents. It slows itself at 100 °C, which shows as "Site slow".
+- **NUC restarted:** if nobody restarted it, the watchdog did (§ B-Watchdog): look for a dump in `/var/crash/` and the previous boot's last lines, `sudo journalctl -b -1 -n 100`.
+- **Backup problem:** the Backups card on the admin panel's home page, or `sudo cat /var/log/perfect-day/status/backup-status.json`, says why; § B7. If that shows last night's run ok, the numbers file is stale or missing: `ls -l /var/log/perfect-day/metrics/` (rewritten on every status write).
+- **Deploy failed:** the newest `/var/log/perfect-day/update-*.log`. Production may be on the old version or half-way: `sudo ./scripts/nuc/50-rollback.sh` goes back one deploy (§ B-Update). Clears with the next good deploy.
+- **Background work stopped:** no scans, drafts or emails. `sudo docker compose --profile nuc ps`: are `worker`, `beat` and `redis` up? Then their lines on the admin panel's Logs page. `sudo docker compose --profile nuc restart worker beat` once the cause is known.
+- **Real visitor check failing:** a browser could not sign in, open the diary and entry, or see the photo, from either place, for 35 minutes, even though the home page may load. Grafana **Testing & synthetics → Synthetics → real-visitor** shows which step failed, with the run's log. If every step fails at sign-in after a password change, the NUC's copy and Grafana's secret differ: set both again (§ Real-visitor check below).
+
+Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.
+
+### Real-visitor check (row 135)
+
+The test account `real-visitor-check@example.com` (made-up data only; `deploy/grafana/README.md` § Real-visitor check). Its password never goes on a command line or to a terminal. To set it the first time, or to change it:
+
+```bash
+# On the NUC: a new password, readable by root only.
+sudo sh -c 'umask 077; openssl rand -base64 24 > /etc/perfect-day/real-visitor.password'
+# The account (the first time). There is no password change for it: to change the password, delete
+# it for good (`sudo ./scripts/admin.sh users delete --hard --email real-visitor-check@example.com`;
+# the account is gone once the hard-delete job has run), then make it again here and seed it again.
+sudo sh -c './scripts/admin.sh users create --email real-visitor-check@example.com --tier free --password-stdin < /etc/perfect-day/real-visitor.password'
+
+# On the laptop: its diary, then Grafana's copy of the password (GRAFANA_URL and GRAFANA_ADMIN_TOKEN set).
+ssh-nuc 'sudo cat /etc/perfect-day/real-visitor.password' | apps/api/.venv/bin/python scripts/grafana/real_visitor_account.py --api https://perfectday-api.andrewlass.com
+ssh-nuc 'sudo cat /etc/perfect-day/real-visitor.password' | python3 scripts/grafana/apply.py real-visitor-secret
+python3 scripts/grafana/apply.py checks rules dashboards
+```
+
+Seeding again changes nothing. The account's sessions are deleted a week after they expire, like everyone's (the nightly `delete_expired_sessions`).
+
 ### What it does not collect
 
 - **Host network traffic.** The network numbers need the host's network namespace, which would put the collector's ports on the home network. Each app's traffic shows in its own spans.
@@ -921,6 +995,24 @@ An app that is stopped (a deploy, a rollback, `docker compose down`) sends what 
 ### Rollback
 
 `50-rollback.sh` goes back to a release without the collector: it removes the collector, takes the three settings out of `app.env` and leaves `grafana.env` where it is, so the next deploy of a release with the collector turns it on again.
+
+## B-PhoneNotices — notices on family's phones
+
+`40-update.sh` adds `VAPID_PRIVATE_KEY` to `app.env` once and keeps it after; there is nothing to set up. The app works out the public half. Without the key, or with an unusable one, the feature is hidden and nothing is sent.
+
+The worker posts to `fcm.googleapis.com`, `jmt17.google.com`, `updates.push.services.mozilla.com` and `*.push.apple.com` on port 443, so the NUC must be able to reach them.
+
+```bash
+# The key is there once, 64 characters (prints no secret)
+sudo grep -c '^VAPID_PRIVATE_KEY=' /etc/perfect-day/app.env   # 1
+sudo python3 /opt/perfect-day/scripts/nuc/lib/envfile.py get /etc/perfect-day/app.env VAPID_PRIVATE_KEY | tr -d '\n' | wc -c   # 64
+# Any answer but a timeout means the service can be reached
+curl -sS -o /dev/null -m 10 -w '%{http_code}\n' https://web.push.apple.com/
+```
+
+In the worker's logs, `push_send_failed` names the service and the status code, never the phone's address. `code` 403 from every service means the key changed; phones turn themselves on again when their owner next opens the app.
+
+**Turn it off for everyone:** set `VAPID_PRIVATE_KEY` to an empty value with `sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env VAPID_PRIVATE_KEY ""` after noting the old value in the password manager, then restart the app containers. `ensure` leaves an existing line alone, so a deploy doesn't bring it back.
 
 ## B-Watchdog — the NUC restarts itself after a hang
 

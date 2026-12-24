@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import AiAgreementScreen from '@/components/AiAgreementScreen'
 import RestoreAccountScreen from '@/components/RestoreAccountScreen'
 import { api, refreshAccessToken, setAccessToken, setPendingDeletionHandler, type UserProfile } from '@/lib/api'
+import { forgetHere, syncPush } from '@/lib/push'
 import { isTheme, setTheme } from '@/lib/theme'
 
 interface AuthState {
@@ -47,7 +48,7 @@ const AuthContext = createContext<AuthState>({
 // Row 127: the pages an email's link opens (/forgot, /unsubscribe, /confirm/, /reset/)
 // work for anyone, agreed or not: none sends anything to the AI.
 const OPEN_WITHOUT_AGREEMENT = [
-  '/', '/ai', '/plans', '/login', '/register', '/profile', '/contact', '/forgot', '/unsubscribe',
+  '/', '/ai', '/privacy', '/terms', '/plans', '/login', '/register', '/profile', '/contact', '/forgot', '/unsubscribe',
 ]
 const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/', '/confirm/', '/reset/']
 
@@ -135,7 +136,11 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
     // Try to refresh on mount (may have a valid cookie)
     refreshAccessToken()
       .then((ok) => (ok ? api.auth.me() : undefined))
-      .then((me) => (me ? applyProfile(me) : undefined))
+      .then((me) => {
+        if (!me) return
+        void syncPush(me.id, { newSignIn: false })
+        return applyProfile(me)
+      })
       .catch(() => {})
       .finally(() => setLoading(false))
   }, [applyProfile])
@@ -146,7 +151,9 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
 
   const afterLogin = useCallback(async () => {
     setSignalled(false)
-    await applyProfile(await api.auth.me())
+    const me = await api.auth.me()
+    void syncPush(me.id, { newSignIn: true })
+    await applyProfile(me)
   }, [applyProfile])
 
   const login = useCallback(
@@ -169,7 +176,8 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
 
   const logout = useCallback(async () => {
     invalidate()
-    await api.auth.logout()
+    await api.auth.logout() // ends this browser's phone notices on the server too
+    forgetHere().catch(() => {})
     setAccessToken('')
     setSignalled(false)
     await applyProfile(null)

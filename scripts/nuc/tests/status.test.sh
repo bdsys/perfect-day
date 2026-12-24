@@ -89,5 +89,57 @@ RC=0; OUT="$(PATH="${WORK}/bin:${PATH}" pd_lan_subnet)" || RC=$?
 check "fails" test "${RC}" -ne 0
 check "prints nothing" test -z "${OUT}"
 
+PROM() { cat "${PD_LOG_DIR}/metrics/perfect-day.prom"; }
+has() { PROM | grep -qx "$1"; }
+lacks() { PROM >/dev/null 2>&1 && ! PROM | grep -q "^$1"; }
+
+echo "metrics: every status write refreshes the numbers Grafana alerts on"
+setup
+status_dir_prepare
+status_write_json backup-status.json '{"last_attempt":"2026-12-23T11:01:21Z","result":"ok","error":null,"last_local_success":"2026-12-23T11:01:21Z","last_nas_success":"2026-12-23T11:01:21Z"}'
+status_write_json deploy-status.json '{"commit":"4ef8282","finished_at":"2026-12-23T21:36:09Z","result":"ok"}'
+check "the file exists" test -f "${PD_LOG_DIR}/metrics/perfect-day.prom"
+check "readable by the collector's user (0644)" test "$(stat -c %a "${PD_LOG_DIR}/metrics/perfect-day.prom")" = 644
+check "in a folder it can open (0755)" test "$(stat -c %a "${PD_LOG_DIR}/metrics")" = 755
+check "the status folder stays root-only" test "$(stat -c %a "${PD_LOG_DIR}/status")" = 700
+check "backup ok" has "pd_backup_ok 1"
+check "last NAS copy" has "pd_backup_last_nas_success_timestamp_seconds 1798023681"
+check "last local copy" has "pd_backup_last_local_success_timestamp_seconds 1798023681"
+check "last attempt" has "pd_backup_last_attempt_timestamp_seconds 1798023681"
+check "deploy ok" has "pd_deploy_ok 1"
+check "deploy finished" has "pd_deploy_finished_timestamp_seconds 1798061769"
+check "no commit, error or other text" bash -c 'test -f "$1" && ! grep -vE "^(# TYPE pd_[a-z_]+ gauge|pd_[a-z_]+ [0-9]+)$" "$1"' _ "${PD_LOG_DIR}/metrics/perfect-day.prom"
+
+echo "metrics: failures and missing times"
+setup
+status_write_json backup-status.json '{"last_attempt":"2026-12-23T11:01:21Z","result":"nas_failed","error":"NAS copy failed (rsync exit 23)","last_local_success":"2026-12-23T11:01:21Z","last_nas_success":null}'
+status_write_json deploy-status.json '{"commit":"","finished_at":"2026-12-23T21:36:09Z","result":"failed"}'
+check "backup not ok" has "pd_backup_ok 0"
+check "no NAS time when there was never a copy" lacks "pd_backup_last_nas_success_timestamp_seconds"
+check "deploy not ok" has "pd_deploy_ok 0"
+check "the error text stays out" bash -c 'test -f "$1" && ! grep -q rsync "$1"' _ "${PD_LOG_DIR}/metrics/perfect-day.prom"
+status_write_json backup-status.json '{"result":"warning","last_nas_success":"2026-12-23T11:01:21Z"}'
+check "a warning is not ok" has "pd_backup_ok 0"
+
+echo "metrics: a broken or missing file costs only its own numbers"
+setup
+mkdir -p "${PD_LOG_DIR}/status"
+echo 'not json' > "${PD_LOG_DIR}/status/backup-status.json"
+status_write_json deploy-status.json '{"finished_at":"2026-12-23T21:36:09Z","result":"ok"}'
+check "deploy numbers written" has "pd_deploy_ok 1"
+check "no backup numbers" lacks "pd_backup_"
+rm -f "${PD_LOG_DIR}/status/backup-status.json"
+status_write_json deploy-status.json '{"finished_at":"2026-12-23T21:36:09Z","result":"failed"}'
+check "still written with no backup file" has "pd_deploy_ok 0"
+
+echo "metrics: never fail the status write"
+setup
+mkdir -p "${PD_LOG_DIR}/status"
+: > "${PD_LOG_DIR}/metrics"  # a file where the folder should be
+RC=0; status_write_json deploy-status.json '{"result":"ok"}' 2>/dev/null || RC=$?
+check "the status write still succeeds" test "${RC}" -eq 0
+check "and the status file is there" test "$(jq -r .result "${PD_LOG_DIR}/status/deploy-status.json")" = ok
+check "no leftover temp files" test -z "$(find "${PD_LOG_DIR}" -name '.perfect-day.prom.*')"
+
 echo ""
 if [ "${FAILS}" -eq 0 ]; then echo "status: all passed"; else echo "status: ${FAILS} failed"; exit 1; fi

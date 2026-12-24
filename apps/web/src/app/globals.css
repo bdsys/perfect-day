@@ -209,12 +209,19 @@ button:disabled {
 }
 
 .avatar-btn {
+  position: relative;
   background: none;
   border: 0;
   padding: 0;
   cursor: pointer;
   border-radius: 50%;
   display: block;
+}
+
+.avatar-btn .count-badge {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.35rem;
 }
 
 .avatar-btn:focus-visible,
@@ -333,6 +340,12 @@ button:disabled {
   color: var(--draft-text);
 }
 
+.status-just_us {
+  background: var(--neutral-bg);
+  border: 1px solid var(--text-muted);
+  color: var(--text);
+}
+
 .status-published {
   background: var(--published-bg);
   border: 1px solid var(--published-border);
@@ -361,6 +374,10 @@ button:disabled {
 
 .entry-card.draft {
   border-left: 3px solid var(--draft-border);
+}
+
+.entry-card.just_us {
+  border-left: 3px solid var(--text-muted);
 }
 
 .entry-card.published {
@@ -686,6 +703,65 @@ input:focus {
 }
 .cal-panel-header h3 { margin: 0; font-size: 1rem; }
 
+/* Month view (backlog P-7): a table that fits a 360 px phone; a marked day fills its cell. */
+.month-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: var(--surface);
+}
+.month-table th {
+  padding: 0.4rem 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.month-table td {
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--border);
+  text-align: center;
+  color: var(--text-muted);
+}
+.month-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 52px;
+  padding: 0;
+  border: none;
+  background: var(--info-bg);
+  color: var(--accent);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.month-day:hover { text-decoration: none; }
+.month-day:hover, .month-day:focus-visible, .month-day[aria-expanded='true'] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.month-dots { display: flex; gap: 3px; }
+/* Drawn with a border, which high-contrast modes keep. A draft is a ring, not only another colour. */
+.month-dot { display: inline-block; width: 8px; height: 8px; border: 4px solid var(--accent); border-radius: 50%; }
+.month-dot.is-draft { border-width: 2px; }
+.month-step { min-width: 44px; min-height: 44px; justify-content: center; }
+.month-step[aria-disabled='true'] { cursor: not-allowed; opacity: 0.55; }
+.month-note { margin-top: 0.5rem; font-size: 0.875rem; color: var(--text-muted); }
+.month-day-heading { font-size: 1rem; margin-bottom: 0.5rem; }
+.month-day-heading:focus { outline: none; }
+/* 16 px: iPhones zoom the page when you use anything smaller. */
+.entry-search { width: 100%; }
+.entry-search,
+.month-jump {
+  min-height: 44px;
+  padding: 0.4rem 0.75rem;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
 /* Photo grid + hover-able thumbnails */
 .photo-grid {
   list-style: none;
@@ -840,6 +916,25 @@ input:focus {
 .profile-helper { font-size: 0.875rem; color: var(--text-muted); margin-top: 0.5rem; }
 .guest-theme { padding-top: 1rem; padding-bottom: 2rem; font-size: 0.875rem; color: var(--text-muted); }
 .guest-theme h2 { font-size: 0.875rem; font-weight: 600; margin-bottom: 0.35rem; }
+
+/* Row 35: / in a browser someone was signed in on waits instead of flashing the public page
+   (lib/signedInMark.ts, components/HomeGate.tsx). */
+.home-waiting { display: none; }
+:root[data-signed-in] .home-waiting { display: block; }
+:root[data-signed-in] .home-public { display: none; }
+
+/* The logo above the sign-in and sign-up forms. */
+.brand-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: fit-content;
+  margin: 0 auto 1.25rem;
+  color: var(--text);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
 
 /* Row 87: the footer on every page. */
 .site-footer {
@@ -998,6 +1093,31 @@ input:focus {
   object-fit: contain;
 }
 
+/* The Save button on the full-screen photo, which is dark in both themes. */
+.photo-save {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  text-align: right;
+}
+
+.photo-save .btn {
+  min-height: 2.75rem;
+}
+
+.photo-save p {
+  margin: 0.4rem 0 0;
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  color: var(--on-fill);
+  font-size: 0.875rem;
+}
+
+.photo-save p:empty {
+  display: none;
+}
+
 .feed-photo-count {
   color: var(--text-muted);
   font-size: 0.78rem;
@@ -1046,6 +1166,62 @@ input:focus {
 
 .feed-empty ol {
   margin: 0.75rem 0 0.75rem 1.25rem;
+}
+
+/* Phone notices: the invitation on the Feed, and the iPhone steps there and in Profile. */
+.phone-notices ol { margin: 0.75rem 0 0.75rem 1.25rem; }
+section.phone-notices { margin-bottom: 1rem; }
+.phone-notices-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+
+/* On this day (P-1): a small card above the Feed, and above the entries of your own diary. */
+.on-this-day {
+  margin-bottom: 1rem;
+  padding: 0.7rem 0.9rem;
+}
+
+.on-this-day h2 {
+  font-size: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.on-this-day ul {
+  list-style: none;
+}
+
+.on-this-day li a {
+  align-items: center;
+  color: inherit;
+  display: flex;
+  gap: 0.7rem;
+  line-height: 1.3;
+  min-height: 44px;
+  padding: 0.3rem 0;
+  text-decoration: none;
+}
+
+.on-this-day-photo {
+  background: var(--bg);
+  border-radius: 6px;
+  flex: none;
+  height: 56px;
+  object-fit: cover;
+  width: 56px;
+}
+
+.on-this-day-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.on-this-day-title {
+  display: block;
+  font-weight: 600;
+}
+
+.on-this-day-when {
+  color: var(--text-muted);
+  display: block;
+  font-size: 0.82rem;
 }
 
 /* Reactions and comments (row 122): under a Feed card, and in their own part of an entry's page. */
@@ -1100,7 +1276,7 @@ input:focus {
   padding: 0.25rem 0;
 }
 
-.talk-action:disabled,
+.talk-action[aria-disabled='true'],
 .talk-link:disabled {
   cursor: default;
   opacity: 0.7;
@@ -1210,6 +1386,29 @@ input:focus {
 .talk-comments textarea {
   line-height: 1.4;
   padding: 0.5rem 0.65rem;
+}
+
+/* Who an entry is for, under its buttons. */
+.entry-audience {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.entry-audience label {
+  align-items: center;
+  color: var(--text);
+  display: flex;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+
+.entry-audience input {
+  width: auto;
 }
 
 .talk-note {

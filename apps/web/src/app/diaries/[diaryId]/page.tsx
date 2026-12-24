@@ -3,21 +3,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import AppHeader from '@/components/AppHeader'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { api, ApiError, type Diary, type Entry, type Integration, type ScanRun, type ScanConfig, type BackfillRun } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
+import { EntrySearch, forgetSearch, rememberedSearch } from '@/components/EntrySearch'
 import { StatusPanel } from '@/components/StatusPanel'
 import { AiStatusBadge } from '@/components/AiStatusBadge'
 import { usePolling } from '@/lib/usePolling'
 import { formatDateRange } from '@/lib/date'
+import { STATUS_LABELS, stillThere } from '@/lib/entryAudience'
+import { useOnReturn } from '@/lib/useOnReturn'
 import { navigateTo } from '@/lib/navigate'
-import { countsLine } from '@/lib/talk'
+import { countsLine, onShowDrafts } from '@/lib/talk'
 import { useResetOnBfcacheRestore } from '@/lib/useResetOnBfcacheRestore'
 import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
 import DeletionNotice from '@/components/DeletionNotice'
 import ComingUp from '@/components/ComingUp'
+import { OnThisDayCard, useOnThisDay } from '@/components/OnThisDayCard'
 import GuestPhotosBanner from '@/components/GuestPhotosBanner'
 import { BACKFILL_LIMIT_NOTE, formatResetDate, limitMessage, readOnlyBanner } from '@/lib/plan'
 
@@ -44,7 +48,7 @@ function EntryCard({ entry, aiStalled, showStatus }: { entry: Entry; aiStalled: 
           preview && <div className="entry-preview">{preview}{entry.body_markdown && entry.body_markdown.length > 120 ? '…' : ''}</div>
         )}
         <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          {showStatus && <span className={`status-badge status-${entry.status}`}>{entry.status}</span>}
+          {showStatus && <span className={`status-badge status-${entry.status}`}>{STATUS_LABELS[entry.status]}</span>}
           <AiStatusBadge status={entry.ai_status ?? null} stalled={aiStalled} />
           {entry.events && entry.events.length > 0 && (
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>• {entry.events.length} event{entry.events.length !== 1 ? 's' : ''}</span>
@@ -89,6 +93,17 @@ export default function DiaryDetailPage() {
   const [leaving, setLeaving] = useState(false)
   // Published first and selected on open (row 93, Andrew 2026-12-07).
   const [statusFilter, setStatusFilter] = useState('published')
+  // Row 128: a line in the bell leads to the drafts (?show=drafts). Nothing loads until
+  // they are marked seen; see openDrafts.
+  const searchParams = useSearchParams()
+  const [openingDrafts, setOpeningDrafts] = useState(() => searchParams.get('show') === 'drafts')
+  // Asking for the drafts again loads them again: newer ones were just marked seen.
+  const [draftsAsked, setDraftsAsked] = useState(0)
+  const scrollToListRef = useRef(openingDrafts)
+  const listTopRef = useRef<HTMLDivElement>(null)
+  // Back from a search result: the search is still there, once (backlog P-5).
+  const [query, setQuery] = useState(() => rememberedSearch(diaryId))
+  useEffect(forgetSearch, [])
   const [showScanOptions, setShowScanOptions] = useState(false)
   const [pastDays, setPastDays] = useState(90)
   const [futureDays, setFutureDays] = useState(90)
@@ -133,7 +148,7 @@ export default function DiaryDetailPage() {
   }, [user, diaryId])
 
   useEffect(() => {
-    if (!user || !diaryId) return
+    if (!user || !diaryId || openingDrafts) return
     Promise.all([
       api.diaries.get(diaryId),
       api.entries.list(diaryId, statusFilter ? { status: statusFilter } : {}),
@@ -144,7 +159,7 @@ export default function DiaryDetailPage() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
-  }, [user, diaryId, statusFilter])
+  }, [user, diaryId, statusFilter, openingDrafts, draftsAsked])
 
   // Now open: on someone else's diary its entries are no longer new (row 121), on your own
   // what others said isn't (row 122). Whose it is is known only once it has loaded. Only
@@ -155,11 +170,25 @@ export default function DiaryDetailPage() {
     api.diaries.entriesSeen(diaryId).then(() => (openedAs === 'member' ? refreshCount() : null)).catch(() => {})
   }, [openedAs, diaryId, refreshCount])
 
+  // Your own diary only (P-1): from diaries shared with you, the Feed shows it.
+  const onThisDay = useOnThisDay(openedAs === 'owner' ? diaryId : null)
+
   // The API returns one page at a time; a full page means there may be more.
   function showFirstPage(page: Entry[]) {
     setEntries(page)
     setHasMoreEntries(page.length === ENTRIES_PAGE_SIZE)
   }
+
+  const firstPage = () => api.entries.list(diaryId, statusFilter ? { status: statusFilter } : {})
+
+  // Back on this page: take away what is no longer for this person.
+  useOnReturn(() => {
+    if (!user || openingDrafts || entries.length === 0) return
+    firstPage().then(
+      (page) => setEntries((shown) => stillThere(shown, page, page.length === ENTRIES_PAGE_SIZE)),
+      () => {},
+    )
+  })
 
   async function handleLoadMore() {
     const last = entries[entries.length - 1]
@@ -173,6 +202,11 @@ export default function DiaryDetailPage() {
       setEntries((current) => [...current, ...older])
       setHasMoreEntries(older.length === ENTRIES_PAGE_SIZE)
     } catch (e: unknown) {
+      if (e instanceof ApiError && e.message === 'invalid_cursor') {
+        // The last entry on screen is gone, so there is no "older than that": start again.
+        await firstPage().then(showFirstPage, () => setError('Failed to load older entries'))
+        return
+      }
       setError(e instanceof Error ? e.message : 'Failed to load older entries')
     } finally {
       setLoadingMore(false)
@@ -461,20 +495,44 @@ export default function DiaryDetailPage() {
   // Opening the Draft list marks its drafts seen *before* loading it, so a draft that
   // finishes in between is on screen rather than marked seen unseen. A failure to mark
   // still opens the list.
-  const chooseFilter = useCallback(
-    async (f: string) => {
-      if (f === 'draft') {
-        try {
-          await api.entries.markDraftsSeen(diaryId)
-          setDraftSummary((s) => ({ ...s, newDrafts: 0 }))
-        } catch {
-          // The number stays until the next look; the list still opens.
-        }
+  const openDrafts = useCallback(() => {
+    const showList = (marked: boolean) => {
+      // Not marked: the number stays until the next look; the list still opens.
+      if (marked) {
+        setDraftSummary((s) => ({ ...s, newDrafts: 0 }))
+        void refreshCount() // the bell's line for them is gone too (row 128)
       }
-      setStatusFilter(f)
-    },
-    [diaryId],
+      setDraftsAsked((n) => n + 1)
+      setOpeningDrafts(false)
+      setStatusFilter('draft')
+      setQuery('') // search results would hide them
+    }
+    api.entries.markDraftsSeen(diaryId).then(() => showList(true), () => showList(false))
+  }, [diaryId, refreshCount])
+
+  const chooseFilter = (f: string) => (f === 'draft' ? openDrafts() : setStatusFilter(f))
+
+  useEffect(() => {
+    if (user && openingDrafts) openDrafts()
+  }, [user, openingDrafts, openDrafts])
+
+  // The bell, tapped while this diary is already open.
+  useEffect(
+    () =>
+      onShowDrafts(diaryId, () => {
+        scrollToListRef.current = true
+        openDrafts()
+      }),
+    [diaryId, openDrafts],
   )
+
+  // On a phone the buttons above fill the screen, and whoever came from the bell came for
+  // the drafts.
+  useEffect(() => {
+    if (!scrollToListRef.current || loading || statusFilter !== 'draft') return
+    scrollToListRef.current = false
+    listTopRef.current?.scrollIntoView()
+  }, [loading, statusFilter, draftsAsked])
 
   // Scan and Backfill read the owner's Google Calendar and only the owner may
   // start them (decision 2026-11-12). The hint says why they are switched off.
@@ -554,12 +612,7 @@ export default function DiaryDetailPage() {
             <Link href={`/diaries/${diaryId}/wish-lists`} className="btn btn-secondary">Wish lists</Link>
             <Link href={`/diaries/${diaryId}/invitations`} className="btn btn-secondary">Invitations</Link>
             {!isViewer && (
-              <>
-                <Link href={`/diaries/${diaryId}/photo-requests`} className="btn btn-secondary">Ask for photos</Link>
-                <Link href={`/diaries/${diaryId}/guest-photos`} className="btn btn-secondary">
-                  {diary?.guest_photos ? `Photos from guests (${diary.guest_photos.waiting})` : 'Photos from guests'}
-                </Link>
-              </>
+              <Link href={`/diaries/${diaryId}/photo-requests`} className="btn btn-secondary">Ask for photos</Link>
             )}
             {isMember && (
               <button type="button" className="btn btn-secondary" onClick={handleLeaveDiary} disabled={leaving}>
@@ -878,14 +931,17 @@ export default function DiaryDetailPage() {
                 <button type="button" className="btn btn-secondary" onClick={() => chooseFilter('draft')}>
                   Show drafts
                 </button>
+                <Link href={`/diaries/${diaryId}/review`} className="btn btn-primary">Review them</Link>
               </>
             )}
           </div>
         )}
 
-        {!isViewer && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem' }}>
+        <EntrySearch diaryId={diaryId} query={query} onQuery={setQuery}>
+        <OnThisDayCard found={onThisDay} />
+        <div ref={listTopRef} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem', scrollMarginTop: '4.5rem' }}>
           {/* Published first (row 93, Andrew 2026-12-06), and selected on open (2026-12-07). */}
-          {['published', 'draft', ''].map((f) => (
+          {!isViewer && ['published', 'draft', ''].map((f) => (
             <button
               key={f}
               className={`btn ${statusFilter === f ? 'btn-primary' : 'btn-secondary'}`}
@@ -898,7 +954,15 @@ export default function DiaryDetailPage() {
                   : f.charAt(0).toUpperCase() + f.slice(1)}
             </button>
           ))}
-        </div>}
+          <Link href={`/diaries/${diaryId}/calendar`} className="btn btn-secondary">Month view</Link>
+        </div>
+
+        {/* The card above is gone once the drafts were seen, and never shows for someone the bell brought here. */}
+        {!isViewer && statusFilter === 'draft' && entries.length > 0 && (
+          <p style={{ marginBottom: '1rem' }}>
+            <Link href={`/diaries/${diaryId}/review`} className="btn btn-primary">Review them</Link>
+          </p>
+        )}
 
         {entries.length === 0 ? (
           <div className="empty-state">
@@ -935,6 +999,7 @@ export default function DiaryDetailPage() {
             </button>
           </div>
         )}
+        </EntrySearch>
       </div>
     </>
   )

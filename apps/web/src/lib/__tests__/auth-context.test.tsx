@@ -2,6 +2,7 @@ import React, { useLayoutEffect } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { AuthProvider, useAuth } from "../auth-context";
 import { getTheme, setTheme } from "../theme";
+import { forgetHere, syncPush } from "@/lib/push";
 import { api, refreshAccessToken, setAccessToken, setPendingDeletionHandler } from "@/lib/api";
 
 jest.mock("@/lib/api", () => ({
@@ -12,6 +13,8 @@ jest.mock("@/lib/api", () => ({
   refreshAccessToken: jest.fn(),
   setPendingDeletionHandler: jest.fn(),
 }));
+
+jest.mock("@/lib/push", () => ({ syncPush: jest.fn(), forgetHere: jest.fn() }));
 
 // The real screen replaces children while pending; stand in for it and keep ctx current.
 const mockCapture: { fn: (c: unknown) => void } = { fn: () => {} };
@@ -80,6 +83,7 @@ beforeEach(() => {
   n = 0;
   mockPathname = "/diaries";
   updateProfile.mockResolvedValue({});
+  (forgetHere as jest.Mock).mockResolvedValue(null);
   (refreshAccessToken as jest.Mock).mockResolvedValue(true);
   URL.createObjectURL = jest.fn(() => `blob:${++n}`);
   URL.revokeObjectURL = jest.fn();
@@ -325,7 +329,7 @@ describe("row 112: the AI agreement", () => {
   // ask a question first. Neither sends anything to the AI.
   // Row 127: pages opened from an email's link work for anyone, agreed or not.
   it.each([
-    "/ai", "/", "/plans", "/login", "/register", "/p/abc", "/s/abc", "/profile", "/contact",
+    "/ai", "/privacy", "/terms", "/", "/plans", "/login", "/register", "/p/abc", "/s/abc", "/profile", "/contact",
     "/forgot", "/unsubscribe", "/confirm/abc", "/reset/abc",
   ])(
     "%s opens without agreeing",
@@ -412,5 +416,22 @@ describe("resetPassword", () => {
     expect(api.auth.resetPassword).toHaveBeenCalledWith("raw", "newpassword1");
     expect(setAccessToken).toHaveBeenCalledWith("tok");
     expect(ctx.user?.id).toBe("u1");
+  });
+});
+
+describe("phone notices in this browser", () => {
+  it("follow the sign-in: checked on a visit, told of a new sign-in, ended by signing out", async () => {
+    const auth = api.auth as unknown as Record<string, jest.Mock>;
+    auth.login = jest.fn().mockResolvedValue({ access_token: "tok" });
+    auth.logout = jest.fn().mockResolvedValue(undefined);
+    me.mockResolvedValue(profile());
+    mount();
+    await waitFor(() => expect(ctx.loading).toBe(false));
+    expect(syncPush).toHaveBeenLastCalledWith("u1", { newSignIn: false });
+    await act(() => ctx.login("a@b.c", "pw"));
+    expect(syncPush).toHaveBeenLastCalledWith("u1", { newSignIn: true });
+    expect(forgetHere).not.toHaveBeenCalled();
+    await act(() => ctx.logout());
+    expect(forgetHere).toHaveBeenCalledTimes(1);
   });
 });

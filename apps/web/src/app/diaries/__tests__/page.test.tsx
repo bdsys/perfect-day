@@ -180,7 +180,7 @@ describe('DiariesPage: guest photos banner', () => {
     const status = await screen.findByRole('status')
     expect(status).toHaveTextContent('2 photos from guests are waiting. The first is deleted Sun 3 Jan.')
     expect(screen.getAllByRole('status')).toHaveLength(1)
-    expect(within(status).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/diaries/d1/guest-photos')
+    expect(within(status).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/photo-inbox?diary=d1')
   })
 })
 
@@ -213,7 +213,7 @@ describe('DiariesPage: yours and shared, kept apart (row 121)', () => {
     show(
       shared('b', { new_entries: 2 }),
       shared('c', { role: 'editor', new_entries: 1 }),
-      shared('d', { new_entries: 0 }),
+      shared('d', { new_entries: 0, new_photos: 4 }),
     )
     const cards = within(await section('Shared with you')).getAllByRole('link', { name: /^Shared|Shared by/ })
     expect(within(cards[0]).getByText('Can view')).toBeInTheDocument()
@@ -221,7 +221,9 @@ describe('DiariesPage: yours and shared, kept apart (row 121)', () => {
     expect(within(cards[0]).getByText('Shared by Sam')).toBeInTheDocument()
     expect(within(cards[1]).getByText('Can edit')).toBeInTheDocument()
     expect(within(cards[1]).getByText('1 new entry')).toBeInTheDocument()
+    expect(within(cards[1]).queryByText(/new photo/)).toBeNull()
     expect(within(cards[2]).queryByText(/new entr/)).toBeNull()
+    expect(within(cards[2]).getByText('4 new photos')).toBeInTheDocument()
   })
 
   it('shows only the section that has something in it', async () => {

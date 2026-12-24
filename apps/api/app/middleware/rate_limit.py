@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from slowapi import Limiter
+import math
+import time
+
+from fastapi import Request, Response
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 from app.core.config import get_settings
@@ -21,6 +26,23 @@ AVATAR_UPLOAD_LIMIT = "20/hour"
 # Comments per person, over all entries together (row 122): use it with `shared_limit`,
 # because `limit` counts every entry's URL on its own.
 COMMENT_LIMIT = "10/minute"
+# Turning phone notices on: a person does it once per phone.
+PUSH_SUBSCRIBE_LIMIT = "20/hour"
+# POST /v1/photos stores up to 50 MB a time: a bound for a script that a big batch of phone
+# photos never meets. The web queue sends 3 at a time and the server decodes 2 at a time
+# (services/photos.py DECODE_SLOTS), so passing 100 a minute for ten minutes in a row takes
+# more than a home connection and the NUC can do. It is the general limit's rate, counted
+# per account and over ten minutes, so a quick start is no longer cut off after 100.
+# Whoever does meet it waits at most ten minutes (Retry-After).
+PHOTO_UPLOAD_LIMIT = "1000/10 minutes"
+# GET /v1/photos/{id}/copy reads and decodes a full-size photo on every save, over all photos
+# together (use `shared_limit`: `limit` counts every photo's URL on its own). One tap saves
+# one photo, so one every two seconds for ten minutes is more than a person does.
+PHOTO_COPY_LIMIT = "300/10 minutes"
+# Regenerate, over all entries together (use `shared_limit`): each one is a paid AI call, and
+# Plus and Family have no monthly cap. One a minute for a whole hour: nobody reads drafts
+# faster than that.
+REGENERATE_LIMIT = "60/hour"
 auth_limiter = Limiter(key_func=get_remote_address, default_limits=[get_settings().rate_limit_auth])
 
 # Link-only public API: always keyed by IP (callers are anonymous). key_style="endpoint"
@@ -35,3 +57,18 @@ PUBLIC_WRITE_LIMIT = "20/hour"
 # mobile IP (Andrew, 2026-12-01). The "server busy" 503 never counts: see
 # public.upload_slot.
 PUBLIC_UPLOAD_LIMIT = "200/hour"
+
+
+def rate_limited(request: Request, exc: RateLimitExceeded) -> Response:
+    """slowapi's 429, plus how many seconds until the limit that was hit starts over."""
+    response = _rate_limit_exceeded_handler(request, exc)
+    hit = getattr(request.state, "view_rate_limit", None)
+    if hit is not None:
+        item, args = hit
+        # Each limiter counts in its own memory; one that never saw this key answers "now".
+        resets_at = max(
+            each.limiter.get_window_stats(item, *args).reset_time
+            for each in (limiter, auth_limiter, public_limiter)
+        )
+        response.headers["Retry-After"] = str(max(1, math.ceil(resets_at - time.time())))
+    return response

@@ -525,26 +525,49 @@ def guest_photo_out(
     )
 
 
-async def review_queue(db: AsyncSession, diary: Diary) -> GuestPhotoQueueOut:
-    """The diary's ready photos, newest first, and how many are still being prepared."""
+async def review_photos(
+    db: AsyncSession, diaries: list[Diary]
+) -> list[tuple[uuid.UUID, GuestPhotoOut]]:
+    """The ready photos of *diaries*, newest first, each with its diary's id. The caller
+    passes only diaries whose manager is asking."""
+    if not diaries:
+        return []
+    by_id = {d.id: d for d in diaries}
     rows = await db.execute(
         select(GuestPhoto, GuestPhotoSender, Party, PhotoRequest)
         .join(GuestPhotoSender, GuestPhotoSender.id == GuestPhoto.sender_id)
         .outerjoin(Party, Party.id == GuestPhotoSender.party_id)
         .outerjoin(PhotoRequest, PhotoRequest.id == GuestPhotoSender.photo_request_id)
-        .where(GuestPhoto.diary_id == diary.id, GuestPhoto.status == "ready")
+        .where(GuestPhoto.diary_id.in_(by_id), GuestPhoto.status == "ready")
         .order_by(GuestPhoto.created_at.desc(), GuestPhoto.id)
     )
-    processing = (
+    return [
+        (gp.diary_id, guest_photo_out(gp, by_id[gp.diary_id], s, p, r))
+        for gp, s, p, r in rows.all()
+    ]
+
+
+async def processing_count(db: AsyncSession, diaries: list[Diary]) -> int:
+    """How many photos sent to *diaries* are still being prepared."""
+    if not diaries:
+        return 0
+    return (
         await db.execute(
             select(func.count())
             .select_from(GuestPhoto)
-            .where(GuestPhoto.diary_id == diary.id, GuestPhoto.status == "processing")
+            .where(
+                GuestPhoto.diary_id.in_([d.id for d in diaries]),
+                GuestPhoto.status == "processing",
+            )
         )
     ).scalar_one()
+
+
+async def review_queue(db: AsyncSession, diary: Diary) -> GuestPhotoQueueOut:
+    """The diary's ready photos, newest first, and how many are still being prepared."""
     return GuestPhotoQueueOut(
-        photos=[guest_photo_out(gp, diary, s, p, r) for gp, s, p, r in rows.all()],
-        processing=processing,
+        photos=[photo for _, photo in await review_photos(db, [diary])],
+        processing=await processing_count(db, [diary]),
     )
 
 
@@ -586,7 +609,8 @@ async def add_to_entry(
     """Make the waiting photo a normal diary photo of one entry, then delete its copy.
 
     ``added_by`` is the person adding it; a new entry records them (row 100), so it is a
-    new draft for everyone else in the diary.
+    new draft for everyone else in the diary, and so does the photo, so it is new to
+    everyone else on an entry that is already published.
 
     Exactly one of *entry_id* (an entry of this diary) and *entry_date* (a new manual
     draft entry) is given. The photo row is locked first; the owner's plan decides
@@ -649,7 +673,7 @@ async def add_to_entry(
     except UnsupportedPhoto:
         raise HTTPException(status_code=422, detail="unsupported_photo") from None
     del data
-    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, position=None))
+    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, added_by_user_id=added_by))
     gp.status = "added"
     gp.photo_id = photo.id
     gp.added_at = datetime.now(tz=UTC)

@@ -109,7 +109,10 @@ async def _scan_diary(
                 select(Diary).where(Diary.id == diary_id, Diary.deleted_at.is_(None))
             )
             diary = result.scalar_one_or_none()
-            if diary is None or not diary.scan_enabled:
+            if diary is None:
+                return
+            # The switch in settings is "Auto-scan": a scan the owner asks for still runs.
+            if not diary.scan_enabled and triggered_by != "manual":
                 return
 
             if await is_diary_read_only(db, diary):

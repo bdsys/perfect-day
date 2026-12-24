@@ -51,6 +51,13 @@ describe('LoginPage deletion notice', () => {
   })
 })
 
+it('links to the privacy policy (row 35)', () => {
+  mockSearch = ''
+  render(<LoginPage />)
+  expect(screen.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
+  expect(screen.getByRole('link', { name: 'Terms of service' })).toHaveAttribute('href', '/terms')
+})
+
 describe('LoginPage return path', () => {
   beforeEach(() => {
     mockPush.mockClear()
@@ -138,4 +145,12 @@ describe('LoginPage return path', () => {
     render(<LoginPage />)
     expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot')
   })
+})
+
+it('has the logo at the top, leading to the public home page', () => {
+  render(<LoginPage />)
+  const logo = screen.getByRole('link', { name: 'Perfect Day' })
+  expect(logo).toHaveAttribute('href', '/')
+  expect(logo.querySelector('svg')).toBeInTheDocument()
+  expect(logo.compareDocumentPosition(screen.getByRole('heading', { level: 1 }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 })

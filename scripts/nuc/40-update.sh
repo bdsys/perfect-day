@@ -52,6 +52,9 @@ source "$(dirname "$(readlink -f "$0")")/lib/email-env.sh"
 # The performance collector (row 81): on only while Grafana Cloud is set up.
 # shellcheck source=lib/telemetry.sh
 source "$(dirname "$(readlink -f "$0")")/lib/telemetry.sh"
+# A mark on the Grafana dashboards at each deploy (lib/deploy-mark.sh; never fails).
+# shellcheck source=lib/deploy-mark.sh
+source "$(dirname "$(readlink -f "$0")")/lib/deploy-mark.sh"
 if ! deploy_lock_take; then
     echo "ERROR: a backup has held the lock for 30 minutes; not deploying." >&2
     exit 1
@@ -66,6 +69,11 @@ deploy_finish() {
     status_write_json deploy-status.json "$(jq -n --arg commit "${NEW_SHA:-}" \
         --arg at "$(date -u +%FT%TZ)" --arg result "${result}" \
         '{commit: $commit, finished_at: $at, result: $result}')" || true
+    # Only once production started to change (migrations on): from then to now.
+    if [ -n "${MARK_FROM_MS:-}" ]; then
+        if [ "${result}" = ok ]; then deploy_mark deploy "${NEW_SHA:-}" "${MARK_FROM_MS}" || true
+        else deploy_mark deploy-failed "${NEW_SHA:-}" "${MARK_FROM_MS}" || true; fi
+    fi
 }
 trap deploy_finish EXIT
 
@@ -144,6 +152,10 @@ if [ -f "${ENV_FILE}" ]; then
     # Row 81: the performance collector's read-only database account (pd_monitor,
     # deploy/logs/monitor.sql). Hex, as it goes into a connection URL.
     python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" PD_MONITOR_PASSWORD hex32
+    # Phone notices: the private half of the key pair that names us to Apple, Google and
+    # Mozilla (the app works out the public half). Changing it ends every phone's notices
+    # until its owner next opens the app; deploy/nuc-ops.md § B-PhoneNotices.
+    python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" VAPID_PRIVATE_KEY hex32
     # Row 127: Perfect Day's sender, the email links' addresses, an empty Resend key
     # (nothing is sent until one is set: deploy/nuc-ops.md § B-Email), no SendGrid.
     email_env_update "${ENV_FILE}"
@@ -215,6 +227,7 @@ docker compose --profile nuc build ${APP_SERVICES}
 docker compose --profile nuc pull edge garage logs
 
 echo '[5/8] Running migrations...'
+MARK_FROM_MS="$(date +%s%3N)"
 # The old containers' logs go with them; keep a copy first (row 74, never fails).
 keep_container_logs deploy || true
 # Row 115: the logs database. Created the first time; its accounts and grants are set

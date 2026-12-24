@@ -1,12 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { EntryTalk } from '@/components/EntryTalk'
 import { FeedPhotos } from '@/components/FeedPhotos'
 import { PersonAvatar } from '@/components/PersonAvatar'
 import type { FeedEntry } from '@/lib/api'
+import { STATUS_LABELS } from '@/lib/entryAudience'
 import { formatDateRange } from '@/lib/date'
+import { plural } from '@/lib/talk'
 
 const WHOLE_CHARS = 320
 const WHOLE_LINES = 6
@@ -25,8 +27,9 @@ function startOf(story: string): string | null {
 }
 
 /** One entry of a diary shared with you: whose, when, the photos and the whole story. */
-export function FeedCard({ entry, isNew }: { entry: FeedEntry; isNew: boolean }) {
+export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; isNew: boolean; newPhotos?: number }) {
   const [expanded, setExpanded] = useState(false)
+  const storyText = useRef<HTMLParagraphElement>(null)
   const title = entry.title?.trim() || '(no title yet)'
   const story = entry.body_markdown?.trim() ?? ''
   const start = expanded ? null : startOf(story)
@@ -39,17 +42,28 @@ export function FeedCard({ entry, isNew }: { entry: FeedEntry; isNew: boolean })
           <Link href={`/diaries/${entry.diary_id}`} className="feed-card-diary">{entry.diary_name}</Link>
           <p>{`${entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}`}</p>
         </div>
-        {isNew && <span className="new-tag">New</span>}
+        {entry.just_us && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
+        {isNew && <span className="new-tag">{newPhotos > 0 ? plural(newPhotos, 'new photo') : 'New'}</span>}
       </header>
-      {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} />}
+      {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} day={entry.entry_date} />}
       <div className="feed-card-text">
         <h2><Link href={`/entries/${entry.id}`}>{title}</Link></h2>
-        {story && <p className="feed-card-story">{start ?? story}</p>}
+        {story && <p ref={storyText} tabIndex={-1} className="feed-card-story">{start ?? story}</p>}
         {start !== null && (
-          <button type="button" className="feed-card-more" onClick={() => setExpanded(true)}>Read more</button>
+          <button
+            type="button"
+            className="feed-card-more"
+            onClick={() => {
+              setExpanded(true)
+              // This button goes away; without this the keyboard would go back to the top of the page.
+              storyText.current?.focus({ preventScroll: true })
+            }}
+          >
+            Read more
+          </button>
         )}
       </div>
-      <EntryTalk entryId={entry.id} start={{ reactions: entry.reactions, comments: entry.comment_count }} />
+      <EntryTalk entryId={entry.id} justUs={entry.just_us} start={{ reactions: entry.reactions, comments: entry.comment_count }} />
     </article>
   )
 }

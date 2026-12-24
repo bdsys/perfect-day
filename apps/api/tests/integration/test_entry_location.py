@@ -490,9 +490,7 @@ class TestParentSetsThePlace:
 
         # The place's name, but never its coordinates: only the owner gets those.
         assert r.status_code == 200
-        assert r.json()["location"] == {
-            "name": PLACE_IN["name"], "lat": None, "lon": None, "source": "parent", "far": False,
-        }  # fmt: skip
+        assert r.json()["location"] == {"name": PLACE_IN["name"], "source": None, "far": False}
 
 
 class TestCoordinatesStayWithTheOwner:
@@ -560,10 +558,9 @@ class TestCoordinatesStayWithTheOwner:
         ).json()
 
         for body in (one, listed[0]):
-            assert body["location"] == {
-                "name": None, "lat": None, "lon": None, "source": "photo", "far": False
-            }  # fmt: skip
-            assert [(p["lat"], p["lon"]) for p in body["photos"]] == [(None, None)]
+            assert body["location"] == {"name": None, "source": "photo", "far": False}
+            [photo] = body["photos"]
+            assert not {"lat", "lon"} & photo.keys()
 
     async def test_editor_gets_no_coordinates_even_when_editing(self, client, db_session):
         _, editor_auth, _, entry = await self._shared_entry_with_photo(

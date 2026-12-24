@@ -58,6 +58,11 @@ describe('What we do with AI (row 95)', () => {
     ).toBeInTheDocument()
   })
 
+  it('links to the privacy policy (row 35)', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('link', { name: 'privacy policy' })).toHaveAttribute('href', '/privacy')
+  })
+
   it('says photos are never sent', () => {
     render(<AiPage />)
     expect(screen.getByText(/It is never sent your photos/)).toBeInTheDocument()
@@ -144,14 +149,31 @@ describe('email, before it ships (row 127)', () => {
     )
   })
 
-  it('the sign-up agreement says account emails go through Resend', () => {
-    expect(AGREEMENT_TEXT).toContain(
-      'Account emails, such as confirming your address or resetting your password, are sent through Resend.',
-    )
+  // The consent has to name what is sent; the terms and the privacy policy share its box (row 35).
+  it('the sign-up agreement names what the AI is sent, and the terms and the privacy policy', () => {
+    for (const sent of ['calendar events (titles, times, places, notes and the names of the people on them)', 'the day’s weather', 'my diary’s name for my child', 'any text I’ve written']) {
+      expect(AGREEMENT_TEXT).toContain(sent)
+    }
+    expect(AGREEMENT_TEXT).toContain('[Terms of service](/terms) and [Privacy policy](/privacy)')
   })
 
   it('the terms version is the release date', () => {
-    expect(AI_TERMS_VERSION).toBe('2026-12-23')
+    expect(AI_TERMS_VERSION).toBe('2026-12-24')
+  })
+})
+
+describe('phone notices, before they ship', () => {
+  const text = () => document.body.textContent!.replace(/\s+/g, ' ')
+
+  it('names who delivers them, what they learn, and the off switch', () => {
+    render(<AiPage />)
+    expect(screen.getByRole('heading', { level: 2, name: 'Who delivers phone notices?' })).toBeInTheDocument()
+    expect(text()).toContain('Apple, Google or Mozilla, only if you turn on phone notices')
+    expect(text()).toContain('The company behind your browser delivers it: Apple, Google or Mozilla.')
+    expect(text()).toContain('We encrypt the notice so that only your browser can read it.')
+    expect(text()).toContain('never the diary’s name, the entry’s title or words, or a photo')
+    expect(text()).toContain('Notices are off until you turn them on')
+    expect(text()).toContain('turn them off again in Profile, under Notices')
   })
 })
 

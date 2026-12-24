@@ -18,7 +18,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi import status as http_status
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
@@ -38,6 +38,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["photo-imports"])
 
 MAX_PICK = 50
+# Picks one person may leave waiting; each asks Google every few seconds until it times out,
+# and two workers do everything. More than a parent needs (a couple of entries, a second try),
+# few enough that opening the picker over and over can't fill the queue.
+MAX_WAITING = 5
 # Used only if Google's session carries neither expireTime nor timeoutIn.
 FALLBACK_SESSION_LIFETIME = timedelta(hours=1)
 
@@ -182,6 +186,7 @@ async def _start_import(
         "photo_import_session_limits", timeout_s=session.timeout_s, expire_in_s=expire_in_s
     )
 
+    await _make_room_for_a_pick(user, db)
     imp = PhotoImport(
         user_id=user.id,
         entry_id=entry_id,
@@ -211,6 +216,33 @@ async def _start_import(
 
     logger.info("photo_import_started import_id=%s", imp.id)
     return PhotoImportCreated(id=imp.id, picker_uri=session.picker_uri, status=imp.status)
+
+
+async def _make_room_for_a_pick(user: User, db: AsyncSession) -> None:
+    """End the caller's oldest waiting picks, so a new one makes at most MAX_WAITING.
+
+    Never a refusal: the old ones are nearly always pickers closed without picking, and the
+    parent has just asked for a new one. "expired" is what they would become anyway, and the
+    page says to try again. The lock, held until the commit, makes picks started at once
+    count each other.
+    """
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext('photo_imports:' || :uid))"),
+        {"uid": str(user.id)},
+    )
+    waiting = (PhotoImport.user_id == user.id, PhotoImport.status == "waiting")
+    oldest = (
+        select(PhotoImport.id)
+        .where(*waiting)
+        .order_by(PhotoImport.created_at.desc(), PhotoImport.id.desc())
+        .offset(MAX_WAITING - 1)
+    )
+    await db.execute(
+        update(PhotoImport)
+        .where(*waiting, PhotoImport.id.in_(oldest))
+        .values(status="expired")
+        .execution_options(synchronize_session=False)
+    )
 
 
 @router.get("/entries/{entry_id}/photo-imports", response_model=list[PhotoImportOut])

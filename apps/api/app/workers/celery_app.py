@@ -36,6 +36,7 @@ def create_celery() -> Celery:
             "app.workers.log_retention",
             "app.workers.log_rules",
             "app.workers.email_tasks",
+            "app.workers.push_tasks",
         ],
     )
 
@@ -59,6 +60,13 @@ def create_celery() -> Celery:
                 "task": "app.workers.beat_tasks.process_hard_deletes",
                 "schedule": 3600,  # every hour
             },
+            # Photos and trashed entries deleted 30 days ago go for good.
+            "erase-deleted": {
+                "task": "app.workers.beat_tasks.erase_deleted",
+                # A clock time, not an interval: frequent deploys restart beat. Before the
+                # nightly backup (10:00 or 11:00 UTC), so that night's copy is without them.
+                "schedule": crontab(minute=20, hour=8),
+            },
             "check-anthropic-model": {
                 "task": "app.workers.model_check.check_anthropic_model",
                 # A clock time, not an interval: an interval restarts from zero
@@ -79,6 +87,12 @@ def create_celery() -> Celery:
                 "task": "app.workers.beat_tasks.release_lost_ai_drafts",
                 "schedule": timedelta(minutes=10),
             },
+            # Row 112: drafts skipped before someone agreed to the AI, if the queue was
+            # down when they agreed. Most runs find nobody and stop.
+            "retry-ai-catch-up": {
+                "task": "app.workers.beat_tasks.retry_ai_catch_up",
+                "schedule": timedelta(minutes=10),
+            },
             "clear-old-food-notes": {
                 "task": "app.workers.beat_tasks.clear_old_food_notes",
                 # A clock time, not an interval: frequent deploys restart beat.
@@ -89,6 +103,11 @@ def create_celery() -> Celery:
                 "task": "app.workers.beat_tasks.clear_old_message_ips",
                 # A clock time, not an interval: frequent deploys restart beat.
                 "schedule": crontab(minute=40, hour=4),
+            },
+            # Row 135: sign-in sessions go a week after they expire.
+            "delete-expired-sessions": {
+                "task": "app.workers.beat_tasks.delete_expired_sessions",
+                "schedule": crontab(minute=50, hour=4),
             },
             "sweep-guest-photos": {
                 "task": "app.workers.beat_tasks.sweep_guest_photos",
@@ -132,6 +151,13 @@ def create_celery() -> Celery:
                 "task": "app.workers.email_tasks.prune_email_outbox",
                 # A clock time, not an interval: frequent deploys restart beat.
                 "schedule": crontab(minute=10, hour=5),
+            },
+            # Phone notices about new entries. Late runs are dropped, not queued up: the
+            # next one works everything out again.
+            "send-entry-notices": {
+                "task": "app.workers.push_tasks.send_entry_notices",
+                "schedule": 120,
+                "options": {"expires": 110},
             },
             "sweep-orphaned-photos": {
                 "task": "app.workers.beat_tasks.sweep_orphaned_photos",

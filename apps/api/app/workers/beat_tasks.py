@@ -137,6 +137,13 @@ async def _run_hard_deletes() -> None:
             )
 
 
+@celery_app.task(name="app.workers.beat_tasks.erase_deleted")
+def erase_deleted() -> None:
+    from app.workers.erase import erase_deleted as run
+
+    run_sync(run())
+
+
 @celery_app.task(name="app.workers.beat_tasks.sweep_stuck_photo_imports")
 def sweep_stuck_photo_imports() -> None:
     from app.workers.photo_imports import sweep_stuck_imports
@@ -166,6 +173,19 @@ async def _release_lost_ai_drafts() -> int:
     except Exception:
         log.warning("ai_draft_jobs_sweep_failed", exc_info=True)
     return released
+
+
+@celery_app.task(name="app.workers.beat_tasks.retry_ai_catch_up")
+def retry_ai_catch_up() -> None:
+    run_sync(_retry_ai_catch_up())
+
+
+async def _retry_ai_catch_up() -> None:
+    from app.services.ai_catch_up import retry_missed
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        await retry_missed(db)
 
 
 @celery_app.task(name="app.workers.beat_tasks.sweep_orphaned_photos")
@@ -347,6 +367,22 @@ async def _clear_old_message_ips() -> None:
     async with db_session() as db:
         cleared = await clear_old_message_ips(db, datetime.now(UTC), days)
     log.info("clear_old_message_ips", count=cleared, days=days)
+
+
+@celery_app.task(name="app.workers.beat_tasks.delete_expired_sessions")
+def delete_expired_sessions() -> None:
+    run_sync(_delete_expired_sessions())
+
+
+async def _delete_expired_sessions() -> None:
+    from datetime import UTC, datetime
+
+    from app.services.session_cleanup import delete_expired_sessions
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        deleted = await delete_expired_sessions(db, datetime.now(UTC))
+    log.info("delete_expired_sessions", count=deleted)
 
 
 @celery_app.task(name="app.workers.beat_tasks.sweep_guest_photos")

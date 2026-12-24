@@ -43,7 +43,7 @@ export default function UserPhotosPage() {
 
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
-  // Row 108: signed out, go to sign-in (and back here after), as /diaries and /shared do.
+  // Row 108: signed out, go to sign-in (and back here after), as /diaries and /photo-inbox do.
   useEffect(() => {
     if (!authLoading && !user) router.replace(`/login?next=${encodeURIComponent("/photos")}`);
   }, [user, authLoading, router]);
@@ -150,7 +150,7 @@ export default function UserPhotosPage() {
                 disabled={deleting}
                 onClick={async (e) => {
                   e.stopPropagation();
-                  if (!window.confirm("Delete this photo? This cannot be undone.")) return;
+                  if (!window.confirm("Delete this photo? It goes from your library and from every entry it’s on, and you can’t undo this. We erase it for good after 30 days.")) return;
                   setError(null);
                   setDeleting(true);
                   try {
@@ -177,6 +177,7 @@ export default function UserPhotosPage() {
             index={openIndex}
             onIndexChange={setOpenIndex}
             onClose={() => setOpenIndex(null)}
+            day={photos[openIndex]?.taken_at}
           />
         )}
       </main>

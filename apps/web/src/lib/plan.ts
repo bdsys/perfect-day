@@ -76,7 +76,7 @@ export function readOnlyBanner(planName: string | null): string {
  */
 export function limitMessage(
   err: unknown,
-  plan?: { plan_name: string; resets_on: string } | null,
+  plan?: { plan_name: string; resets_on?: string } | null,
 ): string | null {
   if (!(err instanceof ApiError) || err.code !== 'tier_limit') return null
   const details = err.details ?? {}

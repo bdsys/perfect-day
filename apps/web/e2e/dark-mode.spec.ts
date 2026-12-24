@@ -167,7 +167,7 @@ test.describe('Dark mode', () => {
       }).observe(document, { childList: true, subtree: true })
     })
     // /plans shows no Google button and no choice, so only ThemeWatcher is at work.
-    for (const path of ['/plans', '/p/not-a-real-link']) {
+    for (const path of ['/plans', '/p/not-a-real-link', '/no-such-page']) {
       await page.goto(path)
       await expect(html(page)).not.toHaveAttribute('data-mark', 'before')
       await expect(html(page)).toHaveAttribute('data-theme', 'dark')

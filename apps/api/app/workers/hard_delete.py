@@ -92,7 +92,14 @@ def _scrub_prefix(prefix: str, *, diary_id: uuid.UUID) -> None:
         raise
 
 
-async def hard_delete_diary(diary_id: uuid.UUID) -> None:
+async def hard_delete_diary(diary_id: uuid.UUID, *, even_if_not_due: bool = False) -> None:
+    """Erase a diary, the photos only it uses and everything that hangs off it.
+
+    Does nothing unless the diary is past its deadline when its row lock is held: the
+    hourly job lists the due diaries first and gets here later, and a restore may have
+    landed in between. *even_if_not_due* is for an account's own deletion
+    (hard_delete_user), whose diaries go with it.
+    """
     from sqlalchemy import delete, select
 
     from app.core.config import get_settings
@@ -124,6 +131,29 @@ async def hard_delete_diary(diary_id: uuid.UUID) -> None:
     log.info("hard_delete_diary_start", diary_id=str(diary_id))
 
     async with db_session() as db:
+        # Held to the commit, and taken before the first photo leaves storage, which no
+        # rollback brings back. Restore takes the same lock and refuses once the deadline
+        # has passed: it lands first and this stops, or it waits and finds no diary. If
+        # this fails half-way the diary is still due, so nobody can restore it with
+        # photos missing, and the next run finishes the job. FOR NO KEY UPDATE, as for
+        # the account below. Lock order: the diary row, then the rows under it.
+        diary = (
+            await db.execute(
+                select(Diary).where(Diary.id == diary_id).with_for_update(key_share=True)
+            )
+        ).scalar_one_or_none()
+        if (
+            diary is not None
+            and not even_if_not_due
+            and not (
+                diary.deleted_at is not None
+                and diary.hard_delete_after is not None
+                and diary.hard_delete_after <= datetime.now(tz=UTC)
+            )
+        ):
+            log.info("hard_delete_diary_skipped_not_due", diary_id=str(diary_id))
+            return
+
         # Get all entry IDs
         entry_result = await db.execute(select(Entry.id).where(Entry.diary_id == diary_id))
         entry_ids = [r[0] for r in entry_result.fetchall()]
@@ -140,6 +170,16 @@ async def hard_delete_diary(diary_id: uuid.UUID) -> None:
             # several diaries. Only delete the ones no other diary still uses;
             # the rest just lose their entry_photos rows via the entry cascade.
             if photo_ids_in_diary:
+                # Held first, then asked in a statement of its own: a photo being attached
+                # to another diary at this moment is either seen below and stays, or finds
+                # no photo. A new link's foreign key waits for this lock. In id order, so
+                # two deletions can't wait for each other.
+                await db.execute(
+                    select(Photo.id)
+                    .where(Photo.id.in_(photo_ids_in_diary))
+                    .order_by(Photo.id)
+                    .with_for_update()
+                )
                 shared_result = await db.execute(
                     select(EntryPhoto.photo_id)
                     .join(Entry, Entry.id == EntryPhoto.entry_id)
@@ -221,6 +261,7 @@ async def hard_delete_diary(diary_id: uuid.UUID) -> None:
 async def hard_delete_user(user_id: uuid.UUID) -> None:
     from sqlalchemy import delete, select, update
 
+    from app.core.auth import lock_user
     from app.core.config import get_settings
     from app.core.dependencies import get_s3
     from app.models import (
@@ -274,9 +315,11 @@ async def hard_delete_user(user_id: uuid.UUID) -> None:
         diary_ids = [r[0] for r in diary_result.fetchall()]
 
     for diary_id in diary_ids:
-        await hard_delete_diary(diary_id)
+        await hard_delete_diary(diary_id, even_if_not_due=True)
 
     async with db_session() as db:
+        # The account before its tokens, the order a token refresh takes them in.
+        await lock_user(db, user_id)
         # Delete user-level data
         await db.execute(delete(Notification).where(Notification.user_id == user_id))
         await db.execute(
