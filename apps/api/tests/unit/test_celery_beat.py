@@ -21,3 +21,13 @@ def test_email_entries_in_beat_schedule():
     prune = sched["prune-email-outbox"]
     assert prune["task"] == "app.workers.email_tasks.prune_email_outbox"
     assert prune["schedule"] == crontab(minute=10, hour=5)
+
+
+def test_entry_notices_run_every_two_minutes_and_never_pile_up():
+    from app.workers.celery_app import celery_app
+
+    entry = celery_app.conf.beat_schedule["send-entry-notices"]
+    assert entry["task"] == "app.workers.push_tasks.send_entry_notices"
+    assert entry["schedule"] == 120
+    assert entry["options"]["expires"] < 120
+    assert "app.workers.push_tasks" in celery_app.conf.include
