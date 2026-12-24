@@ -5,17 +5,20 @@ import AppHeader from '@/components/AppHeader'
 import { EntryTalk } from '@/components/EntryTalk'
 import { PeoplePictures } from '@/components/PersonAvatar'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { api, type Entry, type OwnerPlan, type TemperatureUnit } from '@/lib/api'
+import { api, ApiError, type Audience, type Entry, type OwnerPlan, type TemperatureUnit } from '@/lib/api'
+import { STATUS_LABELS } from '@/lib/audience'
 import { formatEventTime } from '@/lib/eventTime'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
 import { AddPhotos } from '@/components/AddPhotos'
+import { EntryAudience } from '@/components/EntryAudience'
 import SendPhotos from '@/components/SendPhotos'
 import { AlwaysAddCard } from '@/components/AlwaysAddCard'
 import { useAuth } from '@/lib/auth-context'
 import { StatusPanel } from '@/components/StatusPanel'
 import { usePolling } from '@/lib/usePolling'
 import { useLatest } from '@/lib/useLatest'
+import { useOnReturn } from '@/lib/useOnReturn'
 import { formatDateRange } from '@/lib/date'
 import { WeatherBadge } from '@/components/WeatherBadge'
 import { SuggestionBox } from '@/components/SuggestionBox'
@@ -105,6 +108,7 @@ function EntryDetailPageInner() {
   const [editDateError, setEditDateError] = useState('')
 
   const [publishing, setPublishing] = useState(false)
+  const [justUs, setJustUs] = useState(false)
   const [pollingRegen, setPollingRegen] = useState(false)
   const [regenStartedAt, setRegenStartedAt] = useState<string | null>(null)
   const [regenStartedGenAt, setRegenStartedGenAt] = useState<string | null>(null)
@@ -160,6 +164,21 @@ function EntryDetailPageInner() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
   }, [user, entryId, fromPick])
+
+  // Back on this page: the entry may be gone, or not for this person any more. What someone
+  // is typing stays; the API refuses it if they may no longer save.
+  useOnReturn(() => {
+    if (!entry || editing) return
+    api.entries.get(entry.id)
+      .then((e) => {
+        if (e.status !== entry.status || e.can_edit !== entry.can_edit) setEntry(e)
+      })
+      .catch((e: unknown) => {
+        if (!(e instanceof ApiError) || e.status !== 404) return
+        setEntry(null)
+        setError('Entry not found.')
+      })
+  })
 
   function startEdit() {
     if (!entry) return
@@ -219,10 +238,23 @@ function EntryDetailPageInner() {
     if (!entry) return
     setPublishing(true)
     try {
-      const updated = await api.entries.publish(entry.id)
+      const updated = await api.entries.publish(entry.id, justUs ? 'us' : 'everyone')
       setEntry(updated)
     } catch (e: unknown) {
       setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Publish failed'))
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  async function handleAudience(audience: Audience) {
+    if (!entry) return
+    setPublishing(true)
+    try {
+      setEntry(await api.entries.setAudience(entry.id, audience))
+      setError('')
+    } catch (e: unknown) {
+      setError(limitMessage(e, plan) ?? 'That was not changed. Try again.')
     } finally {
       setPublishing(false)
     }
@@ -235,6 +267,12 @@ function EntryDetailPageInner() {
       const updated = await api.entries.unpublish(entry.id)
       setEntry(updated)
     } catch (e: unknown) {
+      if (e instanceof ApiError && e.message === 'just_us') {
+        // The other parent did this while the page was open.
+        setError('This entry is “Just for us” now, so it can’t go back to a draft.')
+        refreshAfterImport()
+        return
+      }
       setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Unpublish failed'))
     } finally {
       setPublishing(false)
@@ -432,7 +470,7 @@ function EntryDetailPageInner() {
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
-          {entry.can_edit && <span className={`status-badge status-${entry.status}`}>{entry.status}</span>}
+          {entry.can_edit && <span className={`status-badge status-${entry.status}`}>{STATUS_LABELS[entry.status]}</span>}
           <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>{formatDateRange(entry.entry_date, entry.entry_end_date)}</span>
           <WeatherBadge enrichments={entry.enrichments ?? []} unit={unit} />
         </div>
@@ -677,7 +715,8 @@ function EntryDetailPageInner() {
                     </li>
                   ))}
                 </ul>
-                {entry.can_edit && (
+                {/* A private entry sends nothing out of the family. */}
+                {entry.can_edit && entry.status !== 'just_us' && (
                   <SendPhotos
                     entryId={entry.id}
                     photoIds={entry.photos.map((p) => p.id)}
@@ -698,10 +737,10 @@ function EntryDetailPageInner() {
             )}
 
             {/* What people say, in its own section: never part of the entry (row 122). */}
-            {entry.status === 'published' && (
+            {entry.status !== 'draft' && (
               <section id="comments" className="entry-talk">
                 <PeoplePictures>
-                  <EntryTalk key={entry.id} entryId={entry.id} alwaysOpen />
+                  <EntryTalk key={entry.id} entryId={entry.id} justUs={entry.status === 'just_us'} alwaysOpen />
                 </PeoplePictures>
               </section>
             )}
@@ -754,9 +793,9 @@ function EntryDetailPageInner() {
               </button>
               {entry.status === 'draft' ? (
                 <button className="btn btn-primary" onClick={handlePublish} disabled={publishing || readOnly}>
-                  {publishing ? 'Publishing…' : 'Publish'}
+                  {publishing ? 'Publishing…' : justUs ? 'Publish just for us' : 'Publish'}
                 </button>
-              ) : (
+              ) : entry.status === 'published' && (
                 <button className="btn btn-secondary" onClick={handleUnpublish} disabled={publishing || readOnly}>
                   {publishing ? 'Unpublishing…' : 'Unpublish'}
                 </button>
@@ -774,6 +813,15 @@ function EntryDetailPageInner() {
                 {deleting ? 'Deleting…' : 'Delete'}
               </button>
             </div>}
+            {entry.can_edit && (
+              <EntryAudience
+                status={entry.status}
+                justUs={justUs}
+                onJustUs={setJustUs}
+                onChange={handleAudience}
+                disabled={publishing || readOnly}
+              />
+            )}
             {aiOut && plan && <LimitNote id="ai-limit-note">{aiLimitNote(plan.resets_on)}</LimitNote>}
           </>
         )}

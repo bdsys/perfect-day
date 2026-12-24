@@ -7,8 +7,10 @@ import AppHeader from '@/components/AppHeader'
 import { FeedCard } from '@/components/FeedCard'
 import { PeoplePictures } from '@/components/PersonAvatar'
 import { api, type FeedEntry, type FeedPage as FeedPageOut, type FeedSummary } from '@/lib/api'
+import { stillThere } from '@/lib/audience'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
+import { useOnReturn } from '@/lib/useOnReturn'
 
 interface Loaded {
   entries: FeedEntry[]
@@ -97,6 +99,17 @@ export default function FeedPage() {
     }
     void Promise.resolve().then(loadFirst)
   }, [authLoading, userId, router, loadFirst])
+
+  // Back on this page: take away what is no longer for this person. Nothing is added or
+  // marked seen, so the page doesn't jump; new entries have their own button.
+  useOnReturn(() => {
+    if (!userId || !feed || feed.entries.length === 0) return
+    api.feed.newest().then(
+      (page) =>
+        setFeed((cur) => cur && { ...cur, entries: stillThere(cur.entries, page.entries, page.next_cursor !== null) }),
+      () => {},
+    )
+  })
 
   async function whileBusy(work: () => Promise<void>) {
     setBusy(true)

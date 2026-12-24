@@ -446,6 +446,8 @@ export interface FeedEntry {
   body_markdown: string | null
   photo_ids: string[]
   published_at: string
+  /** Only for its owner and editors; never true for someone who only views the diary. */
+  just_us: boolean
   reactions: Reaction[]
   comment_count: number
 }
@@ -648,6 +650,12 @@ export interface Suggestion {
 /** Why an entry's AI draft is not ready yet: waiting in the queue, or being written. */
 export type AiStatus = 'queued' | 'writing'
 
+/** just_us: only the diary's owner and editors see it; the API gives it to nobody else. */
+export type EntryStatus = 'draft' | 'published' | 'just_us'
+
+/** Who a published entry is for: everyone in the diary, or its owner and editors. */
+export type Audience = 'everyone' | 'us'
+
 export interface Entry {
   id: string
   diary_id: string
@@ -657,7 +665,7 @@ export interface Entry {
   body_markdown: string | null
   body_source: 'llm' | 'fallback' | 'llm_polished' | 'llm_hybrid' | 'user'
   flagged_tokens: string[] | null
-  status: 'draft' | 'published'
+  status: EntryStatus
   /** The owner's unit for showing this entry's temperature */
   temperature_unit?: TemperatureUnit | null
   created_by: 'auto' | 'manual'
@@ -681,7 +689,7 @@ export interface Entry {
   can_edit: boolean
   /** The owner's plan; only on the single-entry GET */
   plan?: OwnerPlan | null
-  /** Row 122: how many; only in a diary's list, and only for published entries. */
+  /** Row 122: how many; only in a diary's list, and not for drafts. */
   talk?: TalkCounts | null
 }
 
@@ -1287,6 +1295,10 @@ export const api = {
     async list(cursor?: string): Promise<FeedPage> {
       return apiFetch(`/v1/feed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
     },
+    /** The newest entries, as many as one answer holds: to see which on screen are gone. */
+    async newest(): Promise<FeedPage> {
+      return apiFetch('/v1/feed?limit=30')
+    },
     async seen(upTo: string): Promise<void> {
       return apiFetch('/v1/feed/seen', { method: 'POST', body: JSON.stringify({ up_to: upTo }) })
     },
@@ -1478,8 +1490,12 @@ export const api = {
     async listTrash(diaryId: string): Promise<Entry[]> {
       return apiFetch(`/v1/diaries/${diaryId}/entries/trash`)
     },
-    async publish(id: string): Promise<Entry> {
-      return apiFetch(`/v1/entries/${id}/publish`, { method: 'POST' })
+    /** Publishes a draft. An entry that is published already comes back as it is. */
+    async publish(id: string, audience: Audience = 'everyone'): Promise<Entry> {
+      return apiFetch(`/v1/entries/${id}/publish`, { method: 'POST', body: JSON.stringify({ audience }) })
+    },
+    async setAudience(id: string, audience: Audience): Promise<Entry> {
+      return apiFetch(`/v1/entries/${id}/audience`, { method: 'PUT', body: JSON.stringify({ audience }) })
     },
     async unpublish(id: string): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}/unpublish`, { method: 'POST' })

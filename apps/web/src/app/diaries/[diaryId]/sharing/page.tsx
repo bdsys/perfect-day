@@ -279,6 +279,13 @@ export default function SharingPage() {
           </section>
         )}
 
+        {editorsOk && (
+          <p className="talk-note" style={{ marginBottom: '1.5rem' }}>
+            Viewers see published entries. Editors can change the diary, and also see drafts and “Just for us”
+            entries.
+          </p>
+        )}
+
         {members.length > 0 && (
           <section>
             <h2>People</h2>

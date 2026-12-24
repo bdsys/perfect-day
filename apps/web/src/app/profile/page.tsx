@@ -611,6 +611,9 @@ export default function ProfilePage() {
                       Give it to {m.name}
                     </label>
                   ))}
+                  {handovers[o.diary_id] && (
+                    <p className="talk-note">They will see everything in it, drafts and “Just for us” entries too.</p>
+                  )}
                 </fieldset>
               ))}
               <div className="profile-row" style={{ marginTop: '0.75rem' }}>
