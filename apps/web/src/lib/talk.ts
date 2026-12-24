@@ -40,8 +40,9 @@ export function countsLine({ reactions, comments }: TalkCounts): string {
     .join(' · ')
 }
 
-/** One line of the bell. Never what the comment says. */
+/** One line of the bell. Never what the comment or the draft says. */
 export function noticeText(n: Notice): string {
+  if (n.kind === 'drafts') return `${plural(n.drafts, 'new draft')} to look at in ${n.diary_name}`
   const title = n.entry_title?.trim()
   const entry = title ? `'${title}'` : `an entry in ${n.diary_name}`
   const more = n.names.length - 2
@@ -50,6 +51,11 @@ export function noticeText(n: Notice): string {
   if (n.kind === 'also_commented') return `${who} also commented on ${entry}`
   const emojis = REACTIONS.filter((r) => n.reactions.includes(r.kind)).map((r) => r.emoji)
   return `${who} reacted ${emojis.join(' ')} to ${entry}`
+}
+
+/** Where a line leads: the entry at its comments, or the diary at its drafts (row 128). */
+export function noticeHref(n: Notice): string {
+  return n.kind === 'drafts' ? `/diaries/${n.diary_id}?show=drafts` : `/entries/${n.entry_id}#comments`
 }
 
 /** "just now", "5 min ago", "2 h ago", then the weekday, then the date. */
@@ -64,6 +70,16 @@ export function timeAgo(iso: string, now: Date): string {
 }
 
 const SHOW_COMMENTS = 'perfect-day:show-comments'
+const SHOW_DRAFTS = 'perfect-day:show-drafts'
+
+/** Calls `show` when `event` is sent for this id; returns how to stop. */
+function on(event: string, id: string, show: () => void): () => void {
+  const listener = (e: Event) => {
+    if ((e as CustomEvent<string>).detail === id) show()
+  }
+  window.addEventListener(event, listener)
+  return () => window.removeEventListener(event, listener)
+}
 
 /** A notice was tapped for the entry already on screen: a link there would bring in nothing new. */
 export function showComments(entryId: string): void {
@@ -72,9 +88,14 @@ export function showComments(entryId: string): void {
 
 /** Calls `show` when that happens for this entry; returns how to stop. */
 export function onShowComments(entryId: string, show: () => void): () => void {
-  const listener = (e: Event) => {
-    if ((e as CustomEvent<string>).detail === entryId) show()
-  }
-  window.addEventListener(SHOW_COMMENTS, listener)
-  return () => window.removeEventListener(SHOW_COMMENTS, listener)
+  return on(SHOW_COMMENTS, entryId, show)
+}
+
+/** The same for a diary already on screen: show its Draft list (row 128). */
+export function showDrafts(diaryId: string): void {
+  window.dispatchEvent(new CustomEvent(SHOW_DRAFTS, { detail: diaryId }))
+}
+
+export function onShowDrafts(diaryId: string, show: () => void): () => void {
+  return on(SHOW_DRAFTS, diaryId, show)
 }

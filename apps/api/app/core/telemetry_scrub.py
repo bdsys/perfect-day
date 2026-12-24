@@ -15,6 +15,7 @@ from typing import Any
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
+from opentelemetry.sdk.util.instrumentation import InstrumentationScope
 from opentelemetry.trace import Link, SpanKind
 from opentelemetry.trace.status import Status
 
@@ -116,10 +117,38 @@ _NUMBER = re.compile(
 _IN_LIST = re.compile(r"\bIN\s*\(\s*\?(?:\s*,\s*\?)*\s*\)", re.IGNORECASE)
 # Anything left after substitution means a literal form we did not recognise.
 _LEFTOVER = re.compile(r"'|\$\$|\$[A-Za-z_]\w*\$|--|/\*|\b[eE]'|\bU&'", re.IGNORECASE)
-_LEADING_WORD = re.compile(r"\s*([A-Za-z]+)")
+# What a statement that fails closed may keep: its leading word, only if it is one of these.
+SQL_COMMANDS: frozenset[str] = frozenset(
+    {
+        "ABORT", "ALTER", "ANALYZE", "BEGIN", "CALL", "CLOSE", "CLUSTER", "COMMENT", "COMMIT",
+        "COPY", "CREATE", "DEALLOCATE", "DECLARE", "DELETE", "DISCARD", "DO", "DROP", "END",
+        "EXECUTE", "EXPLAIN", "FETCH", "GRANT", "INSERT", "LISTEN", "LOCK", "MERGE", "NOTIFY",
+        "PREPARE", "REFRESH", "REINDEX", "RELEASE", "RESET", "REVOKE", "ROLLBACK", "SAVEPOINT",
+        "SELECT", "SET", "SHOW", "START", "TABLE", "TRUNCATE", "UNLISTEN", "UPDATE", "VACUUM",
+        "VALUES", "WITH",
+    }
+)  # fmt: skip
+# Redis keeps its command; any other first word (a key, an address) is dropped.
+REDIS_COMMANDS: frozenset[str] = frozenset(
+    {
+        "APPEND", "BLPOP", "BRPOP", "BRPOPLPUSH", "CLIENT", "DBSIZE", "DECR", "DECRBY", "DEL",
+        "DISCARD", "EVAL", "EVALSHA", "EXEC", "EXISTS", "EXPIRE", "EXPIREAT", "FLUSHDB", "GET",
+        "GETDEL", "GETEX", "GETSET", "HDEL", "HEXISTS", "HGET", "HGETALL", "HINCRBY", "HKEYS",
+        "HLEN", "HMGET", "HMSET", "HSET", "HSETNX", "HVALS", "INCR", "INCRBY", "INFO", "KEYS",
+        "LINDEX", "LLEN", "LPOP", "LPUSH", "LRANGE", "LREM", "LTRIM", "MGET", "MSET", "MULTI",
+        "PERSIST", "PEXPIRE", "PING", "PSETEX", "PSUBSCRIBE", "PTTL", "PUBLISH", "PUNSUBSCRIBE",
+        "RPOP", "RPOPLPUSH", "RPUSH", "SADD", "SCAN", "SCARD", "SCRIPT", "SELECT", "SET",
+        "SETEX", "SETNX", "SISMEMBER", "SMEMBERS", "SREM", "SUBSCRIBE", "TIME", "TTL", "TYPE",
+        "UNLINK", "UNSUBSCRIBE", "UNWATCH", "WATCH", "ZADD", "ZCARD", "ZCOUNT", "ZINCRBY",
+        "ZRANGE", "ZRANGEBYSCORE", "ZREM", "ZREMRANGEBYSCORE", "ZREVRANGE", "ZSCORE",
+    }
+)  # fmt: skip
+_LEADING_WORD = re.compile(r"\s*([A-Za-z]+)\b")
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-_TOKEN_PATH = re.compile(r"(/(?:p|s|invite|confirm|reset|v1/public)/)[^/\s?]+", re.IGNORECASE)
+_TOKEN_PATH = re.compile(
+    r"(/(?:p|s|invite|confirm|reset|restore|v1/public)/)[^/\s?]+", re.IGNORECASE
+)
 _ID_SEGMENT = re.compile(r"\d+|[0-9a-fA-F]{32}")
 _ADDRESS_SEGMENT = re.compile(r"@|%40", re.IGNORECASE)
 
@@ -128,7 +157,8 @@ def normalize_sql(statement: str) -> str:
     """Literals and IN lists become `?`; the result is capped at 2,000 characters.
 
     Fails closed: if a quote, comment or dollar-quote survives the substitutions, only the
-    leading keyword (`SELECT`) is returned, never the original text.
+    leading keyword (`SELECT`) is returned, never the original text, and only if it is a
+    SQL command (SQL_COMMANDS); otherwise the empty string.
     """
     out = _DOLLAR_QUOTED.sub("?", statement)
     out = _ESCAPED_STRING.sub("?", out)
@@ -137,7 +167,7 @@ def normalize_sql(statement: str) -> str:
     out = _IN_LIST.sub("IN (?)", out)
     if _LEFTOVER.search(out):
         match = _LEADING_WORD.match(statement)
-        return match.group(1) if match else ""
+        return match.group(1) if match and match.group(1).upper() in SQL_COMMANDS else ""
     return out[:_MAX_SQL]
 
 
@@ -166,8 +196,10 @@ def _scrub_statement(system: Any, value: Any) -> str | None:
         return None
     if system in _SQL_SYSTEMS:
         return normalize_sql(value)
+    if system != "redis":
+        return None
     words = value.split(None, 1)
-    return words[0] if system == "redis" and words else None
+    return words[0] if words and words[0].upper() in REDIS_COMMANDS else None
 
 
 def scrub_attributes(attrs: Mapping[str, Any]) -> dict[str, Any]:
@@ -210,6 +242,23 @@ def _scrub_links(links: Sequence[Link]) -> list[Link]:
     return [Link(link.context) for link in links]
 
 
+# Instrumentation scopes: the libraries' own names. Anything else is renamed, and no scope
+# keeps its attributes.
+_SCOPE_NAME = re.compile(r"opentelemetry\.instrumentation\.[a-z0-9_]+")
+_SCOPE_VERSION = re.compile(r"[0-9A-Za-z.+-]{1,32}")
+_SCOPE_SCHEMA = re.compile(r"https://opentelemetry\.io/schemas/[0-9.]{1,16}")
+
+
+def _scrub_scope(scope: InstrumentationScope | None) -> InstrumentationScope | None:
+    if scope is None:
+        return None
+    if not _SCOPE_NAME.fullmatch(scope.name or ""):
+        return InstrumentationScope("other", "", "")
+    version = scope.version if _SCOPE_VERSION.fullmatch(scope.version or "") else ""
+    schema = scope.schema_url if _SCOPE_SCHEMA.fullmatch(scope.schema_url or "") else ""
+    return InstrumentationScope(scope.name, version, schema)
+
+
 def _scrub_span(span: ReadableSpan) -> ReadableSpan:
     status = span.status
     attributes = scrub_attributes(span.attributes or {})
@@ -227,7 +276,7 @@ def _scrub_span(span: ReadableSpan) -> ReadableSpan:
         status=Status(status.status_code),
         start_time=span.start_time,
         end_time=span.end_time,
-        instrumentation_scope=span.instrumentation_scope,
+        instrumentation_scope=_scrub_scope(span.instrumentation_scope),
     )
 
 
