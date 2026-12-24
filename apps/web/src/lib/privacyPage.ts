@@ -81,7 +81,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       'You can delete entries, photos, diaries and your account in the app, or ask us by email.',
       '- An account is erased 7 days after you delete it. Until then you can undo it by signing in, or with the link we email you if your address is confirmed. A diary you chose to hand to someone else stays with them, and so do your photos in other people’s diaries.',
       '- A diary is erased 30 days after you delete it.',
-      '- A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.',
+      '- A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.',
       '- Deleted data leaves our backups within about 4 months.',
       '- Disconnecting Google ends our access. Entries already made from your calendar stay until you delete them.',
       '- People you invite can save photos to their own devices. We can’t delete those copies.',

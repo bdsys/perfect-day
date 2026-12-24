@@ -39,6 +39,27 @@ EVENT_PAYLOAD = {
     "attendees": [
         {"displayName": "MARKERATTENDEENAME", "email": "markerattendee@example.com"},
         {"email": "markernameless@example.com"},
+        {
+            "displayName": "MARKERYESNAME",
+            "email": "markeryes@example.com",
+            "responseStatus": "accepted",
+        },
+        {
+            "displayName": "MARKERMAYBENAME",
+            "email": "markermaybe@example.com",
+            "responseStatus": "tentative",
+        },
+        {
+            "displayName": "MARKERNOREPLYNAME",
+            "email": "markernoreply@example.com",
+            "responseStatus": "needsAction",
+        },
+        {
+            "displayName": "MARKERDECLINEDNAME",
+            "email": "markerdeclined@example.com",
+            "responseStatus": "declined",
+        },
+        {"email": "markerdeclinednameless@example.com", "responseStatus": "declined"},
     ],
     "creator": {"email": "markercreator@example.com", "displayName": "MARKERCREATORNAME"},
     "organizer": {"email": "markerorganizer@example.com", "displayName": "MARKERORGANIZERNAME"},
@@ -90,7 +111,10 @@ MARKERS = {
     "MARKERLOCATION": "event place",
     "MARKERDESCRIPTION": "event notes",
     "07:13": "event time",
-    "MARKERATTENDEENAME": "names of the people on the event",
+    "MARKERATTENDEENAME": "a guest stored without an answer",
+    "MARKERYESNAME": "a guest who said yes",
+    "MARKERMAYBENAME": "a guest who said maybe",
+    "MARKERNOREPLYNAME": "a guest who never answered",
     "MARKERCHILDNAME": "the diary's name for the child",
     "child": "how the child is related to the diarist",
     "MARKERTONE": "the diary's tone",
@@ -98,6 +122,9 @@ MARKERS = {
     "MARKERENTRYTITLE": "the entry's title",
     "MARKERPARENTSTEXT": "the parent's own text",
     # Never sent:
+    "MARKERDECLINEDNAME": "a guest who said no",
+    "markerdeclined@example.com": "the email of a guest who said no",
+    "markerdeclinednameless@example.com": "the email of a guest who said no",
     "markertitlemail@example.com": "an email in the event's title",
     "markerplacemail@example.com": "an email in the event's place",
     "Markernotes.Mail@School.org": "an email in the event's notes",
@@ -129,6 +156,9 @@ SENT_EVENTS = {
     "MARKERDESCRIPTION",
     "07:13",
     "MARKERATTENDEENAME",
+    "MARKERYESNAME",
+    "MARKERMAYBENAME",
+    "MARKERNOREPLYNAME",
     "MARKERCHILDNAME",
     "child",
     "MARKERTONE",
@@ -152,6 +182,19 @@ def test_ai_input_is_pinned(mode: str, expected: set[str]) -> None:
     )
     found = _found(context + "\n" + entry_data)
     assert found == expected, UPDATE_THE_PAGE
+
+
+@pytest.mark.parametrize("mode", ["events", "hybrid"])
+def test_guests_are_sent_as_invited_and_a_no_is_not_counted(mode: str) -> None:
+    _, entry_data = build_prompt(
+        DIARY, ENTRY, [EVENT], [WEATHER], mode=mode, body_seed=PARENTS_TEXT
+    )
+    # Two guests have no name; one of them said no, so one is counted.
+    assert (
+        'invited: "MARKERATTENDEENAME, MARKERYESNAME, MARKERMAYBENAME, MARKERNOREPLYNAME '
+        'and 1 other"'
+    ) in entry_data, UPDATE_THE_PAGE
+    assert "attendee" not in entry_data.lower().replace("markerattendeename", "")
 
 
 def test_no_email_or_private_link_is_ever_sent() -> None:

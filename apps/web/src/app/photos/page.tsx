@@ -150,7 +150,7 @@ export default function UserPhotosPage() {
                 disabled={deleting}
                 onClick={async (e) => {
                   e.stopPropagation();
-                  if (!window.confirm("Delete this photo? This cannot be undone.")) return;
+                  if (!window.confirm("Delete this photo? It goes from your library and from every entry it’s on, and you can’t undo this. We erase it for good after 30 days.")) return;
                   setError(null);
                   setDeleting(true);
                   try {
