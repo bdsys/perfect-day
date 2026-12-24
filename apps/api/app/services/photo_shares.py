@@ -550,6 +550,6 @@ async def add_received(
             raise HTTPException(status_code=422, detail="unsupported_photo") from None
         del data
         await _drop(db, row)
-    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, position=None))
+    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, added_by_user_id=user.id))
     await db.flush()
     return entry, photo

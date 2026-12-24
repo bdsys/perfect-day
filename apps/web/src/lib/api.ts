@@ -385,6 +385,8 @@ export interface Diary {
   owner?: Person | null
   /** Members only: published since they last looked, 7 days at most */
   new_entries?: number | null
+  /** Members only: added since they last looked to entries they had seen, 7 days at most */
+  new_photos?: number | null
   /** Owner only */
   people?: PeopleCount | null
   /** Members only */
@@ -457,6 +459,8 @@ export interface FeedPage {
   as_of: string
   /** On the first page only. */
   new_entry_ids: string[] | null
+  /** Entry id to how many photos were added since the person saw it. First page only. */
+  new_photo_counts?: Record<string, number> | null
   has_shared_diaries: boolean
 }
 
@@ -478,7 +482,10 @@ export interface Notice {
 }
 
 export interface FeedSummary {
+  /** Entries with something new: just published, or with new photos. */
   new_entries: number
+  /** How many of those have only new photos. */
+  new_photo_entries?: number
   /** The number on the bell. */
   new_notices: number
   /** The number on the photo inbox: photos ready to file. */

@@ -11,8 +11,8 @@ jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
 jest.mock('@/lib/feed-summary', () => ({ useFeedSummary: () => mockFeed }))
 jest.mock('@/components/AppHeader', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/components/FeedCard', () => ({
-  FeedCard: ({ entry, isNew }: { entry: { id: string }; isNew: boolean }) => (
-    <article>{`${entry.id}${isNew ? ' New' : ''}`}</article>
+  FeedCard: ({ entry, isNew, newPhotos }: { entry: { id: string }; isNew: boolean; newPhotos?: number }) => (
+    <article>{`${entry.id}${isNew ? ' New' : ''}${newPhotos ? ` ${newPhotos} photos` : ''}`}</article>
   ),
 }))
 jest.mock('@/lib/api', () => ({ api: { feed: { list: jest.fn(), seen: jest.fn() } } }))
@@ -92,6 +92,20 @@ it('entries that arrive while the page is open are one tap away', async () => {
   expect(seen).toHaveBeenLastCalledWith('T2')
   // They may have been far down the page, and the new one is at the top.
   expect(window.scrollTo).toHaveBeenCalledWith(0, 0)
+})
+
+it('an entry with new photos says how many, and is one tap away when they arrive', async () => {
+  list.mockResolvedValueOnce(page(['e1', 'e2'], { new_entry_ids: ['e1'], new_photo_counts: { e1: 4 } }))
+  const { rerender } = render(<FeedPage />)
+  await waitFor(() => expect(cards()).toEqual(['e1 New 4 photos', 'e2']))
+  await waitFor(() => expect(mockFeed.refresh).toHaveBeenCalled())
+  await act(async () => {})
+  // Not "1 new entry": they have seen it, only its photos are new.
+  mockFeed = { ...mockFeed, summary: { ...summary(1), new_photo_entries: 1 } }
+  rerender(<FeedPage />)
+  list.mockResolvedValue(page(['e2', 'e1'], { new_entry_ids: ['e2'], new_photo_counts: { e2: 1 } }))
+  fireEvent.click(screen.getByRole('button', { name: 'Show what’s new' }))
+  await waitFor(() => expect(cards()).toEqual(['e2 New 1 photos', 'e1']))
 })
 
 it('newer entries that fail to load say so next to the button', async () => {

@@ -399,7 +399,7 @@ async def _copy(
                     imp.over_limit += 1
                     await db.commit()  # also releases the entry row's lock
                     continue
-                if await _attach(db, entry_id, photo.id):
+                if await _attach(db, entry_id, photo.id, imp.user_id):
                     imp.added_count += 1
                     added_any = True
                 on_entry += 1
@@ -509,7 +509,9 @@ async def _on_entry(db: AsyncSession, entry_id: uuid.UUID, photo_id: uuid.UUID) 
     ).first() is not None
 
 
-async def _attach(db: AsyncSession, entry_id: uuid.UUID, photo_id: uuid.UUID) -> bool:
+async def _attach(
+    db: AsyncSession, entry_id: uuid.UUID, photo_id: uuid.UUID, added_by: uuid.UUID
+) -> bool:
     """Link the photo to the entry; False if it was already there."""
     existing = (
         await db.execute(
@@ -520,7 +522,7 @@ async def _attach(db: AsyncSession, entry_id: uuid.UUID, photo_id: uuid.UUID) ->
     ).scalar_one_or_none()
     if existing is not None:
         return False
-    db.add(EntryPhoto(entry_id=entry_id, photo_id=photo_id))
+    db.add(EntryPhoto(entry_id=entry_id, photo_id=photo_id, added_by_user_id=added_by))
     await db.flush()
     return True
 
