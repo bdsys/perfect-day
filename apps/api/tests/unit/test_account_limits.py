@@ -1,4 +1,5 @@
-"""Per-account limits on uploading a photo and on Regenerate, and Retry-After on every 429."""
+"""Per-account limits on uploading a photo, on saving one and on Regenerate, and Retry-After
+on every 429."""
 
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ def api(monkeypatch):
     app.dependency_overrides[get_current_user] = account
     app.dependency_overrides[get_db] = lambda: None
     monkeypatch.setattr(photos, "ingest_photo", stop)
+    monkeypatch.setattr(photos, "_readable_photo", stop)
     monkeypatch.setattr(entries, "_get_entry_or_404", stop)
     rate_limit.limiter.reset()
     yield httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
@@ -68,3 +70,18 @@ async def test_regenerate_is_limited_per_account_over_all_entries(api):
     assert refused.status_code == 429
     assert 0 < int(refused.headers["Retry-After"]) <= 3600
     assert (await _post(api, _regenerate(uuid.uuid4()), "b")).status_code == 418
+
+
+async def test_saving_photos_is_limited_per_account_over_all_photos(api):
+    async def save(account: str) -> httpx.Response:
+        path = f"/v1/photos/{uuid.uuid4()}/copy"
+        return await api.get(path, headers={"X-Account": account})
+
+    for _ in range(300):
+        assert (await save("a")).status_code == 418
+
+    refused = await save("a")
+
+    assert refused.status_code == 429
+    assert 0 < int(refused.headers["Retry-After"]) <= 600
+    assert (await save("b")).status_code == 418

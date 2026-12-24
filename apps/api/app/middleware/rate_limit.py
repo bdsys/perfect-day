@@ -33,6 +33,10 @@ COMMENT_LIMIT = "10/minute"
 # per account and over ten minutes, so a quick start is no longer cut off after 100.
 # Whoever does meet it waits at most ten minutes (Retry-After).
 PHOTO_UPLOAD_LIMIT = "1000/10 minutes"
+# GET /v1/photos/{id}/copy reads and decodes a full-size photo on every save, over all photos
+# together (use `shared_limit`: `limit` counts every photo's URL on its own). One tap saves
+# one photo, so one every two seconds for ten minutes is more than a person does.
+PHOTO_COPY_LIMIT = "300/10 minutes"
 # Regenerate, over all entries together (use `shared_limit`): each one is a paid AI call, and
 # Plus and Family have no monthly cap. One a minute for a whole hour: nobody reads drafts
 # faster than that.
