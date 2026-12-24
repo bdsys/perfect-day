@@ -10,7 +10,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, field_validator
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state, get_current_user, lock_user
@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import hash_password
 from app.middleware.rate_limit import auth_limiter
-from app.models import EmailOutbox, User
+from app.models import User
 from app.routers.v1.auth import TokenResponse, _issue_tokens, check_new_password
 from app.services.email import outbox, templates
 from app.services.email.claim import claim_account
@@ -85,21 +85,6 @@ async def confirm(
     return ConfirmResponse(email_verified=True)
 
 
-async def _sent_since(
-    db: AsyncSession, user: User, since: datetime, kind: str = CONFIRM_KIND
-) -> int:
-    res = await db.execute(
-        select(func.count())
-        .select_from(EmailOutbox)
-        .where(
-            EmailOutbox.user_id == user.id,
-            EmailOutbox.kind == kind,
-            EmailOutbox.created_at > since,
-        )
-    )
-    return int(res.scalar_one())
-
-
 @router.post("/confirm/send", status_code=status.HTTP_202_ACCEPTED)
 @auth_limiter.limit(_AUTH_RATE_LIMIT)
 async def confirm_send(
@@ -118,9 +103,9 @@ async def confirm_send(
     if user.email_verified_at is not None:
         raise _error(status.HTTP_409_CONFLICT, "already_confirmed")
     now = datetime.now(tz=UTC)
-    if await _sent_since(db, user, now - timedelta(minutes=1)) >= 1:
+    if await outbox.queued_since(db, user.id, CONFIRM_KIND, now - timedelta(minutes=1)) >= 1:
         raise _error(status.HTTP_429_TOO_MANY_REQUESTS, "confirm_send_limit")
-    if await _sent_since(db, user, now - timedelta(hours=24)) >= 5:
+    if await outbox.queued_since(db, user.id, CONFIRM_KIND, now - timedelta(hours=24)) >= 5:
         raise _error(status.HTTP_429_TOO_MANY_REQUESTS, "confirm_send_limit")
     next_path = invite_next(body.next if body is not None else None)
     await send_confirm(db, user, now, next_path=next_path)
@@ -159,7 +144,8 @@ async def forgot(
     if (
         user is not None
         and _may_reset(user, now)
-        and await _sent_since(db, user, now - timedelta(hours=1), RESET_KIND) < RESETS_PER_HOUR
+        and await outbox.queued_since(db, user.id, RESET_KIND, now - timedelta(hours=1))
+        < RESETS_PER_HOUR
     ):
         base = get_settings().web_base_url.rstrip("/")
         if user.password_hash is None:

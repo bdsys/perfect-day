@@ -6,6 +6,8 @@
  *   email's link brings them back to it;
  * - "Forgot password" mails a reset link; the new password signs in, the old one doesn't,
  *   and the other browser is signed out;
+ * - deleting an account mails a link that restores it: opening it changes nothing, the
+ *   button does, and the person then signs in as usual (row 49);
  * - the Sunday round-up is built for a keeper and a viewer, names no diary, and its
  *   unsubscribe link turns the Profile switch off.
  */
@@ -194,6 +196,70 @@ test.describe('Email', () => {
     await old.reload()
     await old.waitForURL(/\/login/, { timeout: 10_000 })
     await old.context().close()
+  })
+
+  test('a deleted account: the emailed link restores it, and signing in is still needed', async ({ page, browser }) => {
+    const stamp = Date.now()
+    const email = `e2e-restore-${stamp}@example.com`
+    const diaryName = `Emma's diary ${stamp}`
+    const ctx = await playwrightRequest.newContext()
+    const headers = await register(ctx, email, 'Andrew')
+    await post(ctx, '/v1/diaries', headers, { name: diaryName, timezone: 'UTC' })
+    await confirmEmail(email)
+
+    await page.goto('/login')
+    await page.fill('#email', email)
+    await page.fill('#password', password)
+    await page.click('button[type=submit]')
+    await page.waitForURL(/\/diaries/, { timeout: 10_000 })
+    await page.goto('/profile')
+    await page.getByRole('button', { name: 'Delete account…' }).click()
+    await page.getByLabel('Type DELETE to confirm').fill('DELETE')
+    await page.getByRole('button', { name: 'Delete my account' }).click()
+    await page.waitForURL(/\/login\?deleted=.+&emailed=1$/, { timeout: 10_000 })
+    await expect(page.getByText("or use the link we're emailing you.")).toBeVisible()
+
+    const mail = await newestMail(email, 'account_restore')
+    expect(mail.subject).toBe('Your Perfect Day account is set to be deleted')
+    for (const secret of ['Emma', 'Andrew', diaryName]) {
+      expect(mail.subject).not.toContain(secret)
+      expect(mail.text_body).not.toContain(secret)
+    }
+    const link = linkIn(mail, '/restore/')
+    expect(link).toMatch(/^http:\/\/localhost:3000\/restore\/[A-Za-z0-9_-]+$/)
+
+    // Opened on another device, signed out. Opening alone leaves the account as it was.
+    const other = await (await browser.newContext()).newPage()
+    const response = await other.goto(link)
+    expect(response?.headers()).toMatchObject({
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      'x-robots-tag': 'noindex, nofollow',
+    })
+    const restore = other.getByRole('button', { name: 'Restore my account' })
+    await expect(restore).toBeVisible({ timeout: 10_000 })
+    const { access_token } = await post(ctx, '/v1/auth/login', {}, { email, password })
+    const me = await ctx.get(`${API}/v1/auth/me`, { headers: { Authorization: `Bearer ${access_token}` } })
+    expect(((await me.json()) as { deletion_scheduled_for: string | null }).deletion_scheduled_for).not.toBeNull()
+
+    await restore.click()
+    await expect(other.getByText('Your account is restored.')).toBeVisible({ timeout: 10_000 })
+    // Not signed in by the link: the person signs in, and the diary is there.
+    await other.getByRole('link', { name: 'Sign in' }).click()
+    await other.fill('#email', email)
+    await other.fill('#password', password)
+    await other.click('button[type=submit]')
+    await other.waitForURL(/\/diaries/, { timeout: 10_000 })
+    await expect(other.getByText(diaryName).first()).toBeVisible({ timeout: 10_000 })
+    await other.context().close()
+    await ctx.dispose()
+
+    // Used up.
+    const again = await (await browser.newContext()).newPage()
+    await again.goto(link)
+    await again.getByRole('button', { name: 'Restore my account' }).click()
+    await expect(again.getByText('This link has already been used or has expired.')).toBeVisible({ timeout: 10_000 })
+    await again.context().close()
   })
 
   test('the round-up for a keeper and a viewer; its unsubscribe link turns the switch off', async ({ browser }) => {

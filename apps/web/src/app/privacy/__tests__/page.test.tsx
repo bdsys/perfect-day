@@ -64,6 +64,8 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
   it('says how long data is kept and what deleting really does today', () => {
     expect(text()).toContain('Server logs are kept for 90 days.')
     expect(text()).toContain('erased 7 days after you delete it')
+    // Row 49
+    expect(text()).toContain('Until then you can undo it by signing in, or with the link we email you, and again the day before, if your address is confirmed.')
     expect(text()).toContain('erased 30 days after you delete it')
     // PR #252 erases these after 30 days: change the text and this line together.
     expect(text()).toContain('A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.')
