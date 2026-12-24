@@ -98,7 +98,14 @@ In hybrid mode (NUC + CX21), the key hierarchy boundaries change. This section d
 | Access token | 15 minutes | Memory only (browser); `expo-secure-store` (Expo) |
 | Refresh token | 30 days rolling | `HttpOnly SameSite=Strict` cookie (web); `expo-secure-store` (Expo) |
 
-Refresh token rotation: every `POST /v1/auth/refresh` issues a new token, invalidates the old one. Conflict detection: if a revoked token from a family is reused, entire family is revoked (all devices forced to re-login). Stored in `refresh_tokens` table (token_hash only, never plaintext).
+Refresh token rotation: every `POST /v1/auth/refresh` issues a new token, invalidates the old one. Conflict detection: if a revoked token from a family is reused, the entire family is revoked and that sign-in ends (a family is one sign-in on one device; other devices stay signed in). Within 30 seconds of the rotation it is taken for a second request made at the same moment and gets an access token, no new cookie. Stored in `refresh_tokens` table (token_hash only, never plaintext).
+
+**A lost answer is not reuse (2026-12-24).** A phone that loses its connection during a refresh keeps the old, now revoked token. It may exchange that token again, however much later (until the token's own 30 days are over), as long as nobody has used the one it was exchanged for. That unused token is taken back in the same step, so a family never has two live tokens.
+
+- **How it is told apart, without a column of its own:** the taken-back token and the old token presented in its place get the same `revoked_at`. The family's last used token is the one with the newest `revoked_at`, the oldest on a tie. Only that token may be exchanged again.
+- **Still theft, and still ends the family:** an old token whose successor has been used, and a taken-back token that turns up after all. So if a thief presents an old token while its owner holds the unused successor, the thief is in only until the owner's next refresh, which ends the family for both. That is the detection RFC 9700 (section 4.14.2) asks of rotation: when both use the tokens, one of them presents an invalidated one.
+- **What it costs:** before this, a thief presenting such an old token (after the 30 seconds) got nothing and ended the family at once. Now they are in until the owner comes back, as with any stolen token that is still good.
+- **Signing out** ends the whole family, also when the browser presents an old token.
 
 **Signing out everywhere takes effect at once (PR #221, 2026-12-21).** Each access token carries the account's `users.session_version` as `sv`, and every request checks it against the user row it already loads. A password reset, a Google sign-in that takes over an unconfirmed account, and `POST /v1/auth/logout-all` raise the version, so every access token issued before stops working at once instead of living out its 15 minutes. The device that made the change gets new tokens and stays signed in. A token with no `sv` counts as 0, so the release signed nobody out.
 
