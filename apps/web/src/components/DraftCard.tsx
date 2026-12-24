@@ -29,7 +29,7 @@ export const hasStory = (entry: Entry) => !!entry.body_markdown?.trim()
 const TALL = { minHeight: 44 }
 
 /** All of a draft's photos at once, so a wrong one is noticed. Fetched when the card comes near the screen. */
-function DraftPhotos({ photoIds }: { photoIds: string[] }) {
+function DraftPhotos({ photoIds, day }: { photoIds: string[]; day: string }) {
   const [grid, near] = useNearScreen<HTMLUListElement>()
   const [open, setOpen] = useState<number | null>(null)
   return (
@@ -49,7 +49,7 @@ function DraftPhotos({ photoIds }: { photoIds: string[] }) {
         ))}
       </ul>
       {open !== null && (
-        <PhotoLightbox photoIds={photoIds} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} />
+        <PhotoLightbox photoIds={photoIds} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} day={day} />
       )}
     </>
   )
@@ -191,7 +191,7 @@ export function DraftCard({ item, audience, unit, plan, aiStalled, resting, onCh
         </p>
       )}
 
-      {photoIds.length > 0 && <DraftPhotos photoIds={photoIds} />}
+      {photoIds.length > 0 && <DraftPhotos photoIds={photoIds} day={entry.entry_date} />}
 
       {story ? (
         <div data-testid="draft-story" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '0.95rem', overflowWrap: 'anywhere', marginBottom: '1rem' }}>
