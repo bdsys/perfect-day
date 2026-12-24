@@ -19,6 +19,9 @@ from app.workers.celery_app import celery_app
 log = structlog.get_logger()
 
 DEFAULT_DAYS = 90
+# 100 years. Counting back a few hundred thousand days passes the calendar's first year
+# and raises OverflowError, which stopped the nightly job.
+MAX_DAYS = 36_500
 
 _DELETE = text(
     "DELETE FROM log_lines WHERE ctid IN "
@@ -27,10 +30,14 @@ _DELETE = text(
 
 
 def retention_days(value: int) -> int:
-    """Whole days to keep. Below 1 would delete every line: refused, 90 kept."""
+    """Whole days to keep. Below 1 would delete every line: refused, 90 kept. Above 100
+    years: 100 years, never 90, which would delete lines someone asked to keep."""
     if value < 1:
         log.warning("log_retention_days_refused", value=value, kept=DEFAULT_DAYS)
         return DEFAULT_DAYS
+    if value > MAX_DAYS:
+        log.warning("log_retention_days_capped", kept=MAX_DAYS)
+        return MAX_DAYS
     return value
 
 
