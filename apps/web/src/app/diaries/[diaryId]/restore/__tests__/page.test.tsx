@@ -64,3 +64,30 @@ it('a restore refused with another tier_limit source shows mapped copy, never th
   expect(await screen.findByText("Your plan doesn't include this.")).toBeInTheDocument()
   expect(screen.queryByText(/tier_limit/)).toBeNull()
 })
+
+describe('when each entry is erased', () => {
+  const HOUR = 3_600_000
+  const inHours = (h: number) => new Date(Date.now() + h * HOUR).toISOString()
+
+  it.each([
+    [12 * 24 - 1, 'Erased in 12 days'],
+    [25, 'Erased in 2 days'],
+    [20, 'Erased within a day'],
+    [-5, 'Erased within a day'], // due; tonight's run takes it
+  ])('%i hours away reads "%s", by the server’s date and not by the deletion date', async (hours, text) => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'd1', name: 'D' })
+    ;(api.entries.listTrash as jest.Mock).mockResolvedValue([
+      { id: 'e1', title: 'Old', entry_date: '2026-05-16', deleted_at: '2026-06-01T00:00:00Z', erases_at: inHours(hours) },
+    ])
+    render(<EntryRestorePage />)
+    expect(await screen.findByText(new RegExp(`Deleted .* · ${text}$`))).toBeInTheDocument()
+    expect(screen.getByText(/After that it’s gone for good/)).toBeInTheDocument()
+  })
+
+  it('an empty trash says how long things stay', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'd1', name: 'D' })
+    ;(api.entries.listTrash as jest.Mock).mockResolvedValue([])
+    render(<EntryRestorePage />)
+    expect(await screen.findByText(/stays here for 30 days/)).toBeInTheDocument()
+  })
+})

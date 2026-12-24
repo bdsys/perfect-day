@@ -72,12 +72,19 @@ async def test_viewer_cannot_send(client, db_session):
     owner, did = await _owner(client, "share-view@example.com")
     viewer = await _member(client, owner, did, "share-view-v@example.com")
     entry, photos = await entry_with_photos(db_session, did)
-    r = await client.post(
-        f"/v1/entries/{entry.id}/photo-shares",
-        json={"photo_ids": [str(photos[0].id)]},
-        headers=viewer,
-    )
-    assert r.status_code == 403
+
+    async def try_to_send() -> int:
+        r = await client.post(
+            f"/v1/entries/{entry.id}/photo-shares",
+            json={"photo_ids": [str(photos[0].id)]},
+            headers=viewer,
+        )
+        return r.status_code
+
+    assert await try_to_send() == 404  # a draft: they aren't told it is there
+    entry.status = "published"
+    await db_session.commit()
+    assert await try_to_send() == 403
 
 
 async def test_a_photo_not_on_the_entry_is_refused(client, db_session):

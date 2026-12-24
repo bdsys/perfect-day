@@ -143,10 +143,10 @@ async def test_add_to_a_diary_i_edit_makes_the_owners_copy(client, db_session):
     created = await invite(client, owner_headers, did, "box-editor@example.com", "editor")
     assert (await accept(client, headers, created["token"])).status_code == 200
     diary = (await db_session.execute(select(Diary).where(Diary.id == uuid.UUID(did)))).scalar_one()
-    entry = await make_entry(db_session, diary)
+    entry_id = (await make_entry(db_session, diary)).id
     r = await client.post(
         f"/v1/received-photos/{row.id}/add",
-        json={"diary_id": did, "entry_id": str(entry.id)},
+        json={"diary_id": did, "entry_id": str(entry_id)},
         headers=headers,
     )
     assert r.status_code == 201, r.text
@@ -154,6 +154,10 @@ async def test_add_to_a_diary_i_edit_makes_the_owners_copy(client, db_session):
     db_session.expire_all()
     copy = await db_session.get(Photo, uuid.UUID(r.json()["photo_id"]))
     assert copy.user_id == owner_id
+    # It is the owner's photo, but the editor put it there: not news to them.
+    link = await db_session.get(EntryPhoto, (entry_id, copy.id))
+    assert link.added_by_user_id == (await _user(db_session, "box-editor@example.com")).id
+    assert link.added_at is not None
     assert await db_session.get(Photo, row.photo_id) is None
     assert await db_session.get(ReceivedPhoto, row.id) is None
 

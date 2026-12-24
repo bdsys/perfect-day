@@ -152,6 +152,10 @@ if [ -f "${ENV_FILE}" ]; then
     # Row 81: the performance collector's read-only database account (pd_monitor,
     # deploy/logs/monitor.sql). Hex, as it goes into a connection URL.
     python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" PD_MONITOR_PASSWORD hex32
+    # Phone notices: the private half of the key pair that names us to Apple, Google and
+    # Mozilla (the app works out the public half). Changing it ends every phone's notices
+    # until its owner next opens the app; deploy/nuc-ops.md § B-PhoneNotices.
+    python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" VAPID_PRIVATE_KEY hex32
     # Row 127: Perfect Day's sender, the email links' addresses, an empty Resend key
     # (nothing is sent until one is set: deploy/nuc-ops.md § B-Email), no SendGrid.
     email_env_update "${ENV_FILE}"

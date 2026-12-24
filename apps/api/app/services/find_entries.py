@@ -1,7 +1,7 @@
 """Finding an entry of a diary again: by month (backlog P-7) and by its words (P-5).
 
 Every read here starts from `findable`, so nothing it returns, a count or a month
-included, can tell a viewer that a draft exists.
+included, can tell a viewer that a draft or a "Just for us" entry exists.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
 from app.models import Entry
+from app.services.entry_access import seen_by
 
 SEARCH_MAX_CHARS = 200
 SEARCH_PAGE = 50
@@ -32,11 +33,7 @@ _FIRST_ACCENT, _LAST_ACCENT = "\u0300", "\u036f"  # Unicode's combining accents
 def findable(diary_id: uuid.UUID, role: str | None) -> list[ColumnElement[bool]]:
     """The diary's live entries the caller may know about. *role* is what
     `_get_diary_or_404` returned: None for the owner."""
-    conditions = [Entry.diary_id == diary_id, Entry.deleted_at.is_(None)]
-    # Anyone but the owner and an editor: published only, so an unknown role sees least.
-    if role not in (None, "editor"):
-        conditions.append(Entry.status == "published")
-    return conditions
+    return [Entry.diary_id == diary_id, Entry.deleted_at.is_(None), seen_by(role)]
 
 
 async def months_with_entries(

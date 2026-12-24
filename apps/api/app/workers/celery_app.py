@@ -36,6 +36,7 @@ def create_celery() -> Celery:
             "app.workers.log_retention",
             "app.workers.log_rules",
             "app.workers.email_tasks",
+            "app.workers.push_tasks",
         ],
     )
 
@@ -58,6 +59,13 @@ def create_celery() -> Celery:
             "process-hard-deletes": {
                 "task": "app.workers.beat_tasks.process_hard_deletes",
                 "schedule": 3600,  # every hour
+            },
+            # Photos and trashed entries deleted 30 days ago go for good.
+            "erase-deleted": {
+                "task": "app.workers.beat_tasks.erase_deleted",
+                # A clock time, not an interval: frequent deploys restart beat. Before the
+                # nightly backup (10:00 or 11:00 UTC), so that night's copy is without them.
+                "schedule": crontab(minute=20, hour=8),
             },
             "check-anthropic-model": {
                 "task": "app.workers.model_check.check_anthropic_model",
@@ -150,6 +158,13 @@ def create_celery() -> Celery:
                 "task": "app.workers.email_tasks.prune_email_outbox",
                 # A clock time, not an interval: frequent deploys restart beat.
                 "schedule": crontab(minute=10, hour=5),
+            },
+            # Phone notices about new entries. Late runs are dropped, not queued up: the
+            # next one works everything out again.
+            "send-entry-notices": {
+                "task": "app.workers.push_tasks.send_entry_notices",
+                "schedule": 120,
+                "options": {"expires": 110},
             },
             "sweep-orphaned-photos": {
                 "task": "app.workers.beat_tasks.sweep_orphaned_photos",

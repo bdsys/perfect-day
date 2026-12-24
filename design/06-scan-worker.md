@@ -34,7 +34,8 @@ Celery Worker pool
 ```
 scan_diary(diary_id):
   1. Acquire Redis lock `scan_lock:{diary_id}` with **30-min TTL** plus a heartbeat thread inside the task that renews the lock every 5 minutes. If the worker crashes, the TTL self-releases. If the scan legitimately runs longer than 30 minutes, the heartbeat keeps the lock held. (The previous 10-min TTL was shorter than the worst-case scan duration and could double-trigger LLM generation.)
-  2. Load diary + scan_jobs row. Bail if scan_enabled=false or
+  2. Load diary + scan_jobs row. Bail if scan_enabled=false (unless
+     the owner pressed "Scan now": the switch is for automatic scans) or
      next_scan_after > now() (backoff still active).
   3. Open scan_runs row (status=running).
   4. For each enabled source (silently skipped if scope absent per OAuth doc):
@@ -146,7 +147,7 @@ The end may differ: the copy a parent typed often ends at another time than the 
 
 | Where | What happens |
 |---|---|
-| Rules (`evaluate_event_against_rules`) | A copy of an event that is on a live entry joins that entry, whatever the rules say, and queues no draft. An event that gets an entry takes along its copies that have none and are over (one checked earlier that no rule matched). When a copy joins, the entry's place is looked up again: this copy may be the one with the address. A copy of one whose entry is in the trash makes no entry: the parent already threw that happening out. It stays in the picker. |
+| Rules (`evaluate_event_against_rules`) | A copy of an event that is on a live entry joins that entry, whatever the rules say, and queues no draft. An event that gets an entry takes along its copies that have none and are over (one checked earlier that no rule matched). When a copy joins, the entry's place is looked up again: this copy may be the one with the address. A copy of one whose entry is in the trash makes no entry: the parent already threw that happening out. It stays in the picker. The same once that entry has been erased from the trash (after 30 days): its events, their copies and a series' one entry are recognised by fingerprint (`services/erasing.py`). |
 | Picker list | One row per happening; none for a happening already on a live entry. |
 | Picking (`POST .../entries/from-event`) | The new entry takes the picked event's unattached copies that are over too, and still asks "Always add ...?" (`always_rule.py` counts them as one event). Picking a copy of a happening already on a live entry attaches it there and returns that entry (201, no draft). |
 | Drafting, fallback body, entry page | Each happening counted once (`collapse`). The copy with the most details stands for the others: one with a title (a private event in someone else's calendar has none), then a place, then more guests, then a longer description. |

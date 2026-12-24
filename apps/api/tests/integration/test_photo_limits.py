@@ -397,6 +397,6 @@ async def test_editor_in_free_owner_diary_acts_as_viewer(client, db_session):
         DiaryPermission(diary_id=uuid.UUID(entry["diary_id"]), user_id=editor_id, role="editor")
     )
     await db_session.commit()
-    # Off Family the editor acts as a viewer, so cannot attach at all.
+    # Off Family the editor acts as a viewer: cannot attach, nor learn that the draft exists.
     r = await _attach(client, editor, entry["id"], await _new_photo(client, editor))
-    assert r.status_code == 403, r.text
+    assert r.status_code == 404, r.text
