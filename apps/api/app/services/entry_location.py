@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models import Enrichment, Entry, EntryPhoto
 from app.services.geocoding import place_from_event_text
+from app.services.photo_order import photos_in_order
 from app.services.places import nearest_place
 
 _PRECISION = 6  # the columns are Numeric(9, 6)
@@ -42,6 +43,20 @@ async def load_entry_for_location(db: AsyncSession, entry_id: uuid.UUID) -> Entr
     return result.scalar_one_or_none()
 
 
+def _photo_place(entry: Entry) -> tuple[float, float] | None:
+    """The photo whose GPS says where the entry happened: the one that already does, while
+    it is on the entry, else the first in order.
+
+    Keeping the current one means that adding a photo taken earlier, or anything else that
+    works the place out again, never moves an entry (and its weather) somewhere new.
+    """
+    places = [c for p in photos_in_order(entry) if (c := _rounded(p.lat, p.lon))]
+    current = _rounded(entry.lat, entry.lon) if entry.location_source == "photo" else None
+    if current in places:
+        return current
+    return places[0] if places else None
+
+
 async def _choose_place(
     entry: Entry, db: AsyncSession
 ) -> tuple[str | None, tuple[float, float] | None, str | None, bool]:
@@ -50,17 +65,12 @@ async def _choose_place(
     A photo's place is named from the offline town list on the NUC (row 89): its
     coordinates never leave the house. *far*: the nearest town is over 25 km away.
     """
-    photos = sorted(entry.entry_photos, key=lambda ep: (ep.position is None, ep.position or 0))
-    for entry_photo in photos:
-        photo = entry_photo.photo
-        if photo is None or photo.deleted_at is not None:
-            continue
-        coords = _rounded(photo.lat, photo.lon)
-        if coords:
-            town = await nearest_place(db, *coords)  # None until the town list is loaded
-            if town is None:
-                return None, coords, "photo", False
-            return town.label, coords, "photo", town.far
+    coords = _photo_place(entry)
+    if coords is not None:
+        town = await nearest_place(db, *coords)  # None until the town list is loaded
+        if town is None:
+            return None, coords, "photo", False
+        return town.label, coords, "photo", town.far
 
     events = sorted(entry.events, key=lambda e: e.occurred_at or datetime.min.replace(tzinfo=UTC))
     for event in events:

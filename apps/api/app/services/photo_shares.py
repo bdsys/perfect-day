@@ -403,8 +403,20 @@ async def list_received(db: AsyncSession, user: User) -> list[ReceivedPhotoOut]:
         await db.execute(
             select(ReceivedPhoto, Photo.taken_at)
             .outerjoin(Photo, Photo.id == ReceivedPhoto.photo_id)
+            # At most one item per photo (check_photos_on_entry), so no row comes twice.
+            .outerjoin(
+                PhotoShareItem,
+                (PhotoShareItem.share_id == ReceivedPhoto.share_id)
+                & (PhotoShareItem.photo_id == ReceivedPhoto.source_photo_id),
+            )
             .where(ReceivedPhoto.user_id == user.id)
-            .order_by(ReceivedPhoto.received_at.desc(), ReceivedPhoto.id)
+            # Photos sent together arrive at the same moment: keep the order they were sent in.
+            .order_by(
+                ReceivedPhoto.received_at.desc(),
+                PhotoShareItem.position.nulls_last(),
+                Photo.taken_at.nulls_last(),
+                ReceivedPhoto.id,
+            )
         )
     ).all()
     return [
