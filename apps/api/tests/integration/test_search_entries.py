@@ -93,7 +93,8 @@ class TestWhatIsFound:
             expected = [] if q == "%_" else [odd]
             assert await ids(client, owner, diary, q) == expected, q
         assert await ids(client, owner, diary, "o'brien; drop") == [plain]
-        assert await ids(client, owner, diary, "100\x00days") == [plain]
+        # A null character is dropped, as in all typed text (InputModel).
+        assert await ids(client, owner, diary, "100\x00 days") == [plain]
 
     async def test_long_input(self, client):
         owner, diary = await make_shared_diary(client, "s5@example.com")

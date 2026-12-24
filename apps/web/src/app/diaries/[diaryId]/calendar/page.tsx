@@ -8,7 +8,9 @@ import { MonthTable } from '@/components/MonthTable'
 import { api, type DiaryMonth } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { formatDate, formatDateRange } from '@/lib/date'
+import { STATUS_LABELS } from '@/lib/entryAudience'
 import { addMonths, covers, isMonth, monthName } from '@/lib/month'
+import { useOnReturn } from '@/lib/useOnReturn'
 
 /** A month of the diary (backlog P-7): tap a marked day to open what is on it. */
 function MonthView() {
@@ -37,6 +39,15 @@ function MonthView() {
       .catch(() => { if (!stale) setFailed(true) })
     return () => { stale = true }
   }, [signedIn, diaryId, month, attempt])
+
+  // Back on this page: an entry may be gone, or not for this person any more.
+  useOnReturn(() => {
+    if (!signedIn || !data) return
+    api.entries.month(diaryId, data.month).then(
+      (d) => setData((cur) => (cur?.month === d.month ? d : cur)),
+      () => {},
+    )
+  })
 
   // The list opens below the month, on a phone often off the screen: go there.
   useEffect(() => {
@@ -112,6 +123,7 @@ function MonthView() {
                   {e.entry_end_date && <div className="entry-date">{formatDateRange(e.entry_date, e.entry_end_date)}</div>}
                   <div className="entry-title">{e.title || '(no title yet)'}</div>
                   {e.status === 'draft' && <span className="status-badge status-draft">draft</span>}
+                  {e.status === 'just_us' && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
                 </div>
               </Link>
             ))}

@@ -40,7 +40,7 @@ def effective_role(stored_role: str, owner_tier: str) -> Literal["editor", "view
     return "viewer"
 
 
-def may_edit_diary(user_id: uuid.UUID) -> ColumnElement[bool]:
+def may_edit_diary(user_id: uuid.UUID | ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
     """`effective_role` as SQL, for a query over many diaries: the person owns the Diary row,
     or is an editor and the owner's plan allows editors. Only Diary comes from the query
     around it, so that one may join DiaryPermission or User itself."""

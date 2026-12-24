@@ -33,3 +33,24 @@ def test_last_chance_emails_run_every_hour_at_a_clock_time():
     assert entry["task"] == "app.workers.email_tasks.send_last_chances"
     assert isinstance(entry["schedule"], crontab)
     assert entry["schedule"].hour == set(range(24)) and len(entry["schedule"].minute) == 1
+
+
+def test_entry_notices_run_every_two_minutes_and_never_pile_up():
+    from app.workers.celery_app import celery_app
+
+    entry = celery_app.conf.beat_schedule["send-entry-notices"]
+    assert entry["task"] == "app.workers.push_tasks.send_entry_notices"
+    assert entry["schedule"] == 120
+    assert entry["options"]["expires"] < 120
+    assert "app.workers.push_tasks" in celery_app.conf.include
+
+
+def test_erase_deleted_runs_nightly_before_the_backup():
+    from celery.schedules import crontab
+
+    from app.workers.celery_app import celery_app
+
+    job = celery_app.conf.beat_schedule["erase-deleted"]
+    assert job["task"] == "app.workers.beat_tasks.erase_deleted"
+    # The backup is at 03:00 Pacific: 10:00 or 11:00 UTC.
+    assert job["schedule"] == crontab(minute=20, hour=8)

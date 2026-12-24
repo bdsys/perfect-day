@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import deletion_state, get_current_user
 from app.core.database import get_db
 from app.core.security import hash_token
+from app.core.text import InputModel
 from app.models import Diary, DiaryPermission, Invitation, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.profile import member_name, need_a_name
@@ -37,7 +38,7 @@ ShareRole = Literal["viewer", "editor"]
 invitee_router = APIRouter(prefix="/invitations", tags=["sharing"])
 
 
-class InvitationCreate(BaseModel):
+class InvitationCreate(InputModel):
     email: EmailStr
     role: ShareRole = "viewer"
 
@@ -311,6 +312,9 @@ async def change_member_role(
     owner_tier = await _owner_tier(db, diary)
     if body.role == "editor":
         ensure_editor_allowed(owner_tier)
+        if perm.role != "editor":
+            # "Just for us" entries they can see from now on are no news for their phone.
+            perm.entries_notified_at = datetime.now(tz=UTC)
     perm.role = body.role
     await db.flush()
     member = (await db.execute(select(User).where(User.id == user_id))).scalar_one()

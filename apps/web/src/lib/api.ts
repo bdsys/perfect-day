@@ -429,6 +429,8 @@ export interface Diary {
   owner?: Person | null
   /** Members only: published since they last looked, 7 days at most */
   new_entries?: number | null
+  /** Members only: added since they last looked to entries they had seen, 7 days at most */
+  new_photos?: number | null
   /** Owner only */
   people?: PeopleCount | null
   /** Members only */
@@ -490,6 +492,8 @@ export interface FeedEntry {
   body_markdown: string | null
   photo_ids: string[]
   published_at: string
+  /** Only for its owner and editors; never true for someone who only views the diary. */
+  just_us: boolean
   reactions: Reaction[]
   comment_count: number
 }
@@ -501,7 +505,28 @@ export interface FeedPage {
   as_of: string
   /** On the first page only. */
   new_entry_ids: string[] | null
+  /** Entry id to how many photos were added since the person saw it. First page only. */
+  new_photo_counts?: Record<string, number> | null
   has_shared_diaries: boolean
+}
+
+/** One row of the "On this day" card (P-1). */
+export interface Memory {
+  id: string
+  diary_id: string
+  diary_name: string
+  entry_date: string
+  entry_end_date: string | null
+  title: string | null
+  photo_id: string | null
+  /** 0 when `kind` is `month`. */
+  years_ago: number
+}
+
+export interface OnThisDay {
+  /** `month`: a month ago today, for a diary with nothing a year old. */
+  kind: 'years' | 'month'
+  memories: Memory[]
 }
 
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
@@ -522,7 +547,10 @@ export interface Notice {
 }
 
 export interface FeedSummary {
+  /** Entries with something new: just published, or with new photos. */
   new_entries: number
+  /** How many of those have only new photos. */
+  new_photo_entries?: number
   /** The number on the bell. */
   new_notices: number
   /** The number on the photo inbox: photos ready to file. */
@@ -605,7 +633,8 @@ export interface EntryLocation {
   name: string | null
   lat: number | null
   lon: number | null
-  source: 'parent' | 'photo' | 'event' | 'home'
+  /** null for a viewer when it is neither of 'photo' and 'home' */
+  source: 'parent' | 'photo' | 'event' | 'home' | null
   /** A photo place whose nearest town is more than 25 km away (row 89). */
   far?: boolean
 }
@@ -692,6 +721,12 @@ export interface Suggestion {
 /** Why an entry's AI draft is not ready yet: waiting in the queue, or being written. */
 export type AiStatus = 'queued' | 'writing'
 
+/** just_us: only the diary's owner and editors see it; the API gives it to nobody else. */
+export type EntryStatus = 'draft' | 'published' | 'just_us'
+
+/** Who a published entry is for: everyone in the diary, or its owner and editors. */
+export type Audience = 'everyone' | 'us'
+
 export interface Entry {
   id: string
   diary_id: string
@@ -701,13 +736,15 @@ export interface Entry {
   body_markdown: string | null
   body_source: 'llm' | 'fallback' | 'llm_polished' | 'llm_hybrid' | 'user'
   flagged_tokens: string[] | null
-  status: 'draft' | 'published'
+  status: EntryStatus
   /** The owner's unit for showing this entry's temperature */
   temperature_unit?: TemperatureUnit | null
   created_by: 'auto' | 'manual'
   creation_source: 'manual' | 'calendar_pick' | 'rule' | 'legacy_auto'
   published_at: string | null
   deleted_at: string | null
+  /** When an entry in the trash is erased for good; only in the trash list */
+  erases_at?: string | null
   created_at: string
   updated_at: string
   events: EventItem[]
@@ -725,7 +762,7 @@ export interface Entry {
   can_edit: boolean
   /** The owner's plan; only on the single-entry GET */
   plan?: OwnerPlan | null
-  /** Row 122: how many; only in a diary's list, and only for published entries. */
+  /** Row 122: how many; only in a diary's list, and not for drafts. */
   talk?: TalkCounts | null
   /** Drafts only: what this copy of the draft says. Publish sends it back (see api.entries.publish). */
   review_version?: string | null
@@ -772,6 +809,30 @@ export interface DiaryMonth {
   /** Every month an entry starts in, oldest first */
   months: string[]
   entries: FoundEntry[]
+}
+
+/**
+ * What only the owner and editors are sent about an entry (app/services/viewer_entry.py in
+ * the API). A viewer's answer has none of these fields, so they are filled in as empty here
+ * and the pages can read every entry the same way.
+ */
+const NOT_SENT_TO_VIEWERS = {
+  body_source: 'user',
+  creation_source: 'manual',
+  created_by: 'manual',
+  flagged_tokens: null,
+  events: [],
+  rule_matches: [],
+  last_generation: null,
+  suggestion: null,
+  ai_status: null,
+  plan: null,
+} satisfies Partial<Entry>
+
+type EntryAnswer = Omit<Entry, keyof typeof NOT_SENT_TO_VIEWERS> & Partial<Entry>
+
+function readEntry(answer: EntryAnswer): Entry {
+  return { ...NOT_SENT_TO_VIEWERS, ...answer }
 }
 
 /** What PATCH /v1/entries/{id} accepts. location: null = use the automatic place. */
@@ -1385,11 +1446,41 @@ export const api = {
     async list(cursor?: string): Promise<FeedPage> {
       return apiFetch(`/v1/feed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
     },
+    /** The newest entries, as many as one answer holds: to see which on screen are gone. */
+    async newest(): Promise<FeedPage> {
+      return apiFetch('/v1/feed?limit=30')
+    },
     async seen(upTo: string): Promise<void> {
       return apiFetch('/v1/feed/seen', { method: 'POST', body: JSON.stringify({ up_to: upTo }) })
     },
     async summary(): Promise<FeedSummary> {
       return apiFetch('/v1/feed/summary')
+    },
+  },
+
+  /** Phone notices. The browser's push address goes in bodies only, never in a URL. */
+  push: {
+    async state(): Promise<{ available: boolean; public_key: string | null }> {
+      return apiFetch('/v1/auth/me/push')
+    },
+    async turnOn(subscription: PushSubscriptionJSON): Promise<void> {
+      return apiFetch('/v1/auth/me/push', { method: 'PUT', body: JSON.stringify(subscription) })
+    },
+    async check(endpoint: string): Promise<{ on: boolean }> {
+      return apiFetch('/v1/auth/me/push/check', { method: 'POST', body: JSON.stringify({ endpoint }) })
+    },
+    async turnOff(endpoint: string): Promise<void> {
+      return apiFetch('/v1/auth/me/push/off', { method: 'POST', body: JSON.stringify({ endpoint }) })
+    },
+  },
+
+  onThisDay: {
+    /** From the diaries other people share with you. */
+    async feed(): Promise<OnThisDay> {
+      return apiFetch('/v1/feed/on-this-day')
+    },
+    async diary(diaryId: string): Promise<OnThisDay> {
+      return apiFetch(`/v1/diaries/${diaryId}/on-this-day`)
     },
   },
 
@@ -1529,7 +1620,8 @@ export const api = {
   entries: {
     async list(diaryId: string, params: Record<string, string> = {}): Promise<Entry[]> {
       const q = new URLSearchParams(params).toString()
-      return apiFetch(`/v1/diaries/${diaryId}/entries${q ? '?' + q : ''}`)
+      const answers = await apiFetch<EntryAnswer[]>(`/v1/diaries/${diaryId}/entries${q ? '?' + q : ''}`)
+      return answers.map(readEntry)
     },
     /** Entries with every word in their title or text. In the body: addresses are logged. */
     async search(diaryId: string, q: string): Promise<EntrySearchResult> {
@@ -1570,7 +1662,7 @@ export const api = {
       await apiFetch(`/v1/diaries/${diaryId}/drafts/seen`, { method: 'POST' })
     },
     async get(id: string): Promise<Entry> {
-      return apiFetch(`/v1/entries/${id}`)
+      return readEntry(await apiFetch<EntryAnswer>(`/v1/entries/${id}`))
     },
     async patch(id: string, data: EntryPatch): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}`, { method: 'PATCH', body: JSON.stringify(data) })
@@ -1589,14 +1681,18 @@ export const api = {
       return apiFetch(`/v1/diaries/${diaryId}/drafts${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
     },
     /**
-     * With the `review_version` on screen, publishes only what was read: 409 `draft_changed`
-     * when the draft is no longer what that version says.
+     * Publishes a draft. An entry that is published already comes back as it is. With the
+     * `review_version` on screen, publishes only what was read: 409 `draft_changed` when the
+     * draft is no longer what that version says.
      */
-    async publish(id: string, reviewVersion?: string | null): Promise<Entry> {
+    async publish(id: string, audience: Audience = 'everyone', reviewVersion?: string | null): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}/publish`, {
         method: 'POST',
-        ...(reviewVersion ? { body: JSON.stringify({ version: reviewVersion }) } : {}),
+        body: JSON.stringify({ audience, ...(reviewVersion ? { version: reviewVersion } : {}) }),
       })
+    },
+    async setAudience(id: string, audience: Audience): Promise<Entry> {
+      return apiFetch(`/v1/entries/${id}/audience`, { method: 'PUT', body: JSON.stringify({ audience }) })
     },
     /** Moves a draft to the trash; 409 `not_a_draft` when someone published it meanwhile. */
     async discardDraft(id: string): Promise<void> {

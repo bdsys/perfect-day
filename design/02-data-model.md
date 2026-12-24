@@ -220,6 +220,10 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - UNIQUE (`user_id`, `source`, `external_id`) WHERE external_id IS NOT NULL AND deleted_at IS NULL  *(`ux_photos_user_source_external_id`; per user, because two people may pick the same Google item)*
 - INDEX `ix_photos_user_created` (`user_id`, `created_at`)  *(migration 0057: the photo library, newest first)*
 
+### `erased_happenings`
+*(migration 0063)* The calendar events of entries erased from the trash, so no rule writes them again.
+- `diary_id` UUID FK → diaries ON DELETE CASCADE, `fingerprint` text; together the PK  *(HMAC-SHA256 of the event's Google id, or of its start with its iCalUID or title, or of a rule and a series; no text and no date)*
+
 ### `photo_imports`
 *(one Google Photos picker import into an entry, or into the library only; migrations 0013, 0015 and 0036)*
 - `id` UUID PK
@@ -471,7 +475,7 @@ privacy: `design/08-security-privacy.md` § Collected logs.
 
 ## Behavior decisions locked
 
-- **Sharing visibility:** Owner sees raw `events` + drafts + published. Editors see drafts + published. Viewers see published entries + their attached photos only. Enforced at API layer.
+- **Sharing visibility:** Owner sees raw `events` + drafts + published. Editors see drafts + published, and an entry's events without address and attendees. Viewers see published entries + their attached photos only, never the events behind them (Andrew, 2026-12-22). Enforced at API layer: a viewer's entry is built from the allow list in `services/viewer_entry.py`.
 - **Photo ownership on account deletion (2026-11-22):** Photos stay with the diary they are in. When an account is hard-deleted, each diary the owner chose a recipient for moves to that person; then every photo of the departing user that is attached to an entry in someone else's diary moves to the owner of the diary holding its earliest attachment (`entries.created_at`, then id). A move re-wraps the photo's DEK for the new owner and copies the objects server-side to the new owner's prefix; the old copies go with the prefix scrub. A diary with no chosen recipient is deleted with the account, and its photos with it unless another diary still links them. Migration `0021_diary_sharing`.
 - **Photo attribution heuristic (PoC):** Time + location only. Layered roadmap:
   - L1 (PoC): time + location heuristic — narrower entry range wins.
@@ -481,7 +485,8 @@ privacy: `design/08-security-privacy.md` § Collected logs.
 - **Soft/hard delete hybrid:**
   - Account: soft on request, hard delete after 7-day grace.
   - Diary: soft on request, hard delete after 30-day grace.
-  - Single entries: soft indefinitely; recoverable from UI.
+  - Single entries: soft on request, recoverable from the UI, erased 30 days after `deleted_at`.
+  - Photos: soft on request, not recoverable from the UI, erased 30 days after `deleted_at`.
 - **`entry_edit_diffs` limitation (PoC):** Only the last LLM generation → published diff is captured per publish event. All intermediate regenerations between two publish events are not stored. This is a known PoC limitation — if fine-tuning data quality matters, we would store all generations. Revisit post-launch.
 - **Slug uniqueness:** UNIQUE per `(owner_user_id, slug)`, not global. Global uniqueness leaks diary existence; per-owner uniqueness is sufficient for URL routing.
 - **Table retention (Celery beat daily job):**

@@ -103,14 +103,14 @@ export function DraftCard({ item, audience, unit, plan, aiStalled, resting, onCh
 
   async function showLatest(why: ReviewItem['note']) {
     const latest = await api.entries.get(entry.id)
-    const published = latest.status === 'published'
+    const published = latest.status !== 'draft'
     settle({ entry: latest, state: published ? 'published' : 'waiting', note: published ? null : why })
   }
 
   const publish = () =>
     act(async () => {
       try {
-        settle({ entry: await api.entries.publish(entry.id, entry.review_version), state: 'published', note: null })
+        settle({ entry: await api.entries.publish(entry.id, 'everyone', entry.review_version), state: 'published', note: null })
       } catch (e: unknown) {
         if (!(e instanceof ApiError && e.code === 'draft_changed')) throw e
         await showLatest('changed')
@@ -131,7 +131,7 @@ export function DraftCard({ item, audience, unit, plan, aiStalled, resting, onCh
   const undo = () =>
     act(async () => {
       const back = await api.entries.restore(entry.id)
-      settle({ entry: back, state: back.status === 'published' ? 'published' : 'waiting', note: null })
+      settle({ entry: back, state: back.status !== 'draft' ? 'published' : 'waiting', note: null })
     }, 'Could not bring it back. Try again.')
 
   const answerSuggestion = (answer: 'acceptSuggestion' | 'dismissSuggestion') =>

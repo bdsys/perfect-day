@@ -19,6 +19,7 @@ from app.models import (
     Event,
     RuleSeriesClaim,
 )
+from app.services import erasing
 from app.services.read_only import is_diary_read_only
 from app.workers.tz_utils import google_event_to_entry_date
 
@@ -319,12 +320,14 @@ async def evaluate_event_against_rules(
     joined_without_draft = False
     joined_existing = False
     # Another copy of this happening is already in the diary (row 101): this one joins it,
-    # whatever the rules say, and makes no draft. One in the trash was thrown out: none.
+    # whatever the rules say, and makes no draft. One in the trash, or erased from it, was
+    # thrown out: none.
     twin_entry_id, twin_trashed = await twins.twin_entry(db, event)
     if twin_entry_id is not None:
         entry_id = twin_entry_id
         joined_without_draft = True  # this copy may be the one with the address
-    elif twin_trashed:
+    # Asked after the trash, not before: an entry erased between the two is seen here.
+    elif twin_trashed or await erasing.was_erased(db, event):
         matching = []
     elif matching:
         entry_id, needs_draft, joined_without_draft, joined_existing = await _entry_for_event(
@@ -369,8 +372,9 @@ async def _entry_for_event(
     """Find or create the entry *event* belongs to, grouped as *rule* says.
 
     Returns ``(entry_id, needs_draft, joined_without_draft, joined_existing)``.
-    ``entry_id`` is None only when the diary no longer exists; a new entry is
-    always created when none matches (plans cap AI drafts, not entries).
+    ``entry_id`` is None only when the diary no longer exists or the parent threw the
+    whole series out; otherwise a new entry is always created when none matches (plans
+    cap AI drafts, not entries).
     ``joined_without_draft`` is True when the event joined an existing series
     entry that is not being redrafted, so its place needs a refresh.
     ``joined_existing`` is True when the event joined an existing spanning
@@ -388,9 +392,7 @@ async def _entry_for_event(
 
     options = rule.options or {}
     recurring_event_id: str | None = payload.get("recurringEventId")
-    per_series = (
-        options.get("recurring", "per_instance") == "per_series" and recurring_event_id is not None
-    )
+    per_series = options.get("recurring", "per_instance") == "per_series"
     spanning = options.get("multi_day") == "spanning"
 
     async def _new_entry(end_date: _date | None) -> uuid.UUID:
@@ -406,7 +408,9 @@ async def _entry_for_event(
         await db.flush()
         return entry.id
 
-    if per_series:
+    # An event without a series id is a single event: the rule gives it an entry of its own,
+    # below. Whether that one was erased, the caller has asked already (erasing.was_erased).
+    if per_series and recurring_event_id is not None:
         # One entry for the whole recurring series, tracked by a claim.
         claim = (
             await db.execute(
@@ -418,6 +422,10 @@ async def _entry_for_event(
         ).scalar_one_or_none()
         if claim is not None:
             return claim.entry_id, False, True, False
+
+        # The series entry was thrown out and since erased, its claim with it.
+        if await erasing.series_was_erased(db, diary_id, rule.id, recurring_event_id):
+            return None, False, False, False
 
         new_id = await _new_entry(None)  # series entries don't span
         db.add(
