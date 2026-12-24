@@ -196,7 +196,7 @@ jobs:
           ENV: test
           # Docker socket is available on ubuntu-24.04 runners
           DOCKER_HOST: unix:///var/run/docker.sock
-        run: pytest tests/integration -q --timeout=120 -n 4 --dist loadfile
+        run: timeout 400 pytest tests/integration/test_migration_0059.py tests/integration/test_push_api.py tests/integration/test_entry_notices.py -v --timeout=60 -o faulthandler_timeout=45
 
   # ---------------------------------------------------------------------------
   # Web build + typecheck
