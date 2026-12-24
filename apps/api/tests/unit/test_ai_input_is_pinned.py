@@ -30,6 +30,7 @@ EVENT_PAYLOAD = {
     "iCalUID": "MARKERICALUID",
     "recurringEventId": "MARKERRECURRING",
     "status": "confirmed",
+    "visibility": "MARKERVISIBILITY",
     # Email addresses typed into an event's text (a school's contact, say) are removed too.
     "summary": "MARKERSUMMARY with markertitlemail@example.com",
     "location": "MARKERLOCATION (markerplacemail@example.com)",
@@ -165,21 +166,16 @@ def test_no_email_or_private_link_is_ever_sent() -> None:
 
 
 class _Rows:
+    """What the suggestions' query streams: the event's columns that _sent reads."""
+
     def __init__(self, payloads):
         self._payloads = payloads
 
-    def scalars(self):
-        payloads = self._payloads
-
-        class _It:
-            def __aiter__(self):
-                return self._gen()
-
-            async def _gen(self):
-                for p in payloads:
-                    yield p
-
-        return _It()
+    async def __aiter__(self):
+        for n, payload in enumerate(self._payloads):
+            yield SimpleNamespace(
+                id=n, source="google_calendar", occurred_at=None, payload=payload
+            )
 
     async def close(self) -> None:
         return None
@@ -191,6 +187,9 @@ class _Db:
 
     async def stream(self, _statement):
         return _Rows(self._payloads)
+
+    async def execute(self, _statement):
+        return []  # none is private
 
 
 SENT_RULE_SUGGESTIONS = {"MARKERSUMMARY", "MARKERLOCATION"}
