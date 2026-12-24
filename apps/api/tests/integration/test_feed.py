@@ -116,12 +116,12 @@ async def test_feed_hides_private_fields(client, db_session, family):
         db_session,
         diary,
         timedelta(hours=1),
-        lat=47.6,
+        lat=47.606209,
         lon=-122.3,
         location_name="Seattle",
         flagged_tokens=["x"],
     )
-    second = await make_photo(db_session, user=owner, lat=47.6, lon=-122.3)
+    second = await make_photo(db_session, user=owner, lat=47.606209, lon=-122.3)
     first = await make_photo(db_session, user=owner)
     gone = await make_photo(db_session, user=owner)
     gone.deleted_at = datetime.now(UTC)
@@ -145,7 +145,8 @@ async def test_feed_hides_private_fields(client, db_session, family):
     assert entry["diary_name"] == "Nora's Diary"
     assert entry["photo_ids"] == [str(first.id), str(second.id)]
     assert "@" not in r.text
-    assert "47.6" not in r.text
+    assert "-122.3" not in r.text
+    assert "47.606209" not in r.text  # in full: "47.6" also matches a time ending in :47.6
 
 
 async def test_removed_member_gets_nothing_on_the_next_page(client, db_session, family):
@@ -250,6 +251,7 @@ async def test_summary_home(client, db_session, owns, shared, home):
     body = (await client.get("/v1/feed/summary", headers=_auth(me))).json()
     assert body == {
         "new_entries": 1 if shared else 0,
+        "new_photo_entries": 0,
         "new_notices": 0,
         "waiting_photos": 0,
         "home": home,

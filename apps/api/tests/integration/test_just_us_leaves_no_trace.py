@@ -15,12 +15,14 @@ from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.routing import APIRoute
 
 from app.models import Entry, EntryComment, EntryReaction
 from app.services.email.roundup import lines_for
+from app.services.on_this_day import year_before
 from tests.fixtures.factories import make_entry_photo
 from tests.integration.photo_helpers import jpeg_with_exif, upload_photo
 from tests.integration.talk_helpers import ago, auth, comment, make_family, share
@@ -55,11 +57,14 @@ QUERIES: dict[str, list[dict[str, str]]] = {
         {"from": "2026-01-01", "to": "2099-01-01"},
         {"cursor": str(HIDDEN)},
     ],
+    "/v1/diaries/{diary_id}/entries/month": [{"month": "2026-12"}],
     "/v1/photos/{photo_id}": [{"kind": k} for k in ("thumb", "original", "screen")],
 }
 
 # POST endpoints that only answer a question, such as a search, and what to ask them.
-POSTS_THAT_READ: dict[str, dict[str, Any]] = {}
+POSTS_THAT_READ: dict[str, dict[str, Any]] = {
+    "/v1/diaries/{diary_id}/entries/search": {"q": "hard"},
+}
 
 # Different on every call, or reaching Google; none of them reads a diary.
 SKIP = {"/v1/integrations/google/authorize", "/v1/integrations/google/callback"}
@@ -129,17 +134,22 @@ async def share_as_editor(db, f):
     return editor
 
 
-async def _add_entry(db, f, status: str) -> None:
-    """It was once for everyone: Mary commented before Uma did, and Ana reacted."""
+async def _add_entry(db, f, status: str, *, a_year_old: bool = False) -> None:
+    """It was once for everyone: Mary commented before Uma did, and Ana reacted.
+
+    *a_year_old*: about this day last year, so "On this day" would bring it back; published
+    before the last 7 days and with a photo added today, so the photo is what would be new.
+    """
+    today = datetime.now(ZoneInfo(f.diary.timezone)).date()
     entry = Entry(
         id=HIDDEN,
         diary_id=f.diary_id,
-        entry_date=date(2026, 12, 1),
+        entry_date=year_before(today) if a_year_old else date(2026, 12, 1),
         title="Only for the two of us",
         body_markdown="A hard day.",
         status=status,
         created_by="manual",
-        published_at=datetime.now(UTC),
+        published_at=ago(days=10) if a_year_old else datetime.now(UTC),
         published_by_user_id=f.owner.id,
     )
     db.add(entry)
@@ -197,13 +207,14 @@ async def _downgrade(db, f) -> None:
     await db.commit()
 
 
+@pytest.mark.parametrize("a_year_old", [False, True], ids=["new", "a year old"])
 @pytest.mark.parametrize("who", ["viewer", "downgraded editor", "stranger", "signed out"])
-async def test_a_private_entry_changes_nothing_for(client, db_session, f, who):
+async def test_a_private_entry_changes_nothing_for(client, db_session, f, who, a_year_old):
     if who == "downgraded editor":
         await _downgrade(db_session, f)
     person = {"viewer": f.mary, "downgraded editor": f.editor, "stranger": f.eve}.get(who)
     before = await _everything(client, db_session, f, person)
-    await _add_entry(db_session, f, "just_us")
+    await _add_entry(db_session, f, "just_us", a_year_old=a_year_old)
     assert _changed(before, await _everything(client, db_session, f, person)) == {}
 
 
@@ -218,6 +229,8 @@ async def test_the_same_questions_do_find_a_published_entry(client, db_session, 
         "/v1/diaries/{diary_id}/entries {}",
         "/v1/diaries/{diary_id}/entries {'status': 'published'}",
         f"/v1/diaries/{{diary_id}}/entries {{'cursor': '{HIDDEN}'}}",
+        "/v1/diaries/{diary_id}/entries/month {'month': '2026-12'}",
+        "/v1/diaries/{diary_id}/entries/search {}",
         "/v1/entries/{entry_id} {}",
         "/v1/entries/{entry_id}/photo-imports {}",
         "/v1/entries/{entry_id}/photo-shares {}",  # 403 for what they can see
@@ -230,6 +243,23 @@ async def test_the_same_questions_do_find_a_published_entry(client, db_session, 
         "/v1/photos/{photo_id}/copy {}",
         "Sunday email",
     } <= changed.keys()
+
+
+async def test_they_do_find_a_published_one_about_this_day_last_year(client, db_session, f):
+    """What only an older entry gives away: a memory, its month and a photo added since."""
+    before = await _everything(client, db_session, f, f.mary)
+    await _add_entry(db_session, f, "published", a_year_old=True)
+    after = await _everything(client, db_session, f, f.mary)
+    assert {
+        "/v1/diaries {}",
+        "/v1/diaries/{diary_id}/entries/month {}",
+        "/v1/diaries/{diary_id}/entries/search {}",
+        "/v1/diaries/{diary_id}/on-this-day {}",
+        "/v1/feed {}",
+        "/v1/feed/on-this-day {}",
+        "/v1/feed/summary {}",
+    } <= _changed(before, after).keys()
+    assert after["/v1/feed/summary {}"][1]["new_photo_entries"] == 1
 
 
 @pytest.mark.parametrize("status", ["just_us", "draft", "in the trash"])

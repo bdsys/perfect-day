@@ -76,6 +76,47 @@ async def test_publish_just_for_us(client, db_session, f):
     assert await _status(client, f.mary, draft) == 404
 
 
+async def test_publish_just_for_us_only_what_was_read(client, db_session, f):
+    """The version on screen and who it is for travel together (the review page)."""
+    draft = await make_entry(db_session, f.diary, title="A hard day")
+    one = (await client.get(f"/v1/entries/{draft.id}", headers=auth(f.owner))).json()
+    url = f"/v1/entries/{draft.id}/publish"
+
+    old = await client.post(url, json={"audience": "us", "version": "old"}, headers=auth(f.owner))
+    assert (old.status_code, _message(old)) == (409, "draft_changed")
+    assert await _status(client, f.mary, draft) == 404
+
+    body = {"audience": "us", "version": one["review_version"]}
+    r = await client.post(url, json=body, headers=auth(f.uma))
+    assert (r.status_code, r.json()["status"]) == (200, "just_us"), r.text
+    assert await _status(client, f.mary, draft) == 404
+
+
+async def test_those_who_edit_find_it_by_month_and_by_its_words(client, db_session, f):
+    entry = await make_entry(db_session, f.diary, title="A hard day", status="just_us")
+    entry.published_at = datetime.now(UTC)
+    f.entry.entry_date = entry.entry_date
+    await db_session.commit()
+    entries = f"/v1/diaries/{f.diary.id}/entries"
+
+    async def found(who: User) -> tuple[set, set]:
+        month = await client.get(f"{entries}/month", headers=auth(who))
+        search = await client.post(f"{entries}/search", json={"q": "hard"}, headers=auth(who))
+        assert (month.status_code, search.status_code) == (200, 200), month.text + search.text
+        return (
+            {(e["title"], e["status"]) for e in month.json()["entries"]},
+            {(e["title"], e["status"]) for e in search.json()["entries"]},
+        )
+
+    public, private = ("Swings at Maple Park", "published"), ("A hard day", "just_us")
+    for who in (f.owner, f.uma):
+        assert await found(who) == ({public, private}, {private})
+    f.owner.subscription_tier = "plus"  # no editors: Uma is a viewer now
+    await db_session.commit()
+    for who in (f.uma, f.mary):
+        assert await found(who) == ({public}, set())
+
+
 async def test_an_editor_may_too_and_a_viewer_may_not(client, db_session, f):
     draft = await make_entry(db_session, f.diary)
     assert (await _publish(client, f.uma, draft, "us")).json()["status"] == "just_us"

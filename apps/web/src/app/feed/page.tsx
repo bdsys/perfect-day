@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import { FeedCard } from '@/components/FeedCard'
+import { OnThisDayCard, useOnThisDay } from '@/components/OnThisDayCard'
 import { PeoplePictures } from '@/components/PersonAvatar'
 import { api, type FeedEntry, type FeedPage as FeedPageOut, type FeedSummary } from '@/lib/api'
 import { stillThere } from '@/lib/entryAudience'
@@ -16,6 +17,7 @@ interface Loaded {
   entries: FeedEntry[]
   cursor: string | null
   newIds: string[]
+  newPhotos: Record<string, number>
   hasShared: boolean
 }
 
@@ -57,6 +59,7 @@ export default function FeedPage() {
   const [cleared, setCleared] = useState(false)
   const [newerFailed, setNewerFailed] = useState(false)
   const userId = user?.id
+  const onThisDay = useOnThisDay(userId ? 'feed' : null)
 
   /** Shows the first page and clears the counter for it. False when it can't be loaded. */
   const showFirst = useCallback(async () => {
@@ -70,6 +73,7 @@ export default function FeedPage() {
       entries: page.entries,
       cursor: page.next_cursor,
       newIds: page.new_entry_ids ?? [],
+      newPhotos: page.new_photo_counts ?? {},
       hasShared: page.has_shared_diaries,
     })
     setError(null)
@@ -143,6 +147,7 @@ export default function FeedPage() {
   if (!userId) return null
 
   const waiting = cleared ? (summary?.new_entries ?? 0) : 0
+  const photosWaiting = (summary?.new_photo_entries ?? 0) > 0
 
   return (
     <>
@@ -152,15 +157,16 @@ export default function FeedPage() {
         {waiting > 0 && (
           <div className="feed-newer">
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => whileBusy(showNewer)}>
-              {`Show ${waiting} new ${waiting === 1 ? 'entry' : 'entries'}`}
+              {photosWaiting ? 'Show what’s new' : `Show ${waiting} new ${waiting === 1 ? 'entry' : 'entries'}`}
             </button>
             {newerFailed && <p className="error-message" role="alert">They could not be loaded. Try again.</p>}
           </div>
         )}
+        {feed && <OnThisDayCard found={onThisDay} showDiary />}
         {feed && (
           <PeoplePictures>
             {feed.entries.map((e) => (
-              <FeedCard key={e.id} entry={e} isNew={feed.newIds.includes(e.id)} />
+              <FeedCard key={e.id} entry={e} isNew={feed.newIds.includes(e.id)} newPhotos={feed.newPhotos[e.id]} />
             ))}
           </PeoplePictures>
         )}

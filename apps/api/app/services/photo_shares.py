@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
+from app.core.text import InputModel
 from app.models import (
     Diary,
     Entry,
@@ -43,7 +44,7 @@ class PhotoShareCreate(BaseModel):
     photo_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_PHOTOS)
 
 
-class ClaimIn(BaseModel):
+class ClaimIn(InputModel):
     token: str = Field(min_length=1, max_length=200)
 
 
@@ -408,8 +409,20 @@ async def list_received(db: AsyncSession, user: User) -> list[ReceivedPhotoOut]:
         await db.execute(
             select(ReceivedPhoto, Photo.taken_at)
             .outerjoin(Photo, Photo.id == ReceivedPhoto.photo_id)
+            # At most one item per photo (check_photos_on_entry), so no row comes twice.
+            .outerjoin(
+                PhotoShareItem,
+                (PhotoShareItem.share_id == ReceivedPhoto.share_id)
+                & (PhotoShareItem.photo_id == ReceivedPhoto.source_photo_id),
+            )
             .where(ReceivedPhoto.user_id == user.id)
-            .order_by(ReceivedPhoto.received_at.desc(), ReceivedPhoto.id)
+            # Photos sent together arrive at the same moment: keep the order they were sent in.
+            .order_by(
+                ReceivedPhoto.received_at.desc(),
+                PhotoShareItem.position.nulls_last(),
+                Photo.taken_at.nulls_last(),
+                ReceivedPhoto.id,
+            )
         )
     ).all()
     return [
@@ -543,6 +556,6 @@ async def add_received(
             raise HTTPException(status_code=422, detail="unsupported_photo") from None
         del data
         await _drop(db, row)
-    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, position=None))
+    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, added_by_user_id=user.id))
     await db.flush()
     return entry, photo

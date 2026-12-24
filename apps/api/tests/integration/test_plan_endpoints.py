@@ -182,7 +182,7 @@ async def test_viewer_never_sees_owner_plan(client: AsyncClient, db_session: Asy
     assert d.json()["plan"] is None
     e = await client.get(f"/v1/entries/{entry.id}", headers=_auth(viewer))
     assert e.status_code == 200, e.text
-    assert e.json()["plan"] is None
+    assert "plan" not in e.json()
 
 
 async def test_owner_plan_backfill_fields(client: AsyncClient, db_session: AsyncSession) -> None:

@@ -11,6 +11,21 @@ def test_retention_days(value: int, kept: int) -> None:
     assert retention_days(value) == kept
 
 
+@pytest.mark.parametrize("value", [36_501, 800_000, 10**9, 10**30])
+def test_a_very_large_setting_is_capped_at_100_years_never_shortened_to_the_default(
+    value: int,
+) -> None:
+    """Someone asking for longer than the calendar allows wants the lines kept: falling
+    back to 90 days would delete them."""
+    assert retention_days(value) == 36_500
+
+
+def test_a_century_can_be_counted_back_from_now() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    assert datetime.now(UTC) - timedelta(days=retention_days(10**30))
+
+
 def test_default_setting_is_90_days() -> None:
     from app.core.config import Settings
 

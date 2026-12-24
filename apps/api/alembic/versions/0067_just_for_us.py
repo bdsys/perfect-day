@@ -9,7 +9,7 @@ that release doesn't know the status, and would show such an entry to a viewer w
 its address.
 
 Revision ID: 0067
-Revises: 0052
+Revises: 0063
 Create Date: 2026-12-23
 """
 
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0067"
-down_revision = "0052"
+down_revision = "0063"
 branch_labels = None
 depends_on = None
 

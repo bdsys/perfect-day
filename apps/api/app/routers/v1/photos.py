@@ -24,6 +24,7 @@ from app.core.photo_crypto import (
     iter_decrypt_stream,
     unwrap_dek,
 )
+from app.middleware.rate_limit import PHOTO_COPY_LIMIT, PHOTO_UPLOAD_LIMIT, limiter
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
 from app.services.entry_access import seen_by_member
 from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
@@ -101,6 +102,7 @@ async def read_capped_body(request: Request) -> bytes:
 
 
 @router.post("/photos", response_model=PhotoOut, status_code=201)
+@limiter.limit(PHOTO_UPLOAD_LIMIT)
 async def upload_photo(
     request: Request,
     user: User = Depends(get_current_user),
@@ -373,6 +375,9 @@ async def attach_photo_to_entry(
             # which makes the diary owner's copy and empties the box.
             ~exists().where(ReceivedPhoto.photo_id == Photo.id),
         )
+        # FOR KEY SHARE, what the new link's foreign key takes anyway, but asked for here:
+        # a photo being erased at this moment is "not found", not a failed insert.
+        .with_for_update(read=True, key_share=True)
     )
     photo = result.scalar_one_or_none()
     if photo is None:
@@ -392,7 +397,12 @@ async def attach_photo_to_entry(
         assert owner is not None
         await ensure_photo_room(db, entry_id, owner)
         await lock_live_entry(db, entry_id)
-        ep = EntryPhoto(entry_id=entry_id, photo_id=body.photo_id, position=body.position)
+        ep = EntryPhoto(
+            entry_id=entry_id,
+            photo_id=body.photo_id,
+            position=body.position,
+            added_by_user_id=user.id,
+        )
         db.add(ep)
         await db.flush()
     elif body.position is not None:
@@ -468,7 +478,9 @@ async def get_photo_metadata(
 
 
 @router.get("/photos/{photo_id}/copy")
+@limiter.shared_limit(PHOTO_COPY_LIMIT, scope="photo-copy")
 async def get_photo_copy(
+    request: Request,
     photo_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),

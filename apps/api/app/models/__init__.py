@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -364,6 +364,7 @@ class DiaryPermission(TimestampMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("diary_id", "user_id", name="uq_diary_permissions_diary_user"),
+        Index("ix_diary_permissions_user_id", "user_id"),
         CheckConstraint("role IN ('viewer','editor')", name="ck_diary_permissions_role"),
     )
 
@@ -1002,6 +1003,7 @@ class Event(TimestampMixin, Base):
             postgresql_where=text("entry_id IS NULL"),
         ),
         Index("ix_events_diary_id", "diary_id"),
+        Index("ix_events_entry_id", "entry_id"),
         Index(
             "ix_events_due_for_rules",
             "diary_id",
@@ -1054,6 +1056,7 @@ class Photo(TimestampMixin, SoftDeleteMixin, Base):
             unique=True,
             postgresql_where=text("external_id IS NOT NULL AND deleted_at IS NULL"),
         ),
+        Index("ix_photos_user_created", "user_id", "created_at"),
         CheckConstraint(
             "source IN ('google_photos','upload','guest','shared')", name="ck_photos_source"
         ),
@@ -1166,6 +1169,16 @@ class EntryPhoto(Base):
         UUID(as_uuid=True), ForeignKey("photos.id", ondelete="CASCADE"), primary_key=True
     )
     position: Mapped[int | None] = mapped_column(Integer)
+    # When it was put on the entry: later than the entry's publishing makes it new to the
+    # family. Filled for every new row; NULL for photos added before this was recorded.
+    added_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    # Who put it there, so it isn't new to them (the photo itself may belong to the diary's
+    # owner). NULL once that person's account is gone.
+    added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
 
     entry: Mapped[Entry] = relationship(back_populates="entry_photos")
     photo: Mapped[Photo] = relationship(back_populates="entry_photos")
@@ -1406,6 +1419,7 @@ class ScanRun(TimestampMixin, Base):
     diary: Mapped[Diary] = relationship(back_populates="scan_runs")
 
     __table_args__ = (
+        Index("ix_scan_runs_diary_started", "diary_id", "started_at"),
         CheckConstraint(
             "triggered_by IN ('beat','manual','backfill','admin')", name="ck_scan_runs_triggered_by"
         ),
@@ -1559,6 +1573,22 @@ class RuleSeriesClaim(Base):
     )
 
     rule: Mapped[AutoCreationRule] = relationship(back_populates="series_claims")
+
+
+class ErasedHappening(Base):
+    """A calendar event (or a rule's series) whose entry was erased from the trash.
+
+    Only a keyed one-way fingerprint (services/erasing.py): enough to recognise the event
+    when a scan or backfill reads it again, so no rule writes the erased entry anew. It
+    goes with the diary.
+    """
+
+    __tablename__ = "erased_happenings"
+
+    diary_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), primary_key=True
+    )
+    fingerprint: Mapped[str] = mapped_column(Text, primary_key=True)
 
 
 # ---------------------------------------------------------------------------

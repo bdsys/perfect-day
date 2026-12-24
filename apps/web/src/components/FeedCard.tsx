@@ -8,6 +8,7 @@ import { PersonAvatar } from '@/components/PersonAvatar'
 import type { FeedEntry } from '@/lib/api'
 import { STATUS_LABELS } from '@/lib/entryAudience'
 import { formatDateRange } from '@/lib/date'
+import { plural } from '@/lib/talk'
 
 const WHOLE_CHARS = 320
 const WHOLE_LINES = 6
@@ -26,7 +27,7 @@ function startOf(story: string): string | null {
 }
 
 /** One entry of a diary shared with you: whose, when, the photos and the whole story. */
-export function FeedCard({ entry, isNew }: { entry: FeedEntry; isNew: boolean }) {
+export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; isNew: boolean; newPhotos?: number }) {
   const [expanded, setExpanded] = useState(false)
   const storyText = useRef<HTMLParagraphElement>(null)
   const title = entry.title?.trim() || '(no title yet)'
@@ -42,7 +43,7 @@ export function FeedCard({ entry, isNew }: { entry: FeedEntry; isNew: boolean })
           <p>{`${entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}`}</p>
         </div>
         {entry.just_us && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
-        {isNew && <span className="new-tag">New</span>}
+        {isNew && <span className="new-tag">{newPhotos > 0 ? plural(newPhotos, 'new photo') : 'New'}</span>}
       </header>
       {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} day={entry.entry_date} />}
       <div className="feed-card-text">

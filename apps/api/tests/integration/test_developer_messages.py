@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -100,6 +101,16 @@ async def test_fourth_message_in_a_day_is_refused(client, db_session):
     assert fourth.status_code == 429
     assert fourth.json()["detail"]["code"] == "too_many_messages"
     assert len(await _rows(db_session)) == 4  # yesterday's plus today's three
+
+
+async def test_messages_sent_at_once_cannot_pass_the_limit(client, db_session):
+    auth, _ = await _signed_in(client, "dm-parallel@example.com")
+    body = {"body": "hi", "callback_email": "me@example.org"}
+
+    sent = await asyncio.gather(*(client.post(URL, json=body, headers=auth) for _ in range(8)))
+
+    assert sorted(r.status_code for r in sent) == [201] * 3 + [429] * 5
+    assert len(await _rows(db_session)) == 3
 
 
 async def test_the_limit_is_per_account(client, db_session):

@@ -49,6 +49,14 @@ it('says New when it is', () => {
   expect(screen.getByText('New')).toBeInTheDocument()
 })
 
+it('says how many photos were added since it was seen', () => {
+  const { rerender } = render(<FeedCard entry={entry} isNew newPhotos={4} />)
+  expect(screen.getByText('4 new photos')).toBeInTheDocument()
+  expect(screen.queryByText('New')).toBeNull()
+  rerender(<FeedCard entry={entry} isNew newPhotos={1} />)
+  expect(screen.getByText('1 new photo')).toBeInTheDocument()
+})
+
 it('an entry with no title, story or photos still shows', () => {
   card({ title: null, body_markdown: null, photo_ids: [] })
   expect(screen.getByRole('link', { name: '(no title yet)' })).toBeInTheDocument()

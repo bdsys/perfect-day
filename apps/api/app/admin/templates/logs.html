@@ -28,7 +28,7 @@
 <div id="log-live" data-live="{{ '1' if live and collected and not unreadable else '0' }}" data-query="{{ f.query() }}" data-now="{{ now.isoformat() }}" hidden>
   <button type="button" id="log-pause">Pause</button>
   <label>Every <select id="log-every"><option value="10">10 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="300">5 min</option></select></label>
-  <progress id="log-next" max="10" value="0">next refresh</progress>
+  <progress id="log-next" max="10" value="0" aria-label="Time to the next refresh">next refresh</progress>
   <span class="muted" id="log-live-status">Refreshing every 10 seconds.</span>
 </div>
 {% if not collected %}
@@ -42,7 +42,8 @@
   <thead><tr><th>Time (UTC)</th><th>Service</th><th>Severity</th><th>Line</th><th></th></tr></thead>
   <tbody id="log-rows">{% include "log_rows.html" %}</tbody>
 </table>
-{% if older %}<p><a href="{{ older }}">Older</a></p>{% endif %}
+{# Hidden, not left out: logs.js shows it once it has dropped rows from a page left open. #}
+<p id="log-older"{% if not older %} hidden{% endif %}><a href="{{ older or '/logs' }}">Older</a></p>
 {% endif %}
 
 <aside id="log-panel" class="log-panel" hidden aria-label="Line details">
