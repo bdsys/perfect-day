@@ -6,6 +6,7 @@
  * her, her Feed explains sharing instead. Photos added to an entry she has seen are new to her.
  */
 
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
@@ -44,6 +45,14 @@ test('the Feed: family lands on it, the count clears, removal empties it', async
   }
   const owner = await register(ownerEmail, 'Sam')
   const mom = await register(momEmail, 'Grandma Jo')
+  // Plus lifts the free plan's cap of one photo per entry: step 5 adds two more.
+  execFileSync(
+    'docker',
+    ['compose', '-f', 'docker-compose.yml', '-f', 'docker-compose.test.yml', 'exec', '-T',
+      'postgres', 'psql', '-U', 'perfectday', '-d', 'perfectday_test', '-v', 'ON_ERROR_STOP=1',
+      '-c', `UPDATE users SET subscription_tier = 'plus' WHERE email = '${ownerEmail}'`],
+    { cwd: path.resolve(__dirname, '../../..'), stdio: 'pipe' },
+  )
   await confirmEmail(momEmail) // an invite needs a confirmed email (row 127)
   const { id: diaryId } = await post('/v1/diaries', owner, { name: 'Family Diary', timezone: 'UTC' })
   const { token: invite } = await post(`/v1/diaries/${diaryId}/invitations`, owner, { email: momEmail, role: 'viewer' })
