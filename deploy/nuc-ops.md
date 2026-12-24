@@ -650,7 +650,8 @@ sudo docker compose --profile nuc up -d --no-deps worker beat
 ```
 
 The worker prunes at 04:30 UTC. A value below 1 is refused (90 kept; the worker logs
-`log_retention_days_refused`).
+`log_retention_days_refused`). A value above 36500 (100 years) counts as 36500
+(`log_retention_days_capped`).
 
 **Check it:**
 

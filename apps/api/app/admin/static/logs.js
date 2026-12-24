@@ -21,6 +21,9 @@
   // waits a second to be joined; Fluent Bit replays its buffer after an outage). Rows
   // already shown are skipped by their key.
   var OVERLAP_MS = 5 * 60000;
+  // Most rows kept on a page left open; the oldest go, and Older starts after the last one
+  // left. More than one refresh can add (200, logs.py LIVE_LIMIT).
+  var MAX_ROWS = 500;
 
   var live, rows, panel, body, pauseButton, status, everySelect, bar;
   var every = 10; // seconds between refreshes
@@ -30,6 +33,7 @@
   var paused = false;
   var started = false;
   var busy = false;
+  var dropped = -Infinity; // time (ms) of the newest row dropped
   var current = null; // the record shown in the panel
   var tab = "pretty";
 
@@ -81,7 +85,10 @@
     var fresh = [];
     var incoming = template.content.querySelectorAll("tr[data-key]");
     for (var j = 0; j < incoming.length; j++) {
-      if (!have[incoming[j].getAttribute("data-key")]) fresh.push(incoming[j]);
+      if (have[incoming[j].getAttribute("data-key")]) continue;
+      // The overlap sends rows dropped a moment ago again: they are under Older now.
+      if (Date.parse(incoming[j].getAttribute("data-time")) <= dropped) continue;
+      fresh.push(incoming[j]);
     }
     for (var k = 0; k < fresh.length; k++) {
       var tr = fresh[k];
@@ -101,12 +108,33 @@
       if (table) table.hidden = false;
       var empty = document.getElementById("log-empty");
       if (empty) empty.hidden = true;
+      trim();
     }
     return fresh.length;
   }
 
+  // Drops the oldest rows past MAX_ROWS and points Older at them.
+  function trim() {
+    var trs = rows.querySelectorAll("tr[data-time]");
+    if (trs.length <= MAX_ROWS) return;
+    dropped = Date.parse(trs[MAX_ROWS].getAttribute("data-time"));
+    for (var i = MAX_ROWS; i < trs.length; i++) trs[i].remove();
+    var older = document.getElementById("log-older");
+    if (!older) return;
+    older.querySelector("a").setAttribute(
+      "href",
+      "/logs?" +
+        live.getAttribute("data-query") +
+        "&before=" +
+        encodeURIComponent(trs[MAX_ROWS - 1].getAttribute("data-time")),
+    );
+    older.hidden = false;
+  }
+
+  // Only when it changes: step() calls this every second while stopped, and rewriting the
+  // same words can make a screen reader say them again.
   function setStatus(text) {
-    if (status) status.textContent = text;
+    if (status && status.textContent !== text) status.textContent = text;
   }
 
   function words(seconds) {
@@ -145,8 +173,8 @@
   function restartBar() {
     last = Date.now();
     if (bar) {
-      bar.max = every;
-      bar.value = 0;
+      if (bar.max !== every) bar.max = every;
+      if (bar.value !== 0) bar.value = 0;
     }
   }
 
