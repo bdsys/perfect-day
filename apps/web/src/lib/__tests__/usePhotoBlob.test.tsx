@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react'
 import { usePhotoBlob } from '../usePhotoBlob'
 import { api } from '../api'
+import { MAX_PARALLEL_THUMBS } from '../thumbTurns'
 
 jest.mock('../api')
 const get = api.photos.get as jest.Mock
@@ -75,4 +76,41 @@ it('revokes the URL on unmount', async () => {
   await act(async () => { a.resolve(blob()) })
   unmount()
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:1')
+})
+
+it('asks for nothing until it is wanted, and a picture already here stays when it no longer is', async () => {
+  const a = deferred()
+  get.mockReturnValueOnce(a.promise)
+  const { result, rerender } = renderHook(({ wanted }) => usePhotoBlob('a', 'thumb', wanted), { initialProps: { wanted: false } })
+  expect(get).not.toHaveBeenCalled()
+  rerender({ wanted: true })
+  await act(async () => { a.resolve(blob()) })
+  expect(result.current.src).toBe('blob:1')
+  rerender({ wanted: false })
+  expect(result.current.src).toBe('blob:1')
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+  expect(get).toHaveBeenCalledTimes(1)
+})
+
+it('shown again, a photo is asked for again: the server decides each time who may see it', async () => {
+  get.mockResolvedValueOnce(blob()).mockRejectedValueOnce(new Error('not_found'))
+  const first = renderHook(() => usePhotoBlob('a', 'thumb'))
+  await act(async () => {})
+  expect(first.result.current.src).toBe('blob:1')
+  first.unmount()
+  const again = renderHook(() => usePhotoBlob('a', 'thumb'))
+  await act(async () => {})
+  expect(again.result.current).toEqual({ src: null, error: true })
+})
+
+it('a big picture never waits behind thumbnails, and leaving the page drops the ones waiting', async () => {
+  const open: ReturnType<typeof deferred>[] = []
+  get.mockImplementation(() => { const d = deferred(); open.push(d); return d.promise })
+  const thumbs = Array.from({ length: MAX_PARALLEL_THUMBS + 4 }, (_, i) => renderHook(() => usePhotoBlob(`t${i}`, 'thumb')))
+  expect(get).toHaveBeenCalledTimes(MAX_PARALLEL_THUMBS)
+  renderHook(() => usePhotoBlob('big', 'full'))
+  expect(get).toHaveBeenLastCalledWith('big', 'full')
+  thumbs.forEach((t) => t.unmount())
+  await act(async () => { open.forEach((d) => d.resolve(blob())) })
+  expect(get).toHaveBeenCalledTimes(MAX_PARALLEL_THUMBS + 1)
 })

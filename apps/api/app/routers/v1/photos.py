@@ -9,9 +9,10 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi import status as http_status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import Select, Uuid, and_, bindparam, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -150,16 +151,18 @@ async def list_user_photos(
 # ---------------------------------------------------------------------------
 
 
-async def _readable_photo(photo_id: uuid.UUID, user: User, db: AsyncSession) -> Photo | None:
-    """The photo if *user* may read it, else None (design/03 "Photo authorization").
+def _readable_photo_query() -> Select[tuple[Photo]]:
+    """The photo :photo_id if :user_id may read it (design/03 "Photo authorization").
 
     Readable when the user uploaded it, or when it is attached to a live entry
     in a live diary the user can read: the owner always, editors always while
     the owner is on Family, everyone else only once the entry is published.
     """
+    photo_id = bindparam("photo_id", type_=Uuid)
+    user_id = bindparam("user_id", type_=Uuid)
     owner = aliased(User)
     role_ok = or_(
-        Diary.owner_user_id == user.id,
+        Diary.owner_user_id == user_id,
         # "family" must match the tiers with PLAN_LIMITS[...].editors in services/tier.py.
         and_(DiaryPermission.role == "editor", owner.subscription_tier == "family"),
         and_(DiaryPermission.user_id.is_not(None), Entry.status == "published"),
@@ -171,7 +174,7 @@ async def _readable_photo(photo_id: uuid.UUID, user: User, db: AsyncSession) -> 
         .join(owner, owner.id == Diary.owner_user_id)
         .outerjoin(
             DiaryPermission,
-            and_(DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == user.id),
+            and_(DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == user_id),
         )
         .where(
             EntryPhoto.photo_id == Photo.id,
@@ -180,15 +183,28 @@ async def _readable_photo(photo_id: uuid.UUID, user: User, db: AsyncSession) -> 
             role_ok,
         )
     )
-    result = await db.execute(
-        select(Photo).where(
-            Photo.id == photo_id,
-            Photo.deleted_at.is_(None),
-            Photo.finalized_at.is_not(None),
-            or_(Photo.user_id == user.id, shared),
-        )
+    return select(Photo).where(
+        Photo.id == photo_id,
+        Photo.deleted_at.is_(None),
+        Photo.finalized_at.is_not(None),
+        or_(Photo.user_id == user_id, shared),
     )
+
+
+# Built once: building it was the largest single cost of serving a thumbnail, and a page
+# asks for dozens. It still runs, with the caller's id, for every picture.
+_READABLE_PHOTO = _readable_photo_query()
+
+
+async def _readable_photo(photo_id: uuid.UUID, user: User, db: AsyncSession) -> Photo | None:
+    """The photo if *user* may read it, else None."""
+    result = await db.execute(_READABLE_PHOTO, {"photo_id": photo_id, "user_id": user.id})
     return result.scalar_one_or_none()
+
+
+# No browser and nothing between us may keep a copy: every view asks here, so access is
+# checked every time and a child's photo is on no disk but ours (like guest photos).
+_NOT_KEPT = {"Cache-Control": "private, no-store"}
 
 
 def _read_object(key: str, dek: bytes, purpose: bytes) -> bytes:
@@ -237,6 +253,11 @@ async def get_photo(
         raise HTTPException(status_code=409, detail="not_finalized")
     dek = unwrap_dek(photo.dek_ciphertext, photo.user_id)
 
+    if purpose == PURPOSE_THUMB:
+        # Small enough to read whole: one trip to a worker thread, not one per piece.
+        data = await run_in_threadpool(_read_object, key, dek, purpose)
+        return Response(data, media_type=media_type, headers=_NOT_KEPT)
+
     if kind == "screen":
         # Re-made small and without metadata, for the uploader too (row 121).
         loop = asyncio.get_event_loop()
@@ -246,7 +267,7 @@ async def get_photo(
         except ValueError:
             logger.warning("photo %s could not be made screen size", photo.id)
             raise HTTPException(status_code=409, detail="unreadable_photo") from None
-        return Response(data, media_type="image/jpeg")
+        return Response(data, media_type="image/jpeg", headers=_NOT_KEPT)
 
     if purpose == PURPOSE_FULL and photo.user_id != user.id:
         # Family sees the picture, not where it was taken (S-12).
@@ -259,7 +280,7 @@ async def get_photo(
         except ValueError:
             logger.warning("photo %s could not be re-saved without location", photo.id)
             raise HTTPException(status_code=409, detail="unreadable_photo")
-        return Response(data, media_type=media_type)
+        return Response(data, media_type=media_type, headers=_NOT_KEPT)
 
     def _stream():
         s3_body = stream_object(key)
@@ -275,7 +296,7 @@ async def get_photo(
 
         yield from iter_decrypt_stream(exact_read, dek, purpose)
 
-    return StreamingResponse(_stream(), media_type=media_type)
+    return StreamingResponse(_stream(), media_type=media_type, headers=_NOT_KEPT)
 
 
 # ---------------------------------------------------------------------------
