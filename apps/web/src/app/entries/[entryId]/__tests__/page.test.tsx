@@ -3,7 +3,7 @@ import { useSearchParams } from 'next/navigation'
 import EntryDetailPage from '../page'
 import { api, ApiError, type Entry, type OwnerPlan, type PhotoImport } from '@/lib/api'
 
-const mockLooked = jest.fn((_id: string) => Promise.resolve())
+const mockLooked = jest.fn<Promise<void>, [string]>(() => Promise.resolve())
 jest.mock('@/lib/navigate', () => ({ navigateTo: jest.fn() }))
 jest.mock('@/components/EntryTalk', () => ({
   EntryTalk: ({ entryId, alwaysOpen }: { entryId: string; alwaysOpen?: boolean }) => <p>{`talk ${entryId} ${alwaysOpen}`}</p>,
