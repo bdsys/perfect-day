@@ -29,6 +29,19 @@ const nextConfig = {
       { source: '/unsubscribe', headers: privateLink },
     ]
   },
+  // Row 126: one photo inbox instead of two pages. The old addresses may be bookmarked or in a
+  // message. Temporary (307), so no browser remembers them for good. The rest of a query
+  // (?got=&of=) is kept.
+  async redirects() {
+    return [
+      { source: '/shared', destination: '/photo-inbox', permanent: false },
+      {
+        source: '/diaries/:diaryId/guest-photos',
+        destination: '/photo-inbox?diary=:diaryId',
+        permanent: false,
+      },
+    ]
+  },
 }
 
 module.exports = nextConfig
