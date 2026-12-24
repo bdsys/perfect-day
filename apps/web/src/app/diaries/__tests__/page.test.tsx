@@ -180,7 +180,7 @@ describe('DiariesPage: guest photos banner', () => {
     const status = await screen.findByRole('status')
     expect(status).toHaveTextContent('2 photos from guests are waiting. The first is deleted Sun 3 Jan.')
     expect(screen.getAllByRole('status')).toHaveLength(1)
-    expect(within(status).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/diaries/d1/guest-photos')
+    expect(within(status).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/photo-inbox?diary=d1')
   })
 })
 

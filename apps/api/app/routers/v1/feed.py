@@ -25,6 +25,7 @@ from app.services.feed import (
     new_entry_ids,
     new_photos,
 )
+from app.services.photo_inbox import waiting_photos
 from app.services.photo_order import photos_in_order
 from app.services.profile import PersonOut, member_out
 from app.services.talk import ReactionOut, reactions_for, talk_counts
@@ -73,6 +74,7 @@ class FeedSummaryOut(BaseModel):
     new_entries: int  # entries with something new: just published, or with new photos
     new_photo_entries: int  # how many of those have only new photos
     new_notices: int  # the number on the bell (row 122)
+    waiting_photos: int  # the number on the photo inbox (row 126)
     home: Literal["/feed", "/diaries"]  # where signing in lands
     own_diaries: list[OwnDiaryOut]
 
@@ -218,6 +220,7 @@ async def feed_summary(
         new_entries=sum(counts.values()) + with_photos,
         new_photo_entries=with_photos,
         new_notices=await new_notices(db, user, now),
+        waiting_photos=await waiting_photos(db, user.id),
         home="/feed" if to_feed else "/diaries",
         own_diaries=[OwnDiaryOut(id=i, name=n) for i, n in own],
     )

@@ -157,7 +157,7 @@ class TestHardDeleteWishLists:
         await db_session.commit()
 
         await client.delete(f"/v1/diaries/{diary['id']}", headers=auth)
-        await hard_delete_diary(did)
+        await hard_delete_diary(did, even_if_not_due=True)
 
         db_session.expire_all()
         for model, col in (
@@ -226,7 +226,7 @@ class TestHardDeleteParties:
         await db_session.commit()
 
         await client.delete(f"/v1/diaries/{diary['id']}", headers=auth)
-        await hard_delete_diary(did)
+        await hard_delete_diary(did, even_if_not_due=True)
 
         db_session.expire_all()
         for model, col in (
@@ -290,7 +290,7 @@ class TestHardDeleteParties:
         await db_session.commit()
 
         await client.delete(f"/v1/diaries/{diary['id']}", headers=auth)
-        await hard_delete_diary(did)
+        await hard_delete_diary(did, even_if_not_due=True)
 
         db_session.expire_all()
         for model in (Party, PartyQuestion, PartyQuestionChoice, PartyRsvp, PartyPollAnswer):

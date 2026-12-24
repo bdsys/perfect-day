@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { EntryTalk } from '@/components/EntryTalk'
 import { FeedPhotos } from '@/components/FeedPhotos'
@@ -28,6 +28,7 @@ function startOf(story: string): string | null {
 /** One entry of a diary shared with you: whose, when, the photos and the whole story. */
 export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; isNew: boolean; newPhotos?: number }) {
   const [expanded, setExpanded] = useState(false)
+  const storyText = useRef<HTMLParagraphElement>(null)
   const title = entry.title?.trim() || '(no title yet)'
   const story = entry.body_markdown?.trim() ?? ''
   const start = expanded ? null : startOf(story)
@@ -42,12 +43,22 @@ export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; is
         </div>
         {isNew && <span className="new-tag">{newPhotos > 0 ? plural(newPhotos, 'new photo') : 'New'}</span>}
       </header>
-      {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} />}
+      {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} day={entry.entry_date} />}
       <div className="feed-card-text">
         <h2><Link href={`/entries/${entry.id}`}>{title}</Link></h2>
-        {story && <p className="feed-card-story">{start ?? story}</p>}
+        {story && <p ref={storyText} tabIndex={-1} className="feed-card-story">{start ?? story}</p>}
         {start !== null && (
-          <button type="button" className="feed-card-more" onClick={() => setExpanded(true)}>Read more</button>
+          <button
+            type="button"
+            className="feed-card-more"
+            onClick={() => {
+              setExpanded(true)
+              // This button goes away; without this the keyboard would go back to the top of the page.
+              storyText.current?.focus({ preventScroll: true })
+            }}
+          >
+            Read more
+          </button>
         )}
       </div>
       <EntryTalk entryId={entry.id} start={{ reactions: entry.reactions, comments: entry.comment_count }} />
