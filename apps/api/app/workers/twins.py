@@ -29,9 +29,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol
 
 import structlog
-from sqlalchemy import delete, exists, func, select, text, update
+from sqlalchemy import delete, exists, func, or_, select, text, update
 
 from app.models import Diary, Entry, EntryRuleMatch, Event, PhotoImport, RuleSeriesClaim
+from app.services.calendar_choice import turned_on
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,9 +69,11 @@ def are_twins(a: _EventLike, b: _EventLike) -> bool:
     return bool(title) and title == _title(pb)
 
 
-def _richness(event: _EventLike) -> tuple[int, int, int]:
+def _richness(event: _EventLike) -> tuple[int, int, int, int]:
     p = event.payload or {}
     return (
+        # Someone else's private event comes without its title (row 56).
+        1 if _title(p) else 0,
         1 if str(p.get("location") or "").strip() else 0,
         len(p.get("attendees") or []),
         len(str(p.get("description") or "")),
@@ -80,8 +83,8 @@ def _richness(event: _EventLike) -> tuple[int, int, int]:
 def collapse[T: _EventLike](events: Sequence[T]) -> list[T]:
     """*events* with each happening once, in their order.
 
-    Of a set of twins the copy with the most details stands for them all (a place, then
-    more guests, then a longer description), at the place of the first one.
+    Of a set of twins the copy with the most details stands for them all (a title, a place,
+    then more guests, then a longer description), at the place of the first one.
     """
     groups: list[list[T]] = []
     for event in events:
@@ -114,7 +117,10 @@ async def lock_happening(
 
 
 async def twins_of(db: AsyncSession, event: Event) -> list[Event]:
-    """The other events of *event*'s diary that are its twins, oldest stored first."""
+    """The other events of *event*'s diary that are its twins, oldest stored first.
+
+    One from a calendar that is off counts only if it is already on an entry (row 76).
+    """
     if event.source != CALENDAR or event.occurred_at is None:
         return []
     rows = await db.execute(
@@ -124,6 +130,7 @@ async def twins_of(db: AsyncSession, event: Event) -> list[Event]:
             Event.source == CALENDAR,
             Event.occurred_at == event.occurred_at,
             Event.id != event.id,
+            or_(Event.entry_id.is_not(None), turned_on()),
         )
         .order_by(Event.created_at, Event.id)
     )

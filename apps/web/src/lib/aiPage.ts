@@ -83,7 +83,7 @@ export const AI_SECTIONS: AiSection[] = [
     answer: [
       'Not AI, but worth knowing:',
       '- Open-Meteo, a weather service: to look up the day’s weather we send it the date and the entry’s place as map coordinates, rounded to about 1 km, which can come from where a photo was taken. When you search for a place, or an event names one, we send it that place’s name to find it on the map.',
-      '- Google: we read your calendar, and the photos you pick, from your Google account.',
+      '- Google: we read your main calendar, any other calendar you tick in a diary’s settings, and the photos you pick, from your Google account. A calendar you don’t tick is never read.',
       '- Resend, which sends our email (see Who sends our email?).',
       '- Apple, Google or Mozilla, only if you turn on phone notices (see Who delivers phone notices?).',
       '- Cloudflare carries the site’s traffic (see below).',
@@ -95,7 +95,7 @@ export const AI_SECTIONS: AiSection[] = [
   {
     question: 'Who sends our email?',
     answer: [
-      'Resend sends our emails, and Amazon SES delivers some of them for Resend. They receive your email address, the subject, a link, counts and the display name of the person who keeps a diary you follow. Never diary names, entries or photos. Resend keeps each email for 30 days, in the US. You can turn the weekly round-up off in Profile or from any round-up. Confirm and reset emails are sent only when you ask for them.',
+      'Resend sends our emails, and Amazon SES delivers some of them for Resend. They receive your email address, the subject, a link, counts and the display name of the person who keeps a diary you follow. Never diary names, entries or photos. Resend keeps each email for 30 days, in the US. You can turn the weekly round-up off in Profile or from any round-up. Confirm and reset emails are sent only when you ask for them. If you delete your account, we email you the date it will be gone and a link to undo it, and again the day before, if your address is confirmed.',
     ],
   },
   {

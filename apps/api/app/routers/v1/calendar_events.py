@@ -17,6 +17,7 @@ from app.models import Entry, Event, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import EntryOut, _entry_out_from_orm
 from app.services.ai_draft_jobs import ai_statuses
+from app.services.calendar_choice import turned_on
 from app.services.read_only import ensure_diary_writable
 from app.workers import twins
 from app.workers.tasks import enqueue_entry_draft, queue_location_refresh
@@ -86,6 +87,7 @@ async def list_calendar_events(
         q = q.where(
             Event.entry_id.is_(None),
             or_(Event.ends_at.is_(None), Event.ends_at <= func.now()),
+            turned_on(),
         )
     if from_date:
         q = q.where(Event.occurred_at >= datetime.combine(from_date, datetime.min.time()))
@@ -153,7 +155,9 @@ async def create_entry_from_event(
     await twins.lock_happening(db, diary_id, occurred_at)
 
     event_result = await db.execute(
-        select(Event).where(Event.id == body.event_id).with_for_update()
+        select(Event)
+        .where(Event.id == body.event_id, or_(Event.entry_id.is_not(None), turned_on()))
+        .with_for_update()
     )
     event = event_result.scalar_one_or_none()
 

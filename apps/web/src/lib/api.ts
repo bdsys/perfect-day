@@ -9,9 +9,33 @@ export type TokenPair = { access_token: string }
 // ---------------------------------------------------------------------------
 
 let _accessToken: string | null = null
+/** Whose token it is; null when signed out or unreadable. */
+let _tokenSubject: string | null = null
+/** When it runs out by this device's clock; null when unknown. */
+let _tokenEndsAt: number | null = null
+
+/** A token this close to its end is refreshed before an upload, not after it is refused. */
+const TOKEN_MARGIN_MS = 60000
+
+function tokenClaims(token: string): { sub?: unknown; iat?: unknown; exp?: unknown } {
+  try {
+    return JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) ?? {}
+  } catch {
+    return {}
+  }
+}
 
 export function setAccessToken(token: string) {
   _accessToken = token
+  const { sub, iat, exp } = tokenClaims(token)
+  _tokenSubject = typeof sub === 'string' ? sub : null
+  // Its length counted from now, so a phone whose clock is wrong still gets it right.
+  _tokenEndsAt = typeof iat === 'number' && typeof exp === 'number' ? Date.now() + (exp - iat) * 1000 : null
+}
+
+/** The signed-in account's id, for work that must not carry on under another one. */
+export function getTokenSubject(): string | null {
+  return _tokenSubject
 }
 
 export function getAccessToken(): string | null {
@@ -25,6 +49,8 @@ export class ApiError extends Error {
   status: number
   code?: string
   details?: Record<string, unknown>
+  /** Seconds the server asked us to wait (Retry-After), when it said. */
+  retryAfter?: number
   constructor(
     status: number,
     message: string,
@@ -77,27 +103,43 @@ export async function parseApiError(res: { status: number; json: () => Promise<u
   return new ApiError(res.status, fallback)
 }
 
-let inflightRefresh: Promise<boolean> | null = null
+/** Retry-After as seconds: the header is a number of seconds or a date. */
+export function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined
+  const seconds = /^\d+$/.test(value.trim()) ? Number(value) : (Date.parse(value) - Date.now()) / 1000
+  return Number.isFinite(seconds) ? Math.max(0, seconds) : undefined
+}
+
+type RefreshResult = 'ok' | 'refused' | 'unreachable'
+
+let inflightRefresh: Promise<RefreshResult> | null = null
 
 /**
  * Refresh the access token via the refresh cookie. True when a new token was stored.
  * Single-flight: refresh tokens rotate, so concurrent callers must share one request.
  */
-export function refreshAccessToken(): Promise<boolean> {
+export async function refreshAccessToken(): Promise<boolean> {
+  return (await refreshSession()) === 'ok'
+}
+
+/** As refreshAccessToken, telling "you are signed out" from "couldn't ask". */
+function refreshSession(): Promise<RefreshResult> {
   if (inflightRefresh) return inflightRefresh
   inflightRefresh = (async () => {
+    let result: RefreshResult = 'unreachable'
     try {
       const res = await fetch(`${API_BASE}/v1/auth/refresh`, { method: 'POST', credentials: 'include' })
       if (res.ok) {
         const token = ((await res.json()) as Partial<TokenPair>).access_token
         if (typeof token === 'string' && token) {
           setAccessToken(token)
-          return true
+          return 'ok'
         }
       }
+      if (res.status === 401 || res.status === 403) result = 'refused'
     } catch {}
     _accessToken = null
-    return false
+    return result
   })().finally(() => {
     inflightRefresh = null
   })
@@ -161,7 +203,9 @@ async function apiFetch<T>(
       _accessToken = null
       throw err
     }
-    if (await refreshAccessToken()) return apiFetch<T>(path, options, false)
+    const refreshed = await refreshSession()
+    if (refreshed === 'ok') return apiFetch<T>(path, options, false)
+    if (refreshed === 'unreachable') throw new TypeError('Failed to fetch')
     throw new Error('unauthorized')
   }
 
@@ -808,6 +852,27 @@ export interface ScanConfig {
   consecutive_failures: number
 }
 
+/** One of the owner's Google calendars, in the diary's settings (row 76). */
+export interface CalendarChoice {
+  id: string
+  /** null: the main calendar, when Google's name for it can't be had */
+  name: string | null
+  main: boolean
+  /** Someone else's calendar, shared with the owner */
+  shared: boolean
+  /** The diary reads it */
+  selected: boolean
+  /** The last scan couldn't read it. 'gone': deleted, or no longer shared with the owner */
+  problem: 'gone' | 'failed' | null
+}
+
+export interface CalendarChoices {
+  calendar: ScanConfig['calendar']
+  /** How many a diary may read */
+  max: number
+  calendars: CalendarChoice[]
+}
+
 export interface ScanRun {
   id: string
   diary_id: string
@@ -1131,7 +1196,12 @@ export const api = {
     async logoutAll(): Promise<void> {
       return apiFetch('/v1/auth/logout-all', { method: 'POST' })
     },
-    async deleteAccount(handovers?: Record<string, string>): Promise<{ deletion_scheduled_for: string; handovers?: Record<string, string> }> {
+    async deleteAccount(handovers?: Record<string, string>): Promise<{
+      deletion_scheduled_for: string
+      handovers?: Record<string, string>
+      /** Row 49: false when the address was never confirmed; they restore by signing in. */
+      restore_link_emailed?: boolean
+    }> {
       return apiFetch('/v1/auth/account', {
         method: 'DELETE',
         ...(handovers ? { body: JSON.stringify({ handovers }) } : {}),
@@ -1142,6 +1212,10 @@ export const api = {
     },
     async restoreAccount(): Promise<void> {
       return apiFetch('/v1/auth/account/restore', { method: 'POST' })
+    },
+    /** Row 49: undo a deletion with the emailed link; signed out, and it signs nobody in. */
+    async restoreByLink(token: string): Promise<void> {
+      await apiFetch('/v1/auth/account/restore-link', { method: 'POST', body: JSON.stringify({ token }) }, false)
     },
     /** Row 112: record the account's agreement to the AI (kept from the first time). */
     async agreeToAi(): Promise<UserProfile> {
@@ -1526,6 +1600,16 @@ export const api = {
     async getScanConfig(id: string): Promise<ScanConfig> {
       return apiFetch(`/v1/diaries/${id}/scan`)
     },
+    /** Owner only. Asks Google, so it can take a moment. */
+    async getCalendars(id: string): Promise<CalendarChoices> {
+      return apiFetch(`/v1/diaries/${id}/calendars`)
+    },
+    async setCalendars(id: string, calendarIds: string[]): Promise<CalendarChoices> {
+      return apiFetch(`/v1/diaries/${id}/calendars`, {
+        method: 'PUT',
+        body: JSON.stringify({ calendar_ids: calendarIds }),
+      })
+    },
     async listScanRuns(id: string): Promise<ScanRun[]> {
       return apiFetch(`/v1/diaries/${id}/scan/runs`)
     },
@@ -1805,10 +1889,19 @@ export const api = {
   photos: {
     /**
      * Upload one image: the raw bytes are the request body (no multipart).
-     * XHR rather than fetch so we get upload progress. On 401 the access
-     * token is refreshed once and the upload retried.
+     * XHR rather than fetch so we get upload progress. A token about to end is refreshed
+     * first (the server refuses it before reading the photo, which can look like a dropped
+     * connection); on 401 it is refreshed once and the upload retried.
+     *
+     * `uploadId`: a random id for this pick, repeated when the same photo is sent again, so
+     * the server stores it once. `owner`: the account that picked it (getTokenSubject);
+     * the photo is never sent under another one.
      */
-    upload: (file: File, onProgress?: (p: number) => void): Promise<Photo> => {
+    upload: async (
+      file: Blob,
+      onProgress?: (p: number) => void,
+      { uploadId, owner }: { uploadId?: string; owner?: string | null } = {},
+    ): Promise<Photo> => {
       const attempt = (retryOn401: boolean): Promise<Photo> =>
         new Promise<Photo>((resolve, reject) => {
           const xhr = new XMLHttpRequest()
@@ -1816,6 +1909,7 @@ export const api = {
           xhr.withCredentials = true
           xhr.timeout = UPLOAD_TIMEOUT_MS
           xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
+          if (uploadId) xhr.setRequestHeader('X-Upload-Id', uploadId)
           if (_accessToken) xhr.setRequestHeader('Authorization', `Bearer ${_accessToken}`)
           let stallTimer: ReturnType<typeof setTimeout> | undefined
           const clearStall = () => {
@@ -1853,20 +1947,48 @@ export const api = {
               return
             }
             if (xhr.status === 401 && retryOn401) {
-              refreshAccessToken().then(
-                (ok) => (ok ? attempt(false).then(resolve, reject) : reject(new ApiError(401, 'unauthorized'))),
-              )
+              freshToken().then(() => attempt(false)).then(resolve, reject)
               return
             }
+            const retryAfter = parseRetryAfter(xhr.getResponseHeader('Retry-After'))
             parseApiError({
               status: xhr.status,
               json: async () => JSON.parse(xhr.responseText),
-            }).then(reject)
+            }).then((err) => {
+              err.retryAfter = retryAfter
+              reject(err)
+            })
           }
           armStall()
           xhr.send(file)
         })
+      const sameAccount = () => {
+        if (owner && _tokenSubject !== owner) throw new ApiError(401, 'unauthorized', 'unauthorized')
+      }
+      const freshToken = async () => {
+        const refreshed = await refreshSession()
+        if (refreshed === 'unreachable') throw new Error('upload network error')
+        if (refreshed === 'refused') throw new ApiError(401, 'unauthorized', 'unauthorized')
+        sameAccount()
+      }
+      if (_tokenEndsAt !== null && Date.now() > _tokenEndsAt - TOKEN_MARGIN_MS) await freshToken()
+      sameAccount()
       return attempt(true)
+    },
+
+    /**
+     * The photo an earlier, interrupted upload with this id did store, or null. It is the
+     * same request with no photo in it, so it costs next to nothing on a bad connection, and
+     * its answer can always be read: a refusal (429, 401) that comes while a photo is still
+     * being sent can look like a dropped connection.
+     */
+    findUpload: async (ids: { uploadId: string; owner: string | null }): Promise<Photo | null> => {
+      try {
+        return await api.photos.upload(new Blob([]), undefined, ids)
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 415) return null
+        throw e
+      }
     },
 
     /** `screen`: at most 1280 px, for the Feed. */

@@ -69,6 +69,25 @@ _CALENDAR_UNAVAILABLE = {
     "message": "Couldn't reach Google Calendar. We'll try again at the next scan.",
     "retried_count": 0,
 }
+# People in the diary can read these, so they never name a calendar: the owner's settings do.
+_ONE_CALENDAR_FAILED = {
+    "source": "google_calendar",
+    "error_class": "one_calendar_failed",
+    "message": "Couldn't read one of the calendars. We'll try again at the next scan.",
+    "retried_count": 0,
+}
+_CALENDAR_GONE = {
+    "source": "google_calendar",
+    "error_class": "calendar_gone",
+    "message": "One of the calendars was deleted or is no longer shared with the diary's "
+    "owner. The owner can untick it in the diary's settings.",
+    "retried_count": 0,
+}
+# Problems that trying again sooner won't fix.
+_WAITS_FOR_THE_OWNER = frozenset({"calendar_disconnected", "calendar_gone"})
+# While one of several calendars fails, the choice of past events waits this many scans for
+# it: the newest may be there (row 76).
+_WAIT_FOR_A_CALENDAR_SCANS = 2
 
 
 async def _scan_diary(
@@ -86,7 +105,7 @@ async def _scan_diary(
     from app.services.calendar_connection import calendar_state
     from app.services.read_only import is_diary_read_only
     from app.workers import name_picks, twins
-    from app.workers.calendar_sync import sync_calendar
+    from app.workers.calendar_sync import CalendarSync, error_text, sync_calendar
     from app.workers.token_refresh import ensure_fresh_access_token
     from app.workers.utils import db_session
 
@@ -146,6 +165,7 @@ async def _scan_diary(
             await db.flush()
             scan_run_id = scan_run.id
             scan_job.last_scan_started_at = now
+            failures_in_a_row = scan_job.consecutive_failures
 
             # Get OAuth token
             token_result = await db.execute(
@@ -157,8 +177,7 @@ async def _scan_diary(
             oauth_token = token_result.scalar_one_or_none()
 
         errors = []
-        calendar_events_count = 0
-        synced = False
+        sync = CalendarSync()
         # The name rule chooses past events below. They must all be stored by then, so a
         # rule that starts waiting during the read is left to its look-back.
         choosing = await name_picks.name_rule_waiting(diary_id)
@@ -193,25 +212,28 @@ async def _scan_diary(
                         kwargs["past_days"] = past_days
                     if future_days is not None:
                         kwargs["future_days"] = future_days
-                    calendar_events_count = await sync_calendar(
+                    sync = await sync_calendar(
                         diary_id=diary_id,
                         access_token=access_token,
                         diary_timezone=diary.timezone,
                         **kwargs,
                     )
-                    synced = True
+                    if sync.failed:
+                        errors.append(dict(_ONE_CALENDAR_FAILED))
+                    if sync.gone:
+                        errors.append(dict(_CALENDAR_GONE))
                 elif grant_gone:
                     errors.append(dict(_CALENDAR_DISCONNECTED))
                 else:
                     errors.append(dict(_CALENDAR_UNAVAILABLE))
             except Exception as e:
-                log.error("calendar_sync_error", diary_id=diary_id_str, error=e)
+                log.error("calendar_sync_error", diary_id=diary_id_str, error=error_text(e))
                 errors.append(
                     {
                         "source": "google_calendar",
                         "error_class": type(e).__name__,
                         "message": "Couldn't read Google Calendar. We'll try again at the next scan.",
-                        "detail": safe_error_text(e),
+                        "detail": error_text(e),
                         "retried_count": 0,
                     }
                 )
@@ -221,8 +243,13 @@ async def _scan_diary(
         entry_ids: set[uuid.UUID] = set()
         try:
             entry_ids = await evaluate_due_events(diary_id)
-            if choosing:
-                await name_picks.pick_past_matches(diary_id, synced=synced)
+            if not sync.failed or failures_in_a_row >= _WAIT_FOR_A_CALENDAR_SCANS:
+                # Run before the name rule chooses: what they take uses none of its spots.
+                await name_picks.pick_for_own_rules(diary_id, sync.to_choose)
+                entry_ids |= (await name_picks.run_past_picks(diary_id)).entry_ids
+                if choosing:
+                    await name_picks.pick_past_matches(diary_id, synced=bool(sync.read))
+                await name_picks.pick_from_new_calendars(diary_id, sync.to_choose)
             entry_ids |= (await name_picks.run_past_picks(diary_id)).entry_ids
         except Exception as e:
             log.error("evaluate_due_events_error", diary_id=diary_id_str, error=e)
@@ -247,10 +274,11 @@ async def _scan_diary(
             )
 
         # Only a calendar error that may clear on its own is a failure to retry
-        # sooner; a disconnected calendar waits for the person (the normal
-        # interval) and a rules error is not about the calendar.
+        # sooner; a disconnected or deleted calendar waits for the person (the
+        # normal interval) and a rules error is not about the calendar.
         calendar_errors = [e for e in errors if e["source"] == "google_calendar"]
-        transient = [e for e in calendar_errors if e["error_class"] != "calendar_disconnected"]
+        transient = [e for e in calendar_errors if e["error_class"] not in _WAITS_FOR_THE_OWNER]
+        disconnected = any(e["error_class"] == "calendar_disconnected" for e in calendar_errors)
 
         # Close scan run
         async with db_session() as db:
@@ -261,7 +289,7 @@ async def _scan_diary(
 
             completed = datetime.now(tz=UTC)
             scan_run_update.completed_at = completed
-            scan_run_update.events_calendar = calendar_events_count
+            scan_run_update.events_calendar = sync.events
             scan_run_update.entries_created = len(entry_ids)
             scan_run_update.errors = errors if errors else None
             scan_run_update.status = "partial" if errors else "success"
@@ -282,7 +310,7 @@ async def _scan_diary(
                     )
                 )
             else:
-                if not calendar_errors:
+                if not disconnected:
                     scan_job_update.consecutive_failures = 0
                 scan_job_update.next_scan_after = completed + timedelta(
                     minutes=diary.scan_interval_minutes
@@ -340,9 +368,15 @@ async def _heartbeat(r, lock_key: str) -> None:
 
 
 @celery_app.task(name="app.workers.tasks.ingest_calendar_event", bind=True, max_retries=3)
-def ingest_calendar_event(self, event_data: dict, diary_id: str, diary_timezone: str) -> str | None:
+def ingest_calendar_event(
+    self, event_data: dict, diary_id: str, diary_timezone: str, calendar_id: str = "primary"
+) -> str | None:
     """Upsert a single calendar event; return its event id string, or None."""
-    return run_sync(_ingest_calendar_event(event_data, uuid.UUID(diary_id), diary_timezone))
+    return run_sync(
+        _ingest_calendar_event(
+            event_data, uuid.UUID(diary_id), diary_timezone, calendar_id=calendar_id
+        )
+    )
 
 
 async def _ingest_calendar_event(
@@ -350,11 +384,17 @@ async def _ingest_calendar_event(
     diary_id: uuid.UUID,
     diary_timezone: str,
     *,
+    calendar_id: str = "primary",
     queue_evaluation: bool = True,
 ) -> str | None:
     """Ingest one Google Calendar event; store with entry_id=NULL.
 
-    Returns the event's UUID string, or None if the date could not be parsed.
+    Each calendar's copy of a meeting is its own row (row 56): it is compared only with what
+    that calendar said before, so two copies that differ never look like an edit. Which one
+    speaks for the happening is decided where it is read (twins.collapse).
+
+    Returns the event's UUID string, or None if nothing was stored: the date could not be
+    parsed, or it is new and its calendar is turned off.
     A new event that is already over has its rule evaluation queued, unless
     *queue_evaluation* is False: backfill runs sweep_due_events itself, in
     process, so it can count the entries.
@@ -362,6 +402,7 @@ async def _ingest_calendar_event(
     from sqlalchemy import select
 
     from app.models import Event
+    from app.services.calendar_choice import is_turned_off
     from app.workers.event_changes import event_edit_changes
     from app.workers.tz_utils import google_event_times, google_event_to_entry_date
     from app.workers.utils import db_session
@@ -400,6 +441,7 @@ async def _ingest_calendar_event(
             select(Event).where(
                 Event.diary_id == diary_id,
                 Event.source == source,
+                Event.calendar_id == calendar_id,
                 Event.external_id == external_id,
             )
         )
@@ -431,10 +473,13 @@ async def _ingest_calendar_event(
                 if await _edit_should_redraft(db, event.entry_id):
                     edit_redraft = (event.entry_id, changed)
         else:
+            if await is_turned_off(db, diary_id, calendar_id):
+                return None  # unticked while it was being read (row 76)
             event = Event(
                 diary_id=diary_id,
                 entry_id=None,
                 source=source,
+                calendar_id=calendar_id,
                 external_id=external_id,
                 occurred_at=occurred_at,
                 ends_at=ends_at,
@@ -487,36 +532,50 @@ async def _ingest_calendar_event(
 
 
 @celery_app.task(name="app.workers.tasks.cancel_calendar_event", bind=True, max_retries=3)
-def cancel_calendar_event(self, external_id: str, diary_id: str) -> None:
+def cancel_calendar_event(
+    self, external_id: str, diary_id: str, calendar_id: str = "primary"
+) -> None:
     """Apply a cancellation reported by Google Calendar."""
     try:
-        run_sync(_cancel_calendar_event(external_id, diary_id))
+        run_sync(_cancel_calendar_event(external_id, diary_id, calendar_id=calendar_id))
     except Exception as exc:
         raise self.retry(exc=exc)
 
 
-async def _cancel_calendar_event(external_id: str, diary_id: str) -> None:
-    """Remove a cancelled event; its entry follows only if nobody has touched it."""
+async def _cancel_calendar_event(
+    external_id: str, diary_id: str, *, calendar_id: str = "primary"
+) -> None:
+    """Remove a cancelled event; its entry follows only if nobody has touched it.
+
+    Google also reports this when an event is moved to another calendar. Its copy there takes
+    over the entry first, so the entry has an event and the copy makes no second one.
+    """
     from sqlalchemy import select
 
     from app.models import Event
+    from app.workers import twins
     from app.workers.event_changes import release_event_from_entry
     from app.workers.utils import db_session
 
+    this_copy = (
+        Event.diary_id == uuid.UUID(diary_id),
+        Event.source == "google_calendar",
+        Event.calendar_id == calendar_id,
+        Event.external_id == external_id,
+    )
     async with db_session() as db:
+        # The happening before the event, the order rule evaluation locks in.
+        occurred_at = (
+            await db.execute(select(Event.occurred_at).where(*this_copy))
+        ).scalar_one_or_none()
+        await twins.lock_happening(db, uuid.UUID(diary_id), occurred_at)
         event = (
-            await db.execute(
-                select(Event)
-                .where(
-                    Event.diary_id == uuid.UUID(diary_id),
-                    Event.source == "google_calendar",
-                    Event.external_id == external_id,
-                )
-                .with_for_update()
-            )
+            await db.execute(select(Event).where(*this_copy).with_for_update())
         ).scalar_one_or_none()
         if event is None:
             return  # never stored, or already removed
+        if event.entry_id is not None:
+            await twins.join_copies(db, event, event.entry_id)
         entry_to_redraft = await release_event_from_entry(db, event, photos_count_as_touched=True)
         await db.delete(event)
 
@@ -632,8 +691,8 @@ async def sweep_due_events(
 ) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
     """Run the rules, in process, for stored events that are over and not yet evaluated.
 
-    In the diary's order (_event_order). The name rule's 30-day limit is lifted for events in
-    *name_dates* (_event_in_dates).
+    In the diary's order (_event_order). The limits on past events are lifted for events in
+    *name_dates* (_event_in_dates): the owner asked for those days.
 
     Returns the distinct ids of the entries this sweep created, and the events
     that failed. An event that joined an entry which already existed (a
@@ -644,6 +703,7 @@ async def sweep_due_events(
     from sqlalchemy import false, func, or_, select
 
     from app.models import Event
+    from app.services.calendar_choice import turned_on
     from app.workers.utils import db_session
 
     lift = _event_in_dates(*name_dates) if name_dates is not None else false()
@@ -658,11 +718,12 @@ async def sweep_due_events(
                 Event.entry_id.is_(None),
                 Event.rules_evaluated_at.is_(None),
                 or_(Event.ends_at.is_(None), Event.ends_at <= func.now()),
+                turned_on(),
             )
             .order_by(await _event_order(db, diary_id), Event.id)
         )
         evaluations: list[tuple[uuid.UUID, dict]] = [
-            (event_id, {"lift_name_limit": True} if lifted else {})
+            (event_id, {"lift_past_limits": True} if lifted else {})
             for event_id, lifted in result.all()
         ]
     return await _evaluate_events(
@@ -697,6 +758,7 @@ async def run_name_rule(diary_id: uuid.UUID, start: datetime, end: datetime) -> 
     from sqlalchemy import func, or_, select
 
     from app.models import AutoCreationRule, Diary, Event
+    from app.services.calendar_choice import turned_on
     from app.workers.utils import db_session
 
     async with db_session() as db:
@@ -724,12 +786,13 @@ async def run_name_rule(diary_id: uuid.UUID, start: datetime, end: datetime) -> 
                 Event.rules_evaluated_at.is_not(None),
                 _event_in_dates(start, end),
                 or_(Event.ends_at.is_(None), Event.ends_at <= func.now()),
+                turned_on(),
             )
             .order_by(await _event_order(db, diary_id), Event.id)
         )
         event_ids = result.scalars().all()
 
-    options = {"lift_name_limit": True, "only_rule_id": rule_id}
+    options = {"lift_past_limits": True, "only_rule_id": rule_id}
     made, failed = await _evaluate_events(
         diary_id,
         [(event_id, options) for event_id in event_ids],
@@ -871,7 +934,7 @@ async def _evaluate_rules_for_event(
     event_id: str,
     diary_id: str,
     *,
-    lift_name_limit: bool = False,
+    lift_past_limits: bool = False,
     only_rule_id: uuid.UUID | None = None,
 ) -> None:
     from app.workers.rules import evaluate_event_against_rules
@@ -882,7 +945,7 @@ async def _evaluate_rules_for_event(
             event_id,
             diary_id,
             db,
-            lift_name_limit=lift_name_limit,
+            lift_past_limits=lift_past_limits,
             only_rule_id=only_rule_id,
         )
 
@@ -912,6 +975,7 @@ async def _apply_rule_backfill(rule_id_str: str, days: int) -> None:
     from sqlalchemy import select, update
 
     from app.models import AutoCreationRule, Diary, Event, User
+    from app.services.calendar_choice import turned_on
     from app.services.tier import limits_for
     from app.workers.rules import evaluate_event_against_rules
     from app.workers.utils import db_session
@@ -935,8 +999,6 @@ async def _apply_rule_backfill(rule_id_str: str, days: int) -> None:
             return
 
         diary_id = rule.diary_id
-        # Every rule runs below, but only applying the name rule lifts its limit.
-        lift_name_limit = rule.source == "auto_name"
 
         # The owner may have downgraded since the apply was queued.
         owner_tier = (
@@ -956,6 +1018,7 @@ async def _apply_rule_backfill(rule_id_str: str, days: int) -> None:
             select(Event)
             .where(Event.diary_id == diary_id)
             .where(Event.occurred_at >= since)
+            .where(turned_on())
             .order_by(Event.occurred_at.asc())
             .limit(5000)
         )
@@ -969,12 +1032,13 @@ async def _apply_rule_backfill(rule_id_str: str, days: int) -> None:
         )
         await db.commit()
 
-    # Process each event through the rules engine (each call gets its own session)
+    # Process each event through the rules engine (each call gets its own session). Every rule
+    # runs, but only the one applied is free of the limits on past events.
     for event in events:
         try:
             async with db_session() as db:
                 await evaluate_event_against_rules(
-                    str(event.id), str(diary_id), db, lift_name_limit=lift_name_limit
+                    str(event.id), str(diary_id), db, applied_rule_id=rule_uuid
                 )
         except Exception:
             log.exception(
@@ -1318,7 +1382,7 @@ async def _backfill_diary(backfill_run_id_str: str) -> None:
     from app.models import BackfillRun, Diary, OAuthToken, User
     from app.services.read_only import is_diary_read_only
     from app.services.tier import BACKFILL_LIMIT_NOTE, limits_for
-    from app.workers.backfill import BackfillLocked, failed_events_message, run_backfill
+    from app.workers.backfill import BackfillLocked, problems_message, run_backfill
     from app.workers.token_refresh import ensure_fresh_access_token
     from app.workers.utils import db_session
 
@@ -1434,7 +1498,7 @@ async def _backfill_diary(backfill_run_id_str: str) -> None:
                 run.completed_at = datetime.now(tz=UTC)
             run.events_ingested = counts.events_ingested
             run.entries_created = counts.entries_created
-            run.error = failed_events_message(counts.events_failed)
+            run.error = problems_message(counts)
     except BackfillLocked:
         # A scan holds the lock. Put the run back to waiting; the task retries.
         async with db_session() as db:
