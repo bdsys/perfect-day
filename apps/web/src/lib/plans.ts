@@ -7,6 +7,7 @@ export const PLAN_ROWS: { label: string; values: string[] }[] = [
   { label: 'Photos per entry', values: ['1', 'Unlimited', 'Unlimited'] },
   { label: 'People who can read', values: ['3', '10 per diary', 'Unlimited'] },
   { label: 'Editors', values: ['—', '—', '✓'] },
+  { label: 'See when each person last looked', values: ['—', '✓', '✓'] },
   { label: 'Manual entries', values: ['Unlimited', 'Unlimited', 'Unlimited'] },
   { label: 'Backfill', values: ['—', '✓', '✓'] },
 ]

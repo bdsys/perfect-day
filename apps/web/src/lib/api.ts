@@ -278,6 +278,8 @@ export interface MyPlan {
   people_per_diary: number | null
   /** Whether the plan allows editors */
   editors: boolean
+  /** Whether the owner sees how recently each person looked at a diary */
+  last_looked: boolean
 }
 
 export type DiaryRole = 'owner' | 'editor' | 'viewer'
@@ -331,12 +333,16 @@ export interface Invitation {
   token: string | null
 }
 
+export type LastLooked = 'today' | 'this_week' | 'this_month' | 'before_this_month' | 'not_yet'
+
 export interface Member {
   user_id: string
   name: string
   email: string
   role: string
   effective_role: string
+  /** null: not on the owner's plan */
+  last_looked: LastLooked | null
 }
 
 export interface InvitePreview {
@@ -1335,6 +1341,10 @@ export const api = {
     /** You opened this diary: its entries, or on your own what others said, are no longer new. */
     async entriesSeen(id: string): Promise<void> {
       return apiFetch(`/v1/diaries/${id}/entries/seen`, { method: 'POST' })
+    },
+    /** One of this diary's entries is on screen. Its other new entries stay new. */
+    async looked(id: string): Promise<void> {
+      return apiFetch(`/v1/diaries/${id}/looked`, { method: 'POST' })
     },
     async list(): Promise<Diary[]> {
       return apiFetch('/v1/diaries')

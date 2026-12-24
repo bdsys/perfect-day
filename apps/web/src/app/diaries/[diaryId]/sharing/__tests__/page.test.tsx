@@ -36,7 +36,7 @@ jest.mock('next/navigation', () => ({
   useParams: () => ({ diaryId: 'diary-1' }),
 }))
 
-const PLAN = { plan_name: 'Free', people_per_diary: 3, editors: false }
+const PLAN = { plan_name: 'Free', people_per_diary: 3, editors: false, last_looked: false }
 const DIARY = {
   id: 'diary-1', name: 'Emma diary', role: 'owner', owner_name: 'Me', people: { used: 2, limit: 3 },
 }
@@ -45,7 +45,7 @@ const PENDING = {
   expires_at: '2026-11-29T12:00:00Z', token: null,
 }
 const EXPIRED = { ...PENDING, id: 'inv-2', invited_email: 'old@x.com', status: 'expired' }
-const MEMBER = { user_id: 'u2', name: 'Mom', email: 'mom@x.com', role: 'viewer', effective_role: 'viewer' }
+const MEMBER = { user_id: 'u2', name: 'Mom', email: 'mom@x.com', role: 'viewer', effective_role: 'viewer', last_looked: null }
 
 function setup(over: { diary?: object; plan?: object; invitations?: object[]; members?: object[] } = {}) {
   ;(api.diaries.get as jest.Mock).mockResolvedValue({ ...DIARY, ...over.diary })
@@ -245,5 +245,53 @@ describe('an owner without a name (row 125)', () => {
     expect(screen.queryByLabelText('What should the family call you?')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Email')).toHaveValue('new@x.com')
     expect(api.sharing.invite).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('when each person last looked', () => {
+  const PLAN_LINE = 'Seeing when each person last looked is on Plus and Family.'
+  const PLUS = { plan_name: 'Plus', people_per_diary: 10, last_looked: true }
+
+  it.each([
+    ['today', 'Today'],
+    ['this_week', 'This week'],
+    ['this_month', 'Earlier this month'],
+    ['before_this_month', 'Not this month'],
+    ['not_yet', 'Not yet'],
+  ])('says %s as "%s"', async (last_looked, words) => {
+    setup({ plan: PLUS, members: [{ ...MEMBER, last_looked }] })
+    render(<SharingPage />)
+    const row = (await screen.findByText('Mom · Viewer')).closest('li')!
+    expect(within(row).getByText(`Last looked: ${words}`)).toBeInTheDocument()
+    expect(screen.queryByText(PLAN_LINE)).not.toBeInTheDocument()
+  })
+
+  it('shows it beside the role choice on Family too', async () => {
+    setup({
+      plan: { ...PLUS, plan_name: 'Family', people_per_diary: null, editors: true },
+      members: [{ ...MEMBER, last_looked: 'not_yet' }],
+    })
+    render(<SharingPage />)
+    const row = (await screen.findByLabelText('Role for Mom')).closest('li')!
+    expect(within(row).getByText('Last looked: Not yet')).toBeInTheDocument()
+  })
+
+  it('on Free says once which plans have it, and nothing per person', async () => {
+    setup({ members: [MEMBER, { ...MEMBER, user_id: 'u3', name: 'Joe' }] })
+    render(<SharingPage />)
+    expect(await screen.findByText(PLAN_LINE)).toBeInTheDocument()
+    expect(screen.queryByText(/Last looked:/)).not.toBeInTheDocument()
+  })
+
+  it('on Free stays quiet with nobody in the diary, or beside the people limit', async () => {
+    setup({ members: [] })
+    const { unmount } = render(<SharingPage />)
+    await screen.findByRole('heading', { name: 'Sharing' })
+    expect(screen.queryByText(PLAN_LINE)).not.toBeInTheDocument()
+    unmount()
+    setup({ diary: { people: { used: 3, limit: 3 } } })
+    render(<SharingPage />)
+    expect(await screen.findByText('Free plan: 3 people per diary.')).toBeInTheDocument()
+    expect(screen.queryByText(PLAN_LINE)).not.toBeInTheDocument()
   })
 })
