@@ -43,7 +43,7 @@ class FoundEntry(BaseModel):
     title: str | None
     entry_date: date
     entry_end_date: date | None
-    status: Literal["draft", "published"]  # always published for a viewer
+    status: Literal["draft", "published", "just_us"]  # always published for a viewer
 
     model_config = ConfigDict(from_attributes=True)
 

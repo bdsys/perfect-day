@@ -283,3 +283,23 @@ async def test_query_count_does_not_grow(client, db_session, clock, day):
         assert len(body["memories"]) == n
         counts.append(len(seen))
     assert counts[0] == counts[1]
+
+
+async def test_an_entry_just_for_us_never_comes_back_by_itself(client, db_session, family):
+    """Not for a viewer, who mustn't know of it, and not for those who may open it either."""
+    owner, member, diary = family
+    editor = await make_user(db_session, display_name="Uma")
+    await _share(db_session, diary, editor, role="editor")
+    await _published(db_session, diary, date(2025, 12, 22), photo_of=owner, status="just_us")
+    for path, user in ((FEED, member), (FEED, editor), (_on(diary), owner), (_on(diary), member)):
+        assert await _get(client, path, user) == NOTHING
+
+
+async def test_an_entry_just_for_us_does_not_hold_back_a_month_ago(client, db_session, family):
+    """A memory that stayed away without a reason would say that something is there."""
+    owner, member, diary = family
+    # A year old, and earlier in the same week: each would hold it back if it were published.
+    await _published(db_session, diary, date(2025, 6, 1), photo_of=owner, status="just_us")
+    await _published(db_session, diary, date(2026, 11, 17), photo_of=owner, status="just_us")
+    clock_day = await _published(db_session, diary, date(2026, 11, 22), photo_of=owner)
+    assert await _ids(client, FEED, member) == [str(clock_day.id)]

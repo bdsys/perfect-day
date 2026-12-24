@@ -5,8 +5,11 @@ import Link from 'next/link'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
 import { api, type Memory, type OnThisDay } from '@/lib/api'
 import { formatDateRange } from '@/lib/date'
+import { useOnReturn } from '@/lib/useOnReturn'
 
 const FIRST_ROWS = 3
+
+const ask = (of: string) => (of === 'feed' ? api.onThisDay.feed() : api.onThisDay.diary(of))
 
 /**
  * What the card shows: for `feed`, the diaries shared with you; else one diary, by id. Null
@@ -18,8 +21,7 @@ export function useOnThisDay(of: string | null): OnThisDay | null {
   useEffect(() => {
     if (of === null) return
     let live = true
-    const request = of === 'feed' ? api.onThisDay.feed() : api.onThisDay.diary(of)
-    request.then(
+    ask(of).then(
       (found) => {
         if (live) setLoaded({ of, found })
       },
@@ -29,6 +31,15 @@ export function useOnThisDay(of: string | null): OnThisDay | null {
       live = false
     }
   }, [of])
+
+  // Back on the page: an entry may be gone, or not for this person any more.
+  useOnReturn(() => {
+    if (of === null) return
+    ask(of).then(
+      (found) => setLoaded((cur) => (cur?.of === of ? { of, found } : cur)),
+      () => {},
+    )
+  })
 
   return loaded?.of === of ? loaded.found : null
 }

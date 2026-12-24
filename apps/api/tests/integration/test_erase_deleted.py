@@ -157,6 +157,23 @@ class TestWhen:
             *(kept.s3_key, kept.thumbnail_s3_key, kept.display_s3_key),
         }
 
+    async def test_an_entry_just_for_us_goes_like_any_other(
+        self, db_session, diary, long_running, s3_client, photos_bucket
+    ):
+        owner = await _owner(db_session, diary)
+        old = await _trashed(db_session, diary, 30.01, status="just_us")
+        live = await make_entry(db_session, diary, status="just_us")
+        photo = await _stored_photo(db_session, s3_client, photos_bucket, owner, 30.01)
+        await make_entry_photo(db_session, entry=old, photo=photo)
+        await db_session.commit()
+
+        report = await erase_deleted(now=NOW)
+
+        assert (report.entries.erased, report.photos.erased) == (1, 1)
+        assert not await _there(db_session, Entry, old.id)
+        assert await _there(db_session, Entry, live.id)
+        assert _keys(s3_client, photos_bucket, f"{owner.id}/") == set()
+
     async def test_nothing_goes_one_second_early(
         self, db_session, diary, long_running, s3_client, photos_bucket
     ):

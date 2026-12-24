@@ -296,3 +296,28 @@ async def test_the_round_up_email_leaves_them_out(client, db_session, family):
     entry = await _published(db_session, diary, _ago(days=3))
     await _add(db_session, owner, entry, at=_ago(hours=1), n=4)
     assert await lines_for(db_session, member, datetime.now(UTC)) == []
+
+
+async def test_photos_on_an_entry_just_for_us_are_news_to_editors_only(client, db_session, family):
+    owner, member, diary = family
+    editor = await make_user(db_session, display_name="Uma")
+    await _share(db_session, diary, editor, role="editor", seen=_ago(days=1))
+    entry = await _published(db_session, diary, _ago(days=30), status="just_us")
+    await _add(db_session, owner, entry, at=_ago(hours=1), by=owner.id, n=2)
+
+    async def told(who) -> tuple[int, int, int, dict]:
+        summary = (await client.get("/v1/feed/summary", headers=_auth(who))).json()
+        [listed] = (await client.get("/v1/diaries", headers=_auth(who))).json()
+        feed = (await client.get("/v1/feed", headers=_auth(who))).json()
+        counts = (summary["new_entries"], summary["new_photo_entries"], listed["new_photos"])
+        return *counts, feed["new_photo_counts"]
+
+    assert await told(editor) == (1, 1, 2, {str(entry.id): 2})
+    assert await told(member) == (0, 0, 0, {})
+
+    # Shared with everyone: the whole entry is news, not two photos of one they never saw.
+    r = await client.put(
+        f"/v1/entries/{entry.id}/audience", json={"audience": "everyone"}, headers=_auth(owner)
+    )
+    assert r.status_code == 200, r.text
+    assert await told(member) == (1, 0, 0, {})

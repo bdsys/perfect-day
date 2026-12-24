@@ -96,6 +96,28 @@ describe('Month view', () => {
     ])
   })
 
+  it('back on the page, an entry that is gone is taken away, and a failure changes nothing', async () => {
+    monthOf.mockResolvedValue(answer('2026-03', [entry('a', '2026-03-14')]))
+    render(<MonthViewPage />)
+    await screen.findByRole('link', { name: /Title a/ })
+    const back = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    monthOf.mockRejectedValueOnce(new Error('down'))
+    await back()
+    expect(screen.getByRole('link', { name: /Title a/ })).toBeInTheDocument()
+    monthOf.mockResolvedValueOnce(answer('2026-03', []))
+    await back()
+    expect(monthOf).toHaveBeenLastCalledWith('d1', '2026-03')
+    expect(screen.queryByRole('link', { name: /Title a/ })).toBeNull()
+  })
+
+  it('labels an entry that is just for the owner and editors in a day\'s list', async () => {
+    monthOf.mockResolvedValue(answer('2026-03', [entry('a', '2026-03-14', { status: 'just_us' }), entry('b', '2026-03-14')]))
+    render(<MonthViewPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /March 14/ }))
+    expect(screen.getByRole('link', { name: /Title a/ })).toHaveTextContent('Just for us')
+    expect(screen.getByRole('link', { name: /Title b/ })).not.toHaveTextContent('Just for us')
+  })
+
   it('a day with several opens a list of them, moves focus there, and closes again', async () => {
     monthOf.mockResolvedValue(
       answer('2026-03', [entry('a', '2026-03-14'), entry('b', '2026-03-14', { status: 'draft' })]),

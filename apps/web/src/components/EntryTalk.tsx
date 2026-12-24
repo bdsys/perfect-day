@@ -17,6 +17,8 @@ interface Props {
   start?: { reactions: Reaction[]; comments: number }
   /** The entry's own page: loads itself and can't be closed. */
   alwaysOpen?: boolean
+  /** Only the diary's owner and editors see this entry. */
+  justUs?: boolean
 }
 
 const needsName = (e: unknown) => e instanceof ApiError && e.code === 'display_name_required'
@@ -30,8 +32,8 @@ function sendProblem(e: unknown): string {
   return 'Your comment was not sent. Try again.'
 }
 
-/** Reactions and comments on one published entry (row 122), for everyone in the diary. */
-export function EntryTalk({ entryId, start, alwaysOpen = false }: Props) {
+/** Reactions and comments on one entry (row 122), for everyone who sees it. */
+export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }: Props) {
   const { refreshUser } = useAuth()
   const [reactions, setReactions] = useState<Reaction[]>(start?.reactions ?? [])
   const [count, setCount] = useState(start?.comments ?? 0)
@@ -325,7 +327,11 @@ export function EntryTalk({ entryId, start, alwaysOpen = false }: Props) {
                 />
                 <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>Send</button>
               </form>
-              <p className="talk-note">{`Everyone in ${talk.diary_name} can see comments and who wrote them.`}</p>
+              <p className="talk-note">
+                {justUs
+                  ? 'Only people who can edit this diary can see comments here. If the entry is shared with everyone, its comments are too.'
+                  : `Everyone in ${talk.diary_name} can see comments and who wrote them.`}
+              </p>
             </>
           )}
         </div>

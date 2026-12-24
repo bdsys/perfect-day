@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, aliased, selectinload
 
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo
+from app.services.entry_access import PUBLISHED
 from app.services.feed import feed_conditions
 
 YEARS_BACK = 100
@@ -90,7 +91,7 @@ def _a_month_ago(today: date) -> ColumnElement[bool] | None:
     other = aliased(Entry)
     published = (
         other.diary_id == Entry.diary_id,
-        other.status == "published",
+        other.status == PUBLISHED,
         other.deleted_at.is_(None),
     )
     return and_(
@@ -157,7 +158,8 @@ async def _find(
 async def for_feed(
     db: AsyncSession, user_id: uuid.UUID, now: datetime
 ) -> tuple[Kind, list[Memory]]:
-    """From the diaries other people share with the person: the Feed's own rule."""
+    """From the diaries other people share with the person: the Feed's own rule. An entry
+    that is just for us doesn't come back by itself, on an editor's Feed either."""
     zones = await db.execute(
         select(Diary.id, Diary.timezone)
         .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
@@ -171,7 +173,7 @@ async def for_feed(
         select(Entry, Diary.name)
         .join(Diary, Diary.id == Entry.diary_id)
         .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
-        .where(*feed_conditions(user_id))
+        .where(*feed_conditions(user_id), Entry.status == PUBLISHED)
     )
     return await _find(db, readable, {diary_id: _today(tz, now) for diary_id, tz in zones.all()})
 
@@ -183,7 +185,7 @@ async def for_diary(db: AsyncSession, diary: Diary, now: datetime) -> tuple[Kind
         .join(Diary, Diary.id == Entry.diary_id)
         .where(
             Entry.diary_id == diary.id,
-            Entry.status == "published",
+            Entry.status == PUBLISHED,
             Entry.deleted_at.is_(None),
         )
     )

@@ -936,15 +936,16 @@ class Entry(TimestampMixin, SoftDeleteMixin, Base):
 
     __table_args__ = (
         Index("ix_entries_diary_entry_date", "diary_id", "entry_date"),
-        # Row 121: the Feed reads published entries by publish time.
+        # Row 121: the Feed reads finished entries by publish time.
         Index(
             "ix_entries_feed",
             "diary_id",
             text("published_at DESC"),
             text("id DESC"),
-            postgresql_where=text("status = 'published' AND deleted_at IS NULL"),
+            postgresql_where=text("status IN ('published','just_us') AND deleted_at IS NULL"),
         ),
-        CheckConstraint("status IN ('draft','published')", name="ck_entries_status"),
+        # just_us: only the diary's owner and editors see it (services/entry_access.py).
+        CheckConstraint("status IN ('draft','published','just_us')", name="ck_entries_status"),
         CheckConstraint("created_by IN ('auto','manual')", name="ck_entries_created_by"),
         CheckConstraint(
             "body_source IN ('llm','fallback','llm_polished','llm_hybrid','user')",

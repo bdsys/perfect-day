@@ -6,6 +6,7 @@ import { EntryTalk } from '@/components/EntryTalk'
 import { FeedPhotos } from '@/components/FeedPhotos'
 import { PersonAvatar } from '@/components/PersonAvatar'
 import type { FeedEntry } from '@/lib/api'
+import { STATUS_LABELS } from '@/lib/entryAudience'
 import { formatDateRange } from '@/lib/date'
 import { plural } from '@/lib/talk'
 
@@ -41,6 +42,7 @@ export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; is
           <Link href={`/diaries/${entry.diary_id}`} className="feed-card-diary">{entry.diary_name}</Link>
           <p>{`${entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}`}</p>
         </div>
+        {entry.just_us && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
         {isNew && <span className="new-tag">{newPhotos > 0 ? plural(newPhotos, 'new photo') : 'New'}</span>}
       </header>
       {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} day={entry.entry_date} />}
@@ -61,7 +63,7 @@ export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; is
           </button>
         )}
       </div>
-      <EntryTalk entryId={entry.id} start={{ reactions: entry.reactions, comments: entry.comment_count }} />
+      <EntryTalk entryId={entry.id} justUs={entry.just_us} start={{ reactions: entry.reactions, comments: entry.comment_count }} />
     </article>
   )
 }

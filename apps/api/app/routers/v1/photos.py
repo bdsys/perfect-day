@@ -14,7 +14,6 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Select, Uuid, and_, bindparam, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
@@ -27,6 +26,7 @@ from app.core.photo_crypto import (
 )
 from app.middleware.rate_limit import PHOTO_COPY_LIMIT, PHOTO_UPLOAD_LIMIT, limiter
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
+from app.services.entry_access import seen_by_member
 from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
 from app.services.photo_limits import ensure_photo_room
 from app.services.photos import (
@@ -163,23 +163,15 @@ def _readable_photo_query() -> Select[tuple[Photo]]:
     """The photo :photo_id if :user_id may read it (design/03 "Photo authorization").
 
     Readable when the user uploaded it, or when it is attached to a live entry
-    in a live diary the user can read: the owner always, editors always while
-    the owner is on Family, everyone else only once the entry is published.
+    in a live diary the user is in and the entry is one they can see
+    (services/entry_access.py).
     """
     photo_id = bindparam("photo_id", type_=Uuid)
     user_id = bindparam("user_id", type_=Uuid)
-    owner = aliased(User)
-    role_ok = or_(
-        Diary.owner_user_id == user_id,
-        # "family" must match the tiers with PLAN_LIMITS[...].editors in services/tier.py.
-        and_(DiaryPermission.role == "editor", owner.subscription_tier == "family"),
-        and_(DiaryPermission.user_id.is_not(None), Entry.status == "published"),
-    )
     shared = exists(
         select(EntryPhoto.photo_id)
         .join(Entry, Entry.id == EntryPhoto.entry_id)
         .join(Diary, Diary.id == Entry.diary_id)
-        .join(owner, owner.id == Diary.owner_user_id)
         .outerjoin(
             DiaryPermission,
             and_(DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == user_id),
@@ -188,7 +180,8 @@ def _readable_photo_query() -> Select[tuple[Photo]]:
             EntryPhoto.photo_id == Photo.id,
             Entry.deleted_at.is_(None),
             Diary.deleted_at.is_(None),
-            role_ok,
+            or_(Diary.owner_user_id == user_id, DiaryPermission.user_id.is_not(None)),
+            seen_by_member(user_id),
         )
     )
     return select(Photo).where(

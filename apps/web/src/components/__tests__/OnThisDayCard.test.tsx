@@ -87,6 +87,18 @@ describe('useOnThisDay', () => {
     expect(screen.getByText('Title d2')).toBeInTheDocument()
   })
 
+  it('looks again when the person comes back, and a failure then changes nothing', async () => {
+    render(<Probe of="feed" />)
+    await screen.findByText('Title f')
+    const back = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    feed.mockRejectedValue(new Error('down'))
+    await back()
+    expect(screen.getByText('Title f')).toBeInTheDocument()
+    feed.mockResolvedValue(years())
+    await back()
+    expect(screen.queryByText('Title f')).toBeNull()
+  })
+
   it('a failure shows nothing', async () => {
     feed.mockRejectedValue(new Error('down'))
     const { container } = render(<Probe of="feed" />)

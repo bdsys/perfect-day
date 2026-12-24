@@ -17,6 +17,7 @@ from app.core.database import get_db
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.bell import mark_own_diary_seen, new_notices
+from app.services.entry_access import JUST_US
 from app.services.feed import (
     feed_conditions,
     last_news_at,
@@ -46,6 +47,7 @@ class FeedEntryOut(BaseModel):
     body_markdown: str | None
     photo_ids: list[uuid.UUID]
     published_at: datetime
+    just_us: bool  # only ever true for someone who can edit the diary
     reactions: list[ReactionOut]  # row 122
     comment_count: int
 
@@ -159,6 +161,7 @@ async def get_feed(
                 body_markdown=entry.body_markdown,
                 photo_ids=shown_photo_ids(entry),
                 published_at=entry.published_at,
+                just_us=entry.status == JUST_US,
                 reactions=reactions.get(entry.id, []),
                 comment_count=talk[entry.id].comments,
             )
