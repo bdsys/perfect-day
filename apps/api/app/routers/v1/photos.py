@@ -7,14 +7,17 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import structlog
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi import status as http_status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Select, Uuid, and_, bindparam, exists, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from starlette.requests import ClientDisconnect
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
@@ -38,7 +41,11 @@ from app.services.photos import (
 from app.services.read_only import ensure_diary_writable
 
 logger = logging.getLogger(__name__)
+log = structlog.get_logger()
 router = APIRouter(tags=["photos"])
+
+# Not a registered status: what nginx logs when the client closed the connection first.
+CLIENT_CLOSED_REQUEST = 499
 
 
 class PhotoOut(BaseModel):
@@ -88,10 +95,16 @@ async def read_capped_bytearray(request: Request) -> bytearray:
     if declared is not None and declared.isdigit() and int(declared) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="size_exceeds_limit")
     data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > MAX_BYTES:
-            raise HTTPException(status_code=413, detail="size_exceeds_limit")
+    try:
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_BYTES:
+                raise HTTPException(status_code=413, detail="size_exceeds_limit")
+    except ClientDisconnect:
+        # The browser went away (locked phone, closed tab, dead spot): ordinary, so not an
+        # error. Nothing is stored yet, and nobody is left to read the answer.
+        log.info("upload_cancelled", received_bytes=len(data))
+        raise HTTPException(CLIENT_CLOSED_REQUEST, detail="upload_cancelled") from None
     return data
 
 
@@ -100,9 +113,26 @@ async def read_capped_body(request: Request) -> bytes:
     return bytes(await read_capped_bytearray(request))
 
 
+async def _photo_of_upload(
+    db: AsyncSession, user_id: uuid.UUID, upload_id: uuid.UUID
+) -> Photo | None:
+    """The live photo an earlier copy of this upload stored, if any."""
+    return (
+        await db.execute(
+            select(Photo).where(
+                Photo.user_id == user_id,
+                Photo.source == "upload",
+                Photo.external_id == str(upload_id),
+                Photo.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+
+
 @router.post("/photos", response_model=PhotoOut, status_code=201)
 async def upload_photo(
     request: Request,
+    x_upload_id: uuid.UUID | None = Header(default=None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PhotoOut:
@@ -112,12 +142,40 @@ async def upload_photo(
     makes the framework read the whole body (spooling it to disk in plaintext)
     before auth or the size cap could run. Here auth runs first, and the body is
     read in memory only until it passes MAX_BYTES.
+
+    X-Upload-Id is a random id the app makes per picked photo and repeats when it sends
+    that photo again, because it can lose the answer to a request that worked. The photo
+    keeps it as `external_id`, whose unique index makes the repeat answer with the first
+    photo instead of storing a second. The body is read either way: answering before a
+    browser has finished sending looks like a dropped connection to it. After an interrupted
+    try the app first sends the id with an empty body: the photo if it is stored, else the
+    415 any empty body gets.
     """
+    user_id = user.id  # readable after a rollback, when `user` no longer is
     data = await read_capped_body(request)
+    if x_upload_id is not None:
+        earlier = await _photo_of_upload(db, user_id, x_upload_id)
+        if earlier is not None:
+            return _photo_out(earlier)
     try:
-        photo = await ingest_photo(db, owner=user, data=data, source="upload")
+        photo = await ingest_photo(
+            db,
+            owner=user,
+            data=data,
+            source="upload",
+            external_id=str(x_upload_id) if x_upload_id is not None else None,
+        )
     except UnsupportedPhoto:
         raise HTTPException(status_code=415, detail="unsupported_mime") from None
+    except IntegrityError:
+        # The first copy was still being stored when this one looked, and has finished since.
+        await db.rollback()
+        earlier = (
+            await _photo_of_upload(db, user_id, x_upload_id) if x_upload_id is not None else None
+        )
+        if earlier is None:
+            raise
+        return _photo_out(earlier)
     return _photo_out(photo)
 
 
@@ -386,19 +444,23 @@ async def attach_photo_to_entry(
         raise HTTPException(status_code=404, detail="photo_not_found")
 
     # Idempotent attach — if already linked, optionally update position; else insert
-    existing_result = await db.execute(
-        select(EntryPhoto).where(
-            EntryPhoto.entry_id == entry_id,
-            EntryPhoto.photo_id == body.photo_id,
-        )
+    link = select(EntryPhoto).where(
+        EntryPhoto.entry_id == entry_id,
+        EntryPhoto.photo_id == body.photo_id,
     )
-    existing = existing_result.scalar_one_or_none()
+    existing = (await db.execute(link)).scalar_one_or_none()
+    if existing is None:
+        # Look again once the entry is held: the same attach, sent twice because its first
+        # answer was lost, may have been finishing. Without this the repeat is refused for
+        # the place its own photo took, or fails on the link's primary key.
+        await lock_live_entry(db, entry_id)
+        existing = (await db.execute(link)).scalar_one_or_none()
     if existing is None:
         # The plan is the diary owner's, whoever attaches.
         owner = await db.get(User, diary.owner_user_id)
         assert owner is not None
-        await ensure_photo_room(db, entry_id, owner)
-        await lock_live_entry(db, entry_id)
+        # lock=False: the entry is already held, so two attaches can't both see the last place.
+        await ensure_photo_room(db, entry_id, owner, lock=False)
         ep = EntryPhoto(entry_id=entry_id, photo_id=body.photo_id, position=body.position)
         db.add(ep)
         await db.flush()

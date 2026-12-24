@@ -79,7 +79,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     question: 'Deleting it',
     answer: [
       'You can delete entries, photos, diaries and your account in the app, or ask us by email.',
-      '- An account is erased 7 days after you delete it. A diary you chose to hand to someone else stays with them, and so do your photos in other people’s diaries.',
+      '- An account is erased 7 days after you delete it. Until then you can undo it by signing in, or with the link we email you, and again the day before, if your address is confirmed. A diary you chose to hand to someone else stays with them, and so do your photos in other people’s diaries.',
       '- A diary is erased 30 days after you delete it.',
       '- A deleted entry stays in the trash, and a deleted photo’s encrypted file stays in storage, until its diary or your account is erased.',
       '- Deleted data leaves our backups within about 4 months.',
