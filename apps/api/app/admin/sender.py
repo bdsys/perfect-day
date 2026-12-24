@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Diary, DiaryPermission, Entry, OAuthToken, ScanRun
 from app.services.calendar_connection import CalendarState, calendar_state
+from app.services.entry_access import FINISHED
 
 # Each browser's text also names the ones below it (Edge says Chrome and Safari).
 _BROWSERS = (
@@ -125,7 +126,7 @@ def sender_accounts(db: Session, user_ids: Collection[uuid.UUID]) -> dict[uuid.U
         found[user_id] = SenderAccount(
             calendar=state,
             calendar_lost_at=token.revoked_at if token and state == "lost" else None,
-            published=entries.get((user_id, "published"), 0),
+            published=sum(entries.get((user_id, s), 0) for s in FINISHED),
             drafts=entries.get((user_id, "draft"), 0),
             shares=shares.get(user_id, 0),
             shared_with_them=shared_with.get(user_id, 0),

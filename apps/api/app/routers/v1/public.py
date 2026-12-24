@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import hash_token
+from app.core.text import InputModel
 from app.middleware.rate_limit import (
     PUBLIC_READ_LIMIT,
     PUBLIC_UPLOAD_LIMIT,
@@ -160,7 +161,7 @@ PublicPageOut = Annotated[
 ]
 
 
-class PublicClaimIn(BaseModel):
+class PublicClaimIn(InputModel):
     # A body-size bound only; claim_item enforces 1-60 characters after trimming.
     name: str = Field(max_length=200)
 
@@ -188,7 +189,7 @@ class PublicRsvpCreated(BaseModel):
     secret: str
 
 
-class PublicSenderIn(BaseModel):
+class PublicSenderIn(InputModel):
     # A body-size bound only; create_sender enforces 1-60 characters after trimming.
     name: str = Field(max_length=200)
 

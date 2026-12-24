@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
@@ -13,10 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state, get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
+from app.services import erasing
 from app.services.bell import new_on_own_diaries
 from app.services.diary_slugs import unique_slug
-from app.services.feed import new_counts
+from app.services.feed import new_counts, new_photos
 from app.services.guest_photos import GuestPhotosWaitingOut, waiting_for_diaries
 from app.services.name_rule import sync_name_rule
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
@@ -55,7 +58,7 @@ DiaryName = Annotated[str, Field(min_length=1, max_length=200)]
 ScanIntervalMinutes = Annotated[int, Field(ge=5, le=10080)]
 
 
-class DiaryCreate(BaseModel):
+class DiaryCreate(InputModel):
     name: DiaryName
     timezone: Timezone
     subject_name: Annotated[str, Field(max_length=200)] | None = None
@@ -67,7 +70,7 @@ class DiaryCreate(BaseModel):
     name_rule_enabled: bool = True
 
 
-class DiaryPatch(BaseModel):
+class DiaryPatch(InputModel):
     name: DiaryName | None = None
     slug: Annotated[str, Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)] | None = None
     subject_name: Annotated[str, Field(max_length=200)] | None = None
@@ -124,6 +127,7 @@ class DiaryOut(_DiaryFields):
     owner_name: str
     owner: PersonOut | None = None  # members only (row 121)
     new_entries: int | None = None  # members only: published since they last looked
+    new_photos: int | None = None  # members only: added since then to entries they had seen
     people: PeopleOut | None = None  # owner only
     # Owner only (row 122): by others, since the owner last opened the diary.
     new_comments: int | None = None
@@ -241,7 +245,11 @@ async def _diaries_out(
     ]
     waiting = await waiting_for_diaries(db, managed)
     is_member = any(d.owner_user_id != user.id for d in diaries)
-    new = await new_counts(db, user.id, datetime.now(UTC)) if is_member else {}
+    now = datetime.now(UTC)
+    new = await new_counts(db, user.id, now) if is_member else {}
+    photos: dict[uuid.UUID, int] = defaultdict(int)
+    for added in await new_photos(db, user.id, now) if is_member else []:
+        photos[added.diary_id] += added.count
     is_owner = any(d.owner_user_id == user.id for d in diaries)
     talk = await new_on_own_diaries(db, user) if is_owner else {}
     result = []
@@ -276,6 +284,7 @@ async def _diaries_out(
         if out.role != "owner":
             out.owner = member_out(owners[d.owner_user_id])
             out.new_entries = new.get(out.id, 0)
+            out.new_photos = photos.get(out.id, 0)
         else:
             out.new_comments, out.new_reactions = talk.get(out.id, (0, 0))
     return result
@@ -512,6 +521,7 @@ async def restore_diary(
     diary.hard_delete_after = None
     diary.scan_enabled = True
     await db.flush()
+    await erasing.give_trash_time(db, diary.id, datetime.now(tz=UTC))
     # A diary in the trash when migration 0027 ran has no name rule yet. The next
     # scan chooses its past events.
     await sync_name_rule(db, diary)

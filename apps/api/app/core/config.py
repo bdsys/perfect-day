@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     api_base_url: str = "http://localhost:8000"  # one-click unsubscribe endpoint
     email_daily_cap: int = 90  # Resend free plan allows 100 a day
 
+    # Phone notices (web push): the P-256 private key that names us to the browser makers'
+    # push services (RFC 8292), 64 hex characters. 40-update.sh makes it once and keeps it.
+    # Empty or unusable: the feature is hidden and nothing is sent.
+    vapid_private_key: str = ""
+
     # Rate limiting
     rate_limit_default: str = "100/minute"
     rate_limit_auth: str = "10/minute"

@@ -197,6 +197,26 @@ class TestEditRedraft:
         redraft.assert_not_awaited()
         assert lines == []
 
+    async def test_a_late_no_is_stored_but_queues_nothing(
+        self, client: AsyncClient, db_session: AsyncSession
+    ):
+        # The draft keeps its text; the next redraft leaves the guest out
+        # (tests/integration/test_declined_guests.py).
+        diary = await _diary(db_session)
+        await _entry_with_event(db_session, diary)
+        redraft = AsyncMock()
+        rsvp = [{**STORED["attendees"][0], "responseStatus": "declined"}]
+
+        event_id, _ = await _ingest(diary, _google(attendees=rsvp), redraft)
+
+        redraft.assert_not_awaited()
+        payload = (
+            await db_session.execute(
+                select(Event.payload).where(Event.id == uuid.UUID(str(event_id)))
+            )
+        ).scalar_one()
+        assert payload["attendees"][0]["responseStatus"] == "declined"
+
     async def test_identical_rescan_queues_nothing(
         self, client: AsyncClient, db_session: AsyncSession
     ):

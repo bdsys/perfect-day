@@ -536,6 +536,44 @@ def test_make_admin_has_no_password_option(manage) -> None:
     assert result.exit_code == 2
 
 
+# --- trash erase: the dry run before the first nightly run ------------------------
+
+
+def test_trash_erase_dry_run_counts_and_erases_nothing(manage, sync_engine, app_storage) -> None:
+    from datetime import UTC, date, datetime, timedelta
+
+    from app.models import Diary, Entry
+
+    with Session(sync_engine) as db:
+        user = User(id=uuid.uuid4(), email="cli-trash@example.com")
+        diary = Diary(owner_user_id=user.id, name="Secret name", slug="d", timezone="UTC")
+        db.add(user)
+        db.flush()
+        db.add(diary)
+        db.flush()
+        entry = Entry(
+            diary_id=diary.id,
+            entry_date=date(2026, 1, 1),
+            created_by="manual",
+            deleted_at=datetime.now(tz=UTC) - timedelta(days=5),
+        )
+        db.add(entry)
+        db.commit()
+
+    now = CliRunner().invoke(manage.cli, ["trash", "erase", "--dry-run"])
+    assert now.exit_code == 0, now.output
+    assert "entries: due=0, erased=0, skipped=0, failed=0, held=0, waiting=1" in now.output
+    assert "photos: due=0" in now.output
+    assert "Secret name" not in now.output
+
+    refused = CliRunner().invoke(manage.cli, ["trash", "erase", "--days-ahead", "40"])
+    assert refused.exit_code != 0
+    unsaid = CliRunner().invoke(manage.cli, ["trash", "erase"], input="no\n")
+    assert "Aborted" in unsaid.output
+    with sync_engine.connect() as conn:
+        assert conn.execute(sa.text("SELECT count(*) FROM entries")).scalar_one() == 1
+
+
 # --- users create --password-stdin: the password never reaches the command line (row 135) --
 
 
