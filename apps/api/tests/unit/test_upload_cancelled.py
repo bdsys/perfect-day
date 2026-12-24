@@ -8,12 +8,19 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
+import structlog
 from slowapi.middleware import SlowAPIMiddleware
 from structlog.testing import capture_logs
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.main import create_app
+
+
+@pytest.fixture(autouse=True)
+def fresh_photo_log(monkeypatch):
+    """A logger capture_logs can see: the module's own is cached by the first test to log."""
+    monkeypatch.setattr("app.routers.v1.photos.log", structlog.get_logger())
 
 
 @pytest.fixture

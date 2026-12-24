@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+import structlog
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import func, select
 from structlog.testing import capture_logs
@@ -17,6 +18,12 @@ from structlog.testing import capture_logs
 from app.models import GuestPhoto, Photo, UserAvatar
 from tests.integration.party_helpers import _owner
 from tests.integration.photo_helpers import read_fixture, register_and_login
+
+
+@pytest.fixture(autouse=True)
+def fresh_photo_log(monkeypatch):
+    """A logger capture_logs can see: the module's own is cached by the first test to log."""
+    monkeypatch.setattr("app.routers.v1.photos.log", structlog.get_logger())
 
 
 @pytest.fixture
