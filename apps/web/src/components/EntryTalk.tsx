@@ -8,6 +8,8 @@ import { useAuth } from '@/lib/auth-context'
 import { onShowComments, plural, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
 
 const MAX_CHARS = 2000
+/** Long enough for the click that follows a tap to land before anything on screen moves. */
+const AFTER_TAP_MS = 300
 
 interface Props {
   entryId: string
@@ -20,6 +22,8 @@ interface Props {
 }
 
 const needsName = (e: unknown) => e instanceof ApiError && e.code === 'display_name_required'
+/** The comment asked about has been deleted, by its writer or the diary's owner. */
+const isGone = (e: unknown) => e instanceof ApiError && e.code === 'invalid_cursor'
 
 function sendProblem(e: unknown): string {
   const status = e instanceof ApiError ? e.status : null
@@ -39,12 +43,15 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // About a reaction or the name: shown by the buttons, not below every comment.
+  const [topError, setTopError] = useState<string | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   // What to do again once the family knows what to call them.
   const [afterName, setAfterName] = useState<{ react: ReactionKind } | 'send' | null>(null)
   // State alone lets a double tap through: it is only set on the next render.
   const working = useRef(false)
   const reactButton = useRef<HTMLButtonElement>(null)
+  const picker = useRef<HTMLDivElement>(null)
 
   const mine = reactions.find((r) => r.mine)?.kind ?? null
   const chosen = REACTIONS.find((r) => r.kind === mine)
@@ -56,6 +63,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
     working.current = true
     setBusy(true)
     setError(null)
+    setTopError(null)
     try {
       await work()
     } finally {
@@ -93,6 +101,23 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
     })
   }, [alwaysOpen, entryId, load])
 
+  // A tap anywhere else closes the choices. Not on pointerdown, which also starts a scroll;
+  // and not at once: what is below moves up, and the tap would miss what it was meant for.
+  useEffect(() => {
+    if (!picking) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    function onTap(e: Event) {
+      const at = e.target as Node
+      if (picker.current?.contains(at) || reactButton.current?.contains(at)) return
+      timer = setTimeout(() => setPicking(false), AFTER_TAP_MS)
+    }
+    document.addEventListener('pointerup', onTap)
+    return () => {
+      document.removeEventListener('pointerup', onTap)
+      clearTimeout(timer)
+    }
+  }, [picking])
+
   function toggle() {
     if (!open) void load()
     setOpen(!open)
@@ -109,7 +134,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
     } catch (e) {
       setReactions(before)
       if (needsName(e)) setAfterName({ react: kind })
-      else setError('Your reaction was not saved. Try again.')
+      else setTopError('Your reaction was not saved. Try again.')
     }
   }
 
@@ -138,7 +163,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
       try {
         await api.auth.updateProfile({ display_name: name })
       } catch {
-        setError('Your name was not saved. Try again.')
+        setTopError('Your name was not saved. Try again.')
         return
       }
       // Best effort: the name is saved either way.
@@ -165,13 +190,29 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
     })
   }
 
-  function showEarlier(oldest: string) {
+  function showEarlier(shown: TalkComment[]) {
     void whileBusy(async () => {
-      try {
-        const earlier = await api.talk.get(entryId, oldest)
-        setTalk((t) => t && { ...t, comments: [...earlier.comments, ...t.comments], has_earlier: earlier.has_earlier })
-      } catch {
-        setError('Earlier comments could not be loaded. Try again.')
+      // The server can't look before a comment that is gone, so ask from the next one; when
+      // none is left, from the newest.
+      const gone = new Set<string>()
+      for (;;) {
+        const oldest = shown[gone.size]?.id
+        try {
+          const earlier = await api.talk.get(entryId, oldest)
+          setTalk((t) => t && {
+            ...t,
+            comments: [...earlier.comments, ...t.comments.filter((c) => !gone.has(c.id))],
+            has_earlier: earlier.has_earlier,
+          })
+          setCount((n) => Math.max(0, n - gone.size))
+          return
+        } catch (e) {
+          if (oldest === undefined || !isGone(e)) {
+            setError('Earlier comments could not be loaded. Try again.')
+            return
+          }
+          gone.add(oldest)
+        }
       }
     })
   }
@@ -185,8 +226,11 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
           type="button"
           className={`talk-action${chosen ? ' chosen' : ''}`}
           aria-expanded={picking}
-          disabled={busy}
-          onClick={() => setPicking(!picking)}
+          // Not `disabled`, which would drop the focus that pick() puts here.
+          aria-disabled={busy}
+          onClick={() => {
+            if (!busy) setPicking(!picking)
+          }}
         >
           {chosen ? `${chosen.emoji} ${chosen.label}` : 'React'}
         </button>
@@ -198,6 +242,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
       </div>
       {picking && (
         <div
+          ref={picker}
           role="group"
           aria-label="Reactions"
           className="talk-picker"
@@ -225,6 +270,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
           onCancel={() => setAfterName(null)}
         />
       )}
+      {topError && <p className="error-message" role="alert">{topError}</p>}
       {open && (
         <div className="talk-comments">
           {alwaysOpen && <h2>Comments</h2>}
@@ -238,7 +284,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
           {talk && (
             <>
               {talk.has_earlier && (
-                <button type="button" className="talk-link" disabled={busy} onClick={() => showEarlier(talk.comments[0].id)}>
+                <button type="button" className="talk-link" disabled={busy} onClick={() => showEarlier(talk.comments)}>
                   Show earlier comments
                 </button>
               )}

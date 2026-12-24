@@ -227,6 +227,7 @@ async def test_the_same_questions_do_find_a_published_entry(client, db_session, 
         "/v1/people/{user_id}/avatar {}",
         "/v1/photos/{photo_id} {}",
         "/v1/photos/{photo_id} {'kind': 'original'}",
+        "/v1/photos/{photo_id}/copy {}",
         "Sunday email",
     } <= changed.keys()
 

@@ -48,7 +48,7 @@ def seen_by(role: str | None) -> ColumnElement[bool]:
     return true() if may_edit(role) else Entry.status == PUBLISHED
 
 
-def seen_by_member(user_id: uuid.UUID) -> ColumnElement[bool]:
+def seen_by_member(user_id: uuid.UUID | ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
     """`can_see` as SQL, for a query over many diaries joined to Diary. It doesn't check that
     the person is in the diary: the query around it does."""
     return or_(Entry.status == PUBLISHED, may_edit_diary(user_id))

@@ -93,6 +93,10 @@ export default function ProfilePage() {
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const thumbsRef = useRef<Record<string, string>>({})
   const goneReloaded = useRef<Set<string>>(new Set())
+  // Only the latest load counts, and none once the page has been left.
+  const keptLoad = useRef(0)
+  const left = useRef(false)
+  const [keptFailed, setKeptFailed] = useState(false)
   const [iconError, setIconError] = useState('')
   const [unitError, setUnitError] = useState('')
   const [noticesError, setNoticesError] = useState('')
@@ -125,42 +129,62 @@ export default function ProfilePage() {
     void loadKept()
   }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => () => {
-    Object.values(thumbsRef.current).forEach((u) => URL.revokeObjectURL(u))
+  useEffect(() => {
+    left.current = false
+    return () => {
+      left.current = true
+      Object.values(thumbsRef.current).forEach((u) => URL.revokeObjectURL(u))
+      thumbsRef.current = {}
+    }
   }, [])
 
   async function loadKept() {
+    if (left.current) return
+    const mine = ++keptLoad.current
+    const stale = () => left.current || mine !== keptLoad.current
+    setKeptFailed(false)
     let list: KeptAvatar[]
     try {
       list = await api.auth.keptAvatars()
     } catch {
-      return // the row just stays as it was; uploading and icons still work
+      // The row stays as it was; uploading and icons still work.
+      if (!stale()) setKeptFailed(true)
+      return
     }
+    if (stale()) return
     setKept(list)
-    const next: Record<string, string> = {}
+    const blobs: Record<string, Blob> = {}
     let gone = false
+    let failed = false
     await Promise.all(
       list.map(async (k) => {
-        if (thumbsRef.current[k.id]) {
-          next[k.id] = thumbsRef.current[k.id]
-          return
-        }
+        if (thumbsRef.current[k.id]) return
         try {
-          next[k.id] = URL.createObjectURL(await api.auth.keptAvatar(k.id))
+          blobs[k.id] = await api.auth.keptAvatar(k.id)
         } catch (e) {
           // The server hides a picture whose file is gone: reload once to drop it.
           if (e instanceof ApiError && e.status === 404 && !goneReloaded.current.has(k.id)) {
             goneReloaded.current.add(k.id)
             gone = true
+          } else {
+            failed = true
           }
         }
       }),
     )
+    // Object URLs only from here, in one go: a load that no longer counts makes none.
+    if (stale()) return
+    const next: Record<string, string> = {}
+    for (const { id } of list) {
+      if (thumbsRef.current[id]) next[id] = thumbsRef.current[id]
+      else if (blobs[id]) next[id] = URL.createObjectURL(blobs[id])
+    }
     Object.entries(thumbsRef.current).forEach(([id, u]) => {
       if (next[id] !== u) URL.revokeObjectURL(u)
     })
     thumbsRef.current = next
     setThumbs(next)
+    setKeptFailed(failed)
     if (gone) await loadKept()
   }
 
@@ -414,12 +438,12 @@ export default function ProfilePage() {
             <div className="kept-pictures">
               <h3 className="kept-pictures-title">Your pictures</h3>
               <ul className="kept-list">
-                {kept.map((k) => (
+                {kept.map((k, i) => (
                   <li key={k.id} className="kept-item">
                     <button
                       type="button"
                       className="icon-choice"
-                      aria-label="Use this picture"
+                      aria-label={`Use picture ${i + 1}`}
                       aria-pressed={k.in_use}
                       disabled={iconBusy}
                       onClick={() => chooseKept(k.id)}
@@ -434,7 +458,7 @@ export default function ProfilePage() {
                     <button
                       type="button"
                       className="kept-delete"
-                      aria-label="Delete this picture"
+                      aria-label={`Delete picture ${i + 1}`}
                       disabled={iconBusy}
                       onClick={() => deleteKept(k.id)}
                     >
@@ -444,6 +468,12 @@ export default function ProfilePage() {
                 ))}
               </ul>
             </div>
+          )}
+          {keptFailed && (
+            <p className="error-message" role="alert">
+              Couldn&apos;t load your saved pictures.{' '}
+              <button type="button" className="talk-link" onClick={() => void loadKept()}>Try again</button>
+            </p>
           )}
           <div className="icon-grid">
             {AVATAR_ICONS.map(({ name, Icon, tone }) => (
