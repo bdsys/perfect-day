@@ -242,8 +242,6 @@ async def test_viewer_entry_has_no_rule_or_ai_details(client, db_session):
     assert len(mine["rule_matches"]) == 1
     assert mine["last_generation"] is not None
     seen = (await client.get(f"/v1/entries/{eid}", headers=viewer)).json()
-    assert seen["rule_matches"] == []
-    assert seen["last_generation"] is None
     listed = (await client.get(f"/v1/diaries/{did}/entries", headers=viewer)).json()
-    assert listed[0]["rule_matches"] == []
-    assert listed[0]["last_generation"] is None
+    for entry in (seen, listed[0]):
+        assert not {"rule_matches", "last_generation"} & entry.keys()

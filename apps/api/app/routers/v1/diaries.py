@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state, get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
 from app.services.bell import new_on_own_diaries
 from app.services.diary_slugs import unique_slug
@@ -56,7 +57,7 @@ DiaryName = Annotated[str, Field(min_length=1, max_length=200)]
 ScanIntervalMinutes = Annotated[int, Field(ge=5, le=10080)]
 
 
-class DiaryCreate(BaseModel):
+class DiaryCreate(InputModel):
     name: DiaryName
     timezone: Timezone
     subject_name: Annotated[str, Field(max_length=200)] | None = None
@@ -68,7 +69,7 @@ class DiaryCreate(BaseModel):
     name_rule_enabled: bool = True
 
 
-class DiaryPatch(BaseModel):
+class DiaryPatch(InputModel):
     name: DiaryName | None = None
     slug: Annotated[str, Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", max_length=80)] | None = None
     subject_name: Annotated[str, Field(max_length=200)] | None = None
