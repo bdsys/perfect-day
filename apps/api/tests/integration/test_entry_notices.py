@@ -219,8 +219,7 @@ async def test_no_time_zone_saved_uses_the_diarys(db_session, relay):
 
 async def test_what_is_never_told(db_session, relay, family):
     dad, grandma, diary, _, _ = family
-    db_session.add(entry := Entry(diary_id=diary.id, entry_date=NOW.date(), status="draft"))
-    entry.created_by = "llm"
+    await make_entry(db_session, diary)  # a draft
     await _publish(db_session, diary, NOW - AGO, published_by_user_id=grandma.id)
     await _publish(db_session, diary, NOW - AGO, created_by_user_id=grandma.id)
     await _publish(db_session, diary, NOW - AGO, deleted_at=NOW)
