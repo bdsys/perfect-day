@@ -150,7 +150,7 @@ test('the Feed: family lands on it, the count clears, removal empties it', async
   const ownerPage = await ownerCtx.newPage()
   await signIn(ownerPage, ownerEmail)
   await ownerPage.waitForURL(/\/diaries$/, { timeout: 15_000 })
-  await expect(ownerPage.getByText('You own this · Shared with 1 of 3 people')).toBeVisible({ timeout: 10_000 })
+  await expect(ownerPage.getByText('You own this · Shared with 1 of 10 people')).toBeVisible({ timeout: 10_000 })
   await ownerPage.goto('/feed')
   await expect(ownerPage.getByRole('link', { name: 'Share Family Diary' })).toBeVisible({ timeout: 10_000 })
   expect(await overflow(ownerPage)).toBe(0)
