@@ -21,7 +21,7 @@ jest.mock('@/lib/api', () => {
         listScanRuns: jest.fn(),
         triggerScan: jest.fn(),
       },
-      entries: { list: jest.fn(), get: jest.fn(), aiStatus: jest.fn(), draftSummary: jest.fn(), markDraftsSeen: jest.fn() },
+      entries: { list: jest.fn(), get: jest.fn(), aiStatus: jest.fn(), draftSummary: jest.fn(), markDraftsSeen: jest.fn(), search: jest.fn() },
       sharing: { remove: jest.fn(), decline: jest.fn() },
       integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
       wishLists: { comingUp: jest.fn() },
@@ -1000,4 +1000,52 @@ it('the list shows how many reacted and commented, only where someone did (row 1
   for (const id of ['b', 'c']) {
     expect(screen.getByRole('link', { name: new RegExp(`Entry ${id}`) })).not.toHaveTextContent(/reaction|comment/)
   }
+})
+
+describe('Month view link', () => {
+  it.each(['owner', 'editor', 'viewer'])('is there for a diary\'s %s', async (role) => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role, owner_name: 'Me' })
+    render(<DiaryDetailPage />)
+    expect(await screen.findByRole('link', { name: 'Month view' })).toHaveAttribute('href', '/diaries/diary-1/calendar')
+  })
+})
+
+describe('Search', () => {
+  const hit = { id: 'e9', title: 'Zoo', entry_date: '2026-03-14', entry_end_date: null, status: 'published', snippet: 'At the zoo.' }
+  const box = () => screen.findByRole('searchbox', { name: 'Search this diary' })
+
+  it.each(['owner', 'editor', 'viewer'])('replaces the list, for a diary\'s %s', async (role) => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role, owner_name: 'Me' })
+    ;(api.entries.search as jest.Mock).mockResolvedValue({ entries: [hit], more: false })
+    render(<DiaryDetailPage />)
+    fireEvent.change(await box(), { target: { value: 'zoo' } })
+    expect(await screen.findByText('At the zoo.')).toBeInTheDocument()
+    expect(api.entries.search).toHaveBeenCalledWith('diary-1', 'zoo')
+    expect(screen.queryByRole('link', { name: 'Month view' })).not.toBeInTheDocument()
+  })
+
+  it('is there again on the way back from a result, and only then', async () => {
+    ;(api.entries.search as jest.Mock).mockResolvedValue({ entries: [hit], more: false })
+    const first = render(<DiaryDetailPage />)
+    fireEvent.change(await box(), { target: { value: 'zoo' } })
+    fireEvent.click((await screen.findByText('At the zoo.')).closest('a')!)
+    first.unmount()
+    const back = render(<DiaryDetailPage />)
+    expect(await box()).toHaveValue('zoo')
+    expect(await screen.findByText('At the zoo.')).toBeInTheDocument()
+    back.unmount()
+    render(<DiaryDetailPage />)
+    expect(await box()).toHaveValue('')
+  })
+
+  it('gives way when the drafts are asked for', async () => {
+    ;(api.entries.draftSummary as jest.Mock).mockResolvedValue({ newDrafts: 1, writing: 0 })
+    ;(api.entries.search as jest.Mock).mockResolvedValue({ entries: [hit], more: false })
+    render(<DiaryDetailPage />)
+    fireEvent.change(await box(), { target: { value: 'zoo' } })
+    await screen.findByText('At the zoo.')
+    fireEvent.click(screen.getByRole('button', { name: 'Show drafts' }))
+    expect(await screen.findByText('No drafts waiting for review.')).toBeInTheDocument()
+    expect(await box()).toHaveValue('')
+  })
 })

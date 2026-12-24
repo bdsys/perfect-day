@@ -237,6 +237,7 @@ const ROUTES: Route[] = [
   { pattern: '/diaries/new', kind: 'signed-in', title: 'New diary' },
   { pattern: '/diaries/restore', kind: 'signed-in', title: 'Restore a diary' },
   { pattern: '/diaries/:id', kind: 'signed-in', title: 'Diary' },
+  { pattern: '/diaries/:id/calendar', kind: 'signed-in', title: 'Month view' },
   { pattern: '/diaries/:id/calendar-pick', kind: 'signed-in', title: 'Pick calendar events' },
   { pattern: '/diaries/:id/invitations', kind: 'signed-in', title: 'Invitations' },
   { pattern: '/diaries/:id/invitations/:id', kind: 'signed-in', title: 'Invitation' },

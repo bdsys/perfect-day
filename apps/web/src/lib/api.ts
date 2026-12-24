@@ -706,6 +706,30 @@ export interface WaitingDrafts {
   temperature_unit: TemperatureUnit
 }
 
+/** An entry as the month view lists it: enough to show it and open it. */
+export type FoundEntry = Pick<Entry, 'id' | 'title' | 'entry_date' | 'entry_end_date' | 'status'>
+
+/** A search result: the entry and the words around the first match. */
+export interface SearchHit extends FoundEntry {
+  snippet: string
+}
+
+export interface EntrySearchResult {
+  entries: SearchHit[]
+  /** There are older ones that aren't listed */
+  more: boolean
+}
+
+/** One month of a diary. Months are "2026-03"; first and last are null in an empty diary. */
+export interface DiaryMonth {
+  month: string
+  first_month: string | null
+  last_month: string | null
+  /** Every month an entry starts in, oldest first */
+  months: string[]
+  entries: FoundEntry[]
+}
+
 /** What PATCH /v1/entries/{id} accepts. location: null = use the automatic place. */
 export type EntryPatch = Partial<Pick<Entry, 'title' | 'body_markdown' | 'entry_date' | 'entry_end_date' | 'tz_override'>> & {
   location?: { name: string; lat: number; lon: number } | null
@@ -1453,6 +1477,14 @@ export const api = {
     async list(diaryId: string, params: Record<string, string> = {}): Promise<Entry[]> {
       const q = new URLSearchParams(params).toString()
       return apiFetch(`/v1/diaries/${diaryId}/entries${q ? '?' + q : ''}`)
+    },
+    /** Entries with every word in their title or text. In the body: addresses are logged. */
+    async search(diaryId: string, q: string): Promise<EntrySearchResult> {
+      return apiFetch(`/v1/diaries/${diaryId}/entries/search`, { method: 'POST', body: JSON.stringify({ q }) })
+    },
+    /** The entries that cover a day of the month; without one, the newest month with an entry. */
+    async month(diaryId: string, month?: string | null): Promise<DiaryMonth> {
+      return apiFetch(`/v1/diaries/${diaryId}/entries/month${month ? `?month=${month}` : ''}`)
     },
     async create(
       diaryId: string,

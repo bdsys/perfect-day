@@ -12,6 +12,7 @@ const PAGES = [
   'diaries/[diaryId]/rules/new/page.tsx',
   'diaries/[diaryId]/restore/page.tsx',
   'diaries/[diaryId]/review/page.tsx',
+  'diaries/[diaryId]/calendar/page.tsx',
   'diaries/[diaryId]/calendar-pick/page.tsx',
   'entries/[entryId]/page.tsx',
   'rules/[ruleId]/page.tsx',

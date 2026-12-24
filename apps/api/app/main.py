@@ -78,6 +78,7 @@ def create_app() -> FastAPI:
         email,
         entries,
         feed,
+        find_entries,
         geocode,
         guest_photos,
         integrations,
@@ -114,6 +115,7 @@ def create_app() -> FastAPI:
     app.include_router(public.router, prefix="/v1")
     app.include_router(entries.router, prefix="/v1")
     app.include_router(draft_review.router, prefix="/v1")
+    app.include_router(find_entries.router, prefix="/v1")
     app.include_router(feed.router, prefix="/v1")
     app.include_router(people.router, prefix="/v1")
     app.include_router(talk.router, prefix="/v1")
