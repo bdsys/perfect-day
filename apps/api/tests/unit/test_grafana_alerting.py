@@ -116,7 +116,10 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         # exception: no backup numbers while the host's still come means the file is gone.
         **dict.fromkeys(NUC_HEALTH, "OK"),
         "pd-backup-problem": "Alerting",
-        "pd-real-visitor-failing": "Alerting",
+        # A failed run still reports probe_success 0, so no data only means no run yet: a
+        # new check would otherwise alert at once (final review I1). "Website down" and
+        # "API down" tell of the probes themselves going quiet.
+        "pd-real-visitor-failing": "OK",
     }
     for rule in rules.values():
         assert rule["condition"] == "C"
@@ -277,6 +280,10 @@ def test_the_script_signs_in_with_the_secret_and_waits_for_the_photo() -> None:
     assert "'real-visitor-check@example.com'" in script
     assert "ul.photo-grid img.thumbnail" in script
     assert "LIMIT_MS = 30000" in script
+    # It signs out afterwards, through the account menu, so each run's session is ended
+    # rather than left for 30 days (final review I3).
+    assert "getByRole('button', { name: 'Account menu' })" in script
+    assert "getByRole('menuitem', { name: 'Sign out' })" in script
     # The test account's address is the only address in it: no real person's.
     assert re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", script) == ["real-visitor-check@example.com"]
 

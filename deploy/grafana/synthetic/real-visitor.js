@@ -56,6 +56,17 @@ export default async function () {
       fail(`sign-in to photo took ${took} ms, over ${LIMIT_MS} ms`);
     }
   } finally {
+    // Sign out, so each run's session ends now rather than in 30 days. Not part of the
+    // result: a run that never signed in has nothing to end, and the log says if it failed.
+    try {
+      if (!page.url().endsWith('/login')) {
+        await page.getByRole('button', { name: 'Account menu' }).click({ timeout: 5000 });
+        await page.getByRole('menuitem', { name: 'Sign out' }).click({ timeout: 5000 });
+        await page.waitForURL(/\/login$/, { timeout: 5000 });
+      }
+    } catch (e) {
+      console.warn(`sign-out failed: ${e}`);
+    }
     await page.close();
     await context.close();
   }

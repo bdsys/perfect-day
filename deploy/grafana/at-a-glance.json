@@ -546,7 +546,7 @@
       "uid": "grafanacloud-prom"
      },
      "refId": "A",
-     "expr": "max by (probe) (probe_success{job=\"real-visitor\"})",
+     "expr": "max by (probe) (last_over_time(probe_success{job=\"real-visitor\"}[16m]))",
      "legendFormat": "{{probe}}",
      "range": true,
      "instant": false
@@ -620,7 +620,7 @@
       "uid": "grafanacloud-prom"
      },
      "refId": "A",
-     "expr": "max by (probe) (probe_duration_seconds{job=\"real-visitor\"})",
+     "expr": "max by (probe) (last_over_time(probe_duration_seconds{job=\"real-visitor\"}[16m]))",
      "legendFormat": "{{probe}}",
      "instant": true,
      "range": false

@@ -731,7 +731,7 @@
         }
       ],
       "for": "0s",
-      "noDataState": "Alerting",
+      "noDataState": "OK",
       "execErrState": "Error",
       "labels": {
         "notify": "email",

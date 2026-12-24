@@ -96,7 +96,7 @@ unprivileged collector can read it; the status files themselves stay root-only.
   at 09:00 should text then (Grafana's Alertmanager sends a still-firing alert at the next
   group interval, 5 minutes, once the mute ends). Expected, not yet seen live.
 - Recovery ("resolved") goes by email only.
-- No data: the down, NUC-silent, backup and real-visitor rules treat missing data as trouble; slow,
+- No data: the down, NUC-silent and backup rules treat missing data as trouble; slow,
   errors and the other NUC rules treat it as a quiet night ("NUC silent" covers no host
   numbers at all).
 - Tested 2026-12-23: a test email reached `pd-email`; a temporary always-firing "down" rule
@@ -155,6 +155,10 @@ The account is free tier, made up, never connected to Google (so it never scans 
 the AI), with every email off. Its password is the Synthetic Monitoring secret
 `pd-real-visitor-password` and `/etc/perfect-day/real-visitor.password` on the NUC (root,
 600), never in the repo. Set it, or set it again: `deploy/nuc-ops.md` § Real-visitor check.
+Its alert treats no data as fine: a failed run still reports `probe_success` 0, so no data
+means no run yet (a new check would otherwise alert before its first run). Each run signs
+out at the end, best effort, so its session ends then; a failed sign-out is in the run's
+log and does not fail the run.
 
 Run it against the dev stack (with the account made and seeded there first):
 

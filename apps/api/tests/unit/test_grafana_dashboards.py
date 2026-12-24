@@ -133,9 +133,15 @@ def test_at_a_glance_shows_the_real_visitor_check() -> None:
     """Row 135: whether signing in and seeing a photo works, by place, and how long it took."""
     panels = {p.get("title"): p for p in _panels(_load("at-a-glance.json"))}
     assert panels["Sign-in to photo"]["type"] == "row"
-    assert 'probe_success{job="real-visitor"}' in _exprs(panels["Sign-in to photo works"])
-    took = panels["Sign-in to photo, time taken"]
-    assert 'probe_duration_seconds{job="real-visitor"}' in _exprs(took)
+    works, took = panels["Sign-in to photo works"], panels["Sign-in to photo, time taken"]
+    # The check runs every 15 minutes, and Grafana looks back only 5 for a last value: each
+    # query holds the last run for 16 minutes, so the panels have no gaps (final review I2).
+    assert _exprs(works) == (
+        'max by (probe) (last_over_time(probe_success{job="real-visitor"}[16m]))'
+    )
+    assert _exprs(took) == (
+        'max by (probe) (last_over_time(probe_duration_seconds{job="real-visitor"}[16m]))'
+    )
     steps = took["fieldConfig"]["defaults"]["thresholds"]["steps"]
     assert [(s["color"], s["value"]) for s in steps] == [
         ("green", None),
