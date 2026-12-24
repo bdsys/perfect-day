@@ -119,7 +119,7 @@ post() { # post <path> <file>: the OTLP receiver must accept it
 post /v1/traces "${FIX}/spans.json"
 cat > "${WORK}/metrics.json" <<'JSON'
 {"resourceMetrics": [{"resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "api"}}]},
- "scopeMetrics": [{"scope": {"name": "fixture"}, "metrics": [{"name": "http.server.request.duration", "unit": "s",
+ "scopeMetrics": [{"scope": {"name": "fixture", "version": "Ivy 2", "attributes": [{"key": "who", "value": {"stringValue": "someone@example.com"}}]}, "metrics": [{"name": "http.server.request.duration", "unit": "s",
   "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 0.5, "attributes": [
    {"key": "http.route", "value": {"stringValue": "/v1/diaries/{diary_id}"}},
    {"key": "server.address", "value": {"stringValue": "192.168.1.21"}},
@@ -128,7 +128,20 @@ cat > "${WORK}/metrics.json" <<'JSON'
    {"key": "url.full", "value": {"stringValue": "https://x/p/S3CRET"}}]}]}},
   {"name": "http.client.request.duration", "unit": "s",
   "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 0.2, "attributes": [
-   {"key": "server.address", "value": {"stringValue": "www.googleapis.com"}}]}]}}]}]}]}
+   {"key": "server.address", "value": {"stringValue": "www.googleapis.com"}}]}]}},
+  {"name": "http.server.request.body.size", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "http.server.response.body.size", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "table_get_request_duration", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "rpc_duration", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "block_bytes_read", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "api_admin_request_duration", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "redis_commands_latencies_usec", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "redis_latency_percentiles_usec", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "caddy_http_request_size_bytes", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "caddy_http_response_size_bytes", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "caddy_http_response_duration_seconds", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "pg_statio_user_tables_heap_blocks_hit", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}},
+  {"name": "caddy_http_request_duration_seconds", "gauge": {"dataPoints": [{"timeUnixNano": "1797466428000000000", "asDouble": 1}]}}]}]}]}
 JSON
 post /v1/metrics "${WORK}/metrics.json"
 
@@ -163,7 +176,8 @@ fi
 # Never exported: the marker in every secret value, SQL literals, query strings, the
 # exception message, and every attribute on the delete list.
 for s in S3CRET 'Zoo trip' '?y=1' 'key=' abc123SECRETX someone@example 'someone%40example' 'user:pw' \
-    198.51.100 192.0.2.4 192.168.1.2 203.0.113.9 9f1c2d3e-4b5a 0123456789abcdef0123456789abcdef '/12345/' 'Traceback'; do
+    198.51.100 192.0.2.4 192.168.1.2 203.0.113.9 9f1c2d3e-4b5a 0123456789abcdef0123456789abcdef '/12345/' 'Traceback' \
+    Ivy IVYCMD evil.example; do
     if grep -qF -- "${s}" "${WORK}/bodies"; then fail "exported: ${s}"; else ok "never exported: ${s}"; fi
 done
 for k in url.full url.path url.query url.scheme http.url http.target http.user_agent user_agent.original \
@@ -177,7 +191,7 @@ done
 python3 - "${WORK}/bodies" <<'PY' || FAILS=$((FAILS + 1))
 import json, sys
 
-spans, points = [], []
+spans, points, scopes, resources = [], [], {}, []
 for line in open(sys.argv[1]):
     doc = json.loads(line)
     for rs in doc.get("resourceSpans", []):
@@ -185,8 +199,13 @@ for line in open(sys.argv[1]):
         for ss in rs["scopeSpans"]:
             for sp in ss["spans"]:
                 spans.append((res, sp))
+                scopes[sp["name"]] = (ss.get("scope", {}), ss.get("schemaUrl", ""))
+    for rs in doc.get("resourceSpans", []):
+        resources.append({a["key"]: a["value"] for a in rs["resource"].get("attributes", [])})
     for rm in doc.get("resourceMetrics", []):
+        resources.append({a["key"]: a["value"] for a in rm["resource"].get("attributes", [])})
         for sm in rm["scopeMetrics"]:
+            scopes["metrics"] = (sm.get("scope", {}), sm.get("schemaUrl", ""))
             for m in sm["metrics"]:
                 for p in m.get("gauge", {}).get("dataPoints", []):
                     points.append((m["name"], {a["key"]: a["value"] for a in p.get("attributes", [])}))
@@ -205,6 +224,7 @@ expected = sorted([
     "GET /p/{token}/x", "SELECT perfectday", "SELECT perfectday", "GET", "find",
     "GET /Invite/{token}", "GET /v1/diaries/{id}/entries/{id}/{id}/{id}", "GET /v1/diaries/{id}",
     "GET /unsubscribe/{token}/x", "fetch GET api.example.com", "connect",
+    "GET /restore/{token}", "GET /p/{token}", "SELECT x", "redis cmd",
 ])
 check(f"span names are scrubbed: {names}", names == expected)
 by_name = {}
@@ -236,15 +256,35 @@ check(f"SQL literals become ? and fail closed: {statements}", statements == sort
 ]))
 check("Redis keeps the command only", attrs(by_name["GET"][0][1]).get("db.statement") == "GET")
 check("unknown database: statement dropped", "db.statement" not in attrs(by_name["find"][0][1]))
+check("SQL that fails closed keeps a leading word only if it is a SQL command",
+      attrs(by_name["SELECT x"][0][1]).get("db.statement") == "")
+check("Redis: an unknown first word is dropped", "db.statement" not in attrs(by_name["redis cmd"][0][1]))
+
+def scope_of(key):
+    sc, schema = scopes[key]
+    return {k: sc.get(k) for k in ("name", "version") if sc.get(k)}, bool(sc.get("attributes")), schema
+check(f"a library's scope keeps name and version, no attributes: {scope_of('connect')}",
+      scope_of("connect") == ({"name": "opentelemetry.instrumentation.fastapi", "version": "0.59b0"}, False, ""))
+check(f"an unknown span scope becomes 'other': {scope_of('SELECT x')}", scope_of("SELECT x") == ({"name": "other"}, False, ""))
+check(f"an unknown metric scope becomes 'other': {scope_of('metrics')}", scope_of("metrics") == ({"name": "other"}, False, ""))
 inv = attrs(by_name["GET /Invite/{token}"][0][1])
 check(f"route-like attributes scrubbed: {inv}", inv.get("http.route") == "/Invite/{token}" and inv.get("next.route") == "/invite/{token}")
 uns = attrs(by_name["GET /unsubscribe/{token}/x"][0][1])
 check(f"next.span_name scrubbed: {uns}", uns.get("next.span_name") == "render /unsubscribe/{token}")
 
 check(f"metric data points: server keeps http.route only, client keeps its host: {points}", sorted(points, key=lambda p: p[0]) == [
+    ("caddy_http_request_duration_seconds", {}),
     ("http.client.request.duration", {"server.address": {"stringValue": "www.googleapis.com"}}),
     ("http.server.request.duration", {"http.route": {"stringValue": "/v1/diaries/{diary_id}"}}),
 ])
+# Unused metric families are dropped before export (room under the free tier's 10,000
+# series; design 2026-12-23 § 1). Every point name above is the whole exported set.
+dropped = ['http.server.request.body.size', 'http.server.response.body.size', 'table_get_request_duration', 'rpc_duration', 'block_bytes_read', 'api_admin_request_duration', 'redis_commands_latencies_usec', 'redis_latency_percentiles_usec', 'caddy_http_request_size_bytes', 'caddy_http_response_size_bytes', 'caddy_http_response_duration_seconds', 'pg_statio_user_tables_heap_blocks_hit']
+check(f"unused metric families never leave: {sorted({n for n, _ in points} & set(dropped))}",
+      not {n for n, _ in points} & set(dropped))
+# One host id on everything, so Application Observability counts the NUC once.
+check(f"every resource carries grafana.host.id pd-nuc-1 ({len(resources)} resources)",
+      resources and all(r.get("grafana.host.id") == {"stringValue": "pd-nuc-1"} for r in resources))
 sys.exit(1 if fails else 0)
 PY
 

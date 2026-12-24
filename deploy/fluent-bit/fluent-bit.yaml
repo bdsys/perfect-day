@@ -21,8 +21,11 @@ service:
 # "Traceback (most recent call last):", its indented frames, the exception line
 # ("KeyError: 'x'", "httpx.ConnectTimeout"), and chained tracebacks ("During handling of
 # the above exception ..." / "The above exception was the direct cause ..."). Any other
-# line ends the entry; so does a 1-second pause. Tested by
-# scripts/nuc/tests/fluent-bit-multiline.test.sh.
+# line ends the entry. Fluent Bit also writes out whatever is pending on a fixed tick
+# (the filter's flush_ms; it ignores flush_timeout below in buffered mode), not one
+# second after the last line: a tick landing between two lines of one traceback cuts it,
+# measured 0 of 300 through Docker, whose lines arrive within about 0.2 ms (row 131).
+# Tested by scripts/nuc/tests/fluent-bit-multiline.test.sh.
 multiline_parsers:
   - name: pd_python
     type: regex
@@ -58,9 +61,19 @@ pipeline:
       storage.type: filesystem
 
   filters:
-    # Containers only (the journal's lines are whole already).
-    - name: multiline
+    # A container's stderr gets its own tag, and so its own multiline stream (row 131).
+    # Docker reads stdout and stderr separately, so a stdout line can arrive between a
+    # traceback's stderr lines; in one stream it ended the entry and the rest became a
+    # second, "info", entry (3 of 60 fresh containers). The new tag no longer matches
+    # perfect-day/*, so this filter does not see the line twice.
+    - name: rewrite_tag
       match: 'perfect-day/*'
+      rule: '$source ^stderr$ stderr.$TAG false'
+      emitter_name: pd_stderr
+      emitter_storage.type: filesystem
+    # Containers only (the journal's lines are whole already); both outputs.
+    - name: multiline
+      match_regex: '^(stderr\.)?perfect-day/'
       multiline.key_content: log
       multiline.parser: pd_python
       buffer: on

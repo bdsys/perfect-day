@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 import pytz
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -21,13 +21,13 @@ from app.models import (
     EntryPhoto,
     EntryRuleMatch,
     Event,
-    LLMGeneration,
     User,
 )
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.ai_draft_jobs import AiStatus, ai_statuses, diary_ai_statuses
 from app.services.ai_drafts import ai_draft_usage
 from app.services.flagged_words import still_present
+from app.services.new_drafts import new_drafts
 from app.services.photo_order import photos_in_order
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.read_only import ensure_diary_writable
@@ -432,7 +432,7 @@ async def list_deleted_entries(
 
 class AiStatusMapOut(BaseModel):
     entries: dict[str, AiStatus]
-    # Row 100: drafts that are new for the caller (see new_draft_count). The diary page
+    # Row 100: drafts that are new for the caller (services/new_drafts.py). The diary page
     # opens on Published and polls this endpoint anyway, so the count rides along.
     new_drafts: int = 0
 
@@ -453,49 +453,11 @@ async def diary_ai_status(
     if role == "viewer":
         return AiStatusMapOut(entries={})
     statuses = await diary_ai_statuses(db, diary_id, published_only=False)
-    new_drafts = await new_draft_count(db, diary_id, user.id, being_written=set(statuses))
-    return AiStatusMapOut(entries={str(k): v for k, v in statuses.items()}, new_drafts=new_drafts)
-
-
-async def new_draft_count(
-    db: AsyncSession, diary_id: uuid.UUID, user_id: uuid.UUID, *, being_written: set[uuid.UUID]
-) -> int:
-    """Row 100: live drafts that are new for this person.
-
-    New = not made by them by hand, and since they last opened the diary's Draft list either
-    the AI finished writing it (unless they asked for that rewrite) or someone else made it. Drafts still being written are left
-    out (the page says "Writing…" for those). Never opened the list: everything counts.
-    """
-    seen = func.coalesce(
-        select(DiaryDraftView.seen_at)
-        .where(DiaryDraftView.user_id == user_id, DiaryDraftView.diary_id == diary_id)
-        .scalar_subquery(),
-        datetime(1970, 1, 1, tzinfo=UTC),
+    # After the statuses: a draft finishing in between shows in both for one poll, never in neither.
+    new = (await db.execute(new_drafts(user.id, Diary.id == diary_id))).one_or_none()
+    return AiStatusMapOut(
+        entries={str(k): v for k, v in statuses.items()}, new_drafts=new.drafts if new else 0
     )
-    ai_since = and_(
-        exists().where(
-            LLMGeneration.entry_id == Entry.id,
-            LLMGeneration.status == "success",
-            LLMGeneration.created_at > seen,
-        ),
-        # A rewrite they asked for themselves (Regenerate) isn't news to them.
-        or_(Entry.ai_requested_by_user_id.is_(None), Entry.ai_requested_by_user_id != user_id),
-    )
-    typed_since = and_(Entry.created_by_user_id.is_not(None), Entry.created_at > seen)
-    stmt = (
-        select(func.count())
-        .select_from(Entry)
-        .where(
-            Entry.diary_id == diary_id,
-            Entry.status == "draft",
-            Entry.deleted_at.is_(None),
-            or_(Entry.created_by_user_id.is_(None), Entry.created_by_user_id != user_id),
-            or_(ai_since, typed_since),
-        )
-    )
-    if being_written:
-        stmt = stmt.where(Entry.id.not_in(being_written))
-    return (await db.scalar(stmt)) or 0
 
 
 @router.post("/diaries/{diary_id}/drafts/seen", status_code=204)

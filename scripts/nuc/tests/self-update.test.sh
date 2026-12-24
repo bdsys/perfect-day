@@ -60,5 +60,32 @@ OUT=$("${WORK}/deploy/update.sh" 2>&1 || true)
 check "does not restart" test "$(grep -c '^start ' <<<"${OUT}")" -eq 1
 check "carries on with the running copy" grep -qx "after-pull v1" <<<"${OUT}"
 
+echo "self-update: only a helper beside the script changed (lib/)"
+# 2026-12-23: #271 changed only scripts/nuc/lib/status.sh, the deploy ran the old copy
+# it had already sourced, and the new numbers file was not written until done by hand.
+setup
+mkdir -p "${WORK}/dev/lib"; echo 'helper() { echo "helper h1"; }' > "${WORK}/dev/lib/helper.sh"
+git -C "${WORK}/dev" add lib && git -C "${WORK}/dev" commit -qm h1 && git -C "${WORK}/dev" push -q origin HEAD:main 2>/dev/null
+git -C "${WORK}/deploy" pull -q 2>/dev/null
+echo 'helper() { echo "helper h2"; }' > "${WORK}/dev/lib/helper.sh"
+git -C "${WORK}/dev" commit -qam h2 && git -C "${WORK}/dev" push -q origin HEAD:main 2>/dev/null
+OUT=$("${WORK}/deploy/update.sh" 2>&1 || true)
+check "restarts with the new helpers" test "$(grep -c '^start ' <<<"${OUT}")" -eq 2
+check "says why it restarted" grep -q "changed in this update; running the new copy" <<<"${OUT}"
+
+echo "self-update: a new helper file appears"
+setup
+mkdir -p "${WORK}/dev/lib"; echo 'x=1' > "${WORK}/dev/lib/new.sh"
+git -C "${WORK}/dev" add lib && git -C "${WORK}/dev" commit -qm new && git -C "${WORK}/dev" push -q origin HEAD:main 2>/dev/null
+OUT=$("${WORK}/deploy/update.sh" 2>&1 || true)
+check "restarts" test "$(grep -c '^start ' <<<"${OUT}")" -eq 2
+
+echo "self-update: only Python's cache in lib/ changed"
+setup
+mkdir -p "${WORK}/dev/lib/__pycache__"; echo 'cache' > "${WORK}/dev/lib/__pycache__/envfile.cpython-314.pyc"
+git -C "${WORK}/dev" add -f lib && git -C "${WORK}/dev" commit -qm cache && git -C "${WORK}/dev" push -q origin HEAD:main 2>/dev/null
+OUT=$("${WORK}/deploy/update.sh" 2>&1 || true)
+check "does not restart" test "$(grep -c '^start ' <<<"${OUT}")" -eq 1
+
 echo ""
 if [ "${FAILS}" -eq 0 ]; then echo "All self-update tests passed."; else echo "${FAILS} self-update test(s) failed."; exit 1; fi
