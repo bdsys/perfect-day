@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import AppHeader from '@/components/AppHeader'
-import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { useParams, useRouter } from 'next/navigation'
 import { api, ApiError, type Diary, type Entry, type Integration, type ScanRun, type ScanConfig, type BackfillRun } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
@@ -15,7 +15,7 @@ import { formatDateRange } from '@/lib/date'
 import { STATUS_LABELS, stillThere } from '@/lib/entryAudience'
 import { useOnReturn } from '@/lib/useOnReturn'
 import { navigateTo } from '@/lib/navigate'
-import { countsLine, onShowDrafts } from '@/lib/talk'
+import { countsLine } from '@/lib/talk'
 import { useResetOnBfcacheRestore } from '@/lib/useResetOnBfcacheRestore'
 import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
@@ -93,14 +93,8 @@ export default function DiaryDetailPage() {
   const [leaving, setLeaving] = useState(false)
   // Published first and selected on open (row 93, Andrew 2026-12-07).
   const [statusFilter, setStatusFilter] = useState('published')
-  // Row 128: a line in the bell leads to the drafts (?show=drafts). Nothing loads until
-  // they are marked seen; see openDrafts.
-  const searchParams = useSearchParams()
-  const [openingDrafts, setOpeningDrafts] = useState(() => searchParams.get('show') === 'drafts')
   // Asking for the drafts again loads them again: newer ones were just marked seen.
   const [draftsAsked, setDraftsAsked] = useState(0)
-  const scrollToListRef = useRef(openingDrafts)
-  const listTopRef = useRef<HTMLDivElement>(null)
   // Back from a search result: the search is still there, once (backlog P-5).
   const [query, setQuery] = useState(() => rememberedSearch(diaryId))
   useEffect(forgetSearch, [])
@@ -148,7 +142,7 @@ export default function DiaryDetailPage() {
   }, [user, diaryId])
 
   useEffect(() => {
-    if (!user || !diaryId || openingDrafts) return
+    if (!user || !diaryId) return
     Promise.all([
       api.diaries.get(diaryId),
       api.entries.list(diaryId, statusFilter ? { status: statusFilter } : {}),
@@ -159,7 +153,7 @@ export default function DiaryDetailPage() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
-  }, [user, diaryId, statusFilter, openingDrafts, draftsAsked])
+  }, [user, diaryId, statusFilter, draftsAsked])
 
   // Now open: on someone else's diary its entries are no longer new (row 121), on your own
   // what others said isn't (row 122). Whose it is is known only once it has loaded. Only
@@ -183,7 +177,7 @@ export default function DiaryDetailPage() {
 
   // Back on this page: take away what is no longer for this person.
   useOnReturn(() => {
-    if (!user || openingDrafts || entries.length === 0) return
+    if (!user || entries.length === 0) return
     firstPage().then(
       (page) => setEntries((shown) => stillThere(shown, page, page.length === ENTRIES_PAGE_SIZE)),
       () => {},
@@ -495,7 +489,7 @@ export default function DiaryDetailPage() {
   // Opening the Draft list marks its drafts seen *before* loading it, so a draft that
   // finishes in between is on screen rather than marked seen unseen. A failure to mark
   // still opens the list.
-  const openDrafts = useCallback(() => {
+  const openDrafts = () => {
     const showList = (marked: boolean) => {
       // Not marked: the number stays until the next look; the list still opens.
       if (marked) {
@@ -503,36 +497,13 @@ export default function DiaryDetailPage() {
         void refreshCount() // the bell's line for them is gone too (row 128)
       }
       setDraftsAsked((n) => n + 1)
-      setOpeningDrafts(false)
       setStatusFilter('draft')
       setQuery('') // search results would hide them
     }
     api.entries.markDraftsSeen(diaryId).then(() => showList(true), () => showList(false))
-  }, [diaryId, refreshCount])
+  }
 
   const chooseFilter = (f: string) => (f === 'draft' ? openDrafts() : setStatusFilter(f))
-
-  useEffect(() => {
-    if (user && openingDrafts) openDrafts()
-  }, [user, openingDrafts, openDrafts])
-
-  // The bell, tapped while this diary is already open.
-  useEffect(
-    () =>
-      onShowDrafts(diaryId, () => {
-        scrollToListRef.current = true
-        openDrafts()
-      }),
-    [diaryId, openDrafts],
-  )
-
-  // On a phone the buttons above fill the screen, and whoever came from the bell came for
-  // the drafts.
-  useEffect(() => {
-    if (!scrollToListRef.current || loading || statusFilter !== 'draft') return
-    scrollToListRef.current = false
-    listTopRef.current?.scrollIntoView()
-  }, [loading, statusFilter, draftsAsked])
 
   // Scan and Backfill read the owner's Google Calendar and only the owner may
   // start them (decision 2026-11-12). The hint says why they are switched off.
@@ -939,7 +910,7 @@ export default function DiaryDetailPage() {
 
         <EntrySearch diaryId={diaryId} query={query} onQuery={setQuery}>
         <OnThisDayCard found={onThisDay} />
-        <div ref={listTopRef} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem', scrollMarginTop: '4.5rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
           {/* Published first (row 93, Andrew 2026-12-06), and selected on open (2026-12-07). */}
           {!isViewer && ['published', 'draft', ''].map((f) => (
             <button
@@ -957,7 +928,7 @@ export default function DiaryDetailPage() {
           <Link href={`/diaries/${diaryId}/calendar`} className="btn btn-secondary">Month view</Link>
         </div>
 
-        {/* The card above is gone once the drafts were seen, and never shows for someone the bell brought here. */}
+        {/* The card above is gone once the drafts were seen. */}
         {!isViewer && statusFilter === 'draft' && entries.length > 0 && (
           <p style={{ marginBottom: '1rem' }}>
             <Link href={`/diaries/${diaryId}/review`} className="btn btn-primary">Review them</Link>

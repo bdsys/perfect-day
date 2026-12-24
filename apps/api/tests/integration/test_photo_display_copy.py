@@ -59,7 +59,7 @@ async def test_jpeg_upload_has_no_display_copy(client, db_session):
     data = read_fixture("sample.jpg")
     pid = await upload_photo(client, h, data)
     assert (await _row(db_session, pid)).display_s3_key is None
-    r = await client.get(f"/v1/photos/{pid}?kind=full", headers=h)
+    r = await client.get(f"/v1/photos/{pid}?kind=original", headers=h)
     assert r.content == data
 
 

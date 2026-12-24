@@ -487,6 +487,6 @@ privacy: `design/08-security-privacy.md` § Collected logs.
 - **Table retention (Celery beat daily job):**
   - `notifications`: delete rows where `created_at < now() - 90 days AND read_at IS NOT NULL`
   - `audit_log`: retain for 1 year (legal/compliance signal)
-  - `scan_runs`: retain for 90 days
+  - `scan_runs`: retain for 90 days  *(nightly `delete_old_scan_runs`, 2026-12-24)*
   - `llm_generations`: retain for 1 year (cost + fine-tuning signal)
 - **Subscription tier downgrade mid-cycle:** extra diaries beyond the new tier limit become read-only immediately (scans disabled; entries still readable). The user must delete diaries to re-enable scans. Diary count over the new limit: all over-limit diaries sorted by `created_at ASC` become read-only; the oldest diary is always the active one. Document this behaviour in the UI before allowing tier changes.

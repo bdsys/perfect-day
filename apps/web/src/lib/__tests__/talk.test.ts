@@ -65,6 +65,6 @@ describe('what a notice says', () => {
 
   it('leads to the entry at its comments, or to the diary at its drafts (row 128)', () => {
     expect(noticeHref(notice({}))).toBe('/entries/e1#comments')
-    expect(noticeHref(notice({ kind: 'drafts', entry_id: null }))).toBe('/diaries/d1?show=drafts')
+    expect(noticeHref(notice({ kind: 'drafts', entry_id: null }))).toBe('/diaries/d1/review')
   })
 })

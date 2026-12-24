@@ -901,7 +901,7 @@ async def restore_entry(
         raise HTTPException(status_code=404, detail="not_found")
     if not may_edit(role):
         raise HTTPException(status_code=403, detail="forbidden")
-    await ensure_diary_writable(db, diary)
+    # Also in a read-only diary: it is still erased after 30 days there (Andrew, 2026-12-24).
     # The nightly erasing takes the same lock and looks again under it: this lands first
     # and the entry stays, or it waits and finds the entry gone.
     still_there = await db.execute(

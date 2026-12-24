@@ -115,20 +115,21 @@ describe('new drafts (row 128)', () => {
   const drafts = (over: Partial<Notice> = {}) =>
     notice({ kind: 'drafts', entry_id: null, entry_title: null, names: [], drafts: 3, ...over })
 
-  it('one line for the diary, which it names once, leading to its Draft list', async () => {
+  it('one line for the diary, which it names once, leading to the page to review them', async () => {
     list.mockResolvedValue({ notices: [drafts(), drafts({ diary_id: 'd2', diary_name: 'Leo’s Diary', drafts: 1 })], as_of: 'T1' })
     render(<Bell />)
     await open()
     const [three, one] = screen.getAllByRole('link')
-    expect(three).toHaveAttribute('href', '/diaries/d1?show=drafts')
+    expect(three).toHaveAttribute('href', '/diaries/d1/review')
     expect(three.textContent).toBe('3 new drafts to look at in Nora’s Diaryjust nowNew')
-    expect(one).toHaveAttribute('href', '/diaries/d2?show=drafts')
+    expect(one).toHaveAttribute('href', '/diaries/d2/review')
     expect(one).toHaveTextContent('1 new draft to look at in Leo’s Diary')
   })
 
   it.each([
-    ['/diaries/d1', 1], // already on that diary: a link there may change nothing on screen
-    ['/diaries/d2', 0],
+    ['/diaries/d1/review', 1], // already there: a link there would change nothing on screen
+    ['/diaries/d1', 0],
+    ['/diaries/d2/review', 0],
     ['/diaries', 0],
   ])('tapped on %s, asks the open page for its drafts %s times', async (pathname, times) => {
     const shown = jest.fn()

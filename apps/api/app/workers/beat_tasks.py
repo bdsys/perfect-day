@@ -385,6 +385,22 @@ async def _delete_expired_sessions() -> None:
     log.info("delete_expired_sessions", count=deleted)
 
 
+@celery_app.task(name="app.workers.beat_tasks.delete_old_scan_runs")
+def delete_old_scan_runs() -> None:
+    run_sync(_delete_old_scan_runs())
+
+
+async def _delete_old_scan_runs() -> None:
+    from datetime import UTC, datetime
+
+    from app.services.scan_cleanup import delete_old_scan_runs
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        deleted = await delete_old_scan_runs(db, datetime.now(UTC))
+    log.info("delete_old_scan_runs", count=deleted)
+
+
 @celery_app.task(name="app.workers.beat_tasks.sweep_guest_photos")
 def sweep_guest_photos() -> None:
     run_sync(_sweep_guest_photos())

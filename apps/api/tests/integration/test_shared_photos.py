@@ -99,7 +99,7 @@ async def test_who_can_see_a_shared_photo(client, db_session, role, published, k
 @pytest.mark.asyncio
 async def test_full_bytes_decrypt_with_uploaders_key(client, db_session):
     auth, pid, body = await _setup(client, db_session, "bytes", published=False)
-    r = await client.get(f"/v1/photos/{pid}?kind=full", headers=auth["editor"])
+    r = await client.get(f"/v1/photos/{pid}?kind=original", headers=auth["editor"])
     assert r.content == body  # the uploader gets the original
     r = await client.get(f"/v1/photos/{pid}?kind=full", headers=auth["owner"])
     assert r.status_code == 200
@@ -113,9 +113,14 @@ async def test_uploader_gets_original_with_gps(client, db_session):
     body = _gps_jpeg()
     assert _gps_of(body)
     auth, pid, _ = await _setup(client, db_session, "upgps", False, body=body)
-    r = await client.get(f"/v1/photos/{pid}?kind=full", headers=auth["editor"])
+    r = await client.get(f"/v1/photos/{pid}?kind=original", headers=auth["editor"])
     assert r.content == body
     assert _gps_of(r.content)
+    # What their page shows doesn't hold it: they may press and hold the picture to save it.
+    r = await client.get(f"/v1/photos/{pid}?kind=full", headers=auth["editor"])
+    assert r.status_code == 200
+    assert Image.open(io.BytesIO(r.content)).size == Image.open(io.BytesIO(body)).size
+    assert not _gps_of(r.content)
 
 
 @pytest.mark.asyncio

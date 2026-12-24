@@ -95,4 +95,4 @@ The place and weather are left out of the fingerprint: the worker fills them in 
 ## Left for later
 
 - The entry page's Publish doesn't send the fingerprint yet, so a page left open there can still publish text that changed. The API is ready for it.
-- The bell's "new drafts" line (row 128) opens the Draft list, one tap away from this page. It could open this page directly.
+- The bell's "new drafts" line (row 128) opens this page directly (Andrew, 2026-12-24).

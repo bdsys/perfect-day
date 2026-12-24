@@ -1,12 +1,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Link from 'next/link'
 import AppHeader from '@/components/AppHeader'
 import { useParams, useRouter } from 'next/navigation'
-import { api, type Diary, type Entry, ApiError } from '@/lib/api'
+import { api, type Diary, type Entry } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
-import { limitMessage, readOnlyBanner } from '@/lib/plan'
+import { limitMessage } from '@/lib/plan'
 
 function formatDate(d: string) {
   return new Date(d + 'T00:00:00').toLocaleDateString(undefined, {
@@ -31,7 +30,6 @@ export default function EntryRestorePage() {
   const [entries, setEntries] = useState<Entry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [readOnly, setReadOnly] = useState(false)
   const [restoring, setRestoring] = useState<string | null>(null)
 
   useEffect(() => {
@@ -52,17 +50,11 @@ export default function EntryRestorePage() {
   async function handleRestore(id: string) {
     setRestoring(id)
     setError('')
-    setReadOnly(false)
     try {
       await api.entries.restore(id)
       setEntries((prev) => prev.filter((e) => e.id !== id))
     } catch (e: unknown) {
-      // Manual entries are unlimited: the only plan reason a restore fails is a read-only diary.
-      if (e instanceof ApiError && e.code === 'tier_limit' && e.details?.source === 'diary_read_only') {
-        setReadOnly(true)
-      } else {
-        setError(limitMessage(e, diary?.plan) ?? (e instanceof Error ? e.message : 'Restore failed'))
-      }
+      setError(limitMessage(e, diary?.plan) ?? (e instanceof Error ? e.message : 'Restore failed'))
     } finally {
       setRestoring(null)
     }
@@ -80,13 +72,6 @@ export default function EntryRestorePage() {
         </div>
 
         {error && <p className="error-message" style={{ marginBottom: '1rem' }}>{error}</p>}
-
-        {readOnly && (
-          <div className="error-message" style={{ marginBottom: '1rem' }}>
-            {readOnlyBanner(diary?.plan?.plan_name ?? null)}{' '}
-            <Link href="/plans" style={{ textDecoration: 'underline' }}>Upgrade now</Link>
-          </div>
-        )}
 
         {entries.length === 0 ? (
           <div className="empty-state">
