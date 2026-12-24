@@ -10,6 +10,7 @@ import pytest
 from app.services.email.templates import (
     Rendered,
     RoundupLine,
+    account_last_chance,
     account_restore,
     confirm_email,
     google_only,
@@ -52,6 +53,18 @@ def test_account_restore() -> None:
     assert f"\n\n{link}\n\n" in r.text  # on its own line, so mail apps link all of it
     for body in (r.text, r.html):
         assert "December 29 at 9:04 AM PST" in body
+
+
+def test_account_last_chance() -> None:
+    link = "https://perfectday.andrewlass.com/restore/xyz"
+    r = account_last_chance(link, "December 29 at 9:04 AM PST")
+    assert r.subject == "Last chance to restore your Perfect Day account"
+    _check_common(r, link)
+    assert f"\n\n{link}\n\n" in r.text
+    for body in (r.text, r.html):
+        assert "December 29 at 9:04 AM PST" in body
+        # Nothing that stops being true if the email is late.
+        assert "tomorrow" not in body.lower() and "hours" not in body
 
 
 @pytest.mark.parametrize(

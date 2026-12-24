@@ -411,7 +411,7 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `purpose` text NOT NULL  *(`confirm | reset | restore` (the last: migration 0051), check `ck_email_tokens_purpose`)*
 - `token_hash` text UNIQUE NOT NULL  *(the raw token is only in the emailed link)*
 - `expires_at` timestamptz NOT NULL  *(confirm 7 days, reset 1 hour, restore: the account's `hard_delete_after`)*
-- `used_at` timestamptz NULL  *(also set when a newer token, a reset, a takeover or, for a restore link, any restore voids it)*
+- `used_at` timestamptz NULL  *(also set when a newer token, a reset, a takeover or, for a restore link, any restore voids it; the last-chance email's link leaves the first one working)*
 - `created_at` timestamptz NOT NULL DEFAULT now()
 
 ### `refresh_tokens`

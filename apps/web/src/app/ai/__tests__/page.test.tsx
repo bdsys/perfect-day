@@ -131,7 +131,7 @@ describe('email, before it ships (row 127)', () => {
     expect(text()).toContain('Resend keeps each email for 30 days, in the US.')
     expect(text()).toContain('You can turn the weekly round-up off in Profile or from any round-up.')
     // Row 49
-    expect(text()).toContain('If you delete your account, we email you the date it will be gone and a link to undo it')
+    expect(text()).toContain('If you delete your account, we email you the date it will be gone and a link to undo it, and again the day before, if your address is confirmed.')
   })
 
   it('names Grafana and page-speed measuring under who else gets anything', () => {

@@ -38,13 +38,14 @@ High-priority notifications bypass quiet hours. Normal notifications respect the
 
 ### Email (row 127, built 2026-12-21)
 
-Four emails so far, sent through Resend (Andrew, 2026-12-20: "I'm only choosing resend because it's free. We will absolutely move to cloudflare or ses when it matters."). Design: `docs/superpowers/specs/2026-12-20-email-design.md`. Build rulings and the findings left for later: PR #219, then #221. DNS and the provider: [`dns-and-email.md`](dns-and-email.md). Privacy: [`08-security-privacy.md`](08-security-privacy.md) § Email.
+Five emails so far, sent through Resend (Andrew, 2026-12-20: "I'm only choosing resend because it's free. We will absolutely move to cloudflare or ses when it matters."). Design: `docs/superpowers/specs/2026-12-20-email-design.md`. Build rulings and the findings left for later: PR #219, then #221. DNS and the provider: [`dns-and-email.md`](dns-and-email.md). Privacy: [`08-security-privacy.md`](08-security-privacy.md) § Email.
 
 | Email | Subject | Sent when |
 |---|---|---|
 | Confirm your email | "Confirm your email for Perfect Day" | A password sign-up, or "Send again" (at most 1 a minute and 5 a day, the sign-up's included). The link lasts 7 days. |
 | Password reset | "Reset your Perfect Day password"; for an account that signs in only with Google, "Signing in to Perfect Day" with a sign-in link | `POST /v1/auth/password/forgot`, at most 3 an hour per account. Nothing for an address with no account; the page looks the same in all three cases. The link lasts 1 hour. |
 | Restore a deleted account (row 49) | "Your Perfect Day account is set to be deleted" | The account is deleted by its owner and its address is confirmed; at most 3 a day. The link lasts until the account is deleted for good (7 days). Skipped if the account is restored, or gone, before it is sent. |
+| Last chance to restore (row 49) | "Last chance to restore your Perfect Day account" | Once per deletion, the day before the account is gone for good (`send_last_chances`, hourly, from 24 hours before the deadline); confirmed addresses only. A missed run makes it late, not lost. It names the deadline, and is skipped once the account is restored or gone. Its link and the first email's both work until either is used. |
 | Weekly round-up | "This week on Perfect Day" | Sunday 09:00–11:59 in the person's time zone, only when something is new for them. |
 
 - **What confirming gates:** accepting a diary invite, nothing else (Andrew, 2026-12-20: "before acceping the invite I agree"). An unconfirmed account signs in and uses its own diaries. Google sign-ins count as confirmed.

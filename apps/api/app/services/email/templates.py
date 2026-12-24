@@ -102,6 +102,23 @@ def account_restore(link: str, when: str) -> Rendered:
     )
 
 
+def account_last_chance(link: str, when: str) -> Rendered:
+    """The day before. It names the deadline and never says "tomorrow": it may go late."""
+    paras = [
+        f"Your Perfect Day account will be deleted for good on {when}. After that it "
+        "can't be restored.",
+        "This link restores your account until then. Once it's restored, sign in as usual.",
+        "If you didn't delete your account, restore it, then use Forgot password on the "
+        "sign-in page to choose a new password. If you did, there's nothing more to do.",
+    ]
+    text = f"{paras[0]}\n\n{link}\n\n{paras[1]}\n\n{paras[2]}\n\n{FOOTER}\n"
+    return Rendered(
+        "Last chance to restore your Perfect Day account",
+        text,
+        _page(paras, _link(link, "Restore my account")),
+    )
+
+
 def google_only(sign_in_link: str) -> Rendered:
     paras = [
         "Someone asked to reset the password for this address, but this account "

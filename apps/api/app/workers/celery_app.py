@@ -134,6 +134,13 @@ def create_celery() -> Celery:
                 # A clock time, not an interval: frequent deploys restart beat.
                 "schedule": crontab(minute=5),
             },
+            # Row 49: one more email to a deleted account, the day before it is gone. A run
+            # that is missed or repeated makes it late, never lost or doubled.
+            "send-last-chances": {
+                "task": "app.workers.email_tasks.send_last_chances",
+                # A clock time, not an interval: frequent deploys restart beat.
+                "schedule": crontab(minute=20),
+            },
             "prune-email-outbox": {
                 "task": "app.workers.email_tasks.prune_email_outbox",
                 # A clock time, not an interval: frequent deploys restart beat.
