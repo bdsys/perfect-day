@@ -153,12 +153,12 @@ def test_at_a_glance_shows_the_real_visitor_check() -> None:
 def test_at_a_glance_shows_the_uptime_target() -> None:
     """Row 135 item 3: the tiles count exactly the requests the SLO counts."""
     slo = json.loads((DASHBOARD_DIR / "slo" / "api-uptime.json").read_text())["query"]["ratio"]
-    good = f"sum(increase({slo['successMetric']['prometheusMetric']}[28d]))"
-    total = f"sum(increase({slo['totalMetric']['prometheusMetric']}[28d]))"
+    good = f"sum(increase({slo['successMetric']['prometheusMetric']}[14d]))"
+    total = f"sum(increase({slo['totalMetric']['prometheusMetric']}[14d]))"
     panels = {p.get("title"): p for p in _panels(_load("at-a-glance.json"))}
-    assert panels["Uptime target (99.5%, 28 days)"]["type"] == "row"
-    met = panels["Requests answered well, 28 days"]
-    left = panels["Allowance left, 28 days"]
+    assert panels["Uptime target (99.5%, 14 days)"]["type"] == "row"
+    met = panels["Requests answered well, 14 days"]
+    left = panels["Allowance left, 14 days"]
     assert _exprs(met) == f"({good} / {total}) or vector(1)"
     assert _exprs(left) == f"clamp_min(1 - (1 - (({good} / {total}) or vector(1))) / 0.005, -1)"
     for panel in (met, left):

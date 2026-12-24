@@ -518,7 +518,8 @@ def _labels(items: list[dict[str, str]]) -> dict[str, str]:
 
 def test_uptime_target_is_the_one_andrew_approved() -> None:
     slo = _slo()
-    assert slo["objectives"] == [{"value": 0.995, "window": "28d"}]
+    # 14 days, not 28: the free plan keeps metrics 14 days (grafana.com/pricing, 2026-12-24).
+    assert slo["objectives"] == [{"value": 0.995, "window": "14d"}]
     assert "uuid" not in slo, "the stack assigns it"
     ratio = slo["query"]["ratio"]
     assert slo["query"]["type"] == "ratio" and ratio["groupByLabels"] == []

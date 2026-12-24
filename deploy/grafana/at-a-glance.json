@@ -676,7 +676,7 @@
   {
    "id": 21,
    "type": "row",
-   "title": "Uptime target (99.5%, 28 days)",
+   "title": "Uptime target (99.5%, 14 days)",
    "collapsed": false,
    "panels": [],
    "gridPos": {
@@ -689,7 +689,7 @@
   {
    "id": 22,
    "type": "stat",
-   "title": "Requests answered well, 28 days",
+   "title": "Requests answered well, 14 days",
    "description": "API requests that answered without a server error and in under 1 second. Health checks and browser preflights don't count. The target is 99.5%.",
    "datasource": {
     "type": "prometheus",
@@ -702,7 +702,7 @@
       "uid": "grafanacloud-prom"
      },
      "refId": "A",
-     "expr": "(sum(increase(http_server_request_duration_seconds_bucket{service_name=\"api\",le=\"1\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\",http_response_status_code!~\"5..\"}[28d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"api\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\"}[28d]))) or vector(1)",
+     "expr": "(sum(increase(http_server_request_duration_seconds_bucket{service_name=\"api\",le=\"1\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\",http_response_status_code!~\"5..\"}[14d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"api\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\"}[14d]))) or vector(1)",
      "instant": true,
      "range": false
     }
@@ -757,8 +757,8 @@
   {
    "id": 23,
    "type": "stat",
-   "title": "Allowance left, 28 days",
-   "description": "0.5% of requests may be bad in 28 days. This is how much of that is left. Below 0 means we missed the target.",
+   "title": "Allowance left, 14 days",
+   "description": "0.5% of requests may be bad in 14 days. This is how much of that is left. Below 0 means we missed the target.",
    "datasource": {
     "type": "prometheus",
     "uid": "grafanacloud-prom"
@@ -770,7 +770,7 @@
       "uid": "grafanacloud-prom"
      },
      "refId": "A",
-     "expr": "clamp_min(1 - (1 - ((sum(increase(http_server_request_duration_seconds_bucket{service_name=\"api\",le=\"1\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\",http_response_status_code!~\"5..\"}[28d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"api\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\"}[28d]))) or vector(1))) / 0.005, -1)",
+     "expr": "clamp_min(1 - (1 - ((sum(increase(http_server_request_duration_seconds_bucket{service_name=\"api\",le=\"1\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\",http_response_status_code!~\"5..\"}[14d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"api\",http_route!~\"/readyz|/healthz\",http_request_method!=\"OPTIONS\"}[14d]))) or vector(1))) / 0.005, -1)",
      "instant": true,
      "range": false
     }

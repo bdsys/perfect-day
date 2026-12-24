@@ -86,7 +86,7 @@ that. Andrew's phone number is his own IRM setting, never here.
 | Deploy failed | the last `40-update.sh` run did not finish; clears with the next good deploy | email |
 | Background work stopped | the 5-minute "diaries due a scan" task has not finished once in 30 minutes: worker, beat or Redis stopped | email |
 | Real visitor check failing | signing in, opening the diary and the entry and seeing its photo has failed from both places for 35 minutes (row 135) | email |
-| Uptime target burning fast | the SLO plugin's fast-burn rule for "API answers well": at this rate the 28-day allowance is gone in about 2 days; at least 10 bad requests | email and text |
+| Uptime target burning fast | the SLO plugin's fast-burn rule for "API answers well": at this rate the 14-day allowance is gone in about a day; at least 10 bad requests | email and text |
 | Uptime target burning slowly | the SLO plugin's slow-burn rule: the allowance is going faster than it should over hours; at least 10 bad requests | email |
 
 The last seven (row 134, 2026-12-23) watch the NUC failing slowly, before the site goes
@@ -108,10 +108,13 @@ unprivileged collector can read it; the status files themselves stay root-only.
 ## Uptime target (row 135)
 
 `slo/api-uptime.json`, "API answers well": **99.5% of API requests answer without a server
-error and in under 1 second, over 28 days.** Health checks (`/readyz`, `/healthz`) and browser
+error and in under 1 second, over 14 days.** Health checks (`/readyz`, `/healthz`) and browser
 preflights (`OPTIONS`) don't count. It reads the request-time numbers the API already sends
-(`http_server_request_duration_seconds`, its 1 s bucket). 0.5% of 28 days is about 3.4 hours of
+(`http_server_request_duration_seconds`, its 1 s bucket). 0.5% of 14 days is about 1.7 hours of
 bad time.
+- **14 days, not 28:** the free plan keeps metrics 14 days (grafana.com/pricing, read
+  2026-12-24), so a 28-day number would only ever see 14. On a paid plan (13 months), change
+  `window` to `28d` and the tiles' `[14d]` with it.
 
 - `apply.py slo` sends it to the Grafana SLO plugin (Alerts & IRM, SLO). The plugin makes its
   own recording rules and its two burn-rate rules, with our `notify` labels, so they follow
@@ -119,10 +122,10 @@ bad time.
   stop the apply.
 - Both rules wait for at least 10 bad requests (`minFailures`): with about 170 requests an
   hour, 2 slow photos in a quiet hour would otherwise text Andrew.
-- At a glance, row "Uptime target": the 28-day share and the allowance left, from the same
+- At a glance, row "Uptime target": the 14-day share and the allowance left, from the same
   numbers the SLO counts (a test keeps them the same).
 - It started red (2026-12-24): before #289 (photo queue) many photos took over 1 s, and those
-  days stay in the 28-day window until about 2027-01-21.
+  days stay in the 14-day window until about 2027-01-07.
 - Most API requests today come from the real-visitor check (8 runs an hour, about 20 requests
   each), so until families use it more, the number mostly measures that check.
 
