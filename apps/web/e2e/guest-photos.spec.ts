@@ -1,7 +1,7 @@
 /**
  * E2E: guest photos (piece 3, the phone check). People with no account send the parent
  * photos through an invitation's "Add your photos" section or an "Ask for photos" link.
- * The parent reviews them on "Photos from guests", then adds or deletes each. Location
+ * The parent reviews them in the photo inbox (row 126), then adds or deletes each. Location
  * data must never survive: the added photo has no coordinates and its stored bytes carry
  * no GPS or camera make.
  *
@@ -143,8 +143,8 @@ test.describe('Guest photos', () => {
 
     // (b) The owner reviews it.
     await signIn(page, owner.email)
-    await page.goto(`/diaries/${owner.diaryId}/guest-photos`)
-    await expect(page.getByRole('heading', { name: 'Photos from guests' })).toBeVisible({ timeout: 10_000 })
+    await page.goto(`/photo-inbox?diary=${owner.diaryId}`)
+    await expect(page.getByRole('heading', { name: 'Photo inbox' })).toBeVisible({ timeout: 10_000 })
     const card = page.getByRole('article').filter({ hasText: sender })
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(card).toContainText(`Invitation: ${title}`)
@@ -211,7 +211,7 @@ test.describe('Guest photos', () => {
     await waitForReady(guest, 2)
 
     // The owner sees both, deletes one and adds the other.
-    await page.goto(`/diaries/${owner.diaryId}/guest-photos`)
+    await page.goto('/photo-inbox')
     const cards = page.getByRole('article').filter({ hasText: sender })
     await expect(cards).toHaveCount(2, { timeout: 30_000 })
     await expect(cards.first()).toContainText(`Asked for ${listDate(yesterday)}`)
@@ -258,7 +258,7 @@ test.describe('Guest photos', () => {
     await expect(guest.getByRole('button', { name: 'Delete' })).toHaveCount(0, { timeout: 15_000 })
 
     await signIn(page, owner.email)
-    await page.goto(`/diaries/${owner.diaryId}/guest-photos`)
+    await page.goto('/photo-inbox')
     await expect(page.getByText('No photos are waiting.')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('article')).toHaveCount(0)
     const r = await ctx.get(`${API}/v1/diaries/${owner.diaryId}/guest-photos`, { headers: owner.headers })
