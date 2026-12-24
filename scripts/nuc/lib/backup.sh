@@ -304,4 +304,5 @@ backup_write_status() {
           last_nas_success: (if $nas_ok == "1" then $now else $prev.last_nas_success end),
           nas_nights: (if $nas_nights == "" then $prev.nas_nights else ($nas_nights|tonumber) end)}' > "${tmp}"
     mv "${tmp}" "${PD_STATUS}"
+    status_metrics_write
 }

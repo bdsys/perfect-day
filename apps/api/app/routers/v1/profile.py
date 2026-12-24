@@ -54,6 +54,8 @@ class ProfilePatch(BaseModel):
     # Row 122: notices about comments and replies, and about reactions.
     notify_comments: bool | None = None
     notify_reactions: bool | None = None
+    # Row 128: diary notifications (new drafts).
+    notify_diary: bool | None = None
     # Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in (IANA name).
     notify_roundup: bool | None = None
     time_zone: str | None = None
@@ -79,7 +81,9 @@ class ProfilePatch(BaseModel):
             raise ValueError("theme cannot be null")
         return v
 
-    @field_validator("notify_comments", "notify_reactions", "notify_roundup", mode="before")
+    @field_validator(
+        "notify_comments", "notify_reactions", "notify_diary", "notify_roundup", mode="before"
+    )
     @classmethod
     def _notices_not_null(cls, v: object) -> object:
         if v is None:
@@ -262,6 +266,8 @@ async def patch_me(
         user.notify_comments = body.notify_comments
     if body.notify_reactions is not None:
         user.notify_reactions = body.notify_reactions
+    if body.notify_diary is not None:
+        user.notify_diary = body.notify_diary
     if body.notify_roundup is not None:
         user.notify_roundup = body.notify_roundup
     if body.time_zone is not None:
