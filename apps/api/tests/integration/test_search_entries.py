@@ -3,7 +3,6 @@ stay private."""
 
 from __future__ import annotations
 
-import logging
 import time
 import uuid
 
@@ -141,10 +140,9 @@ class TestWhatIsFound:
         took = time.monotonic() - started
         assert (len(fifty["entries"]), fifty["more"]) == (50, False)
         assert fifty["entries"][0]["title"] == "Day 5000"
-        assert "giraffe" in fifty["entries"][0]["snippet"]
+        assert fifty["entries"][0]["snippet"].startswith("Señor Pérez fed the ducks.")
         lots = await search(client, owner, diary, "lion")
         assert (len(lots["entries"]), lots["more"]) == (50, True)
-        logging.getLogger(__name__).info("5,000 entries took %.2f s", took)
         assert took < 5  # generous: CI machines are shared; seconds would mean a real problem
 
 
@@ -231,7 +229,7 @@ class TestWhoFindsWhat:
         await add(client, owner, diary, "2026-05-01", "Zoo", "Text.")
         url = f"/v1/diaries/{diary}/entries/search"
         assert (await client.post(url, json={"q": "zoo"}, headers=viewer)).status_code == 200
-        r = await client.delete(f"/v1/diaries/{diary}/members/{me}", headers=owner)
+        r = await client.delete(f"/v1/diaries/{diary}/permissions/{me}", headers=owner)
         assert r.status_code in (200, 204), r.text
         outsider = await register(client, "p5o@example.com")
         for auth in (viewer, outsider):
