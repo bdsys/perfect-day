@@ -11,7 +11,7 @@ from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from opentelemetry import trace
 from pydantic import BaseModel, EmailStr, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ai_agreement import AI_TERMS_VERSION
@@ -21,6 +21,7 @@ from app.core.auth import (
     end_sessions,
     get_current_user,
     get_current_user_within_grace,
+    lock_user,
 )
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -207,6 +208,15 @@ async def login(
     if deletion_state(user) == "blocked":
         raise account_unavailable()
 
+    # Checking the password takes a while: a reset or a Google claim may have replaced it
+    # meanwhile. Not locked until here, so a wrong password never holds the account.
+    checked_hash = user.password_hash
+    user = await lock_user(db, user.id)
+    if user is None or user.password_hash != checked_hash or user.is_admin:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid_credentials")
+    if deletion_state(user) == "blocked":
+        raise account_unavailable()
+
     return await _issue_tokens(
         user, response, db, device_hint=request.headers.get("User-Agent", "")[:200]
     )
@@ -278,17 +288,23 @@ async def social_google(
     email_verified = id_info.get("email_verified", False)
 
     # Check existing social identity
-    result = await db.execute(
-        select(SocialIdentity).where(
-            SocialIdentity.provider == "google",
-            SocialIdentity.provider_user_id == provider_user_id,
-        )
+    identity_query = select(SocialIdentity).where(
+        SocialIdentity.provider == "google",
+        SocialIdentity.provider_user_id == provider_user_id,
     )
-    identity = result.scalar_one_or_none()
+    identity = (await db.execute(identity_query)).scalar_one_or_none()
+    if identity is None:
+        # First sign-in with this Google account. A second one at the same moment (a double
+        # tap, two tabs) waits here, then finds the identity the first one made. Taken
+        # before any row lock, and only here, so it can't deadlock.
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext('google_sub:' || :sub))"),
+            {"sub": provider_user_id},
+        )
+        identity = (await db.execute(identity_query)).scalar_one_or_none()
 
     if identity is not None:
-        user_result = await db.execute(select(User).where(User.id == identity.user_id))
-        user = user_result.scalar_one_or_none()
+        user = await lock_user(db, identity.user_id)
         if user is None or deletion_state(user) == "blocked":
             raise account_unavailable()
         if user.is_admin:  # admin accounts: the admin panel only (row 62)
@@ -304,6 +320,11 @@ async def social_google(
         existing_result = await db.execute(select(User).where(User.email == email))
         existing_user = existing_result.scalar_one_or_none()
         if existing_user is not None:
+            if _google_takes_over(existing_user, email_verified):
+                # Asked again under the lock: a reset may have confirmed it meanwhile.
+                existing_user = await lock_user(db, existing_user.id)
+                if existing_user is None:
+                    raise account_unavailable()
             if not _google_takes_over(existing_user, email_verified):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -363,6 +384,12 @@ async def refresh(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized")
 
     token_hash = hash_token(refresh_token)
+    # The account first (lock_user has the order): a claim that signs everyone out must
+    # not miss the successor token made below.
+    owner_id = await db.scalar(
+        select(RefreshToken.user_id).where(RefreshToken.token_hash == token_hash)
+    )
+    user = await lock_user(db, owner_id) if owner_id is not None else None
     # Lock the row: a concurrent refresh with the same cookie waits here, then sees
     # revoked_at set and takes the grace path instead of forking the family (TR-29).
     result = await db.execute(
@@ -393,8 +420,6 @@ async def refresh(
             )
             successor = successor_result.scalar_one_or_none()
             if successor is not None:
-                user_result = await db.execute(select(User).where(User.id == rt.user_id))
-                user = user_result.scalar_one_or_none()
                 if user is None or user.is_admin:  # admin: the admin panel only (row 62)
                     raise HTTPException(
                         status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized"
@@ -418,8 +443,6 @@ async def refresh(
     settings = get_settings()
     # Rotate: revoke current, issue new
     rt.revoked_at = now
-    user_result = await db.execute(select(User).where(User.id == rt.user_id))
-    user = user_result.scalar_one_or_none()
     if user is not None and user.is_admin:  # admin: the admin panel only (row 62)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized")
     if user is None or deletion_state(user) == "blocked":
@@ -466,6 +489,7 @@ async def logout_all(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
+    await db.refresh(user, with_for_update={"key_share": True})  # as lock_user
     await db.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))

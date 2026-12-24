@@ -485,6 +485,8 @@ export interface FeedSummary {
   new_entries: number
   /** The number on the bell. */
   new_notices: number
+  /** The number on the photo inbox: photos ready to file. */
+  waiting_photos: number
   /** Where signing in lands. */
   home: '/feed' | '/diaries'
   own_diaries: { id: string; name: string }[]
@@ -517,6 +519,32 @@ export interface GuestPhoto {
   suggested_date: string
   created_at: string
   delete_after: string
+}
+
+export interface InboxGuestPhoto extends GuestPhoto {
+  kind: 'guest'
+  diary_id: string
+}
+
+export interface InboxSentPhoto extends ReceivedPhoto {
+  kind: 'sent'
+}
+
+export interface InboxDiary {
+  id: string
+  name: string
+  read_only: boolean
+  plan_name: string
+}
+
+/** Photos someone gave this person, waiting to be filed (row 126). */
+export interface PhotoInbox {
+  /** Newest first. */
+  photos: (InboxGuestPhoto | InboxSentPhoto)[]
+  /** Guests' photos still being prepared. */
+  processing: number
+  /** Those of the guests' photos, and the one asked for. */
+  diaries: InboxDiary[]
 }
 
 /** A place from the city search (GET /v1/geocode). */
@@ -1169,10 +1197,14 @@ export const api = {
     },
   },
 
-  receivedPhotos: {
-    async list(): Promise<ReceivedPhoto[]> {
-      return apiFetch('/v1/received-photos')
+  photoInbox: {
+    /** Everything waiting, or one diary's guest photos. Newest first. */
+    async list(diaryId?: string): Promise<PhotoInbox> {
+      return apiFetch(`/v1/photo-inbox${diaryId ? `?diary_id=${encodeURIComponent(diaryId)}` : ''}`)
     },
+  },
+
+  receivedPhotos: {
     async remove(id: string): Promise<void> {
       return apiFetch(`/v1/received-photos/${id}`, { method: 'DELETE' })
     },
@@ -1185,9 +1217,6 @@ export const api = {
   },
 
   guestPhotos: {
-    async list(diaryId: string): Promise<{ photos: GuestPhoto[]; processing: number }> {
-      return apiFetch(`/v1/diaries/${diaryId}/guest-photos`)
-    },
     /** The decrypted picture, fetched with the sign-in header: an <img> can't send it. */
     image: (id: string, kind: 'thumb' | 'full' = 'thumb'): Promise<Blob> =>
       apiFetchBlob(`/v1/guest-photos/${id}/image?kind=${kind}`),

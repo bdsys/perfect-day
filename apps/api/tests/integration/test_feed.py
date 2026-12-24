@@ -255,6 +255,7 @@ async def test_summary_home(client, db_session, owns, shared, home):
     assert body == {
         "new_entries": 1 if shared else 0,
         "new_notices": 0,
+        "waiting_photos": 0,
         "home": home,
         "own_diaries": own_ids,
     }
