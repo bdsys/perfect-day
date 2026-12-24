@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 import DiaryDetailPage from '../page'
 import { api, ApiError, type BackfillRun, type ScanRun } from '@/lib/api'
 import { navigateTo } from '@/lib/navigate'
+import { showDrafts } from '@/lib/talk'
 
 jest.mock('@/lib/navigate', () => ({ navigateTo: jest.fn() }))
 
@@ -40,7 +41,9 @@ jest.mock('@/lib/auth-context', () => {
 })
 
 const mockPush = jest.fn()
+let mockSearch = ''
 jest.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(mockSearch),
   useRouter: () => ({ push: mockPush, replace: jest.fn() }),
   useParams: () => ({ diaryId: 'diary-1' }),
 }))
@@ -78,6 +81,7 @@ async function runBackfill(run: BackfillRun) {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockSearch = ''
   ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role: 'owner', owner_name: 'Me' })
   ;(api.diaries.getScanConfig as jest.Mock).mockResolvedValue({
     can_scan: true,
@@ -878,6 +882,64 @@ describe('row 100: new drafts', () => {
     await tick(30000)
     expect(api.entries.draftSummary).not.toHaveBeenCalled()
     expect(screen.queryByText(/to look at|Writing/)).not.toBeInTheDocument()
+  })
+})
+
+// Row 128: a line in the bell leads to the diary's Draft list, from anywhere, this page too.
+describe('row 128: opened from the bell', () => {
+  const list = api.entries.list as jest.Mock
+  const scroll = jest.fn()
+  beforeEach(() => { Element.prototype.scrollIntoView = scroll })
+  const listed = () => list.mock.calls.map(([, f]) => (f as { status?: string }).status ?? 'all')
+
+  it('opens on the drafts, marked seen before they load, and never loads Published first', async () => {
+    mockSearch = 'show=drafts'
+    const order: string[] = []
+    ;(api.entries.markDraftsSeen as jest.Mock).mockImplementation(async () => { order.push('seen') })
+    list.mockImplementation(async (_id: string, f: { status?: string }) => {
+      order.push(`list:${f.status}`)
+      return []
+    })
+    render(<DiaryDetailPage />)
+    expect(await screen.findByText('No drafts waiting for review.')).toBeInTheDocument()
+    expect(order).toEqual(['seen', 'list:draft'])
+    expect(scroll).toHaveBeenCalledTimes(1) // past the buttons, which fill a phone's screen
+    list.mockReset().mockResolvedValue([])
+  })
+
+  it('still opens on the drafts when marking them seen fails', async () => {
+    mockSearch = 'show=drafts'
+    ;(api.entries.markDraftsSeen as jest.Mock).mockRejectedValue(new Error('down'))
+    render(<DiaryDetailPage />)
+    expect(await screen.findByText('No drafts waiting for review.')).toBeInTheDocument()
+  })
+
+  it('opening the Draft list brings the number on the bell down at once', async () => {
+    render(<DiaryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft' }))
+    await waitFor(() => expect(mockRefreshCount).toHaveBeenCalledTimes(1))
+    expect(scroll).not.toHaveBeenCalled()
+  })
+
+  it('asked for while the page is open: shows the drafts, and again brings in newer ones', async () => {
+    render(<DiaryDetailPage />)
+    await screen.findByText('Emma diary')
+    await act(async () => showDrafts('another-diary'))
+    expect(listed()).toEqual(['published'])
+    await act(async () => showDrafts('diary-1'))
+    await waitFor(() => expect(listed()).toEqual(['published', 'draft']))
+    await act(async () => showDrafts('diary-1'))
+    await waitFor(() => expect(listed()).toEqual(['published', 'draft', 'draft']))
+    expect(api.entries.markDraftsSeen).toHaveBeenCalledTimes(2)
+  })
+
+  it('someone who may only view now is told nothing about drafts', async () => {
+    mockSearch = 'show=drafts'
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role: 'viewer', owner_name: 'Sam' })
+    render(<DiaryDetailPage />)
+    // The API gives a viewer the published entries, whatever the page asks for.
+    expect(await screen.findByText('No entries shared yet.')).toBeInTheDocument()
+    expect(screen.queryByText(/draft/i)).toBeNull()
   })
 })
 

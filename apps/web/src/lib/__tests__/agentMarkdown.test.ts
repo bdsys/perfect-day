@@ -10,6 +10,8 @@ import {
 } from '@/lib/agentMarkdown'
 import { AI_SECTIONS, formatTermsDate } from '@/lib/aiPage'
 import { PLAN_ROWS } from '@/lib/plans'
+import { PRIVACY_SECTIONS, PRIVACY_VERSION } from '@/lib/privacyPage'
+import { TERMS_SECTIONS } from '@/lib/termsPage'
 
 describe('prefersMarkdown', () => {
   it.each([
@@ -97,6 +99,23 @@ describe('markdownFor', () => {
     expect(page.body).toContain('](https://github.com/bdsys/perfect-day)')
     expect(page.body).toContain('](/contact)')
     expect(page.body).not.toMatch(/<[a-z]/i) // no HTML
+  })
+
+  it('/privacy is public and carries every section of the page (row 35)', () => {
+    const page = markdownFor('/privacy')!
+    expect(page.kind).toBe('public')
+    expect(page.body).toContain('# Privacy policy')
+    for (const s of PRIVACY_SECTIONS) expect(page.body).toContain(`## ${s.question}`)
+    expect(page.body).toContain(`Last changed ${formatTermsDate(PRIVACY_VERSION)}`)
+    expect(markdownFor('/')!.body).toContain('[Privacy policy](/privacy)')
+  })
+
+  it('/terms is public and carries every section of the page (row 35)', () => {
+    const page = markdownFor('/terms')!
+    expect(page.kind).toBe('public')
+    expect(page.body).toContain('# Terms of service')
+    for (const s of TERMS_SECTIONS) expect(page.body).toContain(`## ${s.question}`)
+    expect(markdownFor('/')!.body).toContain('[Terms of service](/terms)')
   })
 
   it('home links to What we do with AI', () => {
