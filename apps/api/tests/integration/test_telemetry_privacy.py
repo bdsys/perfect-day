@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.telemetry import setup_telemetry
 from app.core.telemetry_scrub import (
+    ALLOWED_AI_METRIC_ATTRIBUTES,
     ALLOWED_CELERY_METRIC_ATTRIBUTES,
     ALLOWED_HOST_METRIC_ATTRIBUTES,
     ALLOWED_METRIC_ATTRIBUTES,
@@ -338,6 +339,8 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
                 allowed = ALLOWED_HOST_METRIC_ATTRIBUTES
             elif scope.endswith("celery"):
                 allowed = ALLOWED_CELERY_METRIC_ATTRIBUTES
+            elif scope == "perfectday.ai":  # row 135: our AI call numbers
+                allowed = ALLOWED_AI_METRIC_ATTRIBUTES
             elif scope.endswith((".fastapi", ".asgi")):
                 allowed = ALLOWED_SERVER_METRIC_ATTRIBUTES
                 servers.add(scope)
