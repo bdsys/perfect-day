@@ -102,6 +102,7 @@ async def test_my_plan_reports_people_limit(client: AsyncClient, db_session: Asy
     body = r.json()
     assert body["people_per_diary"] == 3
     assert body["editors"] is False
+    assert body["last_looked"] is False
 
 
 async def test_me_plan_plus(client: AsyncClient, db_session: AsyncSession) -> None:
@@ -109,6 +110,7 @@ async def test_me_plan_plus(client: AsyncClient, db_session: AsyncSession) -> No
     r = await client.get("/v1/auth/me/plan", headers=_auth(owner))
     body = r.json()
     assert body["tier"] == "plus"
+    assert body["last_looked"] is True
     assert body["ai_drafts_limit"] is None
     assert body["ai_drafts_left"] is None
     assert body["photos_per_entry"] is None

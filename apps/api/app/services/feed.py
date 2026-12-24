@@ -17,6 +17,9 @@ from app.models import Diary, DiaryPermission, Entry
 # Someone new, or back after a while, gets this much as new, never the whole history.
 NEW_WINDOW = timedelta(days=7)
 
+# How many entries the Feed's first page holds.
+FEED_PAGE = 10
+
 
 def feed_conditions(user_id: uuid.UUID) -> list[ColumnElement[bool]]:
     """What is in a person's Feed, for a select from Entry joined to Diary and DiaryPermission."""
