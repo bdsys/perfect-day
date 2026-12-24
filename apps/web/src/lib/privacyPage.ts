@@ -10,7 +10,7 @@
  */
 import { AI_PAGE_TITLE, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
-export const PRIVACY_VERSION = '2026-12-23'
+export const PRIVACY_VERSION = '2026-12-24'
 
 export const PRIVACY_PAGE_TITLE = 'Privacy policy'
 
@@ -34,6 +34,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- Your name, email address and profile picture.',
       '- The entries, photos and comments you add, and messages you send us.',
       '- The email addresses of people you invite.',
+      '- The day you last looked at a diary someone shares with you.',
       '- What guests enter on your invitations and wish lists, and the photos they send you.',
       '- Server logs, which include IP addresses.',
     ],
@@ -50,6 +51,13 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     answer: [
       'To write draft entries, to show your diary to you and the people you invite, and to keep the service working. We don’t sell it, use it for ads, or use it to train AI models.',
       `Our use of information from Google follows the [Google API Services User Data Policy](${GOOGLE_USER_DATA_POLICY_URL}), including its Limited Use requirements.`,
+    ],
+  },
+  {
+    question: 'Who can see when you last looked at a diary',
+    answer: [
+      'Starting in December 2026, the person who keeps a diary may see roughly when you last looked at it: “Today”, “This week”, “Earlier this month”, “Not this month” or “Not yet”. This includes looks from before then. They never see the time, or what you looked at.',
+      'Nobody else in the diary sees it, and it is never sent to the AI or put in an email. It is deleted when you leave the diary.',
     ],
   },
   {

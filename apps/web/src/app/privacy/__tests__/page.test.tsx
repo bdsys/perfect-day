@@ -42,6 +42,14 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('We don’t sell it, use it for ads, or use it to train AI models.')
   })
 
+  it('says what the person who keeps a diary may see about the people in it', () => {
+    expect(text()).toContain('The day you last looked at a diary someone shares with you.')
+    // The words of lib/lastLooked.ts.
+    expect(text()).toContain('“Today”, “This week”, “Earlier this month”, “Not this month” or “Not yet”')
+    expect(text()).toContain('Nobody else in the diary sees it')
+    expect(text()).toContain('It is deleted when you leave the diary.')
+  })
+
   it('names every company that receives data', () => {
     for (const name of ['Anthropic', 'Open-Meteo', 'Resend', 'Cloudflare', 'Grafana']) {
       expect(text()).toContain(name)

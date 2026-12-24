@@ -22,7 +22,7 @@ The core goal (`design/00-vision.md`) is that a few chosen people see the diary.
 
    Days are the diary's own (its time zone), both for the look and for the owner's "today" (call).
 2. Plus and Family only (Lead). On Free the API sends nothing, and the page has at most one quiet line saying which plans have it. The line is left out when the page already shows the people-limit note (call).
-3. The people it is about can know (Lead): one plain sentence before accepting an invite, the same in Profile, and an entry on the public `/ai` page.
+3. The people it is about can know (Lead): one plain sentence before accepting an invite, the same in Profile, and the public `/privacy` page.
 
 ## Non-goals
 
@@ -65,7 +65,7 @@ Neither can be fixed in place: if opening one entry moved it, the other new entr
 - Use `entries_seen_at` as it is. No migration, but wrong in the two ways above.
 - Record it when the server sends an entry. No new call, but reading would then write, and a failed write would stop someone reading.
 
-**People already in a diary (call).** The migration fills the day from `entries_seen_at`. Someone who joined before that was kept (before 2026-12-19) and hasn't been seen since gets the day they joined, because accepting an invite opens the diary. Left empty, everybody would wrongly say "Not yet" on the first day. The effect: on that first day the owner sees a coarse word for a look that happened before the feature existed.
+**People already in a diary (call).** The migration fills the day from `entries_seen_at`. Someone who joined before that was kept (before 2026-12-19) and hasn't been seen since gets the day they joined, because accepting an invite opens the diary. Left empty, everybody would wrongly say "Not yet" on the first day. The effect: on that first day the owner sees a coarse word for a look that happened before the feature existed. `/privacy` says so.
 
 **On Free the day is still kept (call).** Otherwise everyone would wrongly say "Not yet" on the day the owner upgrades. The exact time was already kept on every plan.
 
@@ -80,7 +80,8 @@ Neither can be fixed in place: if opening one entry moved it, the other new entr
 
 **Touches it.** Nothing goes to a third party, the AI gets nothing, and nothing is emailed, so no off switch is required. What another person can learn does change, so:
 
-- `/ai` gains "Who can see when you last looked at a diary?", and its "Last changed" date is the day it ships. That text is its own commit, so it can go live before the rest.
+- `/privacy` gains "Who can see when you last looked at a diary", says the day is kept, and its "Last changed" date is the day it ships. That text is its own commit, so it can go live before the rest ("a change appears on this page, with its date, before it takes effect").
+- `/ai` and `AI_TERMS_VERSION` don't change: `/privacy` sends there only changes to what the AI is sent or who receives data, and this is neither (call).
 - The invite page says, above "Open diary": "The person who keeps this diary may see roughly when you last looked at it, like “Today” or “This week”, but never the time."
 - Profile says the same about diaries shared with you.
 
