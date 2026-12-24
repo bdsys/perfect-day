@@ -103,7 +103,8 @@ def _routes(client) -> list[tuple[str, str]]:
 
 @pytest.fixture
 async def f(client, db_session) -> SimpleNamespace:
-    """Nora's Diary with one published entry. Mary and Ana view it, Uma edits it, Eve isn't in it."""
+    """Nora's Diary with one published entry. Mary and Ana view it, Uma edits
+    it, Eve isn't in it."""
     f = await make_family(db_session)
     f.diary_id = f.diary.id
     editor = await share_as_editor(db_session, f)
