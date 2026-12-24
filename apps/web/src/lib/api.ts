@@ -464,6 +464,25 @@ export interface FeedPage {
   has_shared_diaries: boolean
 }
 
+/** One row of the "On this day" card (P-1). */
+export interface Memory {
+  id: string
+  diary_id: string
+  diary_name: string
+  entry_date: string
+  entry_end_date: string | null
+  title: string | null
+  photo_id: string | null
+  /** 0 when `kind` is `month`. */
+  years_ago: number
+}
+
+export interface OnThisDay {
+  /** `month`: a month ago today, for a diary with nothing a year old. */
+  kind: 'years' | 'month'
+  memories: Memory[]
+}
+
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
   kind: 'comment' | 'also_commented' | 'reactions' | 'drafts'
@@ -1369,6 +1388,16 @@ export const api = {
     },
     async summary(): Promise<FeedSummary> {
       return apiFetch('/v1/feed/summary')
+    },
+  },
+
+  onThisDay: {
+    /** From the diaries other people share with you. */
+    async feed(): Promise<OnThisDay> {
+      return apiFetch('/v1/feed/on-this-day')
+    },
+    async diary(diaryId: string): Promise<OnThisDay> {
+      return apiFetch(`/v1/diaries/${diaryId}/on-this-day`)
     },
   },
 

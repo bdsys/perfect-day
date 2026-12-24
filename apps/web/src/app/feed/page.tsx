@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import { FeedCard } from '@/components/FeedCard'
+import { OnThisDayCard, useOnThisDay } from '@/components/OnThisDayCard'
 import { PeoplePictures } from '@/components/PersonAvatar'
 import { api, type FeedEntry, type FeedPage as FeedPageOut, type FeedSummary } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
@@ -56,6 +57,7 @@ export default function FeedPage() {
   const [cleared, setCleared] = useState(false)
   const [newerFailed, setNewerFailed] = useState(false)
   const userId = user?.id
+  const onThisDay = useOnThisDay(userId ? 'feed' : null)
 
   /** Shows the first page and clears the counter for it. False when it can't be loaded. */
   const showFirst = useCallback(async () => {
@@ -147,6 +149,7 @@ export default function FeedPage() {
             {newerFailed && <p className="error-message" role="alert">They could not be loaded. Try again.</p>}
           </div>
         )}
+        {feed && <OnThisDayCard found={onThisDay} showDiary />}
         {feed && (
           <PeoplePictures>
             {feed.entries.map((e) => (

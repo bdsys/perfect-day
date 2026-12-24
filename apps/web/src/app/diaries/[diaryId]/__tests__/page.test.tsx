@@ -25,6 +25,7 @@ jest.mock('@/lib/api', () => {
       sharing: { remove: jest.fn(), decline: jest.fn() },
       integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
       wishLists: { comingUp: jest.fn() },
+      onThisDay: { diary: jest.fn() },
     },
   }
 })
@@ -98,6 +99,46 @@ beforeEach(() => {
   ;(api.entries.markDraftsSeen as jest.Mock).mockResolvedValue(undefined)
   ;(api.integrations.list as jest.Mock).mockResolvedValue([])
   ;(api.wishLists.comingUp as jest.Mock).mockResolvedValue({ wish_lists: [] })
+  ;(api.onThisDay.diary as jest.Mock).mockResolvedValue({ kind: 'years', memories: [] })
+})
+
+describe('DiaryDetailPage on this day', () => {
+  const found = {
+    kind: 'years',
+    memories: [{
+      id: 'm1', diary_id: 'diary-1', diary_name: 'Emma diary', entry_date: '2025-12-22', entry_end_date: null,
+      title: 'First snow', photo_id: null, years_ago: 1,
+    }],
+  }
+
+  it('shows the owner their own diary’s entries', async () => {
+    ;(api.onThisDay.diary as jest.Mock).mockResolvedValue(found)
+    render(<DiaryDetailPage />)
+    expect(await screen.findByRole('link', { name: 'First snow 1 year ago' })).toHaveAttribute('href', '/entries/m1')
+    expect(api.onThisDay.diary).toHaveBeenCalledWith('diary-1')
+  })
+
+  it('makes way while someone searches, and comes back after', async () => {
+    ;(api.onThisDay.diary as jest.Mock).mockResolvedValue(found)
+    ;(api.entries.search as jest.Mock).mockResolvedValue({ entries: [], more: false })
+    render(<DiaryDetailPage />)
+    await screen.findByRole('region', { name: 'On this day' })
+    const box = screen.getByRole('searchbox', { name: 'Search this diary' })
+    fireEvent.change(box, { target: { value: 'zoo' } })
+    expect(await screen.findByText('No entries found')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'On this day' })).toBeNull()
+    fireEvent.change(box, { target: { value: '' } })
+    expect(screen.getByRole('region', { name: 'On this day' })).toBeInTheDocument()
+    expect(api.onThisDay.diary).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['viewer', 'editor'])('leaves it to the Feed for a %s', async (role) => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role, owner_name: 'Sam' })
+    render(<DiaryDetailPage />)
+    await screen.findByText('Shared by Sam')
+    await act(async () => {})
+    expect(api.onThisDay.diary).not.toHaveBeenCalled()
+  })
 })
 
 describe('DiaryDetailPage backfill status', () => {

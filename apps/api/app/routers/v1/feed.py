@@ -24,9 +24,9 @@ from app.services.feed import (
     new_counts,
     new_entry_ids,
     new_photos,
+    shown_photo_ids,
 )
 from app.services.photo_inbox import waiting_photos
-from app.services.photo_order import photos_in_order
 from app.services.profile import PersonOut, member_out
 from app.services.talk import ReactionOut, reactions_for, talk_counts
 
@@ -157,7 +157,7 @@ async def get_feed(
                 entry_end_date=entry.entry_end_date,
                 title=entry.title,
                 body_markdown=entry.body_markdown,
-                photo_ids=[photo.id for photo in photos_in_order(entry)],
+                photo_ids=shown_photo_ids(entry),
                 published_at=entry.published_at,
                 reactions=reactions.get(entry.id, []),
                 comment_count=talk[entry.id].comments,
