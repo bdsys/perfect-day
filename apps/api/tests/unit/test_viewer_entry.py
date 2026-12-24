@@ -36,6 +36,8 @@ NOT_FOR_VIEWERS = {
         "plan",
         # What a draft on screen says, for those who may publish it.
         "review_version",
+        # The trash is the owner's.
+        "erases_at",
     },
     PhotoOut: {"lat", "lon"},
     LocationOut: {"lat", "lon"},

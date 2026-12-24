@@ -13,6 +13,7 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import Diary, DiaryPermission, Entry, EntryComment, User
 from app.routers.v1.profile import _image, _jpeg
+from app.services.entry_access import finished_for
 
 router = APIRouter(prefix="/people", tags=["people"])
 
@@ -49,7 +50,7 @@ async def get_person_avatar(
     commented_where_i_am = exists().where(
         EntryComment.user_id == User.id,
         Entry.id == EntryComment.entry_id,
-        Entry.status == "published",
+        finished_for(user.id),
         Entry.deleted_at.is_(None),
         Diary.id == Entry.diary_id,
         Diary.deleted_at.is_(None),

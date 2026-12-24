@@ -17,9 +17,10 @@ function formatDate(d: string) {
   })
 }
 
-function daysUntilDeletion(deletedAt: string): number {
-  const deadline = new Date(deletedAt).getTime() + 30 * 86_400_000
-  return Math.ceil((deadline - Date.now()) / 86_400_000)
+/** "Erased in 12 days": the server erases once a night, so the last day is "within a day". */
+function whenErased(erasesAt: string): string {
+  const days = Math.ceil((new Date(erasesAt).getTime() - Date.now()) / 86_400_000)
+  return days > 1 ? `Erased in ${days} days` : 'Erased within a day'
 }
 
 export default function EntryRestorePage() {
@@ -89,12 +90,15 @@ export default function EntryRestorePage() {
 
         {entries.length === 0 ? (
           <div className="empty-state">
-            <p>No deleted entries for this diary.</p>
+            <p>No deleted entries. A deleted entry stays here for 30 days.</p>
           </div>
         ) : (
           <div>
+            <p style={{ color: 'var(--text-muted)', marginBottom: '1rem' }}>
+              You can restore an entry until it’s erased. After that it’s gone for good. Its photos
+              stay in the photo library.
+            </p>
             {entries.map((e) => {
-              const days = e.deleted_at ? daysUntilDeletion(e.deleted_at) : null
               return (
                 <div key={e.id} className="card" style={{ marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <div>
@@ -104,9 +108,7 @@ export default function EntryRestorePage() {
                     </div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.125rem' }}>
                       Deleted {new Date(e.deleted_at!).toLocaleDateString()}
-                      {days !== null && days > 0
-                        ? ` · Permanently deleted in ${days} day${days === 1 ? '' : 's'}`
-                        : ' · Deletion pending'}
+                      {e.erases_at && ` · ${whenErased(e.erases_at)}`}
                     </div>
                   </div>
                   <button

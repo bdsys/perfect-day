@@ -127,7 +127,7 @@ export default function ReviewDraftsPage() {
           return gone ? { ...item, state: 'gone' } : item
         }
         const now = result.value
-        if (now.status === 'published') return { entry: now, state: 'published', note: null }
+        if (now.status !== 'draft') return { entry: now, state: 'published', note: null }
         if (!hasStory(entry)) return { entry: now, state: 'waiting', note: null }
         // They may be reading it: say there is a newer one, don't swap it under them.
         const same = now.review_version === entry.review_version

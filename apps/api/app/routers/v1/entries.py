@@ -26,9 +26,19 @@ from app.models import (
     User,
 )
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services import erasing
 from app.services.ai_draft_jobs import AiStatus, ai_statuses, diary_ai_statuses
 from app.services.ai_drafts import ai_draft_usage
 from app.services.draft_review import review_version
+from app.services.entry_access import (
+    FINISHED,
+    JUST_US,
+    PUBLISHED,
+    can_see,
+    is_finished,
+    may_edit,
+    seen_by,
+)
 from app.services.flagged_words import still_present
 from app.services.new_drafts import new_drafts
 from app.services.photo_order import photos_in_order
@@ -106,9 +116,19 @@ class EntryPatch(InputModel):
         return self
 
 
+# Who an entry is for once it is no longer a draft: everyone in the diary, or only its owner
+# and editors ("Just for us").
+Audience = Literal["everyone", "us"]
+
+
 class PublishIn(InputModel):
+    audience: Audience = "everyone"
     # The `review_version` of the draft the person read. Left out: published as it is.
     version: Annotated[str, Field(max_length=64)] | None = None
+
+
+class AudienceIn(InputModel):
+    audience: Audience
 
 
 class EventOut(BaseModel):
@@ -180,6 +200,8 @@ class EntryOut(BaseModel):
     created_by: str
     published_at: datetime | None
     deleted_at: datetime | None
+    # When an entry in the trash is erased for good. Set by the trash list only.
+    erases_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     body_source: str = "llm"
@@ -199,7 +221,7 @@ class EntryOut(BaseModel):
     # An AI draft is queued or being written for this entry. Set by the list, the single
     # GET and regenerate; None everywhere else.
     ai_status: AiStatus | None = None
-    # Row 122: how many reactions and comments. Set by the list, for published entries.
+    # Row 122: how many reactions and comments. Set by the list, except for drafts.
     talk: TalkCounts | None = None
     # Drafts, for those who may publish them: what this copy says (see publish_entry).
     review_version: str | None = None
@@ -370,12 +392,12 @@ async def _get_entry_or_404(
 
     diary, role = await _get_diary_or_404(entry.diary_id, user, db)
 
-    if require_editor and role == "viewer":
-        raise HTTPException(status_code=403, detail="forbidden")
-
-    # Viewers cannot see drafts
-    if entry.status == "draft" and role == "viewer":
+    # First, so a 403 never tells anyone that an entry they can't see is there.
+    if not can_see(role, entry.status):
         raise HTTPException(status_code=404, detail="not_found")
+
+    if require_editor and not may_edit(role):
+        raise HTTPException(status_code=403, detail="forbidden")
 
     return entry, diary, role
 
@@ -394,6 +416,13 @@ async def lock_live_entry(db: AsyncSession, entry_id: uuid.UUID) -> None:
     )
     if live.scalar_one_or_none() is None:
         raise HTTPException(status_code=404, detail="not_found")
+
+
+async def _lock_status(db: AsyncSession, entry: Entry) -> None:
+    """`lock_live_entry`, and the status as it is now: the other parent may have changed who
+    the entry is for since it was read."""
+    await lock_live_entry(db, entry.id)
+    await db.refresh(entry, ["status"])
 
 
 # Timeline order, newest first. `id` is the final tie-breaker so the order is
@@ -444,9 +473,14 @@ async def list_deleted_entries(
         .order_by(Entry.deleted_at.desc())
     )
     # Owner-only (the query above checks owner_user_id).
-    return [
-        _entry_out_from_orm(e, can_edit=True, exact_places=True) for e in entry_result.scalars()
-    ]
+    since = await erasing.erasing_since(db)
+    out = []
+    for entry in entry_result.scalars():
+        item = _entry_out_from_orm(entry, can_edit=True, exact_places=True)
+        assert entry.deleted_at is not None  # the query above
+        item.erases_at = erasing.erases_at(entry.deleted_at, since)
+        out.append(item)
+    return out
 
 
 class AiStatusMapOut(BaseModel):
@@ -528,9 +562,10 @@ async def list_entries(
         .where(Entry.diary_id == diary_id, Entry.deleted_at.is_(None))
     )
 
-    # Viewers only see published
-    if role == "viewer":
-        q = q.where(Entry.status == "published")
+    q = q.where(seen_by(role))
+    if status_filter == PUBLISHED:
+        # "Published" is what isn't a draft: entries just for us are listed with the others.
+        q = q.where(Entry.status.in_(FINISHED))
     elif status_filter:
         q = q.where(Entry.status == status_filter)
 
@@ -542,13 +577,13 @@ async def list_entries(
     if cursor is not None:
         # Keyset pagination: `cursor` is the id of the last entry on the previous
         # page; return the entries that sort after it.
-        cursor_row = (
-            await db.execute(
-                select(Entry.entry_date, Entry.created_at, Entry.id).where(
-                    Entry.id == cursor, Entry.diary_id == diary_id
-                )
-            )
-        ).one_or_none()
+        last = select(Entry.entry_date, Entry.created_at, Entry.id).where(
+            Entry.id == cursor, Entry.diary_id == diary_id, seen_by(role)
+        )
+        if not may_edit(role):
+            # An entry in the trash answers like one made just for us, or one never there.
+            last = last.where(Entry.deleted_at.is_(None))
+        cursor_row = (await db.execute(last)).one_or_none()
         if cursor_row is None:
             raise HTTPException(status_code=400, detail="invalid_cursor")
         q = q.where(_after_cursor(cursor_row.entry_date, cursor_row.created_at, cursor_row.id))
@@ -560,7 +595,7 @@ async def list_entries(
         _entry_out_from_orm(e, can_edit=role != "viewer", exact_places=role is None)
         for e in result.scalars()
     ]
-    counts = await talk_counts(db, [o.id for o in outs if o.status == "published"])
+    counts = await talk_counts(db, [o.id for o in outs if is_finished(o.status)])
     outs = [o.model_copy(update={"talk": counts.get(o.id)}) for o in outs]
     if role == "viewer":
         return [viewer_entry(o) for o in outs]
@@ -705,7 +740,12 @@ async def publish_entry(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> EntryOut:
-    """With the version the person read, a draft that has changed since stays a draft (409)."""
+    """Publish a draft: for everyone in the diary, or just for its owner and editors.
+
+    With the version the person read, a draft that has changed since stays a draft (409).
+    An entry that is no longer a draft is returned as it is, so a page that was open before
+    someone published it just for us can't show it to everyone. `set_audience` does that.
+    """
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
     await ensure_diary_writable(db, diary)
     await lock_live_entry(db, entry_id)
@@ -716,19 +756,45 @@ async def publish_entry(
         .where(Entry.id == entry_id)
         .execution_options(populate_existing=True)
     )
-    if entry.status == "published":
+    if is_finished(entry.status):
         return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
     if body is not None and body.version is not None and body.version != review_version(entry):
         raise HTTPException(status_code=409, detail="draft_changed")
 
     # entry_edit_diffs (design/04-llm-integration.md) is not captured yet: the
     # original LLM body is not stored separately, so there is nothing to diff.
-    entry.status = "published"
+    entry.status = JUST_US if body is not None and body.audience == "us" else PUBLISHED
     entry.published_at = datetime.now(tz=UTC)
     entry.published_by_user_id = user.id
     # Publishing is the parent's sign-off: warnings and any pending suggestion go.
     entry.flagged_tokens = []
     _clear_suggestion(entry)
+    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+
+
+@router.put("/entries/{entry_id}/audience", response_model=EntryOut)
+async def set_audience(
+    entry_id: uuid.UUID,
+    body: AudienceIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> EntryOut:
+    """Change who an entry is for, after it was published.
+
+    Just for us: it, its photos, comments and notices are gone for everyone else, at once.
+    For everyone: it is news to them, as if published now. Comments made meanwhile show.
+    """
+    entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
+    await ensure_diary_writable(db, diary)
+    await _lock_status(db, entry)
+    if not is_finished(entry.status):
+        raise HTTPException(status_code=409, detail="not_published")
+    wanted = JUST_US if body.audience == "us" else PUBLISHED
+    if entry.status != wanted:
+        entry.status = wanted
+        if wanted == PUBLISHED:
+            entry.published_at = datetime.now(tz=UTC)
+            entry.published_by_user_id = user.id
     return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
 
 
@@ -745,7 +811,7 @@ async def accept_suggestion(
         raise HTTPException(status_code=409, detail="no_suggestion")
 
     old_warnings = entry.flagged_tokens or []
-    published = entry.status == "published"
+    published = is_finished(entry.status)
     if entry.suggested_title is not None:
         entry.title = entry.suggested_title
     entry.body_markdown = entry.suggested_body_markdown
@@ -783,6 +849,10 @@ async def unpublish_entry(
 ) -> EntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
     await ensure_diary_writable(db, diary)
+    await _lock_status(db, entry)
+    if entry.status == JUST_US:
+        # A draft doesn't remember who it was for: the next Publish would show it to everyone.
+        raise HTTPException(status_code=409, detail="just_us")
     entry.status = "draft"
     entry.published_at = None
     return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
@@ -826,9 +896,19 @@ async def restore_entry(
     if entry is None:
         raise HTTPException(status_code=404, detail="not_found")
     diary, role = await _get_diary_or_404(entry.diary_id, user, db, require_owner=False)
-    if role == "viewer":
+    # What is in the trash, too, is only for those who may edit.
+    if not may_edit(role) and (entry.deleted_at is not None or not can_see(role, entry.status)):
+        raise HTTPException(status_code=404, detail="not_found")
+    if not may_edit(role):
         raise HTTPException(status_code=403, detail="forbidden")
     await ensure_diary_writable(db, diary)
+    # The nightly erasing takes the same lock and looks again under it: this lands first
+    # and the entry stays, or it waits and finds the entry gone.
+    still_there = await db.execute(
+        select(Entry.id).where(Entry.id == entry_id).with_for_update(key_share=True)
+    )
+    if still_there.scalar_one_or_none() is None:
+        raise HTTPException(status_code=404, detail="not_found")
     entry.deleted_at = None
     return _entry_out_from_orm(entry, can_edit=role != "viewer", exact_places=role is None)
 

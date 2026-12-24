@@ -14,8 +14,8 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | POST | `/v1/auth/social/apple` | Same, for Apple (required for iOS App Store). |
 | POST | `/v1/auth/magic-link/request` | Send magic link email. |
 | GET | `/v1/auth/magic-link/consume` | Exchanges token, sets refresh-token cookie, then `302`-redirects to a clean URL (token stripped from query string). The redirect target sets `Referrer-Policy: no-referrer`. `consumed_at` protects against retry leaks. |
-| POST | `/v1/auth/refresh` | Rotate refresh token; return new access token. Reuse of a just-rotated token within a 30-second grace window is treated as a client retry (returns the same new token), not a theft signal. Reuse outside the window revokes the entire token family. Revocation rate is recorded for monitoring. |
-| POST | `/v1/auth/logout` | Revoke current refresh token. |
+| POST | `/v1/auth/refresh` | Rotate refresh token; return new access token. Reuse of a just-rotated token within a 30-second grace window is treated as a client retry (returns an access token, sets no cookie), not a theft signal. Outside the window, an old token is exchanged again if the one it was exchanged for was never used (its answer was lost); otherwise it is reuse and revokes the entire token family (`08-security-privacy.md`). Revocation rate is recorded for monitoring. |
+| POST | `/v1/auth/logout` | End this sign-in: revokes the refresh token's whole family, also when an old token is presented. |
 | POST | `/v1/auth/logout-all` | Revoke all of the user's refresh tokens and raise `users.session_version`, so every access token already issued stops working at once (PR #221). |
 | GET | `/v1/auth/me` | Current user profile: `id`, `email`, `display_name`, `subscription_tier`, `is_admin`, `email_verified_at` and `email_verified`, `temperature_unit` (`F`/`C`), `theme` (`system`/`light`/`dark`), `notify_comments` and `notify_reactions` (row 122), `notify_roundup`, `time_zone` (the saved IANA zone or null) and `confirm_pending` (true while an unused confirm link is out; row 127), `avatar` (`{kind: "photo"}`, `{kind: "icon", name}` or `{kind: "initial"}`) `deletion_scheduled_for` (the deadline while the account is pending deletion, else null) and `ai_agreed_at` (row 112; null until the account agrees). Also served to an account pending deletion. |
 | PATCH | `/v1/auth/me` | Save profile choices: `display_name` (1 to 100 characters after trimming, not null; the name a shared wish list shows), `temperature_unit` (`F`/`C`, not null), `theme` (`system`/`light`/`dark`, not null), `notify_comments` and `notify_reactions` (booleans, not null; row 122), `notify_roundup` (boolean, not null; row 127), `time_zone` (an IANA name; the web app sends the browser's at sign-in, row 127) and `avatar_icon` (a preset name; explicit `null` = use my initial). Choosing either keeps every uploaded picture (row 94). Unknown fields are refused. Returns the profile. |
@@ -129,14 +129,14 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | PATCH | `/v1/entries/{id}` | Edit title/body/dates, `location` (`{name, lat, lon}`, or `null` = automatic) and `tz_override` (IANA name or `null`). Editor or owner. A place, date or time zone change queues `refresh_entry_location` so weather follows. |
 | POST | `/v1/entries/{id}/publish` | Draft → published. |
 | POST | `/v1/entries/{id}/unpublish` | Back to draft. |
-| DELETE | `/v1/entries/{id}` | Soft delete. |
-| POST | `/v1/entries/{id}/restore` | Undo soft delete. |
+| DELETE | `/v1/entries/{id}` | Soft delete; erased for good 30 days later. |
+| POST | `/v1/entries/{id}/restore` | Undo soft delete; 404 once erased. `GET /v1/diaries/{id}/entries/trash` gives each entry's `erases_at`. |
 | POST | `/v1/entries/{id}/regenerate` | Re-run LLM with current events. New `llm_generations` row. 409 `ai_agreement_required` (`details.yours`) until the diary's owner agrees to the AI (row 112). 60 an hour per account. |
 | POST | `/v1/entries/{id}/merge` | Reserved/optional for PoC. |
 | POST | `/v1/entries/{id}/photos` | Attach photos. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
 | POST | `/v1/developer-messages` | Row 111: a message to the developers, `{body, callback_email}` → 201 `{id, created_at}`. Signed-in users; body 1–5,000 characters after trimming (422), a valid email (422); at most 3 per account in any 24 hours, then 429 `{"detail": {"code": "too_many_messages"}}`. Saves the request's IP, country (`CF-IPCountry`) and `User-Agent` with the message (row 123). Read in the admin Mailbox only. |
-| GET | `/v1/geocode?q=` | City search for the place boxes (2–100 chars, up to 5 results). Proxies Open-Meteo; 503 `geocoding_unavailable` when it is down. Signed-in users. |
+| POST | `/v1/geocode` | City search for the place boxes: `{q}` (2–100 chars), up to 5 results. A POST so that what is typed stays out of the access logs, which record addresses. `GET ?q=` still answers for one release, for browser tabs opened before the change. Proxies Open-Meteo; 503 `geocoding_unavailable` when it is down. Signed-in users. |
 
 `EntryOut` carries `location` (`{name, lat, lon, source, far}`; `lat`/`lon` are null unless the caller owns the diary; a `photo` place's `name` is its nearest town from the offline list, null until the list loads, and `far` is true when that town is more than 25 km away, row 89), `tz_override` and `can_edit`. Each of its `events` has empty `location` and `attendees` unless the caller owns the diary (S-13). `PATCH /v1/diaries/{id}` accepts `location_name` with `lat`/`lon` (both or neither) for the home place.
 
@@ -149,7 +149,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. Sent `private, no-store`: access is checked at every view, and no browser or proxy keeps a copy. |
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
 | GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. 300 per 10 minutes per account, over all photos, then 429 with `Retry-After`. |
-| DELETE | `/v1/photos/{id}` | Soft delete (uploader only). |
+| DELETE | `/v1/photos/{id}` | Soft delete (uploader only); no restore; erased for good 30 days later. |
 | POST | `/v1/entries/{id}/photos` | Attach photos to an entry. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
 

@@ -57,7 +57,7 @@ class ProfilePatch(InputModel):
     notify_reactions: bool | None = None
     # Row 128: diary notifications (new drafts).
     notify_diary: bool | None = None
-    # Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in (IANA name).
+    # Row 127: the weekly round-up email, and the zone its Saturday 09:00 is read in (IANA name).
     notify_roundup: bool | None = None
     time_zone: str | None = None
 

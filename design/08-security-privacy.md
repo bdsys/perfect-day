@@ -98,7 +98,14 @@ In hybrid mode (NUC + CX21), the key hierarchy boundaries change. This section d
 | Access token | 15 minutes | Memory only (browser); `expo-secure-store` (Expo) |
 | Refresh token | 30 days rolling | `HttpOnly SameSite=Strict` cookie (web); `expo-secure-store` (Expo) |
 
-Refresh token rotation: every `POST /v1/auth/refresh` issues a new token, invalidates the old one. Conflict detection: if a revoked token from a family is reused, entire family is revoked (all devices forced to re-login). Stored in `refresh_tokens` table (token_hash only, never plaintext).
+Refresh token rotation: every `POST /v1/auth/refresh` issues a new token, invalidates the old one. Conflict detection: if a revoked token from a family is reused, the entire family is revoked and that sign-in ends (a family is one sign-in on one device; other devices stay signed in). Within 30 seconds of the rotation it is taken for a second request made at the same moment and gets an access token, no new cookie. Stored in `refresh_tokens` table (token_hash only, never plaintext).
+
+**A lost answer is not reuse (2026-12-24).** A phone that loses its connection during a refresh keeps the old, now revoked token. It may exchange that token again, however much later (until the token's own 30 days are over), as long as nobody has used the one it was exchanged for. That unused token is taken back in the same step, so a family never has two live tokens.
+
+- **How it is told apart, without a column of its own:** the taken-back token and the old token presented in its place get the same `revoked_at`. The family's last used token is the one with the newest `revoked_at`, the oldest on a tie. Only that token may be exchanged again.
+- **Still theft, and still ends the family:** an old token whose successor has been used, and a taken-back token that turns up after all. So if a thief presents an old token while its owner holds the unused successor, the thief is in only until the owner's next refresh, which ends the family for both. That is the detection RFC 9700 (section 4.14.2) asks of rotation: when both use the tokens, one of them presents an invalidated one.
+- **What it costs:** before this, a thief presenting such an old token (after the 30 seconds) got nothing and ended the family at once. Now they are in until the owner comes back, as with any stolen token that is still good.
+- **Signing out** ends the whole family, also when the browser presents an old token.
 
 **Signing out everywhere takes effect at once (PR #221, 2026-12-21).** Each access token carries the account's `users.session_version` as `sv`, and every request checks it against the user row it already loads. A password reset, a Google sign-in that takes over an unconfirmed account, and `POST /v1/auth/logout-all` raise the version, so every access token issued before stops working at once instead of living out its 15 minutes. The device that made the change gets new tokens and stays signed in. A token with no `sv` counts as 0, so the release signed nobody out.
 
@@ -106,9 +113,23 @@ Admin re-auth: `POST /v1/auth/reauth` verifies password, stores `reauth:{user_id
 
 ## Data deletion flow
 
-### Single entry
+### Single entries and photos (30 days, Andrew 2026-12-22)
 
-Soft delete (`deleted_at`), indefinite. Restoreable from UI. Photos unaffected.
+```
+Day 0:   deleted_at set. An entry goes to the trash and can be restored; its photos stay
+         in the library. A photo leaves the library and every entry at once, and cannot
+         be restored in the app: the 30 days are only for asking for help.
+Day 30:  Celery erase_deleted() (nightly, 08:20 UTC, before the backup):
+           an entry with its events, comments, reactions, weather and AI records;
+           a photo's files (all sizes), then its row.
+```
+
+- `deleted_at` is the only date that counts. Nothing is erased in the first 30 days after the release that brought this in (`admin_status` key `trash_erasing_since`), so older trash got its 30 days too.
+- Each item is locked and looked at again just before; a restore that lands first wins. A photo's files go before its row, so a run that stops half-way is finished by the next one.
+- Never erased: a photo in someone's "Photos sent to you" box or still being copied for them, a live diary's cover, and the entries of a deleted diary, which go or come back with it.
+- An erased entry's calendar events leave a keyed one-way fingerprint (`erased_happenings`: no text, no date), so no scan or backfill writes the entry again. It goes with the diary.
+- Backups still hold what was erased until they expire, within about 4 months (see Backup, below).
+- Logs have counts only. Design: `docs/superpowers/specs/2026-12-22-erase-after-30-days-design.md`.
 
 ### Diary deletion (30-day grace)
 
@@ -201,6 +222,8 @@ A link-only token left in a log would be a working key for months, so none of th
 - `RequestIDMiddleware` binds the redacted path into every structlog line.
 - The unhandled-exception handler logs the redacted path.
 - slowapi's "ratelimit ... exceeded at endpoint" warning: the public limiter counts per route (`key_style="endpoint"`), so it names the view function, not the URL; the app-wide limiter still counts per URL, and `PublicTokenArgsFilter` on the `slowapi` logger redacts its path.
+
+**What people type never goes in an address either.** Caddy's and uvicorn's access logs record the query string, so a search sends its words in the body of a POST: entry search (`POST /v1/diaries/{id}/entries/search`) and the town typed in a place box (`POST /v1/geocode`, 2026-12-24; before that it was in the address, and in these logs, for as long as they are kept). `GET /v1/geocode?q=` stays for one release, for browser tabs opened before the change.
 
 A guest's RSVP secret is kept out of all of them by design. It is in the URL fragment (`/p/{token}#rsvp=<secret>`), which a browser never sends to a server. It travels in the `X-Rsvp-Secret` header on `/v1/public/{token}/rsvp`, which Caddy deletes from both of its logs and which nothing in the API logs. A wish-list claim's `X-Claim-Secret` header and a photo sender's `X-Photo-Secret` header (fragment `#photos=<secret>`) are treated the same way. None is in a path or a query string. Each is stored only as a SHA-256 hash.
 
@@ -337,7 +360,7 @@ How it works: [07-notifications.md](07-notifications.md) § Email. What it means
 **Pinned:** `apps/api/tests/unit/test_ai_input_is_pinned.py` fills every field an event, a diary, an entry and the weather can carry with a marker and lists exactly which reach the AI, for each draft mode and for rule suggestions. If that list changes, the public page (`/ai`, `apps/web/src/lib/aiPage.ts`) and the agreement change with it, before the change ships (§ Our promise to families). Nothing is sent for a diary whose owner has not agreed (row 112).
 
 - **Drafts:** an entry's calendar events, its weather, and the text being polished ([04-llm-integration.md](04-llm-integration.md)).
-- **Never sent:** email addresses typed into an event's title, place or notes (row 112; `strip_for_ai`, drafts and rule suggestions; attendees' addresses were never sent). Perfect Day's own private links (`/p/`, `/s/` and `/invite/` on the web host) in an event's title, place or notes, removed before drafts, the fallback draft and rule suggestions (`app/services/private_links.py`, row 107, Andrew 2026-12-14). A guest's calendar entry for an invitation carries its link; without this, a guest who keeps a Perfect Day diary would send it to the AI, which could copy it into a draft their family sees. Other links stay.
+- **Never sent:** email addresses typed into an event's title, place or notes (row 112; `strip_for_ai`, drafts and rule suggestions; attendees' addresses were never sent). Guests who had declined the invitation when the draft was made, by name or in the count of guests without a name; the other guests are sent as invited, not as having been there ([04-llm-integration.md](04-llm-integration.md) § Prompt structure). A declined guest's name still goes when it is typed into the title, place or notes. Perfect Day's own private links (`/p/`, `/s/` and `/invite/` on the web host) in an event's title, place or notes, removed before drafts, the fallback draft and rule suggestions (`app/services/private_links.py`, row 107, Andrew 2026-12-14). A guest's calendar entry for an invitation carries its link; without this, a guest who keeps a Perfect Day diary would send it to the AI, which could copy it into a draft their family sees. Other links stay.
 - **Rule suggestions:** only when the owner taps "Generate rules with AI", and the page says so first: titles and places of events behind published entries. Nothing else, and nothing that comes back is stored unless the owner adds it.
 - **Which AI (row 28, optional, switched):** Anthropic, then Google's Gemini when Anthropic fails. When the admin panel's gateway switch is on, the same text first goes to Andrew's own LiteLLM router on the same NUC and from there to a model on his laptop, over his private tailnet: no vendor sees it. Perfect Day accepts only replies made by a laptop model (it checks LiteLLM's model list every 10 minutes, forbids LiteLLM's own fallbacks on every request, and checks each reply's model id); a reply from any other model is thrown away and turns the switch off. LiteLLM's usage log there keeps routing and token counts, no prompt text. Ships off; [04-llm-integration.md](04-llm-integration.md) § Local AI gateway.
 

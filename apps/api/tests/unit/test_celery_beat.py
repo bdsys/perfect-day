@@ -21,3 +21,24 @@ def test_email_entries_in_beat_schedule():
     prune = sched["prune-email-outbox"]
     assert prune["task"] == "app.workers.email_tasks.prune_email_outbox"
     assert prune["schedule"] == crontab(minute=10, hour=5)
+
+
+def test_entry_notices_run_every_two_minutes_and_never_pile_up():
+    from app.workers.celery_app import celery_app
+
+    entry = celery_app.conf.beat_schedule["send-entry-notices"]
+    assert entry["task"] == "app.workers.push_tasks.send_entry_notices"
+    assert entry["schedule"] == 120
+    assert entry["options"]["expires"] < 120
+    assert "app.workers.push_tasks" in celery_app.conf.include
+
+
+def test_erase_deleted_runs_nightly_before_the_backup():
+    from celery.schedules import crontab
+
+    from app.workers.celery_app import celery_app
+
+    job = celery_app.conf.beat_schedule["erase-deleted"]
+    assert job["task"] == "app.workers.beat_tasks.erase_deleted"
+    # The backup is at 03:00 Pacific: 10:00 or 11:00 UTC.
+    assert job["schedule"] == crontab(minute=20, hour=8)

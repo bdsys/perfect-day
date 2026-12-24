@@ -78,8 +78,9 @@ function sources(dir: string): string[] {
   })
 }
 
-// The photo viewer is dark in both themes; avatar tones are the same in both.
-const ALLOWED = ['components/PhotoLightbox.tsx', 'lib/avatarIcons.ts']
+// The photo viewer is dark in both themes; avatar tones are the same in both; the web app
+// manifest is JSON for the phone, which knows no CSS variable.
+const ALLOWED = ['components/PhotoLightbox.tsx', 'lib/avatarIcons.ts', 'app/manifest.ts']
 
 it('no component types a colour itself', () => {
   const found = sources(SRC)

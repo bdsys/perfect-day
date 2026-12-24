@@ -320,6 +320,17 @@ describe("shared token refresh", () => {
 });
 
 // Row 100: the diary page's "Draft (N)" and "Writing…" come from the AI-status endpoint.
+describe("api.geocode.search", () => {
+  it("sends the typed town in the body, never in the address: addresses are logged", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] });
+    global.fetch = fetchMock;
+    await expect(api.geocode.search("Mukilteo & more")).resolves.toEqual([]);
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(String(url)).toMatch(/\/v1\/geocode$/);
+    expect(options).toMatchObject({ method: "POST", body: JSON.stringify({ q: "Mukilteo & more" }) });
+  });
+});
+
 describe("api.entries.draftSummary", () => {
   it("counts new drafts and entries being written", async () => {
     global.fetch = jest.fn().mockResolvedValue({

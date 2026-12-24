@@ -775,7 +775,7 @@ Turn it off on the card. To take the settings out too, remove both with `sudo py
 
 ## B-Email — sending email through Resend (row 127)
 
-Perfect Day sends three kinds of email: confirm your email (new accounts), password reset, and the weekly round-up (Sunday morning, a link and counts only). They go through Resend's API from `Perfect Day <no-reply@perfectday.andrewlass.com>`. Design: `docs/superpowers/specs/2026-12-20-email-design.md`.
+Perfect Day sends three kinds of email: confirm your email (new accounts), password reset, and the weekly round-up (Saturday morning, a link and counts only). They go through Resend's API from `Perfect Day <no-reply@perfectday.andrewlass.com>`. Design: `docs/superpowers/specs/2026-12-20-email-design.md`.
 
 ### First deploy of this release (row 127)
 
@@ -940,6 +940,8 @@ Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:
 
 - **AI failing:** more than half of at least 3 AI calls in the last hour did not answer usably. Overview → **AI** row shows which outcome and which provider. `error` from both providers usually means a provider outage or a key that stopped working (the provider's status page; the admin panel's AI costs page lists each call). `unusable` means the model answered but cut off or declined. The alert counts provider failures only: a reply our own checks rejected still counts as `answered`. Drafts already wait for review, so nothing wrong reaches a family; the entries stay as they were.
 
+- **Uptime target burning fast / slowly:** more API requests than the 99.5% target allows are failing or taking over 1 second (`deploy/grafana/README.md` § Uptime target). At a glance → **Where to look** shows the slowest routes and requests; click a request for where its time went. Slow photos (`GET /v1/photos/{photo_id}`) were the usual cause before #289. A 5xx burst also fires "API errors".
+
 Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.
 
 ### Real-visitor check (row 135)
@@ -997,6 +999,24 @@ An app that is stopped (a deploy, a rollback, `docker compose down`) sends what 
 ### Rollback
 
 `50-rollback.sh` goes back to a release without the collector: it removes the collector, takes the three settings out of `app.env` and leaves `grafana.env` where it is, so the next deploy of a release with the collector turns it on again.
+
+## B-PhoneNotices — notices on family's phones
+
+`40-update.sh` adds `VAPID_PRIVATE_KEY` to `app.env` once and keeps it after; there is nothing to set up. The app works out the public half. Without the key, or with an unusable one, the feature is hidden and nothing is sent.
+
+The worker posts to `fcm.googleapis.com`, `jmt17.google.com`, `updates.push.services.mozilla.com` and `*.push.apple.com` on port 443, so the NUC must be able to reach them.
+
+```bash
+# The key is there once, 64 characters (prints no secret)
+sudo grep -c '^VAPID_PRIVATE_KEY=' /etc/perfect-day/app.env   # 1
+sudo python3 /opt/perfect-day/scripts/nuc/lib/envfile.py get /etc/perfect-day/app.env VAPID_PRIVATE_KEY | tr -d '\n' | wc -c   # 64
+# Any answer but a timeout means the service can be reached
+curl -sS -o /dev/null -m 10 -w '%{http_code}\n' https://web.push.apple.com/
+```
+
+In the worker's logs, `push_send_failed` names the service and the status code, never the phone's address. `code` 403 from every service means the key changed; phones turn themselves on again when their owner next opens the app.
+
+**Turn it off for everyone:** set `VAPID_PRIVATE_KEY` to an empty value with `sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env VAPID_PRIVATE_KEY ""` after noting the old value in the password manager, then restart the app containers. `ensure` leaves an existing line alone, so a deploy doesn't bring it back.
 
 ## B-Watchdog — the NUC restarts itself after a hang
 

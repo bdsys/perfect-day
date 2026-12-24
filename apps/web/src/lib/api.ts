@@ -220,7 +220,7 @@ export interface UserProfile {
   notify_reactions: boolean
   // Row 128: whether the bell tells you about new drafts.
   notify_diary: boolean
-  // Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in.
+  // Row 127: the weekly round-up email, and the zone its Saturday 09:00 is read in.
   notify_roundup: boolean
   time_zone: string | null
   // R23: unconfirmed, and a confirm link is out (unused, unexpired). Accounts from
@@ -448,6 +448,8 @@ export interface FeedEntry {
   body_markdown: string | null
   photo_ids: string[]
   published_at: string
+  /** Only for its owner and editors; never true for someone who only views the diary. */
+  just_us: boolean
   reactions: Reaction[]
   comment_count: number
 }
@@ -675,6 +677,12 @@ export interface Suggestion {
 /** Why an entry's AI draft is not ready yet: waiting in the queue, or being written. */
 export type AiStatus = 'queued' | 'writing'
 
+/** just_us: only the diary's owner and editors see it; the API gives it to nobody else. */
+export type EntryStatus = 'draft' | 'published' | 'just_us'
+
+/** Who a published entry is for: everyone in the diary, or its owner and editors. */
+export type Audience = 'everyone' | 'us'
+
 export interface Entry {
   id: string
   diary_id: string
@@ -684,13 +692,15 @@ export interface Entry {
   body_markdown: string | null
   body_source: 'llm' | 'fallback' | 'llm_polished' | 'llm_hybrid' | 'user'
   flagged_tokens: string[] | null
-  status: 'draft' | 'published'
+  status: EntryStatus
   /** The owner's unit for showing this entry's temperature */
   temperature_unit?: TemperatureUnit | null
   created_by: 'auto' | 'manual'
   creation_source: 'manual' | 'calendar_pick' | 'rule' | 'legacy_auto'
   published_at: string | null
   deleted_at: string | null
+  /** When an entry in the trash is erased for good; only in the trash list */
+  erases_at?: string | null
   created_at: string
   updated_at: string
   events: EventItem[]
@@ -708,7 +718,7 @@ export interface Entry {
   can_edit: boolean
   /** The owner's plan; only on the single-entry GET */
   plan?: OwnerPlan | null
-  /** Row 122: how many; only in a diary's list, and only for published entries. */
+  /** Row 122: how many; only in a diary's list, and not for drafts. */
   talk?: TalkCounts | null
   /** Drafts only: what this copy of the draft says. Publish sends it back (see api.entries.publish). */
   review_version?: string | null
@@ -1383,11 +1393,31 @@ export const api = {
     async list(cursor?: string): Promise<FeedPage> {
       return apiFetch(`/v1/feed${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
     },
+    /** The newest entries, as many as one answer holds: to see which on screen are gone. */
+    async newest(): Promise<FeedPage> {
+      return apiFetch('/v1/feed?limit=30')
+    },
     async seen(upTo: string): Promise<void> {
       return apiFetch('/v1/feed/seen', { method: 'POST', body: JSON.stringify({ up_to: upTo }) })
     },
     async summary(): Promise<FeedSummary> {
       return apiFetch('/v1/feed/summary')
+    },
+  },
+
+  /** Phone notices. The browser's push address goes in bodies only, never in a URL. */
+  push: {
+    async state(): Promise<{ available: boolean; public_key: string | null }> {
+      return apiFetch('/v1/auth/me/push')
+    },
+    async turnOn(subscription: PushSubscriptionJSON): Promise<void> {
+      return apiFetch('/v1/auth/me/push', { method: 'PUT', body: JSON.stringify(subscription) })
+    },
+    async check(endpoint: string): Promise<{ on: boolean }> {
+      return apiFetch('/v1/auth/me/push/check', { method: 'POST', body: JSON.stringify({ endpoint }) })
+    },
+    async turnOff(endpoint: string): Promise<void> {
+      return apiFetch('/v1/auth/me/push/off', { method: 'POST', body: JSON.stringify({ endpoint }) })
     },
   },
 
@@ -1598,14 +1628,18 @@ export const api = {
       return apiFetch(`/v1/diaries/${diaryId}/drafts${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`)
     },
     /**
-     * With the `review_version` on screen, publishes only what was read: 409 `draft_changed`
-     * when the draft is no longer what that version says.
+     * Publishes a draft. An entry that is published already comes back as it is. With the
+     * `review_version` on screen, publishes only what was read: 409 `draft_changed` when the
+     * draft is no longer what that version says.
      */
-    async publish(id: string, reviewVersion?: string | null): Promise<Entry> {
+    async publish(id: string, audience: Audience = 'everyone', reviewVersion?: string | null): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}/publish`, {
         method: 'POST',
-        ...(reviewVersion ? { body: JSON.stringify({ version: reviewVersion }) } : {}),
+        body: JSON.stringify({ audience, ...(reviewVersion ? { version: reviewVersion } : {}) }),
       })
+    },
+    async setAudience(id: string, audience: Audience): Promise<Entry> {
+      return apiFetch(`/v1/entries/${id}/audience`, { method: 'PUT', body: JSON.stringify({ audience }) })
     },
     /** Moves a draft to the trash; 409 `not_a_draft` when someone published it meanwhile. */
     async discardDraft(id: string): Promise<void> {
@@ -1636,9 +1670,9 @@ export const api = {
   },
 
   geocode: {
-    /** City search. Throws ApiError with status 503 when search is down. */
+    /** City search. Throws ApiError with status 503 when search is down. In the body: addresses are logged. */
     async search(q: string): Promise<GeocodeResult[]> {
-      return apiFetch(`/v1/geocode?${new URLSearchParams({ q }).toString()}`)
+      return apiFetch('/v1/geocode', { method: 'POST', body: JSON.stringify({ q }) })
     },
   },
 

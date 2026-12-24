@@ -312,6 +312,9 @@ async def change_member_role(
     owner_tier = await _owner_tier(db, diary)
     if body.role == "editor":
         ensure_editor_allowed(owner_tier)
+        if perm.role != "editor":
+            # "Just for us" entries they can see from now on are no news for their phone.
+            perm.entries_notified_at = datetime.now(tz=UTC)
     perm.role = body.role
     await db.flush()
     member = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
