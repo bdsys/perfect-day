@@ -176,7 +176,7 @@ async def test_hard_delete_diary_scrubs_guest_prefix(client, db_session, s3_clie
         s3_client.put_object(Bucket=photos_bucket, Key=f"guest/{diary.id}/{i}.enc", Body=b"x")
     s3_client.put_object(Bucket=photos_bucket, Key=f"guest/{other.id}/keep.enc", Body=b"x")
 
-    await hard_delete_diary(diary.id)
+    await hard_delete_diary(diary.id, even_if_not_due=True)
 
     def keys(prefix):
         r = s3_client.list_objects_v2(Bucket=photos_bucket, Prefix=prefix)

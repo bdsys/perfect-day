@@ -43,7 +43,7 @@ export default function UserPhotosPage() {
 
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
-  // Row 108: signed out, go to sign-in (and back here after), as /diaries and /shared do.
+  // Row 108: signed out, go to sign-in (and back here after), as /diaries and /photo-inbox do.
   useEffect(() => {
     if (!authLoading && !user) router.replace(`/login?next=${encodeURIComponent("/photos")}`);
   }, [user, authLoading, router]);
