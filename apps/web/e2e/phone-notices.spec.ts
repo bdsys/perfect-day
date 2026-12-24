@@ -38,7 +38,7 @@ test('the invitation and the switch', async ({ browser }) => {
     return (r.status() === 204 ? {} : await r.json()) as Record<string, string>
   }
   async function register(email: string) {
-    const { access_token } = await post('/v1/auth/register', {}, { ai_agreement: true, email, password })
+    const { access_token } = await post('/v1/auth/register', {}, { ai_agreement: true, email, password, display_name: 'Pat' })
     return { Authorization: `Bearer ${access_token}` }
   }
   const owner = await register(`e2e-push-owner-${stamp}@example.com`)
