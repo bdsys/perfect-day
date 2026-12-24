@@ -1,33 +1,17 @@
-'use client'
+import type { Metadata } from 'next'
+import { HomeGate } from '@/components/HomeGate'
+import { HomePage } from '@/home/HomePage'
 
-import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
-import { useAuth } from '@/lib/auth-context'
-import { useFeedSummary } from '@/lib/feed-summary'
+export const metadata: Metadata = {
+  title: 'Perfect Day',
+  description:
+    'Perfect Day reads your Google Calendar and drafts a short diary entry about what you did. You add the photos, and the family you invite can read it.',
+}
 
-/**
- * Where signing in and the logo lead (row 121): the diaries for anyone who owns one, the
- * Feed for someone who only has diaries shared with them. The server decides which.
- */
 export default function Home() {
-  const { user, loading } = useAuth()
-  const { refresh } = useFeedSummary()
-  const router = useRouter()
-
-  useEffect(() => {
-    if (loading) return
-    if (!user) {
-      router.replace('/login')
-      return
-    }
-    let cancelled = false
-    void refresh().then((summary) => {
-      if (!cancelled) router.replace(summary?.home ?? '/diaries')
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [user, loading, refresh, router])
-
-  return <div className="loading">Loading…</div>
+  return (
+    <HomeGate>
+      <HomePage />
+    </HomeGate>
+  )
 }
