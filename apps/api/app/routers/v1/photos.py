@@ -270,8 +270,10 @@ async def get_photo(
             raise HTTPException(status_code=409, detail="unreadable_photo") from None
         return Response(data, media_type="image/jpeg", headers=_NOT_KEPT)
 
-    if purpose == PURPOSE_FULL and photo.user_id != user.id:
-        # Family sees the picture, not where it was taken (S-12).
+    if purpose == PURPOSE_FULL and (kind != "original" or photo.user_id != user.id):
+        # Family sees the picture, not where it was taken (S-12). Nor does the uploader's own
+        # page hold that: pressing and holding the picture saves what is on it (Andrew,
+        # 2026-12-24). `original` gives the uploader the file as stored.
         loop = asyncio.get_event_loop()
         data = await loop.run_in_executor(None, _read_object, key, dek, purpose)
         try:
@@ -488,7 +490,7 @@ async def get_photo_copy(
     """A full-size copy to keep, for anyone who may see the photo.
 
     Clean for everyone, the uploader too: a saved picture is the one that gets sent on, so
-    it never says where, when or with what it was taken. `?kind=full` gives the uploader
+    it never says where, when or with what it was taken. `?kind=original` gives the uploader
     the file as stored, which is why saving has its own address.
     """
     photo = await _readable_photo(photo_id, user, db)

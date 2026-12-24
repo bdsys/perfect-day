@@ -45,7 +45,7 @@ The core goal (`design/00-vision.md`): the family sees the diary without extra w
 
 | | Uploader | Anyone else |
 |---|---|---|
-| `full` (what the full-screen view shows), JPEG | the file as uploaded, **with location and camera** | re-saved: no location or camera |
+| `full` (what the full-screen view shows), JPEG | the file as uploaded, **with location and camera** (since 2026-12-24 re-saved like everyone's: Andrew) | re-saved: no location or camera |
 | `full`, HEIC | our JPEG copy, clean | the same |
 | `original` | the file as uploaded, with everything | re-saved, clean; a HEIC stays HEIC |
 | `screen`, `thumb` | small, clean | small, clean |

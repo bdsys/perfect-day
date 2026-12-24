@@ -53,9 +53,9 @@ export function noticeText(n: Notice): string {
   return `${who} reacted ${emojis.join(' ')} to ${entry}`
 }
 
-/** Where a line leads: the entry at its comments, or the diary at its drafts (row 128). */
+/** Where a line leads: the entry at its comments, or the page to review the diary's drafts. */
 export function noticeHref(n: Notice): string {
-  return n.kind === 'drafts' ? `/diaries/${n.diary_id}?show=drafts` : `/entries/${n.entry_id}#comments`
+  return n.kind === 'drafts' ? `/diaries/${n.diary_id}/review` : `/entries/${n.entry_id}#comments`
 }
 
 /** "just now", "5 min ago", "2 h ago", then the weekday, then the date. */
@@ -91,7 +91,7 @@ export function onShowComments(entryId: string, show: () => void): () => void {
   return on(SHOW_COMMENTS, entryId, show)
 }
 
-/** The same for a diary already on screen: show its Draft list (row 128). */
+/** The same for a diary's drafts, already on screen to review (row 128). */
 export function showDrafts(diaryId: string): void {
   window.dispatchEvent(new CustomEvent(SHOW_DRAFTS, { detail: diaryId }))
 }

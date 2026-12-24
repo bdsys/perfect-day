@@ -98,7 +98,6 @@ def _guarded_requests(w: World) -> list[tuple[str, str, dict | None]]:
         ("POST", f"/v1/entries/{e}/suggestion/accept", None),
         ("DELETE", f"/v1/entries/{e}/suggestion", None),
         ("POST", f"/v1/entries/{e}/unpublish", None),
-        ("POST", f"/v1/entries/{e}/restore", None),
         ("POST", f"/v1/entries/{e}/regenerate", None),
         ("PATCH", f"/v1/diaries/{d}", {"name": "N"}),
         ("POST", f"/v1/diaries/{d}/scan/run", None),
@@ -123,7 +122,7 @@ def _guarded_requests(w: World) -> list[tuple[str, str, dict | None]]:
     ]
 
 
-@pytest.mark.parametrize("index", range(20))
+@pytest.mark.parametrize("index", range(19))
 async def test_read_only_blocks_writes(client: AsyncClient, world: World, index: int) -> None:
     method, url, body = _guarded_requests(world)[index]
     r = await client.request(method, url, json=body, headers=_auth(world.owner))
@@ -134,6 +133,9 @@ async def test_read_only_allows_reads_and_deletes(client: AsyncClient, world: Wo
     h = _auth(world.owner)
     assert (await client.get(f"/v1/entries/{world.entry_b.id}", headers=h)).status_code == 200
     assert (await client.delete(f"/v1/entries/{world.entry_b.id}", headers=h)).status_code == 204
+    # And back: the trash is erased after 30 days there too.
+    r = await client.post(f"/v1/entries/{world.entry_b.id}/restore", headers=h)
+    assert (r.status_code, r.json()["deleted_at"]) == (200, None)
     assert (await client.delete(f"/v1/diaries/{world.b.id}", headers=h)).status_code == 200
 
 

@@ -10,6 +10,7 @@ import { audienceLine } from '@/lib/audience'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
 import { readOnlyBanner } from '@/lib/plan'
+import { onShowDrafts } from '@/lib/talk'
 import { usePolling } from '@/lib/usePolling'
 
 const AI_STATUS_POLL_MS = 3000
@@ -94,6 +95,9 @@ export default function ReviewDraftsPage() {
       if (id.startsWith('draft-')) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }))
     })
   }, [userId, look])
+
+  // The bell, tapped while this page is open: bring in what is new.
+  useEffect(() => onShowDrafts(diaryId, () => void look()), [diaryId, look])
 
   useEffect(() => () => clearTimeout(restTimer.current), [])
 
