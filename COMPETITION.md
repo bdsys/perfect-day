@@ -94,6 +94,7 @@ Replaces the Free / Tier 1 / Tier 2 structure in `docs/archive/OPUS_INITIAL_PLAN
 | Manual entries | Unlimited | Unlimited | Unlimited |
 | **AI auto-generated drafts** | **5/month** | Unlimited | Unlimited |
 | Photos per entry | 1 | Unlimited | Unlimited |
+| Photo storage (the original files) | 1 GB | 100 GB | 200 GB |
 | Backfill (past events); Free scans look back 90 days | No | Yes | Yes |
 | Calendar + Photos integration (automatic photos need the mobile app, `design/11-mobile-app.md`) | Yes | Yes | Yes |
 | Weather enrichment | Yes | Yes | Yes |
@@ -116,6 +117,7 @@ Replaces the Free / Tier 1 / Tier 2 structure in `docs/archive/OPUS_INITIAL_PLAN
 **Design intent:**
 - Free = acquisition-grade. Unlimited manual entries + 5 AI drafts/month means a real user hits the magic moment before a paywall.
 - AI auto-generation is the main upgrade hook — not enrichments (too obscure). Andrew decided Free keeps 1 photo per entry as a second upgrade reason (2026-11-15).
+- Every plan has a photo storage limit, so that Perfect Day is a diary and not cheap photo storage (Andrew, 2026-12-24). Family was first going to be 1 TB. That costs more to store than Family brings in: $6.95 per TB a month at Backblaze B2 (its pricing page, 2026-12-24), and once more for a backup copy. It would also undercut Google's 2 TB plan. GB are decimal, as storage is sold. Nothing is ever deleted because of the limit. Design: `docs/superpowers/specs/2026-12-24-photo-storage-limits-design.md`.
 - Plus vs. Family = solo vs. household. Simple mental model.
 - Sharing (built 2026-11-22, `design/09-poc-scope.md` item 19): the limit counts members plus pending invites, per diary. Editors are Family only; on a downgrade nobody loses access, and an editor whose owner is no longer on Family acts as a viewer. Planned for Family: the co-parent's own calendar feeding the same diary (not built).
 - Feed (built 2026-12-18, row 121): new entries from every diary shared with you on one page, with a counter; on every plan. Serves the core goal directly: a grandparent signs in and lands on the entries.

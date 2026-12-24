@@ -63,6 +63,7 @@ from app.services.photos import (
     parse_exif,
     put_object_bytes,
 )
+from app.services.storage import storage_out
 
 log = structlog.get_logger()
 
@@ -415,6 +416,20 @@ async def _check_caps(db: AsyncSession, diary: Diary, sender: GuestPhotoSender) 
     )
     if pending >= MAX_PENDING_PER_DIARY:
         raise HTTPException(status_code=409, detail="diary_full")
+    # The owner's photo storage, with what is waiting. The same code: a guest is never told
+    # about the owner's plan. The check that decides is the one when the parent adds a photo.
+    owner = await db.get(User, diary.owner_user_id)
+    if owner is not None:
+        waiting = (
+            await db.execute(
+                select(func.coalesce(func.sum(GuestPhoto.bytes), 0)).where(
+                    GuestPhoto.diary_id == diary.id, GuestPhoto.status.in_(PENDING_STATUSES)
+                )
+            )
+        ).scalar_one()
+        storage = await storage_out(db, owner)
+        if storage.used_bytes + int(waiting) >= storage.limit_bytes:
+            raise HTTPException(status_code=409, detail="diary_full")
 
 
 async def store_upload(
@@ -668,7 +683,12 @@ async def add_to_entry(
         raise HTTPException(status_code=409, detail="not_ready") from None
     try:
         photo = await ingest_photo(
-            db, owner=owner, data=data, source="guest", taken_at_fallback=gp.taken_at
+            db,
+            owner=owner,
+            data=data,
+            source="guest",
+            storage_of=owner,
+            taken_at_fallback=gp.taken_at,
         )
     except UnsupportedPhoto:
         raise HTTPException(status_code=422, detail="unsupported_photo") from None

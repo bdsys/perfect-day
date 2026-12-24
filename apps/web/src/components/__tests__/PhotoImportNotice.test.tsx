@@ -22,7 +22,7 @@ const dismiss = api.photoImports.dismiss as jest.Mock
 const authUrl = api.integrations.getGoogleAuthUrl as jest.Mock
 
 function imp(over: Partial<PhotoImport> = {}): PhotoImport {
-  return { id: 'i1', entry_id: 'e1', status: 'done', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [], over_limit: 0, ...over }
+  return { id: 'i1', entry_id: 'e1', status: 'done', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [], over_limit: 0, over_storage: 0, ...over }
 }
 
 afterEach(() => {
@@ -75,6 +75,14 @@ describe('PhotoImportNotice', () => {
     render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
     expect(await screen.findByText('1 photo not added (Free plan: 1 photo per entry)')).toBeInTheDocument()
     expect(screen.queryByText(/No photos were picked/)).not.toBeInTheDocument()
+  })
+
+  it('says how many the photo storage left out', async () => {
+    listForEntry.mockResolvedValue([imp({ added_count: 3, over_storage: 2 })])
+    render(<PhotoImportNotice entryId="e1" onFinished={jest.fn()} onDismiss={jest.fn()} />)
+    expect(
+      await screen.findByText('3 photos added from Google Photos · 2 not added (photo storage is full)'),
+    ).toBeInTheDocument()
   })
 
   it('orders already-there, not added, then videos', async () => {

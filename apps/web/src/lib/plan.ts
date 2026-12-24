@@ -1,4 +1,4 @@
-import { ApiError } from './api'
+import { ApiError, type PhotoStorage } from './api'
 
 export type LimitColor = 'green' | 'yellow' | 'red'
 
@@ -63,6 +63,26 @@ export const EDITOR_LIMIT_NOTE = 'Editors are on the Family plan.'
 
 export const PHOTO_LIMIT_NOTE = 'Free plan: 1 photo per entry.'
 
+/** Read by the diary's owner and by its editors, so it says nothing about whose plan it is. */
+export const STORAGE_FULL_NOTE =
+  'Photo storage is full. Everything already here stays, and you can still write entries.'
+export const STORAGE_NEAR_FULL_NOTE = 'Photo storage is almost full. Nothing you already have will be deleted.'
+
+const GB = 1_000_000_000 // decimal, as storage is sold and as the API counts
+
+/** "0.4 GB", "12 GB". Rounded down, so it never says full before it is. */
+export function formatGB(bytes: number): string {
+  const gb = bytes / GB
+  if (bytes > 0 && gb < 0.1) return 'less than 0.1 GB'
+  return `${gb < 10 ? Math.floor(gb * 10) / 10 : Math.floor(gb)} GB`
+}
+
+/** "You use 0.4 GB of 1 GB, about 180 photos." */
+export function storageUse({ used_bytes, limit_bytes, photos }: PhotoStorage): string {
+  const count = photos < 20 ? `${photos} ${photos === 1 ? 'photo' : 'photos'}` : `about ${Math.round(photos / 10) * 10} photos`
+  return `You use ${formatGB(used_bytes)} of ${formatGB(limit_bytes)}, ${count}.`
+}
+
 export const BACKFILL_LIMIT_NOTE = 'Backfill is on Plus and Family. Free scans look back 90 days.'
 
 export function readOnlyBanner(planName: string | null): string {
@@ -88,6 +108,8 @@ export function limitMessage(
     }
     case 'photo':
       return PHOTO_LIMIT_NOTE
+    case 'storage':
+      return STORAGE_FULL_NOTE
     case 'diary':
       return diaryLimitNote(planName, typeof details.limit === 'number' ? details.limit : 1)
     case 'people':

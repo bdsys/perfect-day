@@ -32,6 +32,7 @@ from app.services.photos import (
     put_object_bytes,
     too_many_pixels,
 )
+from app.services.storage import ensure_storage_room
 
 log = structlog.get_logger()
 
@@ -46,16 +47,27 @@ async def ingest_photo(
     owner: User,
     data: bytes,
     source: Literal["upload", "google_photos", "guest", "shared"],
+    storage_of: User | None,
     external_id: str | None = None,
     taken_at_fallback: datetime | None = None,
 ) -> Photo:
-    """Validate, thumbnail, encrypt and store *data*; add a finalized Photo and flush."""
+    """Validate, thumbnail, encrypt and store *data*; add a finalized Photo and flush.
+
+    *storage_of* is whose plan must have room: the diary's owner for a photo going onto an
+    entry, else the *owner* of the library. None only where the caller has checked already.
+    Without room it raises the 403 ``tier_limit`` and nothing stays stored. With room, that
+    account's row is locked until the caller commits.
+    """
     mime = detect_mime(data[:32])
     if mime not in ALLOWED_MIME:
         raise UnsupportedPhoto(mime or "unknown")
     if too_many_pixels(data):
         # Refused, not stored: every later view of it would decode it at full size (row 52).
         raise UnsupportedPhoto(mime)
+
+    if storage_of is not None:
+        # Before the work and the store; the check that decides is below, under the lock.
+        await ensure_storage_room(db, storage_of, len(data), lock=False)
 
     loop = asyncio.get_running_loop()
     exif = parse_exif(data)
@@ -100,6 +112,8 @@ async def ingest_photo(
         if enc_display:
             await loop.run_in_executor(None, lambda: put_object_bytes(display_key, enc_display))
             stored.append(display_key)
+        if storage_of is not None:
+            await ensure_storage_room(db, storage_of, len(data))
         photo = Photo(
             id=photo_id,
             user_id=owner.id,

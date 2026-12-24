@@ -137,6 +137,7 @@ describe('markdownFor', () => {
   it('plans is a markdown table of the same rows the page shows', () => {
     const body = markdownFor('/plans')!.body
     expect(body).toContain('| | Free | Plus | Family |')
+    expect(body).toContain('limit on photo storage')
     for (const r of PLAN_ROWS) expect(body).toContain(`| ${r.label} | ${r.values.join(' | ')} |`)
   })
 

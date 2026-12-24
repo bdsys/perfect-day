@@ -234,6 +234,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `added_count` int NOT NULL DEFAULT 0
 - `already_there` int NOT NULL DEFAULT 0  *(row 113, migration 0040: picks already on the entry; picks found on the entry in the copy pass less `added_count`, so a re-delivered pass never counts the import's own links; 0 for a library import)*
 - `over_limit` int NOT NULL DEFAULT 0  *(row 116, migration 0042: picks the diary owner's plan photo limit left out; once the entry is full the copy pass sorts the rest without downloading; reset each pass; 0 for a library import)*
+- `over_storage` int NOT NULL DEFAULT 0  *(migration 0068: picks left out because the photo storage is full: the diary owner's, or the caller's own for a library import; nothing more is downloaded after the first; reset each pass)*
 - `skipped_videos` int NOT NULL DEFAULT 0
 - `failed_names` jsonb NOT NULL DEFAULT `[]`  *(file names that could not be copied)*
 - `dismissed_at` timestamptz NULL  *(the parent hid the outcome)*

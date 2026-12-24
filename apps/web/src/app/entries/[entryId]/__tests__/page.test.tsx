@@ -46,7 +46,7 @@ function entry(photos: { id: string }[]): Entry {
   } as unknown as Entry
 }
 const imp = (over: Partial<PhotoImport>): PhotoImport =>
-  ({ id: 'i1', entry_id: 'e1', status: 'copying', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [], over_limit: 0, ...over }) as PhotoImport
+  ({ id: 'i1', entry_id: 'e1', status: 'copying', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [], over_limit: 0, over_storage: 0, ...over }) as PhotoImport
 
 afterEach(() => {
   jest.clearAllMocks()

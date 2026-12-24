@@ -502,6 +502,7 @@ async def test_finished_pick_copies_attaches_and_counts(client, db_session):
         "skipped_videos": 1,
         "failed_names": [],
         "over_limit": 0,
+        "over_storage": 0,
     }
 
 
@@ -761,6 +762,7 @@ async def test_dismissed_import_not_listed(client, db_session):
         "skipped_videos",
         "failed_names",
         "over_limit",
+        "over_storage",
     }
 
 

@@ -90,4 +90,11 @@ describe('ShareLanding', () => {
     render(<ShareLanding token="tok" initial={open} />)
     expect(await screen.findByRole('link', { name: 'Open your photo inbox' })).toHaveAttribute('href', '/photo-inbox')
   })
+
+  it('full_photo_storage_says_the_link_still_works', async () => {
+    mockClaim.mockRejectedValue(fail(403, 'tier_limit'))
+    render(<ShareLanding token="tok" initial={open} />)
+    expect(await screen.findByText(/doesn't have room for these photos.*open this link again/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open your photos' })).toHaveAttribute('href', '/photos')
+  })
 })

@@ -17,12 +17,16 @@ const INACTIVE = "This link isn't working any more."
 const ALREADY_OPENED = 'These photos were already opened.'
 const BOX_FULL = 'Your photo inbox is full. Add or delete some photos first.'
 
+const STORAGE_FULL =
+  "Your photo storage doesn't have room for these photos. Delete some photos you don't need, then open this link again."
+
 const CLAIM_COPY: Record<string, string> = {
   already_opened: ALREADY_OPENED,
   own_link: 'This is your link. Send it to the person you want to have these photos.',
   link_inactive: INACTIVE,
   nothing_left: "These photos aren't available any more.",
   box_full: BOX_FULL,
+  tier_limit: STORAGE_FULL,
 }
 
 export function invitation(name: string | null, n: number): string {
@@ -71,6 +75,7 @@ export default function ShareLanding({ token, initial }: Props) {
       <>
         <p>{problem}</p>
         {problem === BOX_FULL && <p><Link href="/photo-inbox">Open your photo inbox</Link></p>}
+        {problem === STORAGE_FULL && <p><Link href="/photos">Open your photos</Link></p>}
       </>
     ) : (
       <div className="loading">Getting your photos…</div>

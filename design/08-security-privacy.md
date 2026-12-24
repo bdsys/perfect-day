@@ -421,6 +421,7 @@ When a user's tier is downgraded (by the operator via admin, or by expiry of a p
 - Diaries over the new tier limit become **read-only**: scan disabled, new entries blocked, existing entries and photos still readable.
 - Selection: diaries sorted by `created_at ASC` — the oldest diary stays active; newest over-limit diaries are downgraded.
 - The user is shown a banner: "You have [N] diaries over your plan limit. Delete [N] diaries to restore scanning."
+- **Photo storage over the new plan's limit:** every photo stays, opens and saves as before, entries can be written and automatic drafts go on. Only adding photos stops, until there is room again. Counting and checks: `docs/superpowers/specs/2026-12-24-photo-storage-limits-design.md`.
 - No data is deleted on downgrade. The user can restore access by upgrading or by deleting diaries to get back under the limit.
 - This behaviour is communicated in the plan-change confirmation screen before the downgrade is applied.
 

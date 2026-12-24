@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Diary, User
 from app.services.ai_drafts import ai_draft_usage
 from app.services.read_only import read_only_diary_ids
-from app.services.tier import PLAN_NAMES, limits_for
+from app.services.storage import StorageOut, storage_out
+from app.services.tier import PLAN_LIMITS, PLAN_NAMES, limits_for
 
 
 class OwnerPlanOut(BaseModel):
@@ -44,6 +45,22 @@ class MyPlanOut(BaseModel):
     scan_past_days_max: int | None
     people_per_diary: int | None
     editors: bool
+    storage: StorageOut
+
+
+class PublicPlanOut(BaseModel):
+    """What the plans page asks for, so that its numbers can't differ from the limits."""
+
+    tier: str
+    plan_name: str
+    storage_bytes: int
+
+
+def public_plans() -> list[PublicPlanOut]:
+    return [
+        PublicPlanOut(tier=tier, plan_name=PLAN_NAMES[tier], storage_bytes=limits.storage_bytes)
+        for tier, limits in PLAN_LIMITS.items()
+    ]
 
 
 def _tier_of(user: User) -> str:
@@ -95,4 +112,5 @@ async def my_plan_out(db: AsyncSession, user: User) -> MyPlanOut:
         scan_past_days_max=limits.scan_past_days,
         people_per_diary=limits.people_per_diary,
         editors=limits.editors,
+        storage=await storage_out(db, user),
     )

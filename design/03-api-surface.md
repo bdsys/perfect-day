@@ -144,7 +144,9 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. 1,000 per 10 minutes per account, then 429 with `Retry-After`. |
+| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). `?entry_id=` names the entry it is for: it then needs room in the diary owner's photo storage, not the uploader's (404 unless the caller may edit the entry). 403 `tier_limit` (`storage`) without room. 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. 1,000 per 10 minutes per account, then 429 with `Retry-After`. |
+| GET | `/v1/entries/{id}/photo-storage` | Owner and editors: `{near_full, full}`, whether the diary owner's plan has room for more photos. Never how much they use. |
+| GET | `/v1/plans` | Public. Each plan's `{tier, plan_name, storage_bytes}`, for the plans page. |
 | GET | `/v1/photos` | The caller's own photo library, newest first. `?near=YYYY-MM-DD` sorts by closeness of the photo's date to that day (photos with no date last). |
 | GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. Sent `private, no-store`: access is checked at every view, and no browser or proxy keeps a copy. |
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
@@ -171,9 +173,9 @@ The parent picks photos in Google's own picker; the worker copies them into the 
 |---|---|---|
 | POST | `/v1/entries/{id}/photo-imports` | Start a picker session at Google. Returns `{id, picker_uri, status}` (201). 409 `photos_not_connected`, 503 `google_unavailable` or `queue_unavailable`, 502 `google_error`. Up to 50 items per pick. One person has at most 5 picks waiting, entries and library together: a sixth ends the oldest (`expired`). |
 | GET | `/v1/entries/{id}/photo-imports` | The caller's own imports into the entry that they have not dismissed, newest first. |
-| POST | `/v1/photo-imports` | Row 110: start a pick into the caller's library, onto no entry (the Photos page). Same reply and errors as an entry's; up to 50 photos; no plan limit (the library has none). |
+| POST | `/v1/photo-imports` | Row 110: start a pick into the caller's library, onto no entry (the Photos page). Same reply and errors as an entry's; up to 50 photos; 403 `tier_limit` (`storage`) when the caller's photo storage is full. |
 | GET | `/v1/photo-imports` | The caller's own library imports (no entry) that they have not dismissed, newest first. |
-| GET | `/v1/photo-imports/{id}` | One import: `{id, entry_id, status, added_count, already_there, skipped_videos, failed_names, over_limit}`; `entry_id` is null for a library import; `already_there` counts picks that were already on the entry (row 113); `over_limit` counts picks the plan's photo limit left out (row 116). |
+| GET | `/v1/photo-imports/{id}` | One import: `{id, entry_id, status, added_count, already_there, skipped_videos, failed_names, over_limit, over_storage}`; `entry_id` is null for a library import; `already_there` counts picks that were already on the entry (row 113); `over_limit` counts picks the plan's photo limit left out (row 116); `over_storage` counts picks left out because the photo storage is full. |
 | POST | `/v1/photo-imports/{id}/cancel` | Stop waiting for, or copying, a pick. Photos already added stay. A finished import is unchanged. |
 | POST | `/v1/photo-imports/{id}/dismiss` | Hide the import's outcome from the entry or the Photos page (204). |
 
@@ -307,11 +309,12 @@ Every authenticated request runs middleware that:
 
 ## Cross-cutting concerns
 
-- **Tier enforcement:** limits are the diary owner's plan (Free / Plus / Family, item 18). On block: HTTP 403 with `{"detail": {"code": "tier_limit", "details": {limit, current, source, required_tier, resets_on?}}}` (`source` is `diary`, `ai_draft`, `photo` or `diary_read_only`; `resets_on` is on AI-draft errors). Frontend disambiguates auth-failure / role-failure / tier-failure by `code`. Where each limit is checked, and how check-then-act races are closed:
+- **Tier enforcement:** limits are the diary owner's plan (Free / Plus / Family, item 18). On block: HTTP 403 with `{"detail": {"code": "tier_limit", "details": {limit, current, source, required_tier, resets_on?}}}` (`source` is `diary`, `ai_draft`, `photo`, `storage` (`limit` and `current` in bytes) or `diary_read_only`; `resets_on` is on AI-draft errors). Frontend disambiguates auth-failure / role-failure / tier-failure by `code`. Where each limit is checked, and how check-then-act races are closed:
   - **Diaries** — diary create and diary restore take `pg_advisory_xact_lock(hashtext(user_id))` within the transaction, count the owner's diaries and fail at the limit.
   - **Entries** — manual entry create has no limit and no entitlement check on any plan.
   - **AI drafts** — reserved in the drafting worker (`reserve_ai_draft`), under a per-owner advisory lock, before any provider call; the reservation is released when no AI text is saved. `POST /entries/{id}/regenerate` refuses up front when none are left.
   - **Photos per entry** — photo attach locks the entry row (`SELECT … FOR UPDATE`) before counting its photos; the Google Photos import endpoint checks for room without the lock, and the import worker re-checks under the same row lock before attaching each photo.
+  - **Photo storage** — the sum of the originals a person's plan carries, made each time (`app/services/storage.py`; who carries which photo: `docs/superpowers/specs/2026-12-24-photo-storage-limits-design.md`). The check that decides holds the account's row (`FOR NO KEY UPDATE`) until the photo is committed; an entry's lock comes first, never after. Guest pages answer 409 `diary_full` instead, which says nothing about the plan.
   - **Read-only diaries** — writes to a diary over the owner's diary limit return `source: diary_read_only`.
 - **Scan lock vs `/scan/run`:** `POST /v1/diaries/{id}/scan/run` returns `409 scan_in_progress` with a `Retry-After` header if the `scan_lock:{diary_id}` Redis lock is already held. Never silently skips — the caller always gets a clear signal.
 - **Visibility/role enforcement:** owner / editor / viewer enforced on every diary-scoped endpoint. Viewers cannot see drafts. Editors cannot delete diary or manage permissions.

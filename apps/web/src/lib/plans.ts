@@ -11,4 +11,7 @@ export const PLAN_ROWS: { label: string; values: string[] }[] = [
   { label: 'Backfill', values: ['—', '✓', '✓'] },
 ]
 
+/** Its numbers come from the API (GET /v1/plans), so that they can't differ from the limits. */
+export const STORAGE_ROW_LABEL = 'Photo storage'
+
 export const PLANS_NOTE = 'Paid plans are coming soon.'

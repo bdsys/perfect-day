@@ -2,6 +2,7 @@ import { ApiError } from '../api'
 import {
   limitColor, formatResetDate, diaryLimitNote, limitMessage, readOnlyBanner,
   PHOTO_LIMIT_NOTE, BACKFILL_LIMIT_NOTE, peopleCounter, peopleLimitNote,
+  STORAGE_FULL_NOTE, formatGB, storageUse,
 } from '../plan'
 
 describe('limitColor', () => {
@@ -107,6 +108,36 @@ describe('limitMessage', () => {
 
   it('BACKFILL_LIMIT_NOTE is the agreed copy', () => {
     expect(BACKFILL_LIMIT_NOTE).toBe('Backfill is on Plus and Family. Free scans look back 90 days.')
+  })
+})
+
+describe('photo storage', () => {
+  const GB = 1_000_000_000
+  it.each([
+    [0, '0 GB'],
+    [1, 'less than 0.1 GB'],
+    [0.1 * GB, '0.1 GB'],
+    [0.99 * GB, '0.9 GB'], // never "1 GB" before it is
+    [3 * GB, '3 GB'],
+    [12.9 * GB, '12 GB'],
+    [345 * GB, '345 GB'],
+  ])('%i bytes is %s', (bytes, text) => {
+    expect(formatGB(bytes)).toBe(text)
+  })
+
+  const use = (used: number, photos: number) =>
+    storageUse({ used_bytes: used, limit_bytes: 3 * GB, photos, near_full: false, full: false })
+  it('says how much is used, and about how many photos', () => {
+    expect(use(0.4 * GB, 183)).toBe('You use 0.4 GB of 3 GB, about 180 photos.')
+    expect(use(0.2 * GB, 1)).toBe('You use 0.2 GB of 3 GB, 1 photo.')
+    expect(use(0, 0)).toBe('You use 0 GB of 3 GB, 0 photos.')
+  })
+
+  it('a refusal says what stays, and never whose plan it is', () => {
+    const refused = new ApiError(403, 'tier_limit', 'tier_limit', { source: 'storage', limit: 3 * GB })
+    expect(limitMessage(refused, { plan_name: 'Free' })).toBe(STORAGE_FULL_NOTE)
+    expect(STORAGE_FULL_NOTE).toMatch(/everything already here stays/i)
+    expect(STORAGE_FULL_NOTE).not.toMatch(/plan|your/i)
   })
 })
 
