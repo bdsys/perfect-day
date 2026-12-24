@@ -574,6 +574,198 @@
         "x": 12,
         "y": 44
       }
+    },
+    {
+      "id": 17,
+      "type": "row",
+      "title": "AI (row 135)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 52
+      },
+      "panels": []
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "AI calls per hour, by outcome",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (increase(pd_ai_calls_total[1h]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{outcome}}",
+          "interval": "1h"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 53
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars"
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Every AI provider call, retries included. answered: the provider sent a full reply (our JSON and fact checks may still reject it, so this is not \"the draft was good\"); unusable: the model answered but cut off or declined; error: the provider said no; abandoned: we stopped waiting."
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "AI call time, 95th percentile",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, provider) (rate(pd_ai_call_duration_seconds_bucket[1h])))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{provider}}"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 53
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "1 call in 20 was slower than this, by provider."
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Fell back to Gemini, share of draft calls per day",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(pd_ai_calls_total{kind=\"draft\",provider=\"gemini\"}[1d])) / clamp_min(sum(increase(pd_ai_calls_total{kind=\"draft\"}[1d])), 1)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "range": true,
+          "legendFormat": "Gemini share"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 61
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Draft calls that went to Gemini, the fallback, out of all draft calls that day. Above 0 means Anthropic failed at least once."
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Tokens per day",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "targets": [
+        {
+          "expr": "sum by (direction) (increase(pd_ai_tokens_total[1d]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{direction}}"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 61
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Tokens billed, by direction: in, out, and prompt-cache writes and reads (billed apart)."
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "AI cost per day (US$)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "targets": [
+        {
+          "expr": "sum by (provider) (increase(pd_ai_cost_usd_total[1d]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{provider}}"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 69
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Money is exact on the admin panel's AI costs page. This is for spotting a jump."
     }
   ]
 }

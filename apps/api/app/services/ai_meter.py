@@ -19,6 +19,7 @@ from decimal import Decimal
 import structlog
 
 from app.services.ai_costs import result_cost
+from app.services.ai_metrics import record_ai_call
 from app.workers.llm_providers import LLMProvider, LLMResult, LLMUnusableResponseError
 
 log = structlog.get_logger()
@@ -77,15 +78,25 @@ class AiMeter:
         result: LLMResult | None,
         cost: Decimal | None,
     ) -> None:
-        self.calls.append(
-            _Call(
-                provider=provider.name,
-                model=result.model if result is not None else _configured_model(provider),
-                outcome=outcome,
-                latency_ms=int((time.monotonic() - started) * 1000),
-                tokens=_billed_tokens(result),
-                cost=cost,
-            )
+        call = _Call(
+            provider=provider.name,
+            model=result.model if result is not None else _configured_model(provider),
+            outcome=outcome,
+            latency_ms=int((time.monotonic() - started) * 1000),
+            tokens=_billed_tokens(result),
+            cost=cost,
+        )
+        self.calls.append(call)
+        # Grafana's numbers (row 135): the configured model, so a dated name back from the
+        # provider never makes new series; the ai_calls row keeps the exact one.
+        record_ai_call(
+            self.purpose,
+            call.provider,
+            _configured_model(provider),
+            call.outcome,
+            call.latency_ms / 1000,
+            call.tokens,
+            call.cost,
         )
 
     def total_cost(self) -> Decimal | None:
