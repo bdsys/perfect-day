@@ -168,7 +168,7 @@ describe('ProfilePage', () => {
     it('shows kept pictures, the one in use pressed', async () => {
       a.auth.keptAvatars.mockResolvedValue(KEPT)
       await renderPage()
-      const uses = await screen.findAllByRole('button', { name: 'Use this picture' })
+      const uses = await screen.findAllByRole('button', { name: /^Use picture/ })
       expect(uses).toHaveLength(2)
       expect(uses[0]).toHaveAttribute('aria-pressed', 'true')
       expect(uses[1]).toHaveAttribute('aria-pressed', 'false')
@@ -179,7 +179,7 @@ describe('ProfilePage', () => {
     it('tap a kept picture uses it', async () => {
       a.auth.keptAvatars.mockResolvedValue(KEPT)
       await renderPage()
-      const uses = await screen.findAllByRole('button', { name: 'Use this picture' })
+      const uses = await screen.findAllByRole('button', { name: /^Use picture/ })
       fireEvent.click(uses[1])
       await waitFor(() => expect(a.auth.useKeptAvatar).toHaveBeenCalledWith('k1'))
       await waitFor(() => expect(mockRefreshUser).toHaveBeenCalled())
@@ -189,7 +189,7 @@ describe('ProfilePage', () => {
       a.auth.keptAvatars.mockResolvedValue(KEPT)
       const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true)
       await renderPage()
-      const dels = await screen.findAllByRole('button', { name: 'Delete this picture' })
+      const dels = await screen.findAllByRole('button', { name: /^Delete picture/ })
       const loadsBefore = a.auth.keptAvatars.mock.calls.length
       fireEvent.click(dels[1])
       expect(confirmSpy).toHaveBeenCalledWith("Delete this picture? It can't be brought back.")
@@ -203,7 +203,7 @@ describe('ProfilePage', () => {
       a.auth.keptAvatars.mockResolvedValue(KEPT)
       const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
       await renderPage()
-      const dels = await screen.findAllByRole('button', { name: 'Delete this picture' })
+      const dels = await screen.findAllByRole('button', { name: /^Delete picture/ })
       fireEvent.click(dels[0])
       expect(a.auth.deleteKeptAvatar).not.toHaveBeenCalled()
       confirmSpy.mockRestore()
@@ -214,7 +214,7 @@ describe('ProfilePage', () => {
       a.auth.deleteKeptAvatar.mockRejectedValue(new ApiError(503, 'storage_unavailable'))
       const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true)
       await renderPage()
-      fireEvent.click((await screen.findAllByRole('button', { name: 'Delete this picture' }))[1])
+      fireEvent.click((await screen.findAllByRole('button', { name: /^Delete picture/ }))[1])
       expect(await screen.findByText("Couldn't delete that picture. Try again.")).toBeInTheDocument()
       confirmSpy.mockRestore()
     })
@@ -234,14 +234,86 @@ describe('ProfilePage', () => {
         id === 'k1' ? Promise.reject(new ApiError(404, 'not_found')) : Promise.resolve(new Blob(['x'])),
       )
       await renderPage()
-      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Use this picture' })).toHaveLength(1))
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /^Use picture/ })).toHaveLength(1))
       expect(a.auth.keptAvatars).toHaveBeenCalledTimes(2)
     })
 
     it('no row when nothing is kept', async () => {
       await renderPage()
       await waitFor(() => expect(a.auth.keptAvatars).toHaveBeenCalled())
-      expect(screen.queryByRole('button', { name: 'Use this picture' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /^Use picture/ })).toBeNull()
+    })
+
+    it('each picture has a name of its own', async () => {
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      await renderPage()
+      expect(await screen.findByRole('button', { name: 'Use picture 1' })).toBeInTheDocument()
+      for (const name of ['Delete picture 1', 'Use picture 2', 'Delete picture 2']) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+    })
+
+    it('the latest load wins when an older one answers after it', async () => {
+      let slow!: (list: typeof KEPT) => void
+      a.auth.keptAvatars.mockReturnValueOnce(new Promise((ok) => { slow = ok }))
+      await renderPage()
+      a.auth.keptAvatars.mockResolvedValue([KEPT[0]])
+      fireEvent.click(screen.getByRole('button', { name: 'panda' }))
+      await screen.findByRole('button', { name: 'Use picture 1' })
+      await act(async () => slow(KEPT))
+      expect(screen.getAllByRole('button', { name: /^Use picture/ })).toHaveLength(1)
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(1)
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    })
+
+    it('a picture that arrives after leaving the page is not kept in memory', async () => {
+      let arrive!: (b: Blob) => void
+      a.auth.keptAvatars.mockResolvedValue([KEPT[0]])
+      a.auth.keptAvatar.mockReturnValue(new Promise((ok) => { arrive = ok }))
+      const { unmount } = render(<ProfilePage />)
+      await waitFor(() => expect(a.auth.keptAvatar).toHaveBeenCalled())
+      unmount()
+      await act(async () => arrive(new Blob(['x'])))
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+    })
+
+    it('nor when it was leaving while a choice was being saved', async () => {
+      let saved!: () => void
+      a.auth.updateProfile.mockReturnValueOnce(new Promise<void>((ok) => { saved = ok }))
+      const { unmount } = render(<ProfilePage />)
+      await screen.findByText('Plus')
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      fireEvent.click(screen.getByRole('button', { name: 'panda' }))
+      unmount()
+      await act(async () => saved())
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+    })
+
+    it('leaving the page lets go of the pictures shown', async () => {
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      const { container, unmount } = render(<ProfilePage />)
+      await waitFor(() => expect(container.querySelectorAll('.kept-item img')).toHaveLength(2))
+      unmount()
+      expect((URL.revokeObjectURL as jest.Mock).mock.calls.flat().sort()).toEqual(['blob:1', 'blob:2'])
+    })
+
+    it('says so when they do not load, and can be tried again', async () => {
+      a.auth.keptAvatars.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(KEPT)
+      await renderPage()
+      expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your saved pictures.")
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(await screen.findAllByRole('button', { name: /^Use picture/ })).toHaveLength(2)
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('says so when one picture does not load; trying again fetches only that one', async () => {
+      a.auth.keptAvatars.mockResolvedValue(KEPT)
+      a.auth.keptAvatar.mockResolvedValueOnce(new Blob(['x'])).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await renderPage()
+      expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load your saved pictures.")
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })))
+      expect(a.auth.keptAvatar.mock.calls.flat()).toEqual(['k2', 'k1', 'k1'])
+      expect(screen.queryByRole('alert')).toBeNull()
     })
 
     it('uploading reloads the list', async () => {
