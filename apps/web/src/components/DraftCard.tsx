@@ -14,7 +14,6 @@ import { api, ApiError, type Entry, type OwnerPlan, type TemperatureUnit } from 
 import { formatDateRange } from '@/lib/date'
 import { EVENT_REMOVED_NOTE, showEventRemovedNote } from '@/lib/entryNotes'
 import { limitMessage } from '@/lib/plan'
-import { useNearScreen } from '@/lib/useNearScreen'
 
 export interface ReviewItem {
   /** What the card shows. Never replaced under someone reading it without saying so. */
@@ -28,13 +27,12 @@ export const hasStory = (entry: Entry) => !!entry.body_markdown?.trim()
 
 const TALL = { minHeight: 44 }
 
-/** All of a draft's photos at once, so a wrong one is noticed. Fetched when the card comes near the screen. */
+/** All of a draft's photos at once, so a wrong one is noticed. Each is fetched when it comes near the screen (PhotoThumbnail). */
 function DraftPhotos({ photoIds, day }: { photoIds: string[]; day: string }) {
-  const [grid, near] = useNearScreen<HTMLUListElement>()
   const [open, setOpen] = useState<number | null>(null)
   return (
     <>
-      <ul className="photo-grid" ref={grid} style={{ margin: '0 0 1rem' }}>
+      <ul className="photo-grid" style={{ margin: '0 0 1rem' }}>
         {photoIds.map((id, i) => (
           <li key={id}>
             <button
@@ -43,7 +41,7 @@ function DraftPhotos({ photoIds, day }: { photoIds: string[]; day: string }) {
               onClick={() => setOpen(i)}
               style={{ display: 'block', width: '100%', padding: 0, border: 0, background: 'none' }}
             >
-              {near ? <PhotoThumbnail photoId={id} alt="" className="thumbnail" /> : <div className="thumbnail" />}
+              <PhotoThumbnail photoId={id} alt="" className="thumbnail" />
             </button>
           </li>
         ))}
