@@ -114,7 +114,7 @@ For everyone who can read a published entry, its owner included. A draft, an ent
 | DELETE | `/v1/entries/{id}/reaction` | Take the caller's reaction back. Returns the reactions. |
 | POST | `/v1/entries/{id}/comments` | Body `{body}`, 1 to 2,000 characters of plain text. 201 with the comment. 409 `display_name_required`; 429 over 10 a minute, across entries. |
 | DELETE | `/v1/entries/{id}/comments/{commentId}` | The writer or the diary's owner; 403 for another member. 204. |
-| GET | `/v1/bell` | `{notices: [{kind, entry_id, entry_title, diary_name, names, reactions, at, is_new}], as_of}`, newest first, the last 30 days, at most 50. `kind` is `comment` (on your own diary), `also_commented` (after your comment on someone else's) or `reactions` (one line per entry). Never what a comment says. |
+| GET | `/v1/bell` | `{notices: [{kind, entry_id, entry_title, diary_id, diary_name, drafts, names, reactions, at, is_new}], as_of}`, newest first, the last 30 days, at most 50. `kind` is `comment` (on your own diary), `also_commented` (after your comment on someone else's) `reactions` (one line per entry) or `drafts` (row 128: one line per diary the caller may edit, with `drafts` new to them; no `entry_id`). Never what a comment or a draft says. |
 | POST | `/v1/bell/seen` | Body `{up_to}` (the list's `as_of`): everything up to then is seen. 204. |
 
 Names are display names, or "Someone"; never an email address. In a diary's entry list, a published entry carries `talk: {reactions, comments}` (counts).
