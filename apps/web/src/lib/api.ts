@@ -264,7 +264,7 @@ export interface UserProfile {
   notify_reactions: boolean
   // Row 128: whether the bell tells you about new drafts.
   notify_diary: boolean
-  // Row 127: the weekly round-up email, and the zone its Sunday 09:00 is read in.
+  // Row 127: the weekly round-up email, and the zone its Saturday 09:00 is read in.
   notify_roundup: boolean
   time_zone: string | null
   // R23: unconfirmed, and a confirm link is out (unused, unexpired). Accounts from
@@ -1723,9 +1723,9 @@ export const api = {
   },
 
   geocode: {
-    /** City search. Throws ApiError with status 503 when search is down. */
+    /** City search. Throws ApiError with status 503 when search is down. In the body: addresses are logged. */
     async search(q: string): Promise<GeocodeResult[]> {
-      return apiFetch(`/v1/geocode?${new URLSearchParams({ q }).toString()}`)
+      return apiFetch('/v1/geocode', { method: 'POST', body: JSON.stringify({ q }) })
     },
   },
 
