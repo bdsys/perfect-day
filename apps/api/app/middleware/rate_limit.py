@@ -21,6 +21,8 @@ AVATAR_UPLOAD_LIMIT = "20/hour"
 # Comments per person, over all entries together (row 122): use it with `shared_limit`,
 # because `limit` counts every entry's URL on its own.
 COMMENT_LIMIT = "10/minute"
+# Turning phone notices on: a person does it once per phone.
+PUSH_SUBSCRIBE_LIMIT = "20/hour"
 auth_limiter = Limiter(key_func=get_remote_address, default_limits=[get_settings().rate_limit_auth])
 
 # Link-only public API: always keyed by IP (callers are anonymous). key_style="endpoint"

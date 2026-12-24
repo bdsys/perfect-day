@@ -358,6 +358,10 @@ class DiaryPermission(TimestampMixin, Base):
     # Row 121: when this person last saw the diary's entries (in the Feed or the diary).
     # NULL: never, and the last 7 days count as new.
     entries_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Phone notices: entries published up to here were told, and no other notice from this
+    # diary before `notify_after` (the pause after one, or the wait after a failed send).
+    entries_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notify_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     diary: Mapped[Diary] = relationship(back_populates="permissions")
     user: Mapped[User] = relationship()
@@ -1621,6 +1625,31 @@ class Notification(Base):
             name="ck_notifications_kind",
         ),
         CheckConstraint("priority IN ('normal','high')", name="ck_notifications_priority"),
+    )
+
+
+class PushSubscription(Base):
+    """One browser that gets phone notices: the address its maker's push service gave it and
+    the two public values its notices are encrypted with. Personal data; never logged.
+
+    It belongs to the sign-in it was made in (`session_family_id`, the refresh token's
+    family): once that session is ended, nothing is sent and the row goes
+    (app/services/entry_notices.py).
+    """
+
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (Index("ix_push_subscriptions_user_id", "user_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    session_family_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    p256dh: Mapped[str] = mapped_column(Text, nullable=False)
+    auth: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 

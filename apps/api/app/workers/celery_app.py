@@ -36,6 +36,7 @@ def create_celery() -> Celery:
             "app.workers.log_retention",
             "app.workers.log_rules",
             "app.workers.email_tasks",
+            "app.workers.push_tasks",
         ],
     )
 
@@ -132,6 +133,13 @@ def create_celery() -> Celery:
                 "task": "app.workers.email_tasks.prune_email_outbox",
                 # A clock time, not an interval: frequent deploys restart beat.
                 "schedule": crontab(minute=10, hour=5),
+            },
+            # Phone notices about new entries. Late runs are dropped, not queued up: the
+            # next one works everything out again.
+            "send-entry-notices": {
+                "task": "app.workers.push_tasks.send_entry_notices",
+                "schedule": 120,
+                "options": {"expires": 110},
             },
             "sweep-orphaned-photos": {
                 "task": "app.workers.beat_tasks.sweep_orphaned_photos",
