@@ -41,7 +41,7 @@ export function FeedCard({ entry, isNew }: { entry: FeedEntry; isNew: boolean })
         </div>
         {isNew && <span className="new-tag">New</span>}
       </header>
-      {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} />}
+      {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} day={entry.entry_date} />}
       <div className="feed-card-text">
         <h2><Link href={`/entries/${entry.id}`}>{title}</Link></h2>
         {story && <p className="feed-card-story">{start ?? story}</p>}

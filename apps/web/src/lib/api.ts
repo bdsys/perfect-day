@@ -1680,6 +1680,9 @@ export const api = {
     get: (photoId: string, kind: PhotoKind = 'full'): Promise<Blob> =>
       apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`),
 
+    /** Full size, to save: without location or camera data, whoever asks. */
+    copy: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}/copy`),
+
     delete: (photoId: string) =>
       apiFetch<void>(`/v1/photos/${photoId}`, { method: 'DELETE' }),
 
