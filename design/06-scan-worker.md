@@ -34,7 +34,8 @@ Celery Worker pool
 ```
 scan_diary(diary_id):
   1. Acquire Redis lock `scan_lock:{diary_id}` with **30-min TTL** plus a heartbeat thread inside the task that renews the lock every 5 minutes. If the worker crashes, the TTL self-releases. If the scan legitimately runs longer than 30 minutes, the heartbeat keeps the lock held. (The previous 10-min TTL was shorter than the worst-case scan duration and could double-trigger LLM generation.)
-  2. Load diary + scan_jobs row. Bail if scan_enabled=false or
+  2. Load diary + scan_jobs row. Bail if scan_enabled=false (unless
+     the owner pressed "Scan now": the switch is for automatic scans) or
      next_scan_after > now() (backoff still active).
   3. Open scan_runs row (status=running).
   4. For each enabled source (silently skipped if scope absent per OAuth doc):

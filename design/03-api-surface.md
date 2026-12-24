@@ -131,7 +131,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | POST | `/v1/entries/{id}/unpublish` | Back to draft. |
 | DELETE | `/v1/entries/{id}` | Soft delete. |
 | POST | `/v1/entries/{id}/restore` | Undo soft delete. |
-| POST | `/v1/entries/{id}/regenerate` | Re-run LLM with current events. New `llm_generations` row. |
+| POST | `/v1/entries/{id}/regenerate` | Re-run LLM with current events. New `llm_generations` row. 409 `ai_agreement_required` (`details.yours`) until the diary's owner agrees to the AI (row 112). 60 an hour per account. |
 | POST | `/v1/entries/{id}/merge` | Reserved/optional for PoC. |
 | POST | `/v1/entries/{id}/photos` | Attach photos. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
@@ -144,11 +144,11 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. |
+| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. 1,000 per 10 minutes per account, then 429 with `Retry-After`. |
 | GET | `/v1/photos` | The caller's own photo library, newest first. `?near=YYYY-MM-DD` sorts by closeness of the photo's date to that day (photos with no date last). |
 | GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. Sent `private, no-store`: access is checked at every view, and no browser or proxy keeps a copy. |
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
-| GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. |
+| GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. 300 per 10 minutes per account, over all photos, then 429 with `Retry-After`. |
 | DELETE | `/v1/photos/{id}` | Soft delete (uploader only). |
 | POST | `/v1/entries/{id}/photos` | Attach photos to an entry. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
@@ -169,7 +169,7 @@ The parent picks photos in Google's own picker; the worker copies them into the 
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/v1/entries/{id}/photo-imports` | Start a picker session at Google. Returns `{id, picker_uri, status}` (201). 409 `photos_not_connected`, 503 `google_unavailable` or `queue_unavailable`, 502 `google_error`. Up to 50 items per pick. |
+| POST | `/v1/entries/{id}/photo-imports` | Start a picker session at Google. Returns `{id, picker_uri, status}` (201). 409 `photos_not_connected`, 503 `google_unavailable` or `queue_unavailable`, 502 `google_error`. Up to 50 items per pick. One person has at most 5 picks waiting, entries and library together: a sixth ends the oldest (`expired`). |
 | GET | `/v1/entries/{id}/photo-imports` | The caller's own imports into the entry that they have not dismissed, newest first. |
 | POST | `/v1/photo-imports` | Row 110: start a pick into the caller's library, onto no entry (the Photos page). Same reply and errors as an entry's; up to 50 photos; no plan limit (the library has none). |
 | GET | `/v1/photo-imports` | The caller's own library imports (no entry) that they have not dismissed, newest first. |

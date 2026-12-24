@@ -6,9 +6,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock, patch
 
+import pytest
 from httpx import AsyncClient
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models import AutoCreationRule
 from tests.fixtures.factories import make_event
 
 
@@ -58,6 +61,27 @@ class TestListRules:
         items = r2.json()
         assert len(items) == 1
         assert items[0]["id"] == created["id"]
+
+
+class TestPatchRuleDeletedMeanwhile:
+    @pytest.mark.parametrize("body", [{"condition": _SIMPLE_CONDITION}, {"name": "New"}])
+    async def test_404_not_500(self, client: AsyncClient, db_session: AsyncSession, body):
+        """The rule goes (another tab) after this request has loaded it."""
+        _, auth, diary = await _setup(client, "rules-gone@example.com")
+        url = f"/v1/diaries/{diary['id']}/rules"
+        new = {"name": "Soccer", "condition": _SIMPLE_CONDITION}
+        rule = (await client.post(url, json=new, headers=auth)).json()
+
+        async def deleted_now(*args) -> None:
+            await db_session.execute(
+                delete(AutoCreationRule).where(AutoCreationRule.id == uuid.UUID(rule["id"]))
+            )
+            await db_session.commit()
+
+        with patch("app.routers.v1.rules.ensure_diary_writable", side_effect=deleted_now):
+            r = await client.patch(f"/v1/rules/{rule['id']}", json=body, headers=auth)
+
+        assert r.status_code == 404
 
 
 class TestCreateRule:

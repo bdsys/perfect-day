@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 import pytz
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -14,6 +14,8 @@ from sqlalchemy.orm import selectinload
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
+from app.middleware.rate_limit import REGENERATE_LIMIT, limiter
 from app.models import (
     Diary,
     DiaryDraftView,
@@ -44,7 +46,7 @@ router = APIRouter(tags=["entries"])
 # ---------------------------------------------------------------------------
 
 
-class EntryCreate(BaseModel):
+class EntryCreate(InputModel):
     entry_date: date
     entry_end_date: date | None = None
     title: str | None = None
@@ -57,7 +59,7 @@ class EntryCreate(BaseModel):
         return self
 
 
-class LocationIn(BaseModel):
+class LocationIn(InputModel):
     """A place the parent chose, from the city search."""
 
     name: Annotated[str, Field(min_length=1, max_length=200)]
@@ -76,7 +78,7 @@ class LocationOut(BaseModel):
     far: bool = False
 
 
-class EntryPatch(BaseModel):
+class EntryPatch(InputModel):
     title: str | None = None
     body_markdown: str | None = None
     entry_date: date | None = None
@@ -102,7 +104,7 @@ class EntryPatch(BaseModel):
         return self
 
 
-class PublishIn(BaseModel):
+class PublishIn(InputModel):
     # The `review_version` of the draft the person read. Left out: published as it is.
     version: Annotated[str, Field(max_length=64)] | None = None
 
@@ -831,16 +833,25 @@ async def restore_entry(
 
 
 @router.post("/entries/{entry_id}/regenerate", response_model=EntryOut)
+@limiter.shared_limit(REGENERATE_LIMIT, scope="regenerate")
 async def regenerate_entry(
+    request: Request,
     entry_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> EntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
     await ensure_diary_writable(db, diary)
+    owner = await db.get(User, diary.owner_user_id)
+    # Row 112: the owner's agreement governs the diary. The worker drops the draft without a
+    # word, so say it here. `yours`: whether the caller is the one who has to agree.
+    if owner is not None and owner.ai_agreed_at is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "ai_agreement_required", "details": {"yours": role is None}},
+        )
     # The owner's quota pays for the draft, whoever clicks. The worker is the authority
     # on spending; this is an early 403 so nothing is queued at 0 left.
-    owner = await db.get(User, diary.owner_user_id)
     if owner is not None:
         usage = await ai_draft_usage(db, owner.id, owner.subscription_tier)
         if usage.left == 0:
