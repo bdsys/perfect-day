@@ -27,7 +27,7 @@ _RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded", "
 
 def events_url(calendar_id: str) -> str:
     """The calendar's events. Its id can hold "#" and "/" ("...#holiday@group...")."""
-    return CALENDAR_LIST_URL.format(calendarId=quote(calendar_id, safe="@"))
+    return CALENDAR_LIST_URL.format(calendarId=quote(calendar_id, safe=""))
 
 
 def rate_limited(resp: httpx.Response) -> bool:
@@ -100,8 +100,9 @@ async def sync_calendar(
         )
         filters = filter_result.scalars().all()
         tokens: dict[str, str | None] = {f.google_calendar_id: f.sync_token for f in filters}
-        if not filters or MAIN_CALENDAR in tokens:
-            tokens[MAIN_CALENDAR] = scan_job.last_calendar_cursor if scan_job else None
+        if not filters or tokens.pop(MAIN_CALENDAR, False) is not False:
+            # The main one is always read first.
+            tokens = {MAIN_CALENDAR: scan_job.last_calendar_cursor if scan_job else None, **tokens}
         newest_first = not await oldest_first(db, diary_id)
 
     total_events = 0
