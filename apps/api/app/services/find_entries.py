@@ -55,9 +55,7 @@ async def entries_in_month(
             await db.scalars(
                 select(Entry)
                 .options(
-                    load_only(
-                        Entry.title, Entry.entry_date, Entry.entry_end_date, Entry.status
-                    )
+                    load_only(Entry.title, Entry.entry_date, Entry.entry_end_date, Entry.status)
                 )
                 .where(
                     *visible,
