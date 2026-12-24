@@ -364,6 +364,7 @@ class DiaryPermission(TimestampMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("diary_id", "user_id", name="uq_diary_permissions_diary_user"),
+        Index("ix_diary_permissions_user_id", "user_id"),
         CheckConstraint("role IN ('viewer','editor')", name="ck_diary_permissions_role"),
     )
 
@@ -1001,6 +1002,7 @@ class Event(TimestampMixin, Base):
             postgresql_where=text("entry_id IS NULL"),
         ),
         Index("ix_events_diary_id", "diary_id"),
+        Index("ix_events_entry_id", "entry_id"),
         Index(
             "ix_events_due_for_rules",
             "diary_id",
@@ -1053,6 +1055,7 @@ class Photo(TimestampMixin, SoftDeleteMixin, Base):
             unique=True,
             postgresql_where=text("external_id IS NOT NULL AND deleted_at IS NULL"),
         ),
+        Index("ix_photos_user_created", "user_id", "created_at"),
         CheckConstraint(
             "source IN ('google_photos','upload','guest','shared')", name="ck_photos_source"
         ),
@@ -1405,6 +1408,7 @@ class ScanRun(TimestampMixin, Base):
     diary: Mapped[Diary] = relationship(back_populates="scan_runs")
 
     __table_args__ = (
+        Index("ix_scan_runs_diary_started", "diary_id", "started_at"),
         CheckConstraint(
             "triggered_by IN ('beat','manual','backfill','admin')", name="ck_scan_runs_triggered_by"
         ),
