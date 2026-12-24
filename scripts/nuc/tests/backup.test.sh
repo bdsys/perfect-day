@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests for the nightly backup (scripts/nuc/backup-run.sh, lib/backup.sh), tracker row 36.
-# docker, rsync, age and df are PATH shims that log their arguments, so this runs
+# docker, rsync, age, restic and df are PATH shims that log their arguments, so this runs
 # anywhere with bash, tar, gzip, jq and flock, and never touches /var, /etc or Docker.
+# The photo store with the real restic: backup-photos.test.sh.
 # Usage: bash scripts/nuc/tests/backup.test.sh
 set -euo pipefail
 
@@ -24,7 +25,7 @@ setup() {
         "${WORK}/deploy" "${WORK}/objects" "${WORK}/calls"
     echo "MASTER_SECRET=test" > "${WORK}/etc/perfect-day/app.env"
     echo "PUBLIC" > "${WORK}/etc/perfect-day/backup.pub"
-    echo "PRIVATE" > "${WORK}/etc/perfect-day/backup.key"
+    echo "AGE-SECRET-KEY-1TEST" > "${WORK}/etc/perfect-day/backup.key"
     printf 'one' > "${WORK}/objects/a.bin"
     printf 'two!' > "${WORK}/objects/b.bin"
 
@@ -72,6 +73,29 @@ if [[ " $* " == *" --list-only "* ]]; then
 fi
 exit 0
 EOF
+    # restic: a store that keeps each night's tar whole. RESTIC_FAIL names a command that fails.
+    cat > "${WORK}/bin/restic" <<'EOF'
+#!/usr/bin/env bash
+echo "restic $*" >> "${CALLS}/restic"
+[ "${RESTIC_PASSWORD}" = "AGE-SECRET-KEY-1TEST" ] || exit 12
+repo="$3"; cmd="$4"; shift 4
+[ "${RESTIC_FAIL:-}" = "${cmd}" ] && { echo "restic: ${cmd} failed" >&2; exit 1; }
+case "${cmd}" in
+    init) mkdir -p "${repo}/data"; echo "repo $$" > "${repo}/config" ;;
+    backup)
+        cat > "${repo}/new"; id="$(cat "${repo}/new" <(date +%N) | sha256sum | cut -d' ' -f1)"
+        mv "${repo}/new" "${repo}/data/${id}"
+        [[ "$*" =~ night:[0-9-]+ ]]; echo "${BASH_REMATCH[0]}" > "${repo}/data/${id}.tag"
+        echo "{\"message_type\":\"summary\",\"data_added\":7,\"snapshot_id\":\"${id}\"}" ;;
+    dump) cat "${repo}/data/$3" ;;
+    snapshots)
+        for t in "${repo}"/data/*.tag; do
+            [ -e "${t}" ] && jq -n --arg id "$(basename "${t}" .tag)" --arg t "$(cat "${t}")" '{id: $id, tags: [$t]}'
+        done | jq -s . ;;
+    forget) for id in "$@"; do [[ "${id}" =~ ^[0-9a-f]{64}$ ]] && rm "${repo}/data/${id}" "${repo}/data/${id}.tag"; done ;;
+esac
+exit 0
+EOF
     # df -Pk: reports FREE_KB available.
     cat > "${WORK}/bin/df" <<'EOF'
 #!/usr/bin/env bash
@@ -85,8 +109,8 @@ EOF
         PD_LOG_DIR="${WORK}/log" PD_DEPLOY_DIR="${WORK}/deploy" \
         PD_NAS_URL="rsync://nas.invalid/Backups/perfect-day/nightly/" \
         PD_LOCK="${WORK}/backup.lock" TODAY="2026-11-18"
-    unset FAIL_PGDUMP TRUNCATED_DUMP EXPORT_COUNT RSYNC_EXIT FREE_KB NAS_LIST AGE_FAIL_NTH SLEEP_PGDUMP
-    touch "${CALLS}/docker" "${CALLS}/rsync" "${CALLS}/age"
+    unset FAIL_PGDUMP TRUNCATED_DUMP EXPORT_COUNT RESTIC_FAIL RSYNC_EXIT FREE_KB NAS_LIST AGE_FAIL_NTH SLEEP_PGDUMP
+    touch "${CALLS}/docker" "${CALLS}/rsync" "${CALLS}/age" "${CALLS}/restic"
 }
 
 status() { jq -r "$1" "${PD_LOG_DIR}/status/backup-status.json"; }
@@ -122,8 +146,14 @@ old_nights 2026-11-16 2026-11-17
 RC=0; OUT=$(bash "${RUN}" 2>&1) || RC=$?
 NIGHT="${PD_BACKUP_ROOT}/nightly/2026-11-18"
 check "exits 0" test "${RC}" -eq 0
-check "writes the three encrypted files and the manifest" \
-    test -f "${NIGHT}/db.sql.gz.age" -a -f "${NIGHT}/photos.tar.age" -a -f "${NIGHT}/config.tar.age" -a -f "${NIGHT}/manifest.json"
+check "writes the two encrypted files and the manifest" \
+    test -f "${NIGHT}/db.sql.gz.age" -a -f "${NIGHT}/config.tar.age" -a -f "${NIGHT}/manifest.json"
+check "the photos go into the photo store, not the night" test ! -e "${NIGHT}/photos.tar.age"
+check "the manifest names their snapshot" test -f "${PD_BACKUP_ROOT}/photos/data/$(jq -r .photos.snapshot "${NIGHT}/manifest.json")"
+check "every photo file is read back before anything goes to the NAS" grep -q "check --read-data" "${CALLS}/restic"
+check "the photo store goes to the NAS before the night" \
+    bash -c '[ "$(grep -n -- "--checksum .*/photos/ " "$1" | cut -d: -f1)" -lt "$(grep -n "/nightly/ rsync" "$1" | head -n 1 | cut -d: -f1)" ]' _ "${CALLS}/rsync"
+check "the key is never on a command line" bash -c '! grep -rq "AGE-SECRET" "$1"' _ "${CALLS}"
 check "leaves no .partial behind" test -z "$(find "${PD_BACKUP_ROOT}" -name '*.partial*')"
 check "encrypts with the public key" grep -q -- "-R ${PD_ETC}/backup.pub" "${CALLS}/age"
 check "manifest counts the objects" test "$(jq -r .objects "${NIGHT}/manifest.json")" -eq 2
@@ -131,7 +161,7 @@ check "manifest has row counts" test "$(jq -r .rows.photos "${NIGHT}/manifest.js
 check "manifest has a sha256 per file" test "$(jq -r '.files["db.sql.gz.age"].sha256' "${NIGHT}/manifest.json")" = "$(sha256sum "${NIGHT}/db.sql.gz.age" | cut -d' ' -f1)"
 check "copies nightly/ to the NAS" grep -q -- "-a --timeout=60 ${PD_BACKUP_ROOT}/nightly/ ${PD_NAS_URL}" "${CALLS}/rsync"
 check "the copy itself never deletes" bash -c '! grep -- "${1}/nightly/ " "$2" | grep -q -- "--delete"' _ "${PD_BACKUP_ROOT}" "${CALLS}/rsync"
-check "an empty NAS needs no deleting" bash -c '! grep -q -- "--delete" "$1"' _ "${CALLS}/rsync"
+check "an empty NAS needs no nights deleted" bash -c '! grep -q -- "--delete .*nightly/$" "$1"' _ "${CALLS}/rsync"
 check "rsync has a timeout" grep -q -- "--timeout=60" "${CALLS}/rsync"
 check "status_json_fields: every field is there" \
     bash -c 'jq -e "has(\"last_attempt\") and has(\"last_local_success\") and has(\"last_nas_success\") and has(\"result\") and has(\"error\") and has(\"night\") and has(\"sizes\")" "$1" >/dev/null' _ "${PD_LOG_DIR}/status/backup-status.json"
@@ -208,21 +238,22 @@ while [[ "${d}" < "2026-11-17" ]]; do NAS_LIST="${NAS_LIST} ${d}"; d=$(date -d "
 export NAS_LIST
 old_nights 2026-11-17
 RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
-DEL="$(grep -- "--delete" "${CALLS}/rsync" || true)"
+DEL="$(grep -- "--delete .*nightly/$" "${CALLS}/rsync" || true)"
 check "exits 0" test "${RC}" -eq 0
 check "deletes an old nightly the rule drops (2026-09-19)" grep -qF -- "--include=/2026-09-19/***" <<<"${DEL}"
 check "keeps September's monthly (2026-09-18)" bash -c '! grep -q -- "/2026-09-18/" <<<"$1"' _ "${DEL}"
 check "keeps October's monthly (2026-10-01)" bash -c '! grep -q -- "/2026-10-01/" <<<"$1"' _ "${DEL}"
 check "keeps the newest NAS nights (2026-11-16)" bash -c '! grep -q -- "/2026-11-16/" <<<"$1"' _ "${DEL}"
 check "the delete is limited to named folders" grep -qF -- "--exclude=*" <<<"${DEL}"
-check "every --delete call names its folders" bash -c '! grep -- "--delete" "$1" | grep -qv -- "--include="' _ "${CALLS}/rsync"
+check "every --delete call under nightly/ names its folders" bash -c '! grep -- "--delete" "$1" | grep "nightly/$" | grep -qv -- "--include="' _ "${CALLS}/rsync"
+check "the only other one is the photo store's own" bash -c '! grep -- "--delete" "$1" | grep -v "nightly/$" | grep -qv -- "--delete-after .*/photos/ rsync://nas.invalid/Backups/perfect-day/photos/$"' _ "${CALLS}/rsync"
 
 echo "tiny_local_set_never_deletes_on_nas"
 setup
 RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
 check "first run exits 0" test "${RC}" -eq 0
 check "rsync ran" test -s "${CALLS}/rsync"
-check "without --delete" bash -c '! grep -q -- "--delete" "$1"' _ "${CALLS}/rsync"
+check "without deleting a night" bash -c '! grep -q -- "--delete .*nightly/$" "$1"' _ "${CALLS}/rsync"
 
 echo "NAS listing fails: nothing is deleted"
 setup; old_nights 2026-11-17
@@ -263,9 +294,28 @@ bash "${RUN}" >/dev/null 2>&1
 check "makes Backups/perfect-day/ on the NAS before copying" \
     bash -c 'head -n 1 "$1" | grep -q -- " rsync://nas.invalid/Backups/perfect-day/$"' _ "${CALLS}/rsync"
 
+echo "a photo store that can't be used: the night copies every photo in full"
+for what in init unlock backup check; do
+    setup; export RESTIC_FAIL="${what}"
+    RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
+    check "${what} fails: exits 5, warning" test "${RC},$(status .result)" = "5,warning"
+    check "${what} fails: a full copy, on the NAS too" bash -c '[ -f "$1/photos.tar.age" ] && grep -q "nightly/ rsync://nas" "$2"' _ "${PD_BACKUP_ROOT}/nightly/2026-11-18" "${CALLS}/rsync"
+    check "${what} fails: the NAS's photo store is left alone" bash -c '! grep -q "/photos/ rsync://" "$1"' _ "${CALLS}/rsync"
+    check "${what} fails: no snapshot is dropped" bash -c '! grep -q " forget " "$1"' _ "${CALLS}/restic"
+    check "${what} fails: the NAS copy counts" test "$(status .last_nas_success)" != null
+done
+echo "clearing expired photos fails: tonight is good, and the NAS keeps everything"
+setup; bash "${RUN}" >/dev/null 2>&1; : > "${CALLS}/rsync"
+rm -rf "${PD_BACKUP_ROOT}/nightly/2026-11-18"
+export TODAY=2026-11-19 RESTIC_FAIL=forget
+RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
+check "exits 5, warning" test "${RC},$(status .result)" = "5,warning"
+check "says what" grep -q "clearing expired nights" <<<"$(status .error)"
+check "nothing deleted from the NAS's photo store" bash -c '! grep -q -- "--delete-after" "$1"' _ "${CALLS}/rsync"
+
 echo "photos_decrypt_failure_detected"
 setup
-export AGE_FAIL_NTH=3   # verify decrypts db twice (key check, marker), then photos
+export RESTIC_FAIL=init AGE_FAIL_NTH=3   # verify decrypts db twice (key check, marker), then photos
 RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
 check "exits 1" test "${RC}" -eq 1
 check "no night kept" test ! -e "${PD_BACKUP_ROOT}/nightly/2026-11-18"

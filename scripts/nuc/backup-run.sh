@@ -3,10 +3,12 @@
 # Run by perfect-day-backup.service (03:00 Pacific daily, installed by 30-backup.sh), or by
 # hand: sudo systemctl start perfect-day-backup.service
 #
-# Dumps the database, exports the photo objects, saves /etc/perfect-day; encrypts
-# all three with the backup key, checks them, keeps them under
-# /var/backups/perfect-day/nightly/YYYY-MM-DD/ (30 nightly + 3 monthly) and copies
-# new nights to the NAS, where the same keep rule is applied to all it holds. After a
+# Dumps the database and saves /etc/perfect-day, both encrypted with the backup key,
+# under /var/backups/perfect-day/nightly/YYYY-MM-DD/ (30 nightly + 3 monthly), and adds
+# the photos to /var/backups/perfect-day/photos/, which holds each photo once for all
+# nights (lib/photo-repo.sh). Checks them, and copies both to the NAS, where the same keep
+# rule is applied to all it holds. If the photo store can't be used, the night holds every
+# photo in full instead, and the result is "warning". After a
 # wholly good night it also deletes hand-made dumps (pre-*.sql.gz, pre-*.dump) over 30
 # days old, always keeping the newest 3; a failure there shows under "dumps" in the
 # status and does not change the result or the exit code.
@@ -14,7 +16,8 @@
 # row 62); /var/log/perfect-day/backup-status.json is a symlink to it.
 # Exit codes: 0 ok, 1 failed (nothing pruned or copied), 2 kept locally but the NAS
 # copy failed, 4 made and copied but retention skipped because the clock looks
-# wrong (nothing deleted anywhere), 75 another backup (or a deploy) holds the lock.
+# wrong (nothing deleted anywhere), 5 made and copied but the photo store needs a look
+# (the status says what), 75 another backup (or a deploy) holds the lock.
 set -euo pipefail
 umask 077
 
@@ -36,6 +39,8 @@ LOCAL_OK=0
 NAS_OK=0
 FINISHED=0
 RETENTION_SKIP=""
+PHOTOS_PROBLEM=""
+PHOTOS_NAS_MENDED=0
 WORKDIR="${PD_NIGHTLY}/.${NIGHT}.partial"
 
 fail() {
@@ -46,7 +51,7 @@ fail() {
     exit 1
 }
 
-# Any other way out (an unexpected error, systemd's 15-minute cap, Ctrl-C) still
+# Any other way out (an unexpected error, systemd's 2-hour cap, Ctrl-C) still
 # leaves a status that says the run did not finish, never yesterday's "ok".
 on_exit() {
     local rc=$?
@@ -74,6 +79,7 @@ rm -rf "${WORKDIR}"
 mkdir -p "${WORKDIR}"
 err="$(mktemp)"
 backup_make_night "${WORKDIR}" 2>"${err}" || fail "$(tail -n 1 "${err}")"
+[ -z "${PHOTOS_PROBLEM}" ] || sed 's/^/    /' "${err}"   # restic's or rsync's own words, for backup.log
 backup_verify_night "${WORKDIR}" 2>"${err}" || fail "$(tail -n 1 "${err}")"
 rm -f "${err}"
 
@@ -112,6 +118,21 @@ if [ -n "${RETENTION_SKIP}" ]; then
     backup_write_status warning "retention skipped (clock looks wrong): ${RETENTION_SKIP}"
     FINISHED=1
     exit 4
+fi
+if [ -n "${PHOTOS_PROBLEM}" ]; then
+    backup_log "WARNING: ${PHOTOS_PROBLEM}"
+    if [ -f "${FINAL}/photos.tar.age" ]; then
+        PHOTOS_PROBLEM="${PHOTOS_PROBLEM}; tonight's backup is complete, with every photo copied in full"
+    fi
+    backup_write_status warning "${PHOTOS_PROBLEM}"
+    FINISHED=1
+    exit 5
+fi
+if [ "${PHOTOS_NAS_MENDED}" -gt 0 ]; then
+    backup_log "WARNING: ${PHOTOS_NAS_MENDED} photo file(s) were damaged on the NAS and have been replaced"
+    backup_write_status warning "${PHOTOS_NAS_MENDED} photo file(s) were damaged on the NAS and have been replaced. Watch the NAS's disk"
+    FINISHED=1
+    exit 5
 fi
 backup_write_status ok
 FINISHED=1

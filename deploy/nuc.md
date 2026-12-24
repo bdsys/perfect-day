@@ -66,15 +66,23 @@ Commands: [`nuc-ops.md` § B7](nuc-ops.md#b7--backups).
   (`pg_dump`), every photo object (exported through the S3 interface, so the backup
   doesn't depend on the store's on-disk format, so it survived the move from MinIO to Garage unchanged) and `/etc/perfect-day/` (including
   `MASTER_SECRET`, without which photos and Google tokens can't be decrypted).
+- **Each photo once** (2026-12-24): the photos of all nights share one restic repository,
+  `photos/`, beside `nightly/`. A night adds only what is new, so 1 GB of photos takes about
+  1 GB here and 1 GB on the NAS, not 35. Until then every night held every photo; those
+  nights stay until they expire. Design:
+  [`2026-12-24-backup-photos-once-design.md`](../docs/superpowers/specs/2026-12-24-backup-photos-once-design.md).
 - **Encrypted on the NUC** with `age` to `/etc/perfect-day/backup.pub` before anything
-  is written. The private key is in Andrew's password manager and in
+  is written; the photo store is encrypted by restic, whose password is the same private key.
+  The private key is in Andrew's password manager and in
   `/etc/perfect-day/backup.key` (root, 600, used by the nightly check). It is never
   inside a backup.
 - **Checked before it's kept:** each file is decrypted and checked (the dump's
-  completion marker, the object count, `app.env` present). Only then does the night
-  replace anything.
+  completion marker, the object count, `app.env` present), and every file of the photo store
+  is read back. Only then does the night replace anything. The NAS's photo files are compared
+  with the checked ones every night.
 - **Where:** `/var/backups/perfect-day/nightly/YYYY-MM-DD/` on the NUC, copied to
-  the NAS at `rsync://192.168.1.112/Backups/perfect-day/nightly/`. Andrew copies the
+  the NAS at `rsync://192.168.1.112/Backups/perfect-day/nightly/`; the photos in `photos/`
+  beside it, in both places. Andrew copies the
   whole `Backups` share to an external drive kept 30 miles away; that is the offsite
   copy.
 - **Retention:** the newest 30 nights, plus the earliest night of each of the last
