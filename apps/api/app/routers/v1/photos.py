@@ -140,7 +140,9 @@ async def upload_photo(
     that photo again, because it can lose the answer to a request that worked. The photo
     keeps it as `external_id`, whose unique index makes the repeat answer with the first
     photo instead of storing a second. The body is read either way: answering before a
-    browser has finished sending looks like a dropped connection to it.
+    browser has finished sending looks like a dropped connection to it. After an interrupted
+    try the app first sends the id with an empty body: the photo if it is stored, else the
+    415 any empty body gets.
     """
     user_id = user.id  # readable after a rollback, when `user` no longer is
     data = await read_capped_body(request)

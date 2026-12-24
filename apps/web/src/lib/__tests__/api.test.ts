@@ -259,6 +259,24 @@ describe("api.photos.upload", () => {
       await p;
     });
 
+    it("asks for an earlier copy with its id and nothing else; not stored is not an error", async () => {
+      const found = api.photos.findUpload({ uploadId: "pick-1", owner: null });
+      const x = FakeXHR.instances[0];
+      expect(x.headers["X-Upload-Id"]).toBe("pick-1");
+      expect((x.sent as Blob).size).toBe(0);
+      x.respond(201, { id: "p1" });
+      await expect(found).resolves.toEqual({ id: "p1" });
+
+      const missing = api.photos.findUpload({ uploadId: "pick-2", owner: null });
+      FakeXHR.instances[1].respond(415, { error: { code: "http_error", message: "unsupported_mime" } });
+      await expect(missing).resolves.toBeNull();
+
+      const limited = api.photos.findUpload({ uploadId: "pick-3", owner: null });
+      FakeXHR.instances[2].responseHeaders["Retry-After"] = "600";
+      FakeXHR.instances[2].respond(429, { error: "Rate limit exceeded: 1000 per 10 minute" });
+      await expect(limited).rejects.toMatchObject({ status: 429, retryAfter: 600 });
+    });
+
     it("refreshes a token about to end before sending anything, whatever the phone's clock says", async () => {
       setAccessToken(token("u1", 30));
       refreshAnswers(() => ({ ok: true, status: 200, json: async () => ({ access_token: token("u1", 900) }) }));

@@ -12,7 +12,7 @@ jest.mock('../../lib/api', () => {
     ...actual,
     api: {
       entries: { get: jest.fn() },
-      photos: { upload: jest.fn(), listForUser: jest.fn(), attachToEntry: jest.fn() },
+      photos: { upload: jest.fn(), findUpload: jest.fn(), listForUser: jest.fn(), attachToEntry: jest.fn() },
     },
   }
 })

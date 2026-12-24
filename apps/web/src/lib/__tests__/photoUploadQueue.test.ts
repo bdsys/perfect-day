@@ -6,7 +6,7 @@ import {
 
 jest.mock('../api', () => {
   const actual = jest.requireActual('../api')
-  return { ...actual, api: { photos: { upload: jest.fn() } } }
+  return { ...actual, api: { photos: { upload: jest.fn(), findUpload: jest.fn() } } }
 })
 const mockWantScreen = jest.fn()
 const mockScreenBack = jest.fn()
@@ -15,6 +15,7 @@ jest.mock('../screenLock', () => ({
 }))
 
 const upload = api.photos.upload as jest.Mock
+const findUpload = api.photos.findUpload as jest.Mock
 const photo = (id: string) => ({ id }) as Photo
 const file = (n = 'a.jpg') => new File(['x'], n, { type: 'image/jpeg' })
 const dropped = () => new Error('upload network error')
@@ -51,6 +52,7 @@ function make(options: Partial<Parameters<Queue['setOptions']>[0]> = {}) {
 beforeEach(() => {
   jest.useFakeTimers()
   jest.resetAllMocks()
+  findUpload.mockResolvedValue(null)
   online = true
   visible = true
   Object.defineProperty(navigator, 'onLine', { get: () => online, configurable: true })
@@ -61,6 +63,7 @@ afterEach(async () => {
   // Let what a test left waiting finish: an unfinished queue goes on listening for the
   // network, on purpose, and would answer the next test's events.
   upload.mockResolvedValue(photo('end'))
+  findUpload.mockResolvedValue(null)
   goes.online(); goes.visible()
   await wait(60 * 60_000)
   made.splice(0).forEach((unmount) => unmount())
@@ -101,6 +104,32 @@ describe('an interrupted photo goes again by itself', () => {
     await wait(10 * 60_000)
     expect(upload).toHaveBeenCalledTimes(2 * (1 + MAX_AUTO_TRIES))
     expect(new Set(upload.mock.calls.map((c) => c[2].uploadId)).size).toBe(1)
+  })
+
+  it('asks first whether the photo got there: if only the answer was lost, it is not sent again', async () => {
+    upload.mockRejectedValue(dropped())
+    findUpload.mockResolvedValue(photo('stored'))
+    const afterUpload = jest.fn(async () => {})
+    const { queue, row } = make({ afterUpload })
+    queue.addFiles([file()])
+    await settle()
+    expect(findUpload).not.toHaveBeenCalled()
+    await wait(RETRY_PAUSES_MS[0])
+    expect(row().status).toBe('done')
+    expect(upload).toHaveBeenCalledTimes(1)
+    expect(findUpload).toHaveBeenCalledWith({ uploadId: upload.mock.calls[0][2].uploadId, owner: 'u1' })
+    expect(afterUpload).toHaveBeenCalledWith('stored')
+  })
+
+  it('does not send a whole photo while even the small question fails', async () => {
+    upload.mockRejectedValue(dropped())
+    findUpload.mockRejectedValue(dropped())
+    const { queue, row } = make()
+    queue.addFiles([file()])
+    await wait(10 * 60_000)
+    expect(row()).toMatchObject({ status: 'error', error: UPLOAD_INTERRUPTED })
+    expect(upload).toHaveBeenCalledTimes(1)
+    expect(findUpload).toHaveBeenCalledTimes(MAX_AUTO_TRIES)
   })
 
   it('two different photos have different ids', async () => {
@@ -255,6 +284,23 @@ describe('too many photos at once (429)', () => {
     expect(upload).toHaveBeenCalledTimes(1)
     await wait(1)
     expect(row().status).toBe('done')
+  })
+
+  it('a limit the browser reports as a dropped connection waits as long as the server asks too', async () => {
+    // The server refuses before reading the photo, so a browser still sending may see the
+    // connection close instead of the 429. The small question before a resend can read it.
+    let limited = true
+    upload.mockImplementation(async () => { if (limited) throw dropped(); return photo('p') })
+    findUpload.mockImplementation(async () => { if (limited) throw busy(600); return null })
+    const { queue, row, onSettled } = make()
+    queue.addFiles(Array.from({ length: 6 }, (_, i) => file(`${i}`)))
+    await wait(500_000)
+    expect(row()).toMatchObject({ status: 'waiting', waitingFor: 'busy' })
+    expect(upload.mock.calls.length).toBeLessThanOrEqual(6)
+    limited = false
+    await wait(200_000)
+    expect(queue.getItems().every((i) => i.status === 'done')).toBe(true)
+    expect(onSettled).toHaveBeenCalledTimes(1)
   })
 
   it('does not use up the tries for a dropped connection, and still ends one day', async () => {

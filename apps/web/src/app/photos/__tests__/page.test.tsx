@@ -22,7 +22,7 @@ jest.mock('@/lib/api', () => {
   return {
     ...actual,
     api: {
-      photos: { upload: jest.fn(), listForUser: jest.fn(), delete: jest.fn(), attachToEntry: jest.fn() },
+      photos: { upload: jest.fn(), findUpload: jest.fn(), listForUser: jest.fn(), delete: jest.fn(), attachToEntry: jest.fn() },
       integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
       photoImports: { listForLibrary: jest.fn(), createForLibrary: jest.fn(), cancel: jest.fn(), dismiss: jest.fn() },
     },

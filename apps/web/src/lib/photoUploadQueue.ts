@@ -90,6 +90,8 @@ type Job = {
   afterUpload?: (photoId: string) => Promise<void>
   /** Set once uploaded: only `afterUpload` is left. */
   photoId?: string
+  /** A try was cut off, so the photo may have arrived all the same: ask before resending. */
+  cutOff?: boolean
   autoTries: number
   busyWaits: number
   timer?: ReturnType<typeof setTimeout>
@@ -208,6 +210,8 @@ export function createPhotoUploadQueue() {
   function failed(id: number, job: Job, e: unknown) {
     if (e instanceof ApiError && e.status === 429 && job.busyWaits < MAX_BUSY_WAITS) {
       job.busyWaits++
+      // The server is there: what looked like dropped connections was probably this limit.
+      job.autoTries = 0
       queue.unshift(id)
       busyUntil = Math.max(busyUntil, Date.now() + (e.retryAfter !== undefined ? e.retryAfter * 1000 : BUSY_WAIT_MS))
       waitUntilNotBusy()
@@ -215,6 +219,7 @@ export function createPhotoUploadQueue() {
       return
     }
     const interrupted = isInterrupted(e)
+    if (interrupted) job.cutOff = true
     if (interrupted && job.autoTries < MAX_AUTO_TRIES) {
       if (canTry()) {
         const asked = e instanceof ApiError ? (e.retryAfter ?? 0) * 1000 : 0
@@ -235,6 +240,8 @@ export function createPhotoUploadQueue() {
 
   async function run(id: number, job: Job) {
     try {
+      const ids = { uploadId: job.uploadId, owner: job.owner }
+      if (!job.photoId && job.cutOff) job.photoId = (await api.photos.findUpload(ids))?.id
       if (!job.photoId) {
         const photo = await api.photos.upload(
           job.file,
@@ -242,7 +249,7 @@ export function createPhotoUploadQueue() {
             lastMove = Date.now()
             patch(id, { progress })
           },
-          { uploadId: job.uploadId, owner: job.owner },
+          ids,
         )
         job.photoId = photo.id
       }

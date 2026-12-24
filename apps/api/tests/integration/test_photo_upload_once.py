@@ -50,6 +50,34 @@ async def test_the_same_upload_sent_again_gives_back_the_first_photo(
     assert _keys(s3_client, photos_bucket) == stored
 
 
+async def test_asking_with_an_empty_body_finds_a_stored_photo_and_stores_nothing(
+    client, db_session
+):
+    """What the app sends before it sends an interrupted photo again."""
+    headers = await register_and_login(client, "ask@example.com")
+    upload_id = str(uuid.uuid4())
+
+    async def ask():
+        return await client.post(
+            "/v1/photos",
+            content=b"",
+            headers={
+                **headers,
+                "Content-Type": "application/octet-stream",
+                "X-Upload-Id": upload_id,
+            },
+        )
+
+    missing = await ask()
+    assert missing.status_code == 415, missing.text
+    assert await _photo_count(db_session) == 0
+    first = await _send(client, headers, upload_id)
+    found = await ask()
+    assert found.status_code == 201, found.text
+    assert found.json() == first.json()
+    assert await _photo_count(db_session) == 1
+
+
 async def test_two_copies_of_one_upload_at_once_store_one_photo(
     client, db_session, s3_client, photos_bucket, monkeypatch
 ):

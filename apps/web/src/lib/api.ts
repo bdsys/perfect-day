@@ -1658,7 +1658,7 @@ export const api = {
      * the photo is never sent under another one.
      */
     upload: async (
-      file: File,
+      file: Blob,
       onProgress?: (p: number) => void,
       { uploadId, owner }: { uploadId?: string; owner?: string | null } = {},
     ): Promise<Photo> => {
@@ -1734,6 +1734,21 @@ export const api = {
       if (_tokenEndsAt !== null && Date.now() > _tokenEndsAt - TOKEN_MARGIN_MS) await freshToken()
       sameAccount()
       return attempt(true)
+    },
+
+    /**
+     * The photo an earlier, interrupted upload with this id did store, or null. It is the
+     * same request with no photo in it, so it costs next to nothing on a bad connection, and
+     * its answer can always be read: a refusal (429, 401) that comes while a photo is still
+     * being sent can look like a dropped connection.
+     */
+    findUpload: async (ids: { uploadId: string; owner: string | null }): Promise<Photo | null> => {
+      try {
+        return await api.photos.upload(new Blob([]), undefined, ids)
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 415) return null
+        throw e
+      }
     },
 
     /** `screen`: at most 1280 px, for the Feed. */
