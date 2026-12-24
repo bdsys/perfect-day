@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import AppHeader from '@/components/AppHeader'
 import { useParams, useRouter } from 'next/navigation'
 import { api, type Diary } from '@/lib/api'
+import { birthDateMessage } from '@/lib/birthDate'
 import { limitMessage } from '@/lib/plan'
 import { useAuth } from '@/lib/auth-context'
 import { DiaryForm, type DiaryFormValues } from '@/components/DiaryForm'
@@ -54,7 +55,7 @@ export default function DiarySettingsPage() {
       await api.diaries.patch(diary.id, values)
       router.push(`/diaries/${diary.id}`)
     } catch (e: unknown) {
-      setError(limitMessage(e, diary.plan) ?? (e instanceof Error ? e.message : 'Failed to save settings'))
+      setError(limitMessage(e, diary.plan) ?? birthDateMessage(e) ?? (e instanceof Error ? e.message : 'Failed to save settings'))
       setSaving(false)
     }
   }
@@ -81,6 +82,7 @@ export default function DiarySettingsPage() {
     name: diary.name,
     subject_relation: diary.subject_relation ?? null,
     subject_name: diary.subject_name,
+    birth_date: diary.birth_date ?? null,
     tone_hint: diary.tone_hint,
     voice_override: diary.voice_override,
     scan_interval_minutes: diary.scan_interval_minutes,

@@ -727,3 +727,22 @@ describe('reactions and comments (row 122)', () => {
     expect(screen.queryByText(/^talk/)).toBeNull()
   })
 })
+
+describe('entry page: the child’s age', () => {
+  beforeEach(() => {
+    ;(api.integrations.list as jest.Mock).mockResolvedValue([])
+    listForEntry.mockResolvedValue([])
+  })
+
+  it('is beside the date', async () => {
+    get.mockResolvedValue({ ...entry([]), child_age: '3 years, 2 months' })
+    render(<EntryDetailPage />)
+    expect(await screen.findByText(/16.* · 3 years, 2 months$/)).toBeInTheDocument()
+  })
+
+  it('leaves the date alone without one', async () => {
+    get.mockResolvedValue({ ...entry([]), child_age: null })
+    render(<EntryDetailPage />)
+    expect(await screen.findByText(/^[^·]*16[^·]*2026$/)).toBeInTheDocument()
+  })
+})

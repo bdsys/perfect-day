@@ -1,13 +1,16 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { PlaceSearch } from './PlaceSearch'
+import { BIRTH_DATE_MESSAGES, birthDateRange } from '@/lib/birthDate'
 import { nameRuleWord } from '@/lib/nameRule'
 
 export interface DiaryFormValues {
   name: string
   subject_relation: string | null
   subject_name: string | null
+  /** Only for "My child"; null for anyone else, which removes a stored one. */
+  birth_date: string | null
   tone_hint: string
   voice_override: string | null
   scan_interval_minutes: number
@@ -57,6 +60,10 @@ export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }:
     initialValues?.subject_relation ?? null
   )
   const [subjectName, setSubjectName] = useState(initialValues?.subject_name ?? '')
+  const [birthDate, setBirthDate] = useState(initialValues?.birth_date ?? '')
+  const [birthDateError, setBirthDateError] = useState('')
+  const birthDateInput = useRef<HTMLInputElement>(null)
+  const birthDates = birthDateRange()
   const [toneHint, setToneHint] = useState(initialValues?.tone_hint ?? 'warm, narrative')
   const [voiceOverride, setVoiceOverride] = useState<string>(
     initialValues?.voice_override ?? ''
@@ -80,12 +87,28 @@ export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }:
 
   function handleSave() {
     if (!name.trim()) return
+    if (subjectRelation === 'child') {
+      // A half-typed date reads as empty, so without this it would be dropped, or remove the stored one.
+      const problem = birthDateInput.current?.validity.badInput
+        ? BIRTH_DATE_MESSAGES.incomplete
+        : birthDate > birthDates.max
+        ? BIRTH_DATE_MESSAGES.birth_date_in_future
+        : birthDate && birthDate < birthDates.min
+        ? BIRTH_DATE_MESSAGES.birth_date_too_old
+        : ''
+      setBirthDateError(problem)
+      if (problem) {
+        birthDateInput.current?.focus()
+        return
+      }
+    }
     onSave({
       name: name.trim(),
       // Backend stores subject_relation as a non-nullable string (default
       // "self") — fall back to that when no relation button was selected.
       subject_relation: subjectRelation ?? 'self',
       subject_name: subjectName.trim() || null,
+      birth_date: subjectRelation === 'child' ? birthDate || null : null,
       tone_hint: toneHint,
       voice_override: voiceOverride || null,
       scan_interval_minutes: scanInterval,
@@ -174,6 +197,34 @@ export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }:
           </p>
         )}
       </div>
+
+      {subjectRelation === 'child' && (
+        <div className="form-field">
+          <label className="form-label" htmlFor="diary-birth-date">
+            Their birth date <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>(optional)</span>
+          </label>
+          <input
+            id="diary-birth-date"
+            ref={birthDateInput}
+            type="date"
+            value={birthDate}
+            min={birthDates.min}
+            max={birthDates.max}
+            onChange={(e) => {
+              setBirthDate(e.target.value)
+              setBirthDateError('')
+            }}
+            aria-invalid={birthDateError ? true : undefined}
+            aria-describedby={birthDateError ? 'diary-birth-date-error diary-birth-date-hint' : 'diary-birth-date-hint'}
+          />
+          {birthDateError && (
+            <p id="diary-birth-date-error" role="alert" className="error-message" style={{ marginTop: '0.3rem' }}>{birthDateError}</p>
+          )}
+          <p id="diary-birth-date-hint" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
+            Shows how old they were on each entry, to everyone who can see it. The AI never gets it.
+          </p>
+        </div>
+      )}
 
       {/* Tone */}
       <div className="form-field">

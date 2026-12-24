@@ -66,6 +66,7 @@ describe('What we do with AI (row 95)', () => {
   it('says photos are never sent', () => {
     render(<AiPage />)
     expect(screen.getByText(/It is never sent your photos/)).toBeInTheDocument()
+    expect(screen.getByText(/never sent.*the birth date you can add for your child/)).toBeInTheDocument()
   })
 })
 

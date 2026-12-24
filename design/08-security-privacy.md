@@ -330,12 +330,21 @@ How it works: [07-notifications.md](07-notifications.md) § Email. What it means
 - **Unsubscribe links** carry the person's id and an HMAC of it (a key derived from `MASTER_SECRET`), so they work without signing in and can't be made for someone else. `GET` changes nothing; only `POST` turns the round-up off. The access log redacts the link's query.
 - **Kept here.** `email_outbox` keeps other bodies 7 days after sending and rows 30 days, and both go with the account. Test addresses (`example.com` and the like) are never sent.
 
+## The child's birth date (2026-12-23)
+
+Design: `docs/superpowers/specs/2026-12-22-child-age-design.md`. Optional, added by the owner in a diary's settings; a diary about a child only.
+
+- **Kept** in `diaries.birth_date`, in our database and its encrypted backups, without extra encryption by the app, like the child's name. Deleted when the owner clears it, when the diary stops being about a child, and with the diary or the account. A hand-over gives it to the new owner.
+- **Who gets it.** The owner only. Editors, viewers and the Feed get each entry's age as text. That text can give the birthday away ("1st birthday today"): it is meant for family, not a secret kept from them.
+- **Never** sent to the AI (pinned, below), a third party, an email, a log line or telemetry.
+- Announced on `/ai` and in `/privacy` with the release that adds it.
+
 ## What goes to the AI
 
 **Pinned:** `apps/api/tests/unit/test_ai_input_is_pinned.py` fills every field an event, a diary, an entry and the weather can carry with a marker and lists exactly which reach the AI, for each draft mode and for rule suggestions. If that list changes, the public page (`/ai`, `apps/web/src/lib/aiPage.ts`) and the agreement change with it, before the change ships (§ Our promise to families). Nothing is sent for a diary whose owner has not agreed (row 112).
 
 - **Drafts:** an entry's calendar events, its weather, and the text being polished ([04-llm-integration.md](04-llm-integration.md)).
-- **Never sent:** email addresses typed into an event's title, place or notes (row 112; `strip_for_ai`, drafts and rule suggestions; attendees' addresses were never sent). Perfect Day's own private links (`/p/`, `/s/` and `/invite/` on the web host) in an event's title, place or notes, removed before drafts, the fallback draft and rule suggestions (`app/services/private_links.py`, row 107, Andrew 2026-12-14). A guest's calendar entry for an invitation carries its link; without this, a guest who keeps a Perfect Day diary would send it to the AI, which could copy it into a draft their family sees. Other links stay.
+- **Never sent:** the child's birth date and the ages worked out from it. Email addresses typed into an event's title, place or notes (row 112; `strip_for_ai`, drafts and rule suggestions; attendees' addresses were never sent). Perfect Day's own private links (`/p/`, `/s/` and `/invite/` on the web host) in an event's title, place or notes, removed before drafts, the fallback draft and rule suggestions (`app/services/private_links.py`, row 107, Andrew 2026-12-14). A guest's calendar entry for an invitation carries its link; without this, a guest who keeps a Perfect Day diary would send it to the AI, which could copy it into a draft their family sees. Other links stay.
 - **Rule suggestions:** only when the owner taps "Generate rules with AI", and the page says so first: titles and places of events behind published entries. Nothing else, and nothing that comes back is stored unless the owner adds it.
 - **Which AI (row 28, optional, switched):** Anthropic, then Google's Gemini when Anthropic fails. When the admin panel's gateway switch is on, the same text first goes to Andrew's own LiteLLM router on the same NUC and from there to a model on his laptop, over his private tailnet: no vendor sees it. Perfect Day accepts only replies made by a laptop model (it checks LiteLLM's model list every 10 minutes, forbids LiteLLM's own fallbacks on every request, and checks each reply's model id); a reply from any other model is thrown away and turns the switch off. LiteLLM's usage log there keeps routing and token counts, no prompt text. Ships off; [04-llm-integration.md](04-llm-integration.md) § Local AI gateway.
 
@@ -344,7 +353,7 @@ How it works: [07-notifications.md](07-notifications.md) § Email. What it means
 | Item | PoC status | Pre-public action required |
 |---|---|---|
 | Right to erasure | ✅ Covered by deletion flow | — |
-| Right to access/portability | ❌ Not built | Add `GET /v1/auth/me/export` (JSON + photo ZIP) |
+| Right to access/portability | ❌ Not built | Add `GET /v1/auth/me/export` (JSON + photo ZIP), with every diary setting, the child's birth date among them |
 | Consent for photo processing | ❌ Not built | Explicit consent UI; document lawful basis |
 | Children's data (COPPA/GDPR Art.8) | ℹ️ Parent-operator model; child is not a user | Legal review before public launch |
 | Privacy policy | ❌ Not written | Required before public launch |

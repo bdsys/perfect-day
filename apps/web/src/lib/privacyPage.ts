@@ -33,6 +33,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     answer: [
       '- Your name, email address and profile picture.',
       '- The entries, photos and comments you add, and messages you send us.',
+      '- Your child’s birth date, if you choose to add it. People you invite to the diary see your child’s age on each entry; only you see the date.',
       '- The email addresses of people you invite.',
       '- What guests enter on your invitations and wish lists, and the photos they send you.',
       '- Server logs, which include IP addresses.',

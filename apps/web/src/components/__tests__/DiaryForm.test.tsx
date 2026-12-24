@@ -276,3 +276,68 @@ describe('DiaryForm — name rule text (edit)', () => {
     expect(screen.queryByText(/mentions/)).toBeNull()
   })
 })
+
+describe('DiaryForm — birth date', () => {
+  const field = () => screen.queryByLabelText(/their birth date/i)
+  const child = { name: 'D', subject_relation: 'child' }
+
+  it('is asked only for a child, and says what it is for', () => {
+    render(<DiaryForm showNameRule={false} mode="create" saving={false} onSave={noop} />)
+    expect(field()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /my child/i }))
+    expect(field()).toHaveAccessibleDescription(
+      'Shows how old they were on each entry, to everyone who can see it. The AI never gets it.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: /someone else/i }))
+    expect(field()).toBeNull()
+  })
+
+  it('can be skipped', () => {
+    render(<DiaryForm showNameRule={false} mode="create" initialValues={child} saving={false} onSave={defaultSave} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Create diary' }))
+    expect(defaultSave.mock.calls[0][0].birth_date).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('is saved, shown again, and removed when cleared', () => {
+    render(
+      <DiaryForm showNameRule={false} mode="edit" initialValues={{ ...child, birth_date: '2023-03-14' }} saving={false} onSave={defaultSave} />,
+    )
+    expect(field()).toHaveValue('2023-03-14')
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    fireEvent.change(field()!, { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(defaultSave.mock.calls.map(([v]) => v.birth_date)).toEqual(['2023-03-14', null])
+  })
+
+  it('is not sent once the diary is about someone else', () => {
+    render(
+      <DiaryForm showNameRule={false} mode="edit" initialValues={{ ...child, birth_date: '2023-03-14' }} saving={false} onSave={defaultSave} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /my family/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(defaultSave.mock.calls[0][0].birth_date).toBeNull()
+  })
+
+  it.each([
+    ['9999-01-01', /can’t be after today/],
+    ['0203-03-14', /too long ago/],
+  ])('refuses %s without saving, until it is changed', (value, message) => {
+    render(<DiaryForm showNameRule={false} mode="create" initialValues={child} saving={false} onSave={defaultSave} />)
+    fireEvent.change(field()!, { target: { value } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create diary' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    expect(field()).toHaveFocus()
+    expect(defaultSave).not.toHaveBeenCalled()
+    fireEvent.change(field()!, { target: { value: '2023-03-14' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('a half-typed date is not taken for an empty one', () => {
+    render(<DiaryForm showNameRule={false} mode="create" initialValues={child} saving={false} onSave={defaultSave} />)
+    Object.defineProperty(field()!, 'validity', { value: { badInput: true } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create diary' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Finish the birth date, or clear it.')
+    expect(defaultSave).not.toHaveBeenCalled()
+  })
+})

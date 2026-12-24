@@ -4,6 +4,7 @@ import { useState } from 'react'
 import AppHeader from '@/components/AppHeader'
 import { useRouter } from 'next/navigation'
 import { api, ApiError } from '@/lib/api'
+import { birthDateMessage } from '@/lib/birthDate'
 import { limitMessage } from '@/lib/plan'
 import { useAuth } from '@/lib/auth-context'
 import { DiaryForm, type DiaryFormValues } from '@/components/DiaryForm'
@@ -32,7 +33,7 @@ export default function NewDiaryPage() {
       if (e instanceof ApiError && e.code === 'tier_limit' && e.details?.source === 'diary') {
         setTierLimitError(true)
       } else {
-        setError(limitMessage(e) ?? (e instanceof Error ? e.message : 'Failed to create diary'))
+        setError(limitMessage(e) ?? birthDateMessage(e) ?? (e instanceof Error ? e.message : 'Failed to create diary'))
       }
       setSaving(false)
     }

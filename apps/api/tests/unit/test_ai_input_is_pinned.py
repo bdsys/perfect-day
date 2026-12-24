@@ -64,6 +64,7 @@ DIARY = SimpleNamespace(
     name="MARKERDIARYNAME",
     subject_name="MARKERCHILDNAME",
     subject_relation="child",
+    birth_date=date(2023, 3, 14),
     voice_override=None,
     tone_hint="MARKERTONE",
     home_place_name="MARKERHOMEPLACE",
@@ -73,6 +74,7 @@ DIARY = SimpleNamespace(
 ENTRY = SimpleNamespace(
     entry_date=date(2026, 5, 19),
     entry_end_date=None,
+    child_age="3 years, 2 months",  # what the API shows for this date
     title="MARKERENTRYTITLE",
     location_name="MARKERENTRYPLACE",
 )
@@ -120,6 +122,8 @@ MARKERS = {
     "MARKERHOMEPLACE": "the diary's home place",
     "47.123456": "the diary's home coordinates",
     "MARKERENTRYPLACE": "the entry's place",
+    "2023": "the child's birth date, however it is written",
+    "3 years": "the child's age",
 }
 
 # What each mode sends. Pinned: change only together with the page.
@@ -204,3 +208,19 @@ async def test_rule_suggestion_input_is_pinned() -> None:
     found = _found(heading + "\n" + events)
     assert found == SENT_RULE_SUGGESTIONS, UPDATE_THE_PAGE
     assert "@" not in events, UPDATE_THE_PAGE
+
+
+def test_no_code_that_reaches_the_ai_knows_the_birth_date() -> None:
+    """The settings screen says the AI never gets it."""
+    from pathlib import Path
+
+    import app
+
+    root = Path(app.__file__).parent
+    files = set((root / "workers").rglob("*.py")) | {root / "services" / "rule_suggestions.py"}
+    files |= {p for p in (root / "services").glob("*.py") if "app.workers.llm" in p.read_text()}
+    assert root / "workers" / "llm.py" in files
+    touching = {
+        p.name for p in files if "birth_date" in p.read_text() or "child_age" in p.read_text()
+    }
+    assert touching == set(), UPDATE_THE_PAGE

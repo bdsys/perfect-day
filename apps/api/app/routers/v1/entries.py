@@ -26,6 +26,7 @@ from app.models import (
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.ai_draft_jobs import AiStatus, ai_statuses, diary_ai_statuses
 from app.services.ai_drafts import ai_draft_usage
+from app.services.child_age import entry_child_age
 from app.services.flagged_words import still_present
 from app.services.new_drafts import new_drafts
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
@@ -160,6 +161,8 @@ class EntryOut(BaseModel):
     diary_id: uuid.UUID
     entry_date: date
     entry_end_date: date | None
+    # How old the child was, as text ("3 years, 2 months"). Never the birth date itself.
+    child_age: str | None = None
     title: str | None
     body_markdown: str | None
     flagged_tokens: list[str] | None
@@ -216,9 +219,9 @@ def _event_out_from_orm(event: Event, *, exact_places: bool = False) -> EventOut
 
 
 def _entry_out_from_orm(
-    entry: Entry, *, can_edit: bool = False, exact_places: bool = False
+    entry: Entry, diary: Diary, *, can_edit: bool = False, exact_places: bool = False
 ) -> EntryOut:
-    """The API view of *entry*. A pending AI suggestion is shown only to editors.
+    """The API view of *entry*, in *diary*. A pending AI suggestion is shown only to editors.
 
     *exact_places*: the caller is the diary owner. Only then do the entry's
     place and its photos carry coordinates, and its events their location
@@ -281,6 +284,7 @@ def _entry_out_from_orm(
         diary_id=entry.diary_id,
         entry_date=entry.entry_date,
         entry_end_date=entry.entry_end_date,
+        child_age=entry_child_age(diary, entry.entry_date, entry.entry_end_date),
         title=entry.title,
         body_markdown=entry.body_markdown,
         flagged_tokens=entry.flagged_tokens,
@@ -413,7 +417,8 @@ async def list_deleted_entries(
     result = await db.execute(
         select(Diary).where(Diary.id == diary_id, Diary.owner_user_id == user.id)
     )
-    if result.scalar_one_or_none() is None:
+    diary = result.scalar_one_or_none()
+    if diary is None:
         raise HTTPException(status_code=404, detail="not_found")
     entry_result = await db.execute(
         select(Entry)
@@ -429,7 +434,8 @@ async def list_deleted_entries(
     )
     # Owner-only (the query above checks owner_user_id).
     return [
-        _entry_out_from_orm(e, can_edit=True, exact_places=True) for e in entry_result.scalars()
+        _entry_out_from_orm(e, diary, can_edit=True, exact_places=True)
+        for e in entry_result.scalars()
     ]
 
 
@@ -541,7 +547,7 @@ async def list_entries(
 
     result = await db.execute(q)
     outs = [
-        _entry_out_from_orm(e, can_edit=role != "viewer", exact_places=role is None)
+        _entry_out_from_orm(e, diary, can_edit=role != "viewer", exact_places=role is None)
         for e in result.scalars()
     ]
     counts = await talk_counts(db, [o.id for o in outs if o.status == "published"])
@@ -584,7 +590,7 @@ async def create_entry(
     await db.refresh(
         entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"]
     )
-    out = _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
     # Work out its place (home place, for now) so it gets weather (item 24).
     await db.commit()  # so the worker sees the entry
     from app.workers.tasks import queue_location_refresh
@@ -600,7 +606,7 @@ async def get_entry(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> EntryOut:
     entry, diary, role = await _get_entry_or_404(entry_id, user, db)
-    out = _entry_out_from_orm(entry, can_edit=role != "viewer", exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
     # The owner's numbers go to the owner and editors only, never to viewers.
     out.plan = None if role == "viewer" else await owner_plan_out(db, diary)
     owner = await db.get(User, diary.owner_user_id)
@@ -673,7 +679,7 @@ async def patch_entry(
     if (entry.entry_date, entry.entry_end_date) != dates_before:
         refetch_weather = True  # weather is per day
 
-    out = _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
     if refetch_weather:
         await db.commit()  # so the worker sees the change
         from app.workers.tasks import queue_location_refresh
@@ -692,7 +698,7 @@ async def publish_entry(
     await ensure_diary_writable(db, diary)
     await lock_live_entry(db, entry_id)
     if entry.status == "published":
-        return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+        return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
     # entry_edit_diffs (design/04-llm-integration.md) is not captured yet: the
     # original LLM body is not stored separately, so there is nothing to diff.
@@ -702,7 +708,7 @@ async def publish_entry(
     # Publishing is the parent's sign-off: warnings and any pending suggestion go.
     entry.flagged_tokens = []
     _clear_suggestion(entry)
-    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
 @router.post("/entries/{entry_id}/suggestion/accept", response_model=EntryOut)
@@ -730,7 +736,7 @@ async def accept_suggestion(
     # Accepting into a published entry is the parent's sign-off, as publishing is.
     entry.flagged_tokens = [] if published else warnings
     _clear_suggestion(entry)
-    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
 @router.delete("/entries/{entry_id}/suggestion", response_model=EntryOut)
@@ -745,7 +751,7 @@ async def dismiss_suggestion(
     if entry.suggested_body_markdown is None:
         raise HTTPException(status_code=409, detail="no_suggestion")
     _clear_suggestion(entry)
-    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
 @router.post("/entries/{entry_id}/unpublish", response_model=EntryOut)
@@ -758,7 +764,7 @@ async def unpublish_entry(
     await ensure_diary_writable(db, diary)
     entry.status = "draft"
     entry.published_at = None
-    return _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
 @router.delete("/entries/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -796,7 +802,7 @@ async def restore_entry(
         raise HTTPException(status_code=403, detail="forbidden")
     await ensure_diary_writable(db, diary)
     entry.deleted_at = None
-    return _entry_out_from_orm(entry, can_edit=role != "viewer", exact_places=role is None)
+    return _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
 
 
 @router.post("/entries/{entry_id}/regenerate", response_model=EntryOut)
@@ -824,6 +830,6 @@ async def regenerate_entry(
 
     # Nothing about the entry changes here, so there is no commit to wait for.
     await enqueue_entry_draft(entry.id, trigger="regenerate", requested_by=user.id)
-    out = _entry_out_from_orm(entry, can_edit=True, exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
     out.ai_status = (await ai_statuses(db, [entry.id])).get(entry.id)
     return out
