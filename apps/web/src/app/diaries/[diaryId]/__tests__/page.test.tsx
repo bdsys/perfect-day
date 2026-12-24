@@ -620,6 +620,46 @@ describe('DiaryDetailPage roles', () => {
     expect(await screen.findByRole('button', { name: 'Load older entries' })).toBeInTheDocument()
   })
 
+  it('back on the page, an entry a viewer may no longer see is gone', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue(memberDiary('viewer'))
+    const shown = (id: string) => ({
+      id, status: 'published', entry_date: '2026-11-01', entry_end_date: null, title: `T-${id}`, body_markdown: 'b', events: [],
+    })
+    ;(api.entries.list as jest.Mock).mockResolvedValue([shown('b'), shown('a')])
+    render(<DiaryDetailPage />)
+    expect(await screen.findByText('T-b')).toBeInTheDocument()
+    ;(api.entries.list as jest.Mock).mockResolvedValue([shown('a')])
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(screen.queryByText('T-b')).not.toBeInTheDocument()
+    expect(screen.getByText('T-a')).toBeInTheDocument()
+  })
+
+  it('Load older entries starts again when the last entry shown is gone', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue(memberDiary('viewer'))
+    const full = (from: string) => Array.from({ length: 20 }, (_, i) => ({
+      id: `${from}${i}`, status: 'published', entry_date: '2026-11-01', entry_end_date: null,
+      title: `${from}-${i}`, body_markdown: 'b', events: [],
+    }))
+    ;(api.entries.list as jest.Mock).mockResolvedValue(full('old'))
+    render(<DiaryDetailPage />)
+    const older = await screen.findByRole('button', { name: 'Load older entries' })
+    ;(api.entries.list as jest.Mock)
+      .mockRejectedValueOnce(new ApiError(400, 'invalid_cursor'))
+      .mockResolvedValue(full('new'))
+    fireEvent.click(older)
+    expect(await screen.findByText('new-0')).toBeInTheDocument()
+    expect(screen.queryByText('old-0')).not.toBeInTheDocument()
+    expect(screen.queryByText('invalid_cursor')).not.toBeInTheDocument()
+  })
+
+  it('a private entry says "Just for us" to those who can edit', async () => {
+    ;(api.entries.list as jest.Mock).mockResolvedValue([
+      { id: 'e1', status: 'just_us', entry_date: '2026-11-01', entry_end_date: null, title: 'First day', body_markdown: 'b', events: [] },
+    ])
+    render(<DiaryDetailPage />)
+    expect(await screen.findByText('Just for us')).toHaveClass('status-just_us')
+  })
+
   it('an editor loses Settings and Delete diary but keeps the rest', async () => {
     ;(api.diaries.get as jest.Mock).mockResolvedValue(memberDiary('editor'))
     ;(api.diaries.getScanConfig as jest.Mock).mockResolvedValue({ can_scan: false, calendar: 'connected' })

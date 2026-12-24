@@ -110,9 +110,21 @@ describe('comments', () => {
     expect(within(items[0]).queryByRole('button')).toBeNull()
     expect(within(items[1]).getByRole('button', { name: 'Delete' })).toBeInTheDocument()
     expect(screen.getByText('Everyone in Nora’s Diary can see comments and who wrote them.')).toBeInTheDocument()
+    expect(screen.queryByText(/Only people who can edit/)).toBeNull()
 
     await openComments('💬 2 comments')
     expect(screen.queryByRole('listitem')).toBeNull()
+  })
+
+  it('on a private entry, says who sees comments now and what happens to them later', async () => {
+    talk.get.mockResolvedValue(loaded({}))
+    render(<EntryTalk entryId="e1" alwaysOpen justUs />)
+    expect(
+      await screen.findByText(
+        'Only people who can edit this diary can see comments here. If the entry is shared with everyone, its comments are too.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Everyone in/)).toBeNull()
   })
 
   it('says Comment when there are none, and counts in the singular', async () => {

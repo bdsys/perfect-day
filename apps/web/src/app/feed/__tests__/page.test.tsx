@@ -15,7 +15,7 @@ jest.mock('@/components/FeedCard', () => ({
     <article>{`${entry.id}${isNew ? ' New' : ''}`}</article>
   ),
 }))
-jest.mock('@/lib/api', () => ({ api: { feed: { list: jest.fn(), seen: jest.fn() } } }))
+jest.mock('@/lib/api', () => ({ api: { feed: { list: jest.fn(), newest: jest.fn(), seen: jest.fn() } } }))
 
 const list = api.feed.list as jest.Mock
 const seen = api.feed.seen as jest.Mock
@@ -164,4 +164,13 @@ it('signed out goes to sign in', async () => {
   render(<FeedPage />)
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/login'))
   expect(list).not.toHaveBeenCalled()
+})
+
+it('back on the page, an entry that is private now is gone, and nothing else moves', async () => {
+  render(<FeedPage />)
+  await waitFor(() => expect(cards()).toEqual(['e2 New', 'e1']))
+  ;(api.feed.newest as jest.Mock).mockResolvedValue(page(['e3', 'e2']))
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(cards()).toEqual(['e2 New'])
+  expect(seen).toHaveBeenCalledTimes(1)
 })

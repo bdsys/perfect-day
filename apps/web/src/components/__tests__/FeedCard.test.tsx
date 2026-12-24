@@ -20,6 +20,7 @@ const entry: FeedEntry = {
   body_markdown: 'A morning at the park.',
   photo_ids: ['a', 'b'],
   published_at: '2026-12-13T10:00:00Z',
+  just_us: false,
   reactions: [],
   comment_count: 0,
 }
@@ -76,4 +77,12 @@ it('many short lines stop after six', () => {
   card({ body_markdown: 'l1\nl2\nl3\nl4\nl5\nl6\nl7' })
   expect(screen.getByText(/l6…$/)).toBeInTheDocument()
   expect(screen.queryByText(/l7/)).toBeNull()
+})
+
+it('marks an entry that only the owner and editors see', () => {
+  const { unmount } = card()
+  expect(screen.queryByText('Just for us')).toBeNull()
+  unmount()
+  card({ just_us: true })
+  expect(screen.getByText('Just for us')).toHaveClass('status-badge')
 })
