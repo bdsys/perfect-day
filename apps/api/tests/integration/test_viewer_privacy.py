@@ -212,7 +212,8 @@ async def test_no_get_endpoint_tells_a_viewer_what_an_entry_was_made_from(
     # The ones that matter did answer, so the check above looked at something.
     assert answered >= {
         "/v1/diaries", "/v1/diaries/{diary_id}", "/v1/diaries/{diary_id}/entries",
-        "/v1/diaries/{diary_id}/entries/ai-status", "/v1/entries/{entry_id}",
+        "/v1/diaries/{diary_id}/entries/ai-status", "/v1/diaries/{diary_id}/entries/month",
+        "/v1/entries/{entry_id}",
         "/v1/entries/{entry_id}/talk", "/v1/feed", "/v1/feed/summary", "/v1/bell",
     }  # fmt: skip
 
@@ -241,6 +242,40 @@ async def test_a_viewer_still_gets_what_the_page_shows(client, db_session, role,
             assert key not in body
     assert one["temperature_unit"] == "F"
     assert listed["talk"] == {"reactions": 1, "comments": 2}
+
+
+@pytest.mark.parametrize(("role", "tier"), PEOPLE, ids=PEOPLE_IDS)
+async def test_finding_an_entry_tells_a_viewer_no_more_than_reading_it(
+    client, db_session, role, tier
+):
+    """The month view, and the search, which is a POST the test above doesn't read."""
+    f = await _family(db_session, role, tier)
+    entries = f"/v1/diaries/{f.diary.id}/entries"
+    found = {
+        "id": str(f.entry.id), "title": "A big ball", "entry_date": "2026-05-16",
+        "entry_end_date": None, "status": "published",
+    }  # fmt: skip
+
+    month = await client.get(f"{entries}/month", headers=auth(f.reader))
+    assert month.json() == {
+        "month": "2026-05", "first_month": "2026-05", "last_month": "2026-05",
+        "months": ["2026-05"], "entries": [found],
+    }  # fmt: skip
+
+    async def search(words: str) -> dict:
+        r = await client.post(f"{entries}/search", json={"q": words}, headers=auth(f.reader))
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    hit = {**found, "snippet": "We rolled."}
+    assert await search("rolled") == {"entries": [hit], "more": False}
+    # What the entry was made from, the AI's part, the places, a draft and a deleted entry:
+    # the same answer as for words that are nowhere.
+    for words in (
+        "Zorbing", "Gate code", "Kettle", "Eighth Ave", "Zorb rule", "Suggested", "model-x9",
+        "Mukilteo", "Everett", "Unfinished", "Thrown away", "nowhere at all",
+    ):  # fmt: skip
+        assert await search(words) == {"entries": [], "more": False}, words
 
 
 @pytest.mark.parametrize(("role", "tier"), PEOPLE, ids=PEOPLE_IDS)

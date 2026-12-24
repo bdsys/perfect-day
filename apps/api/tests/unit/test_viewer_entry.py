@@ -13,6 +13,7 @@ import pytest
 from pydantic import BaseModel, TypeAdapter
 
 from app.routers.v1.entries import EnrichmentOut, EntryOut, EventOut, LocationOut
+from app.routers.v1.find_entries import FoundEntry, SearchHit
 from app.routers.v1.photos import PhotoOut
 from app.services.talk import TalkCounts
 from app.services.viewer_entry import (
@@ -33,6 +34,8 @@ NOT_FOR_VIEWERS = {
         # The AI's part: an entry reads as the owner's own.
         "body_source", "flagged_tokens", "last_generation", "suggestion", "ai_status",
         "plan",
+        # What a draft on screen says, for those who may publish it.
+        "review_version",
     },
     PhotoOut: {"lat", "lon"},
     LocationOut: {"lat", "lon"},
@@ -63,6 +66,13 @@ def test_what_is_stored_about_the_weather_was_decided_too():
     stored = _normalize({"daily": {"time": [day.isoformat()], "weathercode": [3]}}, day)
     assert stored is not None
     assert set(stored) == set(ViewerWeather.model_fields)
+
+
+def test_an_entry_found_by_month_or_search_says_only_this():
+    """Everyone in the diary gets these two, viewers too."""
+    found = {"id", "title", "entry_date", "entry_end_date", "status"}
+    assert set(FoundEntry.model_fields) == found
+    assert set(SearchHit.model_fields) == found | {"snippet"}
 
 
 def test_counts_a_viewer_gets_are_only_these():
