@@ -27,7 +27,7 @@ from app.services.google_calendars import GoogleCalendar
 from app.services.google_photos import GoogleUnavailable
 from tests.integration.sharing_helpers import accept, invite, make_shared_diary, register
 from tests.integration.test_name_rule import name_condition
-from tests.integration.test_name_rule_limit import SCANNED, _add_rule, _ago
+from tests.integration.test_name_rule_limit import SCANNED, _add_event, _add_rule, _ago
 
 FAMILY = "family@group.calendar.google.com"
 SCHOOL = "school@group.calendar.google.com"
@@ -331,49 +331,6 @@ class TestReading:
         await mine.scan({MAIN: [], FAMILY: []})
         assert mine.asked == [(MAIN, "token of primary"), (FAMILY, None)]
 
-    async def test_one_turned_off_keeps_its_entries_and_makes_no_more(self, mine):
-        await mine.name_rule(**SCANNED)
-        await mine.choose(MAIN, FAMILY)
-        rows = await mine.rows()
-        rows[FAMILY].choose_past = False
-        await mine.db.commit()
-        # One that makes an entry, one for the picker, and one that isn't over yet.
-        soon = event(-0.5, id_="soon")
-        await mine.scan(
-            {MAIN: [], FAMILY: [event(1), event(3, title="Dentist", id_="dentist"), soon]}
-        )
-        assert await mine.drafted() == {"day-1"}
-        assert await mine.picker() == ["Dentist"]
-
-        await mine.choose(MAIN)
-        assert await mine.picker() == []
-        await mine.db.execute(
-            update(Event)
-            .where(Event.external_id == "soon")
-            .values(occurred_at=_ago(0.1), ends_at=_ago(0.05))
-        )
-        await mine.db.commit()
-        await mine.scan({MAIN: []})
-        assert await mine.drafted() == {"day-1"}
-        [entry] = await mine.entries()
-        assert entry.deleted_at is None
-
-        # Its events can't be picked by their id either.
-        dentist = await mine.db.scalar(select(Event.id).where(Event.external_id == "dentist"))
-        r = await mine.client.post(
-            f"/v1/diaries/{mine.id}/entries/from-event",
-            json={"event_id": str(dentist)},
-            headers=mine.headers,
-        )
-        assert r.status_code == 404
-
-        # On again the same day: nothing is lost.
-        await mine.choose(MAIN, FAMILY)
-        await mine.scan({MAIN: [], FAMILY: []})
-        assert mine.asked[1] == (FAMILY, f"token of {FAMILY}")
-        assert await mine.drafted() == {"day-1", "soon"}
-        assert await mine.picker() == ["Dentist"]
-
     async def test_none_turned_on_reads_none(self, mine):
         """The page refuses this; the worker must not fall back to the main calendar."""
         await mine.choose(FAMILY)
@@ -453,12 +410,212 @@ class TestWhatWasThereBefore:
         await mine.scan({MAIN: [], FAMILY: [event(day) for day in range(1, 20)]})
         assert await mine.drafted() == self.NEWEST
 
-    async def test_a_rule_the_owner_wrote_has_no_cap(self, mine):
-        diary = await mine.db.get(Diary, mine.id)
-        await _add_rule(mine.db, diary, name_condition("swims"))
+
+class TestUnticking:
+    """What never became part of an entry goes; every entry keeps its events (Andrew,
+    2026-12-24)."""
+
+    @pytest.fixture
+    async def family(self, mine) -> Setup:
+        """A diary that reads the main calendar and Family, whose past had its turn."""
+        await mine.name_rule(**SCANNED)
         await mine.choose(MAIN, FAMILY)
-        await mine.scan({MAIN: [], FAMILY: [event(day) for day in range(1, 10)]})
-        assert len(await mine.drafted()) == 9
+        await mine.db.execute(update(DiaryCalendarFilter).values(choose_past=False))
+        await mine.db.commit()
+        return mine
+
+    DENTIST = event(3, title="Dentist", id_="dentist")
+
+    async def stored(self, mine) -> set[tuple[str, str | None]]:
+        rows = await mine.db.execute(
+            select(Event.calendar_id, Event.external_id).where(Event.diary_id == mine.id)
+        )
+        return {(calendar_id, id_) for calendar_id, id_ in rows}
+
+    async def test_only_what_is_on_an_entry_stays(self, family):
+        answer = [event(1), event(2), self.DENTIST, event(-0.5, id_="soon")]
+        await family.scan({MAIN: [event(4, title="Haircut", id_="cut")], FAMILY: answer})
+        assert await family.drafted() == {"day-1", "day-2"}
+        assert sorted(await family.picker()) == ["Dentist", "Haircut"]
+        # In the trash, an entry can still be restored: it keeps its event too.
+        in_trash = await family.db.scalar(
+            select(Event.entry_id).where(Event.external_id == "day-2")
+        )
+        await family.db.execute(
+            update(Entry).where(Entry.id == in_trash).values(deleted_at=datetime.now(tz=UTC))
+        )
+        await family.db.commit()
+
+        await family.choose(MAIN)
+        assert await self.stored(family) == {(MAIN, "cut"), (FAMILY, "day-1"), (FAMILY, "day-2")}
+        assert len(await family.entries()) == 2
+        assert await family.picker() == ["Haircut"]
+
+    async def test_ticking_it_again_reads_it_anew(self, family):
+        answer = [event(1), self.DENTIST, event(-0.5, id_="soon")]
+        await family.scan({MAIN: [], FAMILY: answer})
+        await family.choose(MAIN)
+        await family.scan({MAIN: []})
+        await family.choose(MAIN, FAMILY)
+        await family.scan({MAIN: [], FAMILY: answer})
+        assert family.asked == [(MAIN, "token of primary"), (FAMILY, None)]
+        assert await self.stored(family) == {(FAMILY, id_) for id_ in ("day-1", "dentist", "soon")}
+        assert len(await family.entries()) == 1
+        assert await family.picker() == ["Dentist"]
+
+    async def test_the_main_one_too(self, family):
+        await family.scan({MAIN: [event(1), self.DENTIST], FAMILY: []})
+        await family.choose(FAMILY)
+        assert await self.stored(family) == {(MAIN, "day-1")}
+        assert (await family.job()).last_calendar_cursor is None
+        await family.choose(MAIN, FAMILY)
+        await family.scan({MAIN: [event(1), self.DENTIST], FAMILY: []})
+        assert family.asked[0] == (MAIN, None)
+        assert await family.picker() == ["Dentist"]
+
+    async def test_an_event_in_another_ticked_calendar_stays(self, family):
+        await family.scan({MAIN: [self.DENTIST], FAMILY: [self.DENTIST]})
+        await family.choose(MAIN)
+        assert await self.stored(family) == {(MAIN, "dentist")}
+        assert await family.picker() == ["Dentist"]
+
+    async def test_a_slip_of_the_thumb_gives_no_rule_another_turn(self, family):
+        """A rule written after those practices took none of them, and still doesn't."""
+        practices = [event(day, title="Soccer practice") for day in (1, 8, 15)]
+        await family.scan({MAIN: [], FAMILY: practices})
+        diary = await family.db.get(Diary, family.id)
+        await _add_rule(family.db, diary, name_condition("Soccer"))
+        await family.choose(MAIN)
+        await family.choose(MAIN, FAMILY)
+        await family.scan({MAIN: [], FAMILY: practices})
+        assert await family.drafted() == set()
+        assert len(await family.picker()) == 3
+
+    async def _scan_while(self, mine, *choices: tuple[str, ...]) -> None:
+        """A scan during which the owner saves *choices*, once Family's events are stored."""
+        real = tasks._ingest_calendar_event
+
+        async def ingest(raw, *args, **kwargs):
+            stored = await real(raw, *args, **kwargs)
+            if raw["id"] == "dentist":
+                for ids in choices:
+                    await mine.choose(*ids)
+            return stored
+
+        # Newest first: the dentist is stored before "late".
+        late = event(5, title="Late", id_="late")
+        with patch("app.workers.tasks._ingest_calendar_event", ingest):
+            await mine.scan({MAIN: [], FAMILY: [self.DENTIST, late]})
+
+    async def test_unticked_while_it_is_being_read(self, family):
+        await self._scan_while(family, (MAIN,))
+        assert await self.stored(family) == set()
+        assert (await family.rows())[FAMILY].sync_token is None
+
+    async def test_unticked_and_ticked_again_while_it_is_being_read(self, family):
+        """Part of what was read is gone, so the next scan must read all of it."""
+        await self._scan_while(family, (MAIN,), (MAIN, FAMILY))
+        await family.scan({MAIN: [], FAMILY: [self.DENTIST]})
+        assert (FAMILY, None) in family.asked
+        assert "Dentist" in await family.picker()
+
+    async def test_what_a_crashed_scan_left_goes_at_the_next(self, family):
+        await family.choose(MAIN)
+        diary = await family.db.get(Diary, family.id)
+        await _add_event(family.db, diary, 1, external_id="left")
+        await family.db.execute(update(Event).values(calendar_id=FAMILY))
+        await family.db.commit()
+        assert await family.picker() == []
+        await family.scan({MAIN: []})
+        assert await self.stored(family) == set()
+
+
+class TestARuleTheOwnerWrote:
+    """Ticking a calendar gives it the same few of that calendar's past (Andrew, 2026-12-24)."""
+
+    # Every week for the last 13: day 1 is the newest.
+    SOCCER = [
+        event(day, title="Soccer practice") | {"recurringEventId": "soccer"}
+        for day in range(1, 90, 7)
+    ]
+    NEWEST = {"day-1", "day-8", "day-15", "day-22", "day-29"}
+
+    async def rule(self, mine, word="Soccer", **options) -> AutoCreationRule:
+        diary = await mine.db.get(Diary, mine.id)
+        rule = await _add_rule(mine.db, diary, name_condition(word))
+        rule.options = {**rule.options, **options}
+        await mine.db.commit()
+        return rule
+
+    @pytest.fixture
+    async def ticked(self, mine) -> Setup:
+        await mine.scan({MAIN: []})
+        await mine.choose(MAIN, FAMILY)
+        return mine
+
+    @pytest.mark.parametrize(("tier", "count"), [("plus", 5), ("free", 3)])
+    async def test_a_weekly_event_makes_the_newest_few(self, ticked, tier, count):
+        await ticked.db.execute(update(User).values(subscription_tier=tier))
+        await self.rule(ticked)
+        run = await ticked.scan({MAIN: [], FAMILY: self.SOCCER})
+        assert run.entries_created == count
+        assert await ticked.drafted() == {f"day-{1 + 7 * week}" for week in range(count)}
+        assert len(await ticked.picker()) == 13 - count
+        await ticked.scan({MAIN: [], FAMILY: self.SOCCER})
+        assert len(await ticked.entries()) == count
+
+    async def test_apply_to_past_days_still_takes_them_all(self, ticked):
+        rule, other = await self.rule(ticked), await self.rule(ticked, "Piano")
+        piano = [event(day, title="Piano", id_=f"p{day}") for day in range(2, 9)]
+        await ticked.scan({MAIN: [], FAMILY: [*self.SOCCER, *piano]})
+        assert len(await ticked.entries()) == 10
+        await tasks._apply_rule_backfill(str(rule.id), 90)
+        drafted = await ticked.drafted()
+        assert {e["id"] for e in self.SOCCER} <= drafted
+        # Only the rule that was applied.
+        assert len(drafted) == 13 + 5
+        await tasks._apply_rule_backfill(str(other.id), 90)
+        assert len(await ticked.drafted()) == 13 + 7
+
+    async def test_the_next_practice_is_drafted_as_usual(self, ticked):
+        await self.rule(ticked)
+        await ticked.scan({MAIN: [], FAMILY: self.SOCCER})
+        await ticked.db.execute(update(DiaryCalendarFilter).values(past_until=_ago(0.5)))
+        await ticked.db.commit()
+        await ticked.scan({MAIN: [], FAMILY: [event(0.1, title="Soccer practice", id_="next")]})
+        assert await ticked.drafted() == self.NEWEST | {"next"}
+
+    async def test_a_series_in_one_entry_is_one_draft(self, ticked):
+        await self.rule(ticked, recurring="per_series")
+        camps = [event(day, title="Soccer camp", id_=f"camp{day}") for day in range(2, 8)]
+        await ticked.scan({MAIN: [], FAMILY: [*self.SOCCER, *camps]})
+        assert len(await ticked.entries()) == 5
+        newest = {f"camp{day}" for day in range(2, 6)}
+        assert await ticked.drafted() == {e["id"] for e in self.SOCCER} | newest
+
+    async def test_it_leaves_the_name_rule_its_own(self, ticked):
+        await ticked.name_rule(**SCANNED)
+        await self.rule(ticked)
+        swims = [event(day, id_=f"s{day}") for day in range(2, 12)]
+        await ticked.scan({MAIN: [], FAMILY: [*self.SOCCER, *swims]})
+        assert await ticked.drafted() == self.NEWEST | {f"s{day}" for day in range(2, 7)}
+
+    async def test_ticking_it_again_and_again_adds_none(self, ticked):
+        await self.rule(ticked)
+        await ticked.scan({MAIN: [], FAMILY: self.SOCCER})
+        for _ in range(2):
+            await ticked.choose(MAIN)
+            await ticked.db.execute(update(DiaryCalendarFilter).values(last_read_at=_ago(3)))
+            await ticked.db.commit()
+            await ticked.choose(MAIN, FAMILY)
+            await ticked.scan({MAIN: [], FAMILY: self.SOCCER})
+        assert await ticked.drafted() == self.NEWEST
+
+    async def test_the_main_calendar_nobody_unticked_has_no_cap(self, ticked):
+        """Row 79, as it was: only a calendar ticked later starts gently."""
+        await self.rule(ticked)
+        await ticked.scan({MAIN: self.SOCCER, FAMILY: []})
+        assert len(await ticked.entries()) == 13
 
 
 class TestOneFails:

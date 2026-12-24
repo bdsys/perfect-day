@@ -80,4 +80,12 @@ test('tick a calendar in diary settings, at 360 px, light and dark', async ({ pa
   expect(saves).toEqual([['primary', 'family']])
   await page.reload()
   await expect(family).toBeChecked()
+
+  await family.uncheck()
+  await expect(card.getByText(/we delete the events we read from the calendar you unticked/)).toBeVisible()
+  expect(saves).toHaveLength(1)
+  await card.getByRole('button', { name: 'Save calendars' }).click()
+  await expect(card.getByRole('status')).toContainText('Saved.')
+  expect(saves[1]).toEqual(['primary'])
+  await expect(card.getByText(/we delete the events/)).toBeHidden()
 })

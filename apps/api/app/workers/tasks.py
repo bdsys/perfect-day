@@ -244,6 +244,9 @@ async def _scan_diary(
         try:
             entry_ids = await evaluate_due_events(diary_id)
             if not sync.failed or failures_in_a_row >= _WAIT_FOR_A_CALENDAR_SCANS:
+                # Run before the name rule chooses: what they take uses none of its spots.
+                await name_picks.pick_for_own_rules(diary_id, sync.to_choose)
+                entry_ids |= (await name_picks.run_past_picks(diary_id)).entry_ids
                 if choosing:
                     await name_picks.pick_past_matches(diary_id, synced=bool(sync.read))
                 await name_picks.pick_from_new_calendars(diary_id, sync.to_choose)
@@ -390,7 +393,8 @@ async def _ingest_calendar_event(
     that calendar said before, so two copies that differ never look like an edit. Which one
     speaks for the happening is decided where it is read (twins.collapse).
 
-    Returns the event's UUID string, or None if the date could not be parsed.
+    Returns the event's UUID string, or None if nothing was stored: the date could not be
+    parsed, or it is new and its calendar is turned off.
     A new event that is already over has its rule evaluation queued, unless
     *queue_evaluation* is False: backfill runs sweep_due_events itself, in
     process, so it can count the entries.
@@ -398,6 +402,7 @@ async def _ingest_calendar_event(
     from sqlalchemy import select
 
     from app.models import Event
+    from app.services.calendar_choice import is_turned_off
     from app.workers.event_changes import event_edit_changes
     from app.workers.tz_utils import google_event_times, google_event_to_entry_date
     from app.workers.utils import db_session
@@ -468,6 +473,8 @@ async def _ingest_calendar_event(
                 if await _edit_should_redraft(db, event.entry_id):
                     edit_redraft = (event.entry_id, changed)
         else:
+            if await is_turned_off(db, diary_id, calendar_id):
+                return None  # unticked while it was being read (row 76)
             event = Event(
                 diary_id=diary_id,
                 entry_id=None,
@@ -684,8 +691,8 @@ async def sweep_due_events(
 ) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
     """Run the rules, in process, for stored events that are over and not yet evaluated.
 
-    In the diary's order (_event_order). The name rule's 30-day limit is lifted for events in
-    *name_dates* (_event_in_dates).
+    In the diary's order (_event_order). The limits on past events are lifted for events in
+    *name_dates* (_event_in_dates): the owner asked for those days.
 
     Returns the distinct ids of the entries this sweep created, and the events
     that failed. An event that joined an entry which already existed (a
@@ -716,7 +723,7 @@ async def sweep_due_events(
             .order_by(await _event_order(db, diary_id), Event.id)
         )
         evaluations: list[tuple[uuid.UUID, dict]] = [
-            (event_id, {"lift_name_limit": True} if lifted else {})
+            (event_id, {"lift_past_limits": True} if lifted else {})
             for event_id, lifted in result.all()
         ]
     return await _evaluate_events(
@@ -785,7 +792,7 @@ async def run_name_rule(diary_id: uuid.UUID, start: datetime, end: datetime) -> 
         )
         event_ids = result.scalars().all()
 
-    options = {"lift_name_limit": True, "only_rule_id": rule_id}
+    options = {"lift_past_limits": True, "only_rule_id": rule_id}
     made, failed = await _evaluate_events(
         diary_id,
         [(event_id, options) for event_id in event_ids],
@@ -927,7 +934,7 @@ async def _evaluate_rules_for_event(
     event_id: str,
     diary_id: str,
     *,
-    lift_name_limit: bool = False,
+    lift_past_limits: bool = False,
     only_rule_id: uuid.UUID | None = None,
 ) -> None:
     from app.workers.rules import evaluate_event_against_rules
@@ -938,7 +945,7 @@ async def _evaluate_rules_for_event(
             event_id,
             diary_id,
             db,
-            lift_name_limit=lift_name_limit,
+            lift_past_limits=lift_past_limits,
             only_rule_id=only_rule_id,
         )
 
@@ -992,8 +999,6 @@ async def _apply_rule_backfill(rule_id_str: str, days: int) -> None:
             return
 
         diary_id = rule.diary_id
-        # Every rule runs below, but only applying the name rule lifts its limit.
-        lift_name_limit = rule.source == "auto_name"
 
         # The owner may have downgraded since the apply was queued.
         owner_tier = (
@@ -1027,12 +1032,13 @@ async def _apply_rule_backfill(rule_id_str: str, days: int) -> None:
         )
         await db.commit()
 
-    # Process each event through the rules engine (each call gets its own session)
+    # Process each event through the rules engine (each call gets its own session). Every rule
+    # runs, but only the one applied is free of the limits on past events.
     for event in events:
         try:
             async with db_session() as db:
                 await evaluate_event_against_rules(
-                    str(event.id), str(diary_id), db, lift_name_limit=lift_name_limit
+                    str(event.id), str(diary_id), db, applied_rule_id=rule_uuid
                 )
         except Exception:
             log.exception(

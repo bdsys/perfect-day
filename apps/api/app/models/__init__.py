@@ -1486,8 +1486,8 @@ class DiaryCalendarFilter(TimestampMixin, Base):
     # Google's sync token belongs to one calendar. The main one's is in scan_jobs.
     sync_token: Mapped[str | None] = mapped_column(Text)
     last_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Its past events wait for the name rule's choice (workers/name_picks.py). Once made, an
-    # event over by past_until makes a draft from the name rule only if it was chosen.
+    # Its past events wait for a choice (workers/name_picks.py). Once made, an event over by
+    # past_until makes a draft from a rule only if it was chosen for it.
     choose_past: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     past_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # What went wrong the last time it was read: "gone" (deleted or no longer shared) or "failed".
@@ -1529,9 +1529,11 @@ class AutoCreationRule(TimestampMixin, Base):
     source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="user")
     # when the owner last changed the condition; null until then
     conditions_edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Name rule only (workers/name_picks.py). Events over by past_until are past: the rule
+    # Name rule (workers/name_picks.py): events over by past_until are past, and the rule
     # makes drafts from those in past_picks (event ids) alone. Both null: not chosen yet, and
     # every event that is over counts as past.
+    # Any other rule: past_picks are the events chosen for it from calendars ticked later, and
+    # past_until is when. Which events are past, the calendar's own row says.
     past_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     past_picks: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
 

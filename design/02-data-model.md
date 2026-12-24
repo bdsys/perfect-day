@@ -336,7 +336,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `name` text NULL  *(as Google lists it; NULL for the main calendar, whose name is an email address)*
 - `sync_token` text NULL  *(this calendar's Google syncToken; the main one's is in `scan_jobs`)*
 - `last_read_at` timestamptz NULL, `problem` text NULL  *(`gone | failed` at the last read)*
-- `choose_past` boolean NOT NULL DEFAULT false, `past_until` timestamptz NULL  *(the name rule's choice among its past events; see [06-scan-worker.md](06-scan-worker.md))*
+- `choose_past` boolean NOT NULL DEFAULT false, `past_until` timestamptz NULL  *(the choice among its past events, for each rule; see [06-scan-worker.md](06-scan-worker.md))*
 - UNIQUE (`diary_id`, `google_calendar_id`)
 
 ### `auto_creation_rules`
@@ -350,7 +350,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `last_applied_at` timestamptz NULL
 - `source` varchar(20) NOT NULL DEFAULT `'user'`  *(where the rule came from: `user | auto_name | auto_learned | ai`. CHECK `ck_auto_creation_rules_source`. Only the server sets `auto_name` and `auto_learned`; a client may send `user` or `ai` when it creates a rule, and can't change it later.)*
 - `conditions_edited_at` timestamptz NULL  *(set when the owner saves a condition that differs from the stored one. It stops the name rule from following the diary's name. Never cleared.)*
-- `past_until` timestamptz NULL, `past_picks` jsonb NULL  *(name rule only: which past events it may make drafts from, at most 5 event ids. Both null until chosen; CHECK `ck_auto_creation_rules_past_picks` keeps them null together. See [06-scan-worker.md](06-scan-worker.md) § The name rule.)*
+- `past_until` timestamptz NULL, `past_picks` jsonb NULL  *(which past events it may make drafts from, as event ids: at most 5 for the name rule; for any other rule, those chosen from calendars ticked later. Both null until chosen; CHECK `ck_auto_creation_rules_past_picks` keeps them null together. See [06-scan-worker.md](06-scan-worker.md) § The name rule.)*
 - Index `ix_auto_creation_rules_diary_enabled` on (`diary_id`, `enabled`).
 - Unique partial index `uq_auto_creation_rules_name_rule` on `diary_id` WHERE `source = 'auto_name'`: a diary has at most one name rule, even when two saves race.
 

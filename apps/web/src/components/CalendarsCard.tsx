@@ -82,6 +82,7 @@ export default function CalendarsCard({ diaryId, scanEnabled }: { diaryId: strin
     : ticked.size === 0 ? 'Choose at least one calendar. To stop reading all of them, turn off Auto-scan above.'
     : ticked.size > data.max ? `A diary can read up to ${data.max} calendars.`
     : ''
+  const unticked = data ? data.calendars.filter((c) => c.selected && !ticked.has(c.id)).length : 0
 
   return (
     <section className="card" style={{ marginBottom: '1rem' }} aria-labelledby="calendars-heading">
@@ -125,6 +126,15 @@ export default function CalendarsCard({ diaryId, scanEnabled }: { diaryId: strin
               </li>
             ))}
           </ul>
+          <div aria-live="polite">
+            {unticked > 0 && !problem && (
+              <p style={{ ...muted, margin: '0.5rem 0 0' }}>
+                When you save, we delete the events we read from the {unticked > 1 ? 'calendars' : 'calendar'} you
+                unticked, except those in your entries. Your entries stay, drafts too. If you tick{' '}
+                {unticked > 1 ? 'them' : 'it'} again later, we read {unticked > 1 ? 'them' : 'it'} again.
+              </p>
+            )}
+          </div>
           {(error || problem) && <div role="alert" className="error-message" style={{ marginTop: '0.5rem' }}>{error || problem}</div>}
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.75rem', marginTop: '0.75rem' }}>
             <button type="button" className="btn btn-primary" disabled={saving || !changed || !!problem} onClick={() => void save()}>
