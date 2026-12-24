@@ -13,6 +13,7 @@ from sqlalchemy import ColumnElement, Select, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Diary, DiaryPermission, Entry
+from app.services.photo_order import photos_in_order
 
 # Someone new, or back after a while, gets this much as new, never the whole history.
 NEW_WINDOW = timedelta(days=7)
@@ -31,13 +32,9 @@ def feed_conditions(user_id: uuid.UUID) -> list[ColumnElement[bool]]:
 
 
 def shown_photo_ids(entry: Entry) -> list[uuid.UUID]:
-    """The entry's photos in their order, without deleted ones. Needs `entry_photos` and each
-    one's `photo` loaded."""
-    return [
-        ep.photo_id
-        for ep in sorted(entry.entry_photos, key=lambda ep: (ep.position is None, ep.position or 0))
-        if ep.photo is not None and ep.photo.deleted_at is None
-    ]
+    """The entry's photos in the one order (services/photo_order.py), without deleted ones.
+    Needs `entry_photos` and each one's `photo` loaded."""
+    return [p.id for p in photos_in_order(entry)]
 
 
 def _new_entries(stmt: Select, user_id: uuid.UUID, now: datetime) -> Select:
