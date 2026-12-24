@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
+from app.core.text import InputModel
 from app.models import (
     Diary,
     Entry,
@@ -42,7 +43,7 @@ class PhotoShareCreate(BaseModel):
     photo_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_PHOTOS)
 
 
-class ClaimIn(BaseModel):
+class ClaimIn(InputModel):
     token: str = Field(min_length=1, max_length=200)
 
 
@@ -549,6 +550,6 @@ async def add_received(
             raise HTTPException(status_code=422, detail="unsupported_photo") from None
         del data
         await _drop(db, row)
-    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, position=None))
+    db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, added_by_user_id=user.id))
     await db.flush()
     return entry, photo

@@ -70,3 +70,17 @@ def test_nothing_due_deletes_nothing(logs_url):
     _add(logs_url, 1, 2)
     assert prune_logs_once(logs_url, days=90, now=NOW) == 0
     assert _ages(logs_url) == [1, 2]
+
+
+@pytest.mark.parametrize("days", [800_000, 10**30])
+def test_a_very_large_setting_still_runs_and_deletes_nothing(logs_url, monkeypatch, days):
+    """The task itself: it used to stop with an OverflowError every night."""
+    from app.core.config import get_settings
+    from app.workers import log_retention
+
+    _add(logs_url, 1, 400, 3000)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "log_retention_days", days)
+    monkeypatch.setattr(settings, "logs_prune_database_url", logs_url)
+    assert log_retention.prune_logs() == 0
+    assert _ages(logs_url) == [1, 400, 3000]

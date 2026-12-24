@@ -7,12 +7,13 @@ Nothing is copied per person. Every read joins through the person's own
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, Select, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, func, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Diary, DiaryPermission, Entry
+from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo
 from app.services.photo_order import photos_in_order
 
 # Someone new, or back after a while, gets this much as new, never the whole history.
@@ -37,30 +38,52 @@ def shown_photo_ids(entry: Entry) -> list[uuid.UUID]:
     return [p.id for p in photos_in_order(entry)]
 
 
+def _newly_published(user_id: uuid.UUID, now: datetime) -> ColumnElement[bool]:
+    """The entry itself is new to the person: published lately, since they last looked."""
+    return and_(
+        Entry.published_at > now - NEW_WINDOW,
+        or_(
+            DiaryPermission.entries_seen_at.is_(None),
+            Entry.published_at > DiaryPermission.entries_seen_at,
+        ),
+        # An editor's own entry isn't news to them. NULL-safe: most rows name nobody.
+        Entry.published_by_user_id.is_distinct_from(user_id),
+        Entry.created_by_user_id.is_distinct_from(user_id),
+    )
+
+
+def last_news_at() -> ColumnElement[datetime]:
+    """When an entry last had news: a photo added since it was published, else its publishing.
+    The Feed's order, so an old entry with new photos is where the person can see them."""
+    added = (
+        select(func.max(EntryPhoto.added_at))
+        .join(Photo, Photo.id == EntryPhoto.photo_id)
+        .where(
+            EntryPhoto.entry_id == Entry.id,
+            EntryPhoto.added_at > Entry.published_at,
+            Photo.deleted_at.is_(None),
+        )
+        .correlate(Entry)
+        .scalar_subquery()
+    )
+    return func.coalesce(added, Entry.published_at)
+
+
 def _new_entries(stmt: Select, user_id: uuid.UUID, now: datetime) -> Select:
     """Narrow *stmt* (a select over Entry) to the entries that are new to the person."""
     return (
         stmt.select_from(Entry)
         .join(Diary, Diary.id == Entry.diary_id)
         .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
-        .where(
-            *feed_conditions(user_id),
-            Entry.published_at > now - NEW_WINDOW,
-            or_(
-                DiaryPermission.entries_seen_at.is_(None),
-                Entry.published_at > DiaryPermission.entries_seen_at,
-            ),
-            # An editor's own entry isn't news to them. NULL-safe: most rows name nobody.
-            Entry.published_by_user_id.is_distinct_from(user_id),
-            Entry.created_by_user_id.is_distinct_from(user_id),
-        )
+        .where(*feed_conditions(user_id), _newly_published(user_id, now))
     )
 
 
 def new_entries(stmt: Select, user_id: uuid.UUID, now: datetime) -> Select:
-    """The Feed's rule for what is new to a person, for others that count with it (the
-    weekly round-up, row 127). Joins Diary and DiaryPermission, so callers may narrow
-    further on either."""
+    """The Feed's rule for which entries are new to a person, for others that count with it
+    (the weekly round-up, row 127). Joins Diary and DiaryPermission, so callers may narrow
+    further on either. Photos added later are left out on purpose: the round-up counts only
+    entries the person hasn't seen (Andrew, 2026-12-20). See new_photos for those."""
     return _new_entries(stmt, user_id, now)
 
 
@@ -78,6 +101,44 @@ async def new_counts(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> dic
     return {diary_id: n for diary_id, n in rows.all()}
 
 
+@dataclass(frozen=True)
+class NewPhotos:
+    """Photos added to one entry that the person has not seen: one piece of news, however
+    many photos and however they were added."""
+
+    entry_id: uuid.UUID
+    diary_id: uuid.UUID
+    count: int
+
+
+async def new_photos(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> list[NewPhotos]:
+    """Published entries with photos added since the person last looked, in the last 7 days,
+    by someone else. An entry that is itself new to them is left out: all of it is new."""
+    stmt = (
+        select(Entry.id, Entry.diary_id, func.count())
+        .select_from(EntryPhoto)
+        .join(Photo, Photo.id == EntryPhoto.photo_id)
+        .join(Entry, Entry.id == EntryPhoto.entry_id)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
+        .where(
+            *feed_conditions(user_id),
+            not_(_newly_published(user_id, now)),
+            Photo.deleted_at.is_(None),
+            # Not the photos it was published with, nor any from before this was recorded.
+            EntryPhoto.added_at > Entry.published_at,
+            EntryPhoto.added_at > now - NEW_WINDOW,
+            or_(
+                DiaryPermission.entries_seen_at.is_(None),
+                EntryPhoto.added_at > DiaryPermission.entries_seen_at,
+            ),
+            EntryPhoto.added_by_user_id.is_distinct_from(user_id),
+        )
+        .group_by(Entry.id, Entry.diary_id)
+    )
+    return [NewPhotos(entry_id, diary_id, n) for entry_id, diary_id, n in await db.execute(stmt)]
+
+
 async def mark_seen(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -85,7 +146,7 @@ async def mark_seen(
     up_to: datetime,
     diary_id: uuid.UUID | None = None,
 ) -> None:
-    """The person has seen everything published up to *up_to*: in one diary, or in all of
+    """The person has seen everything published or added up to *up_to*: in one diary, or in all of
     them. Never moves the time back, so a late request can't make seen entries new."""
     stmt = (
         update(DiaryPermission)

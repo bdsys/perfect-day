@@ -8,13 +8,16 @@ test_rule_suggestions.py, beside their fixtures.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock, patch
 
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AiCall, DiaryPermission, LLMGeneration, User
 from app.services.llm_compare import compare_entries
-from tests.fixtures.factories import make_diary, make_user
+from tests.fixtures.factories import make_diary, make_entry, make_user
+from tests.integration.talk_helpers import auth, share
 from tests.integration.test_ai_drafts import (
     _owner_with_entry,
     _provider,
@@ -84,3 +87,26 @@ async def test_compare_skips_unagreed_owners(db_session, factory):  # noqa: F811
     fake = FakeProvider([_good()])
     assert await compare_entries(5, provider=fake, session_factory=factory) == []
     assert fake.prompts == []
+
+
+@pytest.mark.parametrize("who", ["owner", "editor"])
+async def test_the_regenerate_button_says_the_owner_must_agree(client, db_session, who):
+    """409 before anything is queued: the draft would be dropped without a word."""
+    owner = await make_user(db_session, subscription_tier="family")
+    diary = await make_diary(db_session, owner=owner)
+    editor = await make_user(db_session)  # has agreed; it's the owner's agreement that counts
+    await share(db_session, diary, editor, role="editor")
+    entry = await make_entry(db_session, diary)
+    await _unagree(db_session, owner)
+
+    with patch("app.workers.tasks.enqueue_entry_draft", AsyncMock()) as queued:
+        r = await client.post(
+            f"/v1/entries/{entry.id}/regenerate", headers=auth(owner if who == "owner" else editor)
+        )
+
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == {
+        "code": "ai_agreement_required",
+        "details": {"yours": who == "owner"},
+    }
+    queued.assert_not_awaited()

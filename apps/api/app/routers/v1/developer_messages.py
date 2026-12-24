@@ -17,11 +17,12 @@ from typing import Annotated
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.models import DeveloperMessage, User
 
 log = structlog.get_logger()
@@ -33,7 +34,7 @@ MAX_BROWSER = 300
 _COUNTRY = re.compile(r"[A-Z0-9]{2}")
 
 
-class DeveloperMessageIn(BaseModel):
+class DeveloperMessageIn(InputModel):
     body: Annotated[str, Field(max_length=MAX_BODY + 200)]
     callback_email: Annotated[EmailStr, Field(max_length=320)]
 
@@ -72,6 +73,12 @@ async def send_developer_message(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> DeveloperMessageOut:
+    # One message at a time per account, so messages sent at once can't all pass the count.
+    # Held until the commit below.
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext('developer_messages:' || :uid))"),
+        {"uid": str(user.id)},
+    )
     since = datetime.now(UTC) - timedelta(hours=24)
     sent = (
         await db.execute(

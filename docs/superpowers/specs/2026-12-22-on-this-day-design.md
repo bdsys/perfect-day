@@ -12,6 +12,7 @@ The core goal (`design/00-vision.md`): the family sees the diary. Today an entry
    - Heading "On this day". One row per entry: its first photo, its title, "1 year ago", and in the Feed the diary's name. Tapping the row opens the entry.
    - Closest year first (lead). Three rows, then "Show 4 more" (call): the card stays small, and the oldest memory, often the best one, is never dropped without a word.
    - Nothing to show, still loading, or it failed: no card at all (lead). Never an empty state.
+   - On the diary page it makes way while someone is searching, like the list below it (lead).
 2. **Which entries.** Published ones only, for everyone, the owner and editors too (lead).
    - "Today" is today in the diary's time zone (lead), not the reader's: it is the diary's day.
    - An entry over several days counts on each of its days (lead), once, with the closest year.
