@@ -104,7 +104,7 @@ class EntryPatch(InputModel):
         return self
 
 
-class PublishIn(BaseModel):
+class PublishIn(InputModel):
     # The `review_version` of the draft the person read. Left out: published as it is.
     version: Annotated[str, Field(max_length=64)] | None = None
 

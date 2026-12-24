@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
+from app.core.text import InputModel
 from app.models import User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.find_entries import (
@@ -93,7 +94,7 @@ def _has_words(value: str) -> str:
     return value
 
 
-class SearchIn(BaseModel):
+class SearchIn(InputModel):
     q: Annotated[str, StringConstraints(max_length=SEARCH_MAX_CHARS), AfterValidator(_has_words)]
 
 
