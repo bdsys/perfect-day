@@ -78,6 +78,7 @@ async def test_taken_at_fallback_used_when_no_exif_time(client, db_session):  # 
         owner=user,
         data=read_fixture("sample.jpg"),
         source="google_photos",
+        storage_of=user,
         external_id="g1",
         taken_at_fallback=fallback,
     )

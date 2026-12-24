@@ -41,6 +41,10 @@ export function importMessage(imp: PhotoImport): string | null {
         const n = parts.length === 0 ? plural(imp.over_limit, "photo", "photos") : String(imp.over_limit);
         parts.push(`${n} not added (${PHOTO_LIMIT_NOTE.replace(/\.$/, "")})`);
       }
+      if (imp.over_storage > 0) {
+        const n = parts.length === 0 ? plural(imp.over_storage, "photo", "photos") : String(imp.over_storage);
+        parts.push(`${n} not added (photo storage is full)`);
+      }
       if (imp.skipped_videos > 0) parts.push(`${plural(imp.skipped_videos, "video", "videos")} skipped`);
       if (imp.failed_names.length > 0) {
         const n = imp.failed_names.length;

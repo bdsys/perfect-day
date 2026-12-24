@@ -33,6 +33,7 @@ from app.services.google_photos import (
 )
 from app.services.photo_limits import ensure_photo_room, photo_room
 from app.services.read_only import ensure_diary_writable
+from app.services.storage import ensure_storage_room
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["photo-imports"])
@@ -61,6 +62,7 @@ class PhotoImportOut(BaseModel):
     skipped_videos: int
     failed_names: list[str]
     over_limit: int  # row 116: picks the plan's photo limit left out
+    over_storage: int  # picks left out because the photo storage is full
 
 
 def _out(imp: PhotoImport) -> PhotoImportOut:
@@ -73,6 +75,7 @@ def _out(imp: PhotoImport) -> PhotoImportOut:
         skipped_videos=imp.skipped_videos,
         failed_names=list(imp.failed_names or []),
         over_limit=imp.over_limit,
+        over_storage=imp.over_storage,
     )
 
 
@@ -120,6 +123,7 @@ async def create_photo_import(
     owner = await db.get(User, diary.owner_user_id)
     assert owner is not None
     await ensure_photo_room(db, entry_id, owner, lock=False)
+    await ensure_storage_room(db, owner, 1, lock=False)
     room = await photo_room(db, entry_id, owner, lock=False)
     return await _start_import(
         user, db, entry_id, MAX_PICK if room is None else min(MAX_PICK, room)
@@ -137,9 +141,10 @@ async def create_library_photo_import(
 ) -> PhotoImportCreated:
     """Pick from Google Photos into the caller's library, onto no entry (row 110).
 
-    The library has no limit (uploads on the Photos page count nothing), so neither does
-    this; the per-entry limit applies when a library photo is later added to an entry.
+    The per-entry limit applies when a library photo is later added to an entry; here only
+    the plan's photo storage counts.
     """
+    await ensure_storage_room(db, user, 1, lock=False)
     return await _start_import(user, db, None, MAX_PICK)
 
 

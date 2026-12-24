@@ -1,7 +1,9 @@
 "use client";
 import { Suspense, useEffect, useRef, useState } from "react";
 import AppHeader from "@/components/AppHeader";
-import { api, Photo } from "@/lib/api";
+import { api, Photo, type PhotoStorage } from "@/lib/api";
+import LimitNote from "@/components/LimitNote";
+import { STORAGE_FULL_NOTE, STORAGE_NEAR_FULL_NOTE, storageUse } from "@/lib/plan";
 import { PhotoThumbnail } from "@/components/PhotoThumbnail";
 import { UploadQueueList } from "@/components/UploadQueueList";
 import { usePhotoUploadQueue } from "@/lib/usePhotoUploadQueue";
@@ -65,6 +67,24 @@ export default function UserPhotosPage() {
     };
   }, [signedIn]);
 
+  // How much storage the photos use: again whenever the list of photos changes.
+  const [storage, setStorage] = useState<PhotoStorage | null>(null);
+  useEffect(() => {
+    if (!signedIn) return;
+    let cancelled = false;
+    api.auth
+      .myPlan()
+      .then((plan) => {
+        if (!cancelled) setStorage(plan.storage);
+      })
+      .catch(() => {
+        /* only a line of text: the photos themselves are what matters here */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, photos]);
+
   const inputRef = useRef<HTMLInputElement>(null);
   // Several photos from one pick (row 104), three at a time; the library reloads once when they're done.
   const { items, addFiles, retry } = usePhotoUploadQueue({
@@ -124,6 +144,12 @@ export default function UserPhotosPage() {
           aria-label="Choose photos"
           style={{ display: "none" }}
         />
+        {storage && (
+          <LimitNote>
+            {storageUse(storage)}
+            {storage.near_full && ` ${storage.full ? STORAGE_FULL_NOTE : STORAGE_NEAR_FULL_NOTE}`}
+          </LimitNote>
+        )}
         <PhotoImportNotice
           refreshKey={noticeKey}
           watching={pickerOpening}

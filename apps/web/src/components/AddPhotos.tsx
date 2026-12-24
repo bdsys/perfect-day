@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { api, type Entry, type Photo } from "../lib/api";
+import { api, type Entry, type Photo, type PhotoStorageRoom } from "../lib/api";
 import { PhotoThumbnail } from "./PhotoThumbnail";
 import LimitNote from "./LimitNote";
-import { PHOTO_LIMIT_NOTE, limitMessage } from "../lib/plan";
+import { PHOTO_LIMIT_NOTE, STORAGE_FULL_NOTE, STORAGE_NEAR_FULL_NOTE, limitMessage } from "../lib/plan";
 import { useLatest } from "../lib/useLatest";
 import { usePhotoUploadQueue } from "../lib/usePhotoUploadQueue";
 import { UploadQueueList } from "./UploadQueueList";
@@ -24,6 +24,7 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [attachedNow, setAttachedNow] = useState<Set<string>>(new Set());
   const [attachError, setAttachError] = useState<string | null>(null);
+  const [storage, setStorage] = useState<PhotoStorageRoom | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -44,10 +45,28 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
     // Reload only when the panel opens (or the date changes), not on every attach.
   }, [open, entry.entry_date]);
 
+  const photoCount = entry.photos.length;
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    api.photos
+      .storageForEntry(entry.id)
+      .then((s) => {
+        if (!cancelled) setStorage(s);
+      })
+      .catch(() => {
+        /* only a note: the server still checks every photo */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, entry.id, photoCount]);
+
   const entryRef = useLatest(entry);
   const onChangedRef = useLatest(onChanged);
   // Each photo is attached right after it uploads; the entry reloads once when the pick is done.
   const { items, addFiles, retry } = usePhotoUploadQueue({
+    entryId: entry.id,
     afterUpload: async (photoId) => {
       await api.photos.attachToEntry(entryRef.current.id, photoId);
     },
@@ -95,6 +114,7 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
       {full && <LimitNote id="photo-limit-note">{PHOTO_LIMIT_NOTE}</LimitNote>}
       {open && !full && (
         <div style={{ marginTop: "0.75rem", display: "grid", gap: "1rem" }}>
+          {storage?.near_full && <LimitNote>{storage.full ? STORAGE_FULL_NOTE : STORAGE_NEAR_FULL_NOTE}</LimitNote>}
           <div role="group" aria-label="From this phone">
             <h3>From this phone</h3>
             {/* Google Photos first (row 91, Andrew 2026-12-06): above "Choose files", not below the whole library. */}

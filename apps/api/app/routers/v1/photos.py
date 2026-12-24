@@ -37,6 +37,13 @@ from app.services.photos import (
     strip_location,
 )
 from app.services.read_only import ensure_diary_writable
+from app.services.storage import (
+    StorageOut,
+    StorageRoomOut,
+    counts_toward,
+    ensure_storage_room,
+    storage_out,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["photos"])
@@ -79,6 +86,12 @@ def _photo_out(photo) -> PhotoOut:
     )
 
 
+async def _owner_of(db: AsyncSession, diary: Diary) -> User:
+    owner = await db.get(User, diary.owner_user_id)
+    assert owner is not None
+    return owner
+
+
 async def read_capped_bytearray(request: Request) -> bytearray:
     """The raw request body, read in memory only until it passes MAX_BYTES (then 413).
 
@@ -105,6 +118,7 @@ async def read_capped_body(request: Request) -> bytes:
 @limiter.limit(PHOTO_UPLOAD_LIMIT)
 async def upload_photo(
     request: Request,
+    entry_id: uuid.UUID | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PhotoOut:
@@ -114,10 +128,21 @@ async def upload_photo(
     makes the framework read the whole body (spooling it to disk in plaintext)
     before auth or the size cap could run. Here auth runs first, and the body is
     read in memory only until it passes MAX_BYTES.
+
+    *entry_id* is the entry the photo is about to be attached to: it then needs room in the
+    diary owner's storage, not the uploader's. The photo itself goes into the uploader's
+    library either way.
     """
+    payer = user
+    if entry_id is not None:
+        from app.routers.v1.entries import _get_entry_or_404
+
+        _, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)
+        await ensure_diary_writable(db, diary)
+        payer = await _owner_of(db, diary)
     data = await read_capped_body(request)
     try:
-        photo = await ingest_photo(db, owner=user, data=data, source="upload")
+        photo = await ingest_photo(db, owner=user, data=data, source="upload", storage_of=payer)
     except UnsupportedPhoto:
         raise HTTPException(status_code=415, detail="unsupported_mime") from None
     return _photo_out(photo)
@@ -393,10 +418,11 @@ async def attach_photo_to_entry(
     existing = existing_result.scalar_one_or_none()
     if existing is None:
         # The plan is the diary owner's, whoever attaches.
-        owner = await db.get(User, diary.owner_user_id)
-        assert owner is not None
+        owner = await _owner_of(db, diary)
         await ensure_photo_room(db, entry_id, owner)
         await lock_live_entry(db, entry_id)
+        if not await counts_toward(db, photo.id, owner.id):
+            await ensure_storage_room(db, owner, photo.bytes or 0)
         ep = EntryPhoto(
             entry_id=entry_id,
             photo_id=body.photo_id,
@@ -416,6 +442,19 @@ async def attach_photo_to_entry(
 
         queue_location_refresh(entry_id)
     return _photo_out(photo)
+
+
+@router.get("/entries/{entry_id}/photo-storage", response_model=StorageRoomOut)
+async def entry_photo_storage(
+    entry_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> StorageOut:
+    """Whether the diary's owner has room for more photos. Never how much they use."""
+    from app.routers.v1.entries import _get_entry_or_404
+
+    _, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)
+    return await storage_out(db, await _owner_of(db, diary))
 
 
 @router.delete(
