@@ -46,11 +46,15 @@ def turned_on() -> ColumnElement[bool]:
 
 
 async def chosen_rows(db: AsyncSession, diary_id: uuid.UUID) -> list[DiaryCalendarFilter]:
-    """Every calendar the owner has chosen for the diary, on or off, in the order chosen."""
+    """Every calendar the owner has chosen for the diary, on or off: the main one first."""
     rows = await db.execute(
         select(DiaryCalendarFilter)
         .where(DiaryCalendarFilter.diary_id == diary_id)
-        .order_by(DiaryCalendarFilter.created_at, DiaryCalendarFilter.id)
+        .order_by(
+            DiaryCalendarFilter.google_calendar_id != MAIN_CALENDAR,
+            DiaryCalendarFilter.created_at,
+            DiaryCalendarFilter.google_calendar_id,
+        )
         .execution_options(populate_existing=True)
     )
     return list(rows.scalars())
