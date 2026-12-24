@@ -73,7 +73,7 @@ def _add_event(conn: sa.Connection, diary_id, external_id, *, entry_id=None, cal
 
 def test_up_and_down(scratch_db_url):
     cfg = _alembic(scratch_db_url)
-    command.upgrade(cfg, "0049")
+    command.upgrade(cfg, "0052")
     engine = sa.create_engine(scratch_db_url)
     try:
         with engine.begin() as conn:
@@ -103,7 +103,7 @@ def test_up_and_down(scratch_db_url):
         with pytest.raises(IntegrityError), engine.begin() as conn:
             conn.execute(sa.text("UPDATE diary_calendar_filters SET problem = 'odd'"))
 
-        command.downgrade(cfg, "0049")
+        command.downgrade(cfg, "0052")
         with engine.begin() as conn:
             kept = set(conn.execute(sa.text("SELECT id FROM events")).scalars())
         assert kept == {on_entry, main, only}
