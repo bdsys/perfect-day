@@ -39,7 +39,12 @@ The vision's four tests (`design/00-vision.md`):
 
 ## How it works
 
-**The mark is stored** with the event (`payload.visibility`). It wasn't before, so nothing stored could tell. Migration 0058 clears the sync tokens, and each diary's next scan reads the last 90 days and the next 90 again and learns the marks. An event older than that stays unmarked. It has already been through the rules, and a backfill or "Apply to past days" over it is a person asking; a backfill reads it from Google again first.
+**The mark is stored** with the event (`payload.visibility`). It wasn't before, so nothing stored could tell. Migration 0058 clears the sync tokens, and each diary's next scan reads the last 90 days and the next 90 again and learns the marks. 
+**No mark yet means it may be private** (the lead, 2026-12-24). Until its calendar has been read, a stored event is held back like a private one: no rule, name rule, past choice or "Apply to past days" makes a draft from it, no automatic redraft sends it, and rule suggestions leave it out. It can be picked by hand. It keeps its turn: the first read that succeeds brings the mark, and the same scan runs the rules on it. Google leaves `visibility` out for its default, so a read stores `default`; only an event that hasn't been read since the upgrade has none.
+
+- **A lost Google connection:** events already stored that end from then on make no drafts until the owner reconnects. Then those of the last 90 days get their turn (30 days for the name rule).
+- **Events older than 90 days** at the first read stay unmarked. They have already been through the rules. "Apply to past days" skips them until a backfill has read them again, and rule suggestions don't use them as examples.
+- **After a rollback and a new upgrade** the older release has stored events without the mark and 0058 doesn't run again. Clear the tokens by hand (PR #288, Rollback), or those events wait for ever.
 
 A full read now also asks Google for deleted events (`showDeleted`). Without that, an event deleted between the last scan and the upgrade would stay stored for ever, as could already happen when a token expired.
 
@@ -50,11 +55,16 @@ A full read now also asks Google for deleted events (`showDeleted`). Without tha
 | Becomes private after its draft exists | The draft stays, and is never redrafted by the app (call) |
 | Becomes private in the seconds before its first draft | The entry gets the plain list of events, which no AI sees (call) |
 | On an entry with other events | An automatic redraft leaves out the private one and its copies (call) |
+| Private only in a calendar whose copy isn't on the entry | The same: its copy isn't sent in an automatic redraft (call) |
+| A rule's draft with an event that has no mark yet | No automatic redraft: the text stays, and one with no text gets the plain list. Once the mark is there and it isn't private, the first draft is written (call) |
+| Its copy in another calendar has no mark yet | No draft until that calendar has been read. One that can't be read any more holds up only its own copies, until it is unticked (call) |
 | "Regenerate" pressed on an entry with a private event | The event is sent (call): a person asked about this entry |
 | Made public later | The rules look at it again at the next scan (call) |
 | Picked by hand | An entry as for any event; later edits in Google redraft it as today. "Always add ...?" isn't asked, because no rule takes private events |
 
-**What the AI gets otherwise.** A draft's prompt holds only the events on its own entry; there is no context from other entries of that day. Rule suggestions send titles and places of events on published entries: private ones are now left out, also those picked by hand (call), because no rule would take them.
+**What the AI gets otherwise.** A draft's prompt holds only the events on its own entry; there is no context from other entries of that day. Rule suggestions send titles and places of events on published entries: private ones are now left out, also those picked by hand, and so is every copy of one in another calendar (call), because no rule would take them.
+
+**Where a private event's text does go to the AI**, because a person chose it: the draft of an entry made by picking it, later automatic redrafts of that entry, and "Regenerate" on any entry it is on. Nowhere else.
 
 **The past choice** (row 79) skips private events, so they take none of the 5 places.
 
@@ -71,3 +81,6 @@ A full read now also asks Google for deleted events (`showDeleted`). Without tha
 - An event marked private after its draft: the text stays, and the AI isn't called again until a person asks.
 - 2 private and 7 ordinary past matches: the newest 5 ordinary ones are drafted.
 - An event stored without the mark gets it at the next full read.
+- The connection is lost at the upgrade and a stored event ends: no draft, no AI. After the first read an ordinary one is drafted and a private one isn't.
+- An event Google sends without `visibility` is stored as `default`, new or already stored, and is drafted.
+- A meeting private in one calendar and unmarked in another, picked and published: neither its title nor its place is in what rule suggestions send.

@@ -23,7 +23,7 @@ from app.models import AutoCreationRule, Entry, Event
 from app.services.ai_meter import AiMeter
 from app.services.calendar_choice import turned_on
 from app.services.llm_gateway import RULES_SECONDS, note_gateway_failure, provider_chain
-from app.services.private_events import not_private
+from app.services.private_events import is_open
 from app.services.private_links import strip_for_ai
 from app.workers.llm import _neutralize_delimiters, _parse_json_reply
 from app.workers.llm_providers import (
@@ -33,6 +33,7 @@ from app.workers.llm_providers import (
     LLMUnusableResponseError,
 )
 from app.workers.rules import match_event, same_as, tidy
+from app.workers.twins import are_twins
 from app.workers.tz_utils import google_event_to_entry_date
 
 log = structlog.get_logger()
@@ -130,11 +131,26 @@ async def count_published(db: AsyncSession, diary_id: uuid.UUID) -> int:
 
 async def _sent(db: AsyncSession, diary_id: uuid.UUID, conditions: list[dict]) -> list[dict]:
     """Title and place of the newest events, without those a rule in *conditions* catches:
-    the AI would only suggest what the diary already has."""
-    rows = await db.stream(
-        select(Event.payload)
+    the AI would only suggest what the diary already has.
+
+    Nor those marked private in Google, or not read since that is kept, in any of the diary's
+    calendars: also when a person picked and published one."""
+    starts = (
+        select(Event.occurred_at)
         .join(Entry, Event.entry_id == Entry.id)
-        .where(*_published(diary_id), not_private())
+        .where(*_published(diary_id))
+    )
+    held_back: dict[datetime, list] = {}
+    for event in await db.execute(
+        select(Event.id, Event.source, Event.occurred_at, Event.payload).where(
+            Event.diary_id == diary_id, ~is_open(), Event.occurred_at.in_(starts)
+        )
+    ):
+        held_back.setdefault(event.occurred_at, []).append(event)
+    rows = await db.stream(
+        select(Event.id, Event.source, Event.occurred_at, Event.payload)
+        .join(Entry, Event.entry_id == Entry.id)
+        .where(*_published(diary_id), is_open())
         .order_by(Event.occurred_at.desc().nulls_last(), Event.id)
         .limit(MAX_RECENT)
         .execution_options(yield_per=200)
@@ -142,8 +158,10 @@ async def _sent(db: AsyncSession, diary_id: uuid.UUID, conditions: list[dict]) -
     pairs: dict[tuple[str, str], None] = {}  # a dict keeps the order
     try:
         # In parts: one part's payloads are in memory, and others get a turn in between.
-        async for payload in rows.scalars():
-            payload = payload or {}
+        async for event in rows:
+            if any(are_twins(event, other) for other in held_back.get(event.occurred_at, ())):
+                continue
+            payload = event.payload or {}
             title, place = (
                 tidy(tidy(strip_for_ai(str(payload.get(key) or "")))[:MAX_FIELD])
                 for key in ("summary", "location")

@@ -8,8 +8,12 @@ that didn't change is touched, and no draft is written again.
 The deploy stops the worker before it migrates, so no scan of the old release can save a
 token in between.
 
+Until then an event without the flag makes no draft: it may be private
+(services/private_events.py).
+
 Going back needs nothing: the release before ignores the flag, and its next scan is a full
-read too.
+read too. Coming forward again does: clear the tokens by hand, as below, because what the
+older release stored has no flag and this doesn't run twice.
 
 Revision ID: 0058
 Revises: 0050

@@ -395,7 +395,7 @@ async def _ingest_calendar_event(
     from sqlalchemy import select
 
     from app.models import Event
-    from app.services.private_events import is_private
+    from app.services.private_events import is_private, is_unread
     from app.workers.event_changes import event_edit_changes
     from app.workers.tz_utils import google_event_times, google_event_to_entry_date
     from app.workers.utils import db_session
@@ -419,7 +419,7 @@ async def _ingest_calendar_event(
         "start": event_data.get("start", {}),
         "end": event_data.get("end", {}),
         "status": event_data.get("status", ""),
-        "visibility": event_data.get("visibility", "default"),  # Google leaves "default" out
+        "visibility": event_data.get("visibility") or "default",  # Google leaves "default" out
         "recurringEventId": event_data.get("recurringEventId"),
         # Google's id for one meeting in every calendar it is in: tells copies apart (row 101).
         "iCalUID": event_data.get("iCalUID"),
@@ -447,6 +447,7 @@ async def _ingest_calendar_event(
             changed = event_edit_changes(event.payload, payload)
             if is_private(event.payload) and not is_private(payload) and event.entry_id is None:
                 event.rules_evaluated_at = None  # no longer private: the rules may have it
+            told_now = is_unread(event) and not is_private(payload)
             event.payload = payload
             event.occurred_at = occurred_at
             event.ends_at = ends_at
@@ -468,6 +469,14 @@ async def _ingest_calendar_event(
                 # and makes it a suggestion. A move to the future is the move rule's alone.
                 if await _edit_should_redraft(db, event.entry_id, private=is_private(payload)):
                     edit_redraft = (event.entry_id, changed)
+            if (
+                told_now
+                and edit_redraft is None
+                and entry_to_redraft is None
+                and event.entry_id is not None
+                and await _first_draft_waited(db, event.entry_id)
+            ):
+                edit_redraft = (event.entry_id, ["visibility"])
         else:
             event = Event(
                 diary_id=diary_id,
@@ -642,6 +651,29 @@ async def _edit_should_redraft(db, entry_id: uuid.UUID, *, private: bool) -> boo
     return drafted is not None
 
 
+async def _first_draft_waited(db, entry_id: uuid.UUID) -> bool:
+    """True for a rule's draft that got the plain list of events because Google hadn't told
+    yet whether they are private (llm._generate_draft): nothing else leaves no try behind."""
+    from sqlalchemy import exists, select
+
+    from app.models import Entry, LLMGeneration
+
+    return bool(
+        await db.scalar(
+            select(
+                exists().where(
+                    Entry.id == entry_id,
+                    Entry.status == "draft",
+                    Entry.deleted_at.is_(None),
+                    Entry.creation_source == "rule",
+                    Entry.body_source == "fallback",
+                    ~exists().where(LLMGeneration.entry_id == Entry.id),
+                )
+            )
+        )
+    )
+
+
 def _has_ended(ends_at: datetime | None) -> bool:
     """An event with no known end counts as over."""
     return ends_at is None or ends_at <= datetime.now(tz=UTC)
@@ -701,6 +733,7 @@ async def sweep_due_events(
 
     from app.models import Event
     from app.services.calendar_choice import turned_on
+    from app.services.private_events import is_read
     from app.workers.utils import db_session
 
     lift = _event_in_dates(*name_dates) if name_dates is not None else false()
@@ -716,6 +749,7 @@ async def sweep_due_events(
                 Event.rules_evaluated_at.is_(None),
                 or_(Event.ends_at.is_(None), Event.ends_at <= func.now()),
                 turned_on(),
+                is_read(),
             )
             .order_by(await _event_order(db, diary_id), Event.id)
         )

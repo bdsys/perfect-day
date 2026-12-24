@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.redact import safe_error_text, scrubbing_on
 from app.services.ai_meter import AiMeter
 from app.services.llm_gateway import DRAFT_SECONDS, note_gateway_failure, provider_chain
-from app.services.private_events import is_private
+from app.services.private_events import is_private, is_unread
 from app.services.private_links import strip_for_ai, strip_private_links
 from app.services.temperature import TemperatureUnit, enrichment_line, enrichment_source_text
 from app.workers.llm_providers import (
@@ -31,7 +31,7 @@ from app.workers.llm_providers import (
     LLMTransientError,
     LLMUnusableResponseError,
 )
-from app.workers.twins import are_twins
+from app.workers.twins import are_twins, held_back_copies
 from app.workers.twins import collapse as collapse_twins
 from app.workers.utils import db_session
 
@@ -687,14 +687,21 @@ async def _generate_draft(
         )
         events = collapse_twins(in_order)
         if trigger == "background" and entry.creation_source == "rule":
-            # Marked private since the rule took it, and no person asked for this draft: it
-            # stays out of the prompt. With nothing else to write from, the text stays as it
-            # is; an entry that has none yet gets the plain list, which no AI sees.
-            private = [e for e in in_order if is_private(e.payload)]
+            # Marked private since the rule took it, there or in another calendar, and no
+            # person asked for this draft: it stays out of the prompt. With nothing else to
+            # write from, the text stays as it is; an entry that has none yet gets the plain
+            # list, which no AI sees. The same while Google hasn't told yet about any of them:
+            # writing without that one would take it out of the text.
+            held_back = [e for e in in_order if is_private(e.payload) or is_unread(e)]
+            held_back += await held_back_copies(db, in_order)
             open_events = collapse_twins(
-                [e for e in in_order if e not in private and not any(are_twins(e, p) for p in private)]
+                [
+                    e
+                    for e in in_order
+                    if e not in held_back and not any(are_twins(e, other) for other in held_back)
+                ]
             )
-            if events and not open_events:
+            if events and (not open_events or any(is_unread(e) for e in held_back)):
                 log.info("generate_draft_skipped_private", entry_id=str(entry_id))
                 if not (entry.body_markdown or "").strip():
                     entry.title, entry.body_markdown = _build_fallback_body(

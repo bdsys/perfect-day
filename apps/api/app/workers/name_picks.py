@@ -16,7 +16,7 @@ from sqlalchemy import and_, exists, func, or_, select, update
 
 from app.models import AutoCreationRule, Diary, DiaryCalendarFilter, EntryRuleMatch, Event, User
 from app.services.calendar_choice import turned_on
-from app.services.private_events import is_private
+from app.services.private_events import is_private, is_unread
 from app.services.tier import limits_for
 from app.workers.rules import NAME_RULE_DAYS, match_event
 from app.workers.twins import are_twins, collapse
@@ -221,14 +221,14 @@ async def _newest_matches(
         *await _on_entries(db, rule.diary_id, {e.occurred_at for e in rows}),
         *(e for e in rows if str(e.id) in chosen),
     ]
-    private = [e for e in rows if is_private(e.payload)]
+    held_back = [e for e in rows if is_private(e.payload) or is_unread(e)]
     picks: list[uuid.UUID] = []
     picked: list[Event] = []
     counted = 0
     for event in rows:
         if str(event.id) in chosen or not match_event(rule.condition, event.payload or {}):
             continue
-        if any(are_twins(event, other) for other in private):
+        if is_unread(event) or any(are_twins(event, other) for other in held_back):
             continue  # it would make nothing, so it takes no spot
         if not any(are_twins(event, other) for other in picked):
             if event.entry_id is None and any(are_twins(event, other) for other in settled):

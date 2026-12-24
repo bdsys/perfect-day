@@ -20,7 +20,7 @@ from app.models import (
     Event,
     RuleSeriesClaim,
 )
-from app.services.private_events import is_private
+from app.services.private_events import is_private, is_unread
 from app.services.read_only import is_diary_read_only
 from app.workers.tz_utils import google_event_to_entry_date
 
@@ -326,7 +326,12 @@ async def evaluate_event_against_rules(
         # Not over yet. The scan after it ends picks it up.
         return
 
+    if is_unread(event):
+        # It may be private. Left unevaluated: the next read of its calendar tells.
+        return
+
     # From here on the event counts as evaluated, whatever the outcome.
+    evaluated_before = event.rules_evaluated_at
     event.rules_evaluated_at = now
 
     rules_query = (
@@ -357,6 +362,10 @@ async def evaluate_event_against_rules(
         joined_without_draft = True  # this copy may be the one with the address
     elif twin_trashed or private or await twins.has_private_copy(db, event):
         matching = []
+    elif matching and await twins.has_unread_copy(db, event):
+        # Its copy in another calendar may be private: wait for that one to be read.
+        matching = []
+        event.rules_evaluated_at = evaluated_before
     elif matching:
         entry_id, needs_draft, joined_without_draft, joined_existing = await _entry_for_event(
             db, event, diary_uuid, matching[0]

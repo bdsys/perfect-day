@@ -33,7 +33,7 @@ from sqlalchemy import delete, exists, func, or_, select, text, update
 
 from app.models import Diary, Entry, EntryRuleMatch, Event, PhotoImport, RuleSeriesClaim
 from app.services.calendar_choice import turned_on
-from app.services.private_events import is_private
+from app.services.private_events import is_open, is_private, is_unread
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -141,6 +141,27 @@ async def twins_of(db: AsyncSession, event: Event) -> list[Event]:
 async def has_private_copy(db: AsyncSession, event: Event) -> bool:
     """Whether the happening is marked private in another of the diary's calendars."""
     return any(is_private(other.payload) for other in await twins_of(db, event))
+
+
+async def has_unread_copy(db: AsyncSession, event: Event) -> bool:
+    """Whether Google hasn't told yet if a copy in another calendar is private."""
+    return any(is_unread(other) for other in await twins_of(db, event))
+
+
+async def held_back_copies(db: AsyncSession, events: Sequence[Event]) -> list[Event]:
+    """Copies of *events*, on an entry or not, that are private or may be (is_unread)."""
+    starts = {(e.diary_id, e.occurred_at) for e in events if e.source == CALENDAR}
+    if not any(diary_id and start for diary_id, start in starts):
+        return []
+    rows = await db.execute(
+        select(Event).where(
+            Event.diary_id.in_({diary_id for diary_id, _ in starts}),
+            Event.occurred_at.in_({start for _, start in starts}),
+            ~is_open(),
+            or_(Event.entry_id.is_not(None), turned_on()),
+        )
+    )
+    return [copy for copy in rows.scalars() if any(are_twins(copy, e) for e in events)]
 
 
 async def join_copies(db: AsyncSession, event: Event, entry_id: uuid.UUID) -> None:

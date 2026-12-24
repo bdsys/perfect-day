@@ -769,6 +769,7 @@ async def test_all_day_event_on_the_day_before_the_dates_is_left_out(client, db_
         db_session, diary, _days_ago(61), "Emma's camp", checked=checked, lasts=timedelta(days=1)
     )
     event.payload = {
+        **event.payload,
         "summary": "Emma's camp",
         "start": {"date": _days_ago(61).date().isoformat()},
         "end": {"date": _days_ago(60).date().isoformat()},

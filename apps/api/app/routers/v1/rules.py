@@ -19,6 +19,7 @@ from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import _get_entry_or_404
 from app.services.always_rule import always_title, make_always_rule
 from app.services.calendar_choice import turned_on
+from app.services.private_events import is_read
 from app.services.read_only import ensure_diary_writable
 from app.services.rule_suggestions import (
     MIN_PUBLISHED,
@@ -434,7 +435,7 @@ async def preview_rule(
         select(Event)
         .where(Event.diary_id == diary_id)
         .where(Event.occurred_at >= cutoff)
-        .where(turned_on())
+        .where(turned_on(), is_read())
         .order_by(Event.occurred_at.desc())
         .limit(5000)
     )

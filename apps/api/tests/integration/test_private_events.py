@@ -10,7 +10,17 @@ import pytest
 from sqlalchemy import select, update
 
 import app.workers.tasks as tasks
-from app.models import BackfillRun, Diary, DiaryCalendarFilter, Entry, Event, ScanJob
+from app.models import (
+    AutoCreationRule,
+    BackfillRun,
+    Diary,
+    DiaryCalendarFilter,
+    Entry,
+    Event,
+    LLMGeneration,
+    OAuthToken,
+    ScanJob,
+)
 from tests.integration.test_choose_calendars import (  # noqa: F401 (fixtures)
     FAMILY,
     MAIN,
@@ -21,7 +31,7 @@ from tests.integration.test_choose_calendars import (  # noqa: F401 (fixtures)
     queued_scan,
 )
 from tests.integration.test_name_rule import name_condition
-from tests.integration.test_name_rule_limit import SCANNED, _add_rule
+from tests.integration.test_name_rule_limit import SCANNED, _add_rule, _ago
 from tests.integration.test_suggestions import _provider, _reply, _run_draft
 
 SWIM = "Emma swims"
@@ -264,3 +274,243 @@ async def test_the_main_calendar_carries_on_after_the_tokens_were_cleared(mine):
     rows = await mine.rows()
     assert (rows[MAIN].choose_past, rows[FAMILY].choose_past) == (False, True)
     assert rows[MAIN].last_read_at is not None
+
+
+async def _forget(setup, *ids: str) -> None:
+    """As the release before stored them: no mark, whatever Google said."""
+    stored = await setup.db.execute(
+        select(Event)
+        .where(Event.diary_id == setup.id, Event.external_id.in_(ids))
+        .execution_options(populate_existing=True)
+    )
+    for one in stored.scalars():
+        one.payload = {k: v for k, v in one.payload.items() if k != "visibility"}
+    await setup.db.commit()
+
+
+async def _connection(setup, *, lost: bool) -> None:
+    await setup.db.execute(
+        update(OAuthToken).values(revoked_at=datetime.now(tz=UTC) if lost else None)
+    )
+    await setup.db.commit()
+
+
+async def _marks(setup) -> dict[str, str | None]:
+    rows = await setup.db.execute(
+        select(Event.external_id, Event.payload["visibility"].astext).where(
+            Event.diary_id == setup.id
+        )
+    )
+    return dict(rows.tuples().all())
+
+
+class TestStoredBeforeTheMarkWasKept:
+    """Until its calendar is read again nobody knows if such an event is private."""
+
+    async def _upgraded_while_lost(self, mine) -> tuple[dict, dict]:  # noqa: F811
+        """Two events of tomorrow are stored without a mark, the connection is lost, they end."""
+        await mine.name_rule(**SCANNED)
+        diary = await mine.db.get(Diary, mine.id)
+        await _add_rule(mine.db, diary, name_condition("swims"))
+        # One that takes everything.
+        everything = {"field": "title", "op": "not_contains", "value": "zzz"}
+        await _add_rule(mine.db, diary, {"op": "AND", "children": [everything]})
+        await mine.scan({MAIN: [event(-1, id_="swim"), event(-2, id_="clinic")]})
+        assert await mine.drafted() == set()
+        await _forget(mine, "swim", "clinic")
+        await _connection(mine, lost=True)
+        for external_id, days in (("swim", 1), ("clinic", 2)):
+            await mine.db.execute(
+                update(Event)
+                .where(Event.external_id == external_id)
+                .values(occurred_at=_ago(days + 0.04), ends_at=_ago(days))
+            )
+        await mine.db.commit()
+        return event(1, id_="swim"), private(2, id_="clinic")
+
+    async def test_a_lost_connection_makes_no_draft_until_it_is_back(
+        self, mine, drafts  # noqa: F811
+    ):
+        swim, clinic = await self._upgraded_while_lost(mine)
+        await mine.scan({})
+        assert mine.asked == []
+        assert await mine.entries() == []
+        drafts.delay.assert_not_called()
+
+        await _connection(mine, lost=False)
+        await mine.scan({MAIN: [swim, clinic]})
+        assert await mine.drafted() == {"swim"}
+        assert drafts.delay.call_count == 1
+
+    async def test_nor_does_a_read_that_fails(self, mine, drafts):  # noqa: F811
+        await self._upgraded_while_lost(mine)
+        await _connection(mine, lost=False)
+        run = await mine.scan({MAIN: RuntimeError("no answer")})
+        assert run.status == "partial"
+        assert await mine.entries() == []
+        drafts.delay.assert_not_called()
+
+    async def test_nor_any_other_way_in(self, mine, drafts):  # noqa: F811
+        """A new name, "Apply to past days", the backfill's name rule, the sweep."""
+        await self._upgraded_while_lost(mine)
+        await mine.db.execute(
+            update(AutoCreationRule)
+            .where(AutoCreationRule.source == "auto_name")
+            .values(past_until=None, past_picks=None)
+        )
+        await mine.db.commit()
+        await tasks.look_back_for_new_name(mine.id)
+        for rule_id in (await mine.db.execute(select(AutoCreationRule.id))).scalars().all():
+            await tasks._apply_rule_backfill(str(rule_id), 30)
+        await tasks.sweep_due_events(mine.id, name_dates=(_ago(30), _ago(0)))
+        await mine.db.execute(update(Event).values(rules_evaluated_at=_ago(0.5)))
+        await mine.db.commit()
+        await tasks.run_name_rule(mine.id, _ago(30), _ago(0))
+        for event_id in (await mine.db.execute(select(Event.id))).scalars().all():
+            await tasks._evaluate_rules_for_event(str(event_id), str(mine.id))
+        assert await mine.entries() == []
+        drafts.delay.assert_not_called()
+        r = await mine.client.post(
+            f"/v1/diaries/{mine.id}/rules/preview",
+            json={"condition": name_condition("Emma")},
+            headers=mine.headers,
+        )
+        assert r.json()["matched_count"] == 0
+
+    async def test_it_can_be_picked_by_hand(self, mine, drafts, db_url):  # noqa: F811
+        await self._upgraded_while_lost(mine)
+        assert await _picker(mine) == [(SWIM, False), (SWIM, False)]
+        entry = await _pick(mine, "clinic")
+        assert drafts.delay.call_count == 1
+        provider = _provider(_reply(f"{SWIM}.", title=SWIM))
+        await _run_draft(db_url, uuid.UUID(entry["id"]), provider)
+        assert SWIM in str(provider.generate.call_args)
+
+    async def test_an_event_google_sends_without_the_field_is_stored_as_default(
+        self, mine  # noqa: F811
+    ):
+        """Google leaves the field out for its default. Kept as unknown, no ordinary event
+        would ever be drafted: here a new one, and one stored before the mark was kept."""
+        await mine.name_rule(**SCANNED)
+        old, new = event(-1, id_="old"), event(1, id_="new")
+        assert "visibility" not in old and "visibility" not in new
+        await mine.scan({MAIN: [old]})
+        await _forget(mine, "old")
+        assert await _marks(mine) == {"old": None}
+
+        await mine.scan({MAIN: [old, new, {**event(-3, id_="null"), "visibility": None}]})
+        assert await _marks(mine) == {"old": "default", "new": "default", "null": "default"}
+        assert await mine.drafted() == {"new"}
+        await mine.scan({MAIN: [event(0.5, id_="old")]})
+        assert await mine.drafted() == {"new", "old"}
+
+    async def test_a_copy_in_a_calendar_that_was_not_read(self, mine):  # noqa: F811
+        """The other calendar may have it as private: wait for that one."""
+        await mine.name_rule(**SCANNED)
+        await _two_calendars(mine)
+        await mine.scan({MAIN: [event(-1, id_="swim")], FAMILY: [event(-1, id_="swim")]})
+        await _forget(mine, "swim")
+        swim = event(1, id_="swim")
+        starts, ends = (datetime.fromisoformat(swim[k]["dateTime"]) for k in ("start", "end"))
+        await mine.db.execute(update(Event).values(occurred_at=starts, ends_at=ends))
+        await mine.db.commit()
+        await mine.scan({MAIN: [swim], FAMILY: RuntimeError("no answer")})
+        assert await mine.drafted() == set()
+        await mine.scan({MAIN: [], FAMILY: [swim]})
+        assert await mine.drafted() == {"swim"}
+        assert len(await mine.entries()) == 1
+
+    async def test_a_draft_waiting_at_the_upgrade(self, mine, db_url):  # noqa: F811
+        """It gets the plain list, and the AI's text once Google has told."""
+        await mine.name_rule(**SCANNED)
+        swim = event(1)
+        await mine.scan({MAIN: [swim]})
+        [entry] = await mine.entries()
+        await _forget(mine, "day-1")
+        provider = _provider(_reply(f"{SWIM}.", title=SWIM))
+        await _run_draft(db_url, entry.id, provider)
+        provider.generate.assert_not_called()
+        [entry] = await mine.entries()
+        assert entry.body_source == "fallback"
+        assert await mine.db.scalar(select(LLMGeneration.id)) is None
+
+        with patch("app.workers.tasks.queue_redraft", AsyncMock()) as redraft:
+            await mine.scan({MAIN: [swim]})
+        redraft.assert_awaited_once_with(entry.id)
+        await _run_draft(db_url, entry.id, provider)
+        provider.generate.assert_called_once()
+
+    async def test_a_written_draft_is_left_alone(self, mine, db_url):  # noqa: F811
+        """Reading it for the mark is no reason to write it again."""
+        await mine.name_rule(**SCANNED)
+        swim = event(1)
+        await mine.scan({MAIN: [swim]})
+        [entry] = await mine.entries()
+        provider = _provider(_reply(f"{SWIM}.", title=SWIM))
+        await _run_draft(db_url, entry.id, provider)
+        [entry] = await mine.entries()
+        before = entry.body_markdown
+        await _forget(mine, "day-1")
+        await _run_draft(db_url, entry.id, provider)
+        assert provider.generate.call_count == 1
+        with patch("app.workers.tasks.queue_redraft", AsyncMock()) as redraft:
+            await mine.scan({MAIN: [swim]})
+        redraft.assert_not_called()
+        [entry] = await mine.entries()
+        assert entry.body_markdown == before
+
+
+async def test_a_copy_off_the_entry_keeps_it_from_the_ai(mine, db_url):  # noqa: F811
+    """The entry was made first; the calendar with the private copy was ticked later."""
+    await mine.name_rule(**SCANNED)
+    swim = event(1)
+    await mine.scan({MAIN: [swim]})
+    [entry] = await mine.entries()
+    await _two_calendars(mine)
+    await mine.scan({MAIN: [], FAMILY: [{**swim, "id": "copy", "visibility": "private"}]})
+    assert await mine.drafted() == {"day-1"}
+    provider = _provider(_reply("Something else."))
+    await _run_draft(db_url, entry.id, provider)
+    provider.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("copy", ["private", "unread"])
+@pytest.mark.parametrize("picked", [True, False])
+async def test_a_copy_of_one_is_no_example_either(mine, copy, picked):  # noqa: F811
+    """Picked by hand and published, or never on an entry together: the title and place of a
+    private meeting don't reach the AI through its copy in another calendar."""
+    from app.services.rule_suggestions import load_input
+
+    await _two_calendars(mine)
+    clinic = {**event(1, title="Clinic", id_="clinic"), "location": "Elm Street"}
+    zoo = event(2, title="Zoo", id_="zoo")
+    if picked:
+        await mine.scan({MAIN: [clinic, zoo], FAMILY: [{**clinic, "visibility": "private"}]})
+        await _pick(mine, "zoo")
+        main_copy = await mine.db.scalar(
+            select(Event.id).where(Event.external_id == "clinic", Event.calendar_id == MAIN)
+        )
+        r = await mine.client.post(
+            f"/v1/diaries/{mine.id}/entries/from-event",
+            json={"event_id": str(main_copy)},
+            headers=mine.headers,
+        )
+        assert r.status_code == 201, r.text
+    else:
+        await mine.scan({MAIN: [clinic, zoo], FAMILY: []})
+        for external_id in ("clinic", "zoo"):
+            await _pick(mine, external_id)
+        await mine.scan({MAIN: [], FAMILY: [{**clinic, "visibility": "private"}]})
+    if copy == "unread":
+        family = (
+            await mine.db.execute(
+                select(Event)
+                .where(Event.calendar_id == FAMILY)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one()
+        family.payload = {k: v for k, v in family.payload.items() if k != "visibility"}
+    await mine.db.execute(update(Entry).values(status="published"))
+    await mine.db.commit()
+    found = await load_input(mine.db, mine.id, datetime.now(tz=UTC), "UTC")
+    assert found.sent == [{"summary": "Zoo", "location": ""}]
