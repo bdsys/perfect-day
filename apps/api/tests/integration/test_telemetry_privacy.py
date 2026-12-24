@@ -362,6 +362,23 @@ async def test_health_routes_make_no_spans(traced: AsyncClient, exported):
     assert [s.name for s in _finished(spans_out)[before:]] == []
 
 
+async def test_readyz_first_after_a_restart_leaves_queries_traced(traced: AsyncClient, exported):
+    """A deploy's smoke test is often the first thing to touch the database: the engine it
+    makes must still trace queries (12-23: API traces had no query spans after restarts)."""
+    import sqlalchemy
+
+    from app.core.database import get_engine
+
+    spans_out, _ = exported
+    assert (await traced.get("/readyz")).status_code == 200
+    before = len(_finished(spans_out))
+
+    async with get_engine().connect() as conn:
+        await conn.execute(sqlalchemy.text("SELECT 1"))
+
+    assert "SELECT" in [s.name for s in _finished(spans_out)[before:]]
+
+
 async def test_a_queued_task_joins_its_callers_trace(monkeypatch):
     """In the worker, a task's span continues the trace that queued it: the trace context
     travels in the Celery message, and only there."""

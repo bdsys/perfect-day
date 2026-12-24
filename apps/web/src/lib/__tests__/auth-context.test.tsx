@@ -325,7 +325,7 @@ describe("row 112: the AI agreement", () => {
   // ask a question first. Neither sends anything to the AI.
   // Row 127: pages opened from an email's link work for anyone, agreed or not.
   it.each([
-    "/ai", "/", "/plans", "/login", "/register", "/p/abc", "/s/abc", "/profile", "/contact",
+    "/ai", "/privacy", "/terms", "/", "/plans", "/login", "/register", "/p/abc", "/s/abc", "/profile", "/contact",
     "/forgot", "/unsubscribe", "/confirm/abc", "/reset/abc",
   ])(
     "%s opens without agreeing",

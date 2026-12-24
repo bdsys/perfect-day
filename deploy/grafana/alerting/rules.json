@@ -287,6 +287,405 @@
         "dashboard": "/d/pd-at-a-glance"
       },
       "isPaused": false
+    },
+    {
+      "uid": "pd-disk-filling",
+      "title": "NUC disk filling",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "max(1 - node_filesystem_avail_bytes{job=\"integrations/unix\"} / node_filesystem_size_bytes{job=\"integrations/unix\"})",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0.85
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "15m",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "The NUC's disk is more than 85% full",
+        "description": "One of the NUC's disks has been more than 85% full for 15 minutes. A full disk stops the database, the backups and the logs. On the NUC: df -h, then sudo du -xh --max-depth=2 /var | sort -h | tail. The components dashboard shows which disk.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-memory-low",
+      "title": "NUC memory low",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "min(node_memory_MemAvailable_bytes{job=\"integrations/unix\"})",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "lt",
+                  "params": [
+                    500000000
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "15m",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "The NUC has less than 500 MB of memory free",
+        "description": "The NUC has had less than 500 MB of memory available for 15 minutes; next the kernel starts stopping programs. On the NUC: free -m and docker stats --no-stream. The components dashboard shows memory by app.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-nuc-hot",
+      "title": "NUC running hot",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "max(node_hwmon_temp_celsius{job=\"integrations/unix\"})",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    90
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "10m",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "The NUC's processor is over 90 °C",
+        "description": "The NUC's processor has been over 90 °C for 10 minutes (it slows itself down at 100 °C). Check the fan and that the vents are clear.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-nuc-restarted",
+      "title": "NUC restarted",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "min(time() - node_boot_time_seconds{job=\"integrations/unix\"})",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "lt",
+                  "params": [
+                    1200
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "The NUC restarted",
+        "description": "The NUC started up less than 20 minutes ago. If nobody restarted it, the watchdog did after a hang or a crash: look for a dump in /var/crash and see the runbook, deploy/nuc-ops.md § B-Watchdog. The site should be back; the down alerts say if not.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-backup-problem",
+      "title": "Backup problem",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "max((1 - pd_backup_ok) + ((time() - pd_backup_last_nas_success_timestamp_seconds) > bool 93600))",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "Alerting",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "Last night's backup failed or is missing",
+        "description": "The last nightly backup did not finish ok, or the newest copy on the NAS is more than 26 hours old. The Backups card on the admin panel's home page says why. If it says nothing new, the NUC's backup numbers file is missing (/var/log/perfect-day/metrics). Runbook: deploy/nuc-ops.md § B7.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-deploy-failed",
+      "title": "Deploy failed",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "min(pd_deploy_ok)",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "lt",
+                  "params": [
+                    1
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "The last deploy failed",
+        "description": "The last run of 40-update.sh did not finish: production may be on the old version or half-way. Its log is the newest /var/log/perfect-day/update-*.log; the Site card on the admin panel's home page has the result. Rolls back with sudo ./scripts/nuc/50-rollback.sh. Clears with the next good deploy.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-worker-stopped",
+      "title": "Background work stopped",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 1800,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "sum(increase(flower_task_runtime_seconds_count{task=\"app.workers.beat_tasks.dispatch_due_scans\"}[30m])) or vector(0)",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "lt",
+                  "params": [
+                    1
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "Scans and emails stopped running",
+        "description": "The check for diaries due a scan, which runs every 5 minutes, has not finished once in 30 minutes: the worker, its scheduler (beat) or Redis has stopped, so no scans, drafts or emails. On the NUC: sudo docker compose --profile nuc ps, then the worker and beat logs on the admin panel's Logs page.",
+        "dashboard": "/d/pd-at-a-glance"
+      },
+      "isPaused": false
     }
   ]
 }

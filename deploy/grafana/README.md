@@ -77,15 +77,59 @@ that. Andrew's phone number is his own IRM setting, never here.
 | Site slow | outside-check time, 15-minute average, over 3 times its 7-day median and over 1 second, for 5 minutes | email |
 | API errors | over 5% of API requests in 15 minutes end in a 5xx, with at least 20 requests | email |
 | NUC silent | no host numbers from the NUC's collector for 10 minutes | email |
+| NUC disk filling | a NUC disk more than 85% full for 15 minutes | email |
+| NUC memory low | under 500 MB of memory available for 15 minutes | email |
+| NUC running hot | processor over 90 °C for 10 minutes (it throttles at 100 °C) | email |
+| NUC restarted | the NUC started less than 20 minutes ago (a watchdog reboot, or by hand) | email |
+| Backup problem | the last nightly backup not ok, or the newest NAS copy over 26 hours old | email |
+| Deploy failed | the last `40-update.sh` run did not finish; clears with the next good deploy | email |
+| Background work stopped | the 5-minute "diaries due a scan" task has not finished once in 30 minutes: worker, beat or Redis stopped | email |
+
+The last seven (row 134, 2026-12-23) watch the NUC failing slowly, before the site goes
+down. Backup and deploy results reach Grafana through
+`/var/log/perfect-day/metrics/perfect-day.prom`, which `scripts/nuc/lib/status.sh` rewrites
+on every status write: numbers only (results and times), world-readable so the
+unprivileged collector can read it; the status files themselves stay root-only.
 
 - **Texts never between 21:00 and 09:00 Pacific**; email at any hour. A "down" still firing
   at 09:00 should text then (Grafana's Alertmanager sends a still-firing alert at the next
   group interval, 5 minutes, once the mute ends). Expected, not yet seen live.
 - Recovery ("resolved") goes by email only.
-- No data: the down and NUC-silent rules treat missing data as trouble; slow and errors
-  treat it as a quiet night.
+- No data: the down, NUC-silent and backup rules treat missing data as trouble; slow,
+  errors and the other NUC rules treat it as a quiet night ("NUC silent" covers no host
+  numbers at all).
 - Tested 2026-12-23: a test email reached `pd-email`; a temporary always-firing "down" rule
   reached IRM and texted Andrew. The test rule was deleted.
+
+## Deploy marks (2026-12-23)
+
+Every chart on the four dashboards draws a line across the time of each deploy (Andrew: "so
+that it's obvious when a deploy to prod may have caused a change"). Hover one for the commit
+and the pull request's title.
+
+| Colour | Layer (dashboard settings, Annotations) | Tags |
+|---|---|---|
+| blue | Deploys | `perfect-day` and `deploy` |
+| orange | Rollbacks | `perfect-day` and `rollback` |
+| red | Failed deploys and rollbacks | `deploy-failed` or `rollback-failed` |
+
+- **Where they come from.** `40-update.sh` and `50-rollback.sh` post one organization
+  annotation at their end (`scripts/nuc/lib/deploy-mark.sh`), from the migrations step (a
+  rollback: its restart) to the end of the smoke test. A deploy that fails before migrations
+  changed nothing in production and leaves no mark. A mark is never a reason for a deploy to
+  fail: no settings file, Grafana down or a refusal all print one line and carry on.
+- **The key.** `/etc/perfect-day/grafana-deploy-mark.env` on the NUC (root, 600) holds
+  `GRAFANA_URL` and `GRAFANA_MARK_TOKEN`, a key of the service account `pd-nuc-deploy-marks`.
+  That account has no basic role and only `fixed:annotations:writer`: create, change and delete
+  organization annotations. Checked 2026-12-23: it is refused dashboards, alert rules and even
+  reading annotations. Make or replace the key (older keys are deleted):
+  `python3 scripts/grafana/apply.py deploy-marker | ssh-nuc 'sudo install -m 600 -o root -g root /dev/stdin /etc/perfect-day/grafana-deploy-mark.env'`.
+  The command refuses to print to a terminal.
+- **Back-filled.** The 9 deploys from 2026-12-22 16:00 UTC (when performance data began) to
+  2026-12-23 19:00 were added from the NUC's deploy logs; their text says so, and they span the
+  whole deploy, not only the restart.
+- **Sent to Grafana:** commit ids, commit or pull-request titles and times. Never anything of a
+  family's.
 
 ## Outside checks (Synthetic Monitoring)
 
