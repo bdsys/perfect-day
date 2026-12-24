@@ -5,7 +5,7 @@
  * below is dropped, so a new instrumentation attribute can never leak by default. Span names
  * lose ids and link secrets, and exceptions keep their type only (never message, stack or
  * status text), because those can hold a diary's words or a person's address. This server
- * renders pages whose address is a secret (/p/, /s/, /invite/, /confirm/, /reset/,
+ * renders pages whose address is a secret (/p/, /s/, /invite/, /confirm/, /reset/, /restore/,
  * /unsubscribe?token=), so every name and route-like value is scrubbed fail-closed.
  */
 import type { Attributes, Link } from '@opentelemetry/api'
@@ -37,8 +37,13 @@ const RESOURCE_PREFIX = 'telemetry.sdk.'
 const FAILED = { code: 1 }
 
 const UUID = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g
-// The secret after a private-link prefix; route templates such as /p/[token] are not secrets.
-const TOKEN_PATH = /(\/(?:p|s|invite|confirm|reset|v1\/public)\/)(?![[{])[^/\s?]+/gi
+// The secret after a private-link prefix. A route template such as /p/[token] is not a
+// secret, but only when it is the whole segment: /p/{x}S3CRET is scrubbed.
+const TOKEN_PATH = new RegExp(
+  String.raw`(\/(?:p|s|invite|confirm|reset|restore|v1\/public)\/)` +
+    String.raw`(?!(?:\[[^/\]\s?]*\]|\{[^/}\s?]*\})(?:[/\s?]|$))[^/\s?]+`,
+  'gi',
+)
 const FETCH_NAME = /^fetch\s+(\S+)\s+[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/\s?#]*)/i
 const REQUEST_NAME = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /
 
@@ -92,6 +97,26 @@ function scrubEvents(events: ReadableSpan['events']): ReadableSpan['events'] {
     })
 }
 
+// Instrumentation scopes: the libraries' own names. Anything else is renamed, and no scope
+// keeps its attributes.
+const SCOPE_NAME =
+  /^(?:next\.js|@vercel\/otel(?:\/[a-z-]+)?|@opentelemetry\/instrumentation-[a-z0-9-]+)$/
+const SCOPE_VERSION = /^[0-9A-Za-z.+-]{1,32}$/
+const SCOPE_SCHEMA = /^https:\/\/opentelemetry\.io\/schemas\/[0-9.]{1,16}$/
+
+type Scope = ReadableSpan['instrumentationScope']
+
+function scrubScope(scope: Scope): Scope {
+  if (!SCOPE_NAME.test(scope.name)) return { name: 'other' }
+  const keepVersion = scope.version !== undefined && SCOPE_VERSION.test(scope.version)
+  const keepSchema = scope.schemaUrl !== undefined && SCOPE_SCHEMA.test(scope.schemaUrl)
+  return {
+    name: scope.name,
+    ...(keepVersion ? { version: scope.version } : {}),
+    ...(keepSchema ? { schemaUrl: scope.schemaUrl } : {}),
+  }
+}
+
 function scrubLinks(links: ReadableSpan['links']): Link[] {
   return links.map((l) => ({ context: l.context }))
 }
@@ -125,7 +150,7 @@ function scrubSpan(span: ReadableSpan): ReadableSpan {
     duration: span.duration,
     ended: span.ended,
     resource: scrubResource(span.resource),
-    instrumentationScope: span.instrumentationScope,
+    instrumentationScope: scrubScope(span.instrumentationScope),
     droppedAttributesCount: 0,
     droppedEventsCount: 0,
     droppedLinksCount: 0,
