@@ -314,6 +314,12 @@ function load(live, fetchImpl, before) {
   ok(left.length === 500 && left[0] === "n599" && left[499] === "n100", "past 500 the oldest rows go (" + left.length + ", " + left[0] + " to " + left[left.length - 1] + ")");
   const lastTime = g.document.querySelector('tr[data-key="n100"]').dataset.time;
   ok(!older.hidden && older.querySelector("a").getAttribute("href") === "/logs?severity=error&since=24h&before=" + encodeURIComponent(lastTime), "Older starts right after the last row left (" + older.querySelector("a").getAttribute("href") + ")");
+  // Whatever the page's attributes hold, Older stays a /logs address with every value escaped.
+  const hostile = load("1", async () => ({ ok: true, status: 200, text: async () => many(0, 501) }));
+  hostile.document.getElementById("log-live").setAttribute("data-query", 'service="><img src=x onerror=alert(1)>&since=javascript:alert(1)');
+  await hostile.pdLogs.tick();
+  const link = hostile.document.querySelector("#log-older a");
+  ok(link.pathname === "/logs" && link.protocol === "http:" && !/[<>"]|javascript:/.test(link.getAttribute("href")) && hostile.document.querySelector("img") === null, "Older can't carry markup or a script (" + link.getAttribute("href") + ")");
   // The refresh asks for the last 5 minutes again, so it is sent rows it just dropped.
   send = many(400, 200) + many(50, 50);
   await g.pdLogs.tick();

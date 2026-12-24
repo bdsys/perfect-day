@@ -121,9 +121,14 @@
     for (var i = MAX_ROWS; i < trs.length; i++) trs[i].remove();
     var older = document.getElementById("log-older");
     if (!older) return;
-    var query = new window.URLSearchParams(live.getAttribute("data-query"));
-    query.set("before", trs[MAX_ROWS - 1].getAttribute("data-time"));
-    older.querySelector("a").setAttribute("href", "/logs?" + query.toString());
+    // Every name and value is escaped again, so nothing from the page is used as it is.
+    var parts = [];
+    var add = function (value, name) {
+      parts.push(encodeURIComponent(name) + "=" + encodeURIComponent(value));
+    };
+    new window.URLSearchParams(live.getAttribute("data-query")).forEach(add);
+    add(trs[MAX_ROWS - 1].getAttribute("data-time"), "before");
+    older.querySelector("a").setAttribute("href", "/logs?" + parts.join("&"));
     older.hidden = false;
   }
 
