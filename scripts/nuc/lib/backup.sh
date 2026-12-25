@@ -32,6 +32,10 @@ PD_DUMP_KEEP_NEWEST=3
 
 backup_log() { echo "[backup $(date -u +%FT%TZ)] $*"; }
 
+# The photos: one restic repository, a snapshot per night.
+# shellcheck source=lib/photo-repo.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/photo-repo.sh"
+
 # docker compose for the production project, run from the deploy dir.
 pd_compose() { (cd "${PD_DEPLOY_DIR}" && docker compose --profile nuc "$@"); }
 # The same project with docker-compose.yml alone (-f overrides COMPOSE_FILE), for a
@@ -135,9 +139,16 @@ backup_clock_check() {
     fi
 }
 
-# backup_make_night <dir>: writes db.sql.gz.age.partial, photos.tar.age.partial,
-# config.tar.age.partial and manifest.json.partial into <dir>. Returns non-zero
-# with a reason on stderr if any step fails.
+# photo_export <file for its messages>: every photo object as a tar on stdout.
+photo_export() {
+    pd_compose_local_logs run --rm --no-deps -T -v "${PD_DEPLOY_DIR}/scripts:/scripts:ro" \
+        -e PYTHONPATH=/app api python /scripts/manage.py photos export 2> "$1"
+}
+
+# backup_make_night <dir>: writes db.sql.gz.age.partial, config.tar.age.partial and
+# manifest.json.partial into <dir>, and the photos into the photo store. If the store can't
+# be used, writes photos.tar.age.partial (every photo in full) instead and leaves the
+# reason in PHOTOS_PROBLEM. Returns non-zero with a reason on stderr if any step fails.
 backup_make_night() {
     local dir="$1" started; started="$(date -u +%FT%TZ)"
     set -o pipefail
@@ -148,10 +159,17 @@ backup_make_night() {
         || { echo "database dump failed" >&2; return 1; }
 
     backup_log "exporting photo objects"
-    pd_compose_local_logs run --rm --no-deps -T -v "${PD_DEPLOY_DIR}/scripts:/scripts:ro" \
-        -e PYTHONPATH=/app api python /scripts/manage.py photos export \
-        2> "${dir}/export.err" | age -R "${PD_PUB}" > "${dir}/photos.tar.age.partial" \
-        || { echo "photo export failed: $(tail -n 3 "${dir}/export.err")" >&2; return 1; }
+    local night rc=0; night="$(basename "${dir}" | sed 's/^\.//; s/\.partial$//')"
+    PHOTOS_SNAPSHOT=""
+    photo_repo_open && { photo_repo_save "${night}" "${dir}/export.err" || rc=$?; }
+    if [ "${rc}" -eq 2 ]; then
+        echo "photo export failed: $(tail -n 3 "${dir}/export.err")" >&2; return 1
+    fi
+    if [ -n "${PHOTOS_PROBLEM}" ]; then
+        backup_log "WARNING: ${PHOTOS_PROBLEM}; copying every photo in full tonight"
+        photo_export "${dir}/export.err" | age -R "${PD_PUB}" > "${dir}/photos.tar.age.partial" \
+            || { echo "photo export failed: $(tail -n 3 "${dir}/export.err")" >&2; return 1; }
+    fi
     local stats; stats="$(grep '^{' "${dir}/export.err" | tail -n 1)"
     jq -e '.objects and (.bytes != null)' >/dev/null 2>&1 <<<"${stats}" \
         || { echo "photo export gave no object count" >&2; return 1; }
@@ -170,27 +188,30 @@ backup_make_night() {
 
     local files='{}' f
     for f in db.sql.gz.age photos.tar.age config.tar.age; do
+        [ -f "${dir}/${f}.partial" ] || continue
         files="$(jq -c --arg f "${f}" --argjson b "$(stat -c %s "${dir}/${f}.partial")" \
             --arg s "$(sha256sum "${dir}/${f}.partial" | cut -d' ' -f1)" \
             '. + {($f): {bytes: $b, sha256: $s}}' <<<"${files}")"
     done
     IFS='|' read -r r_users r_diaries r_entries r_photos <<<"${rows}"
-    jq -n --arg night "$(basename "${dir}" | sed 's/^\.//; s/\.partial$//')" \
+    jq -n --arg night "${night}" --arg snapshot "${PHOTOS_SNAPSHOT}" \
         --arg started "${started}" --arg finished "$(date -u +%FT%TZ)" --arg commit "${commit}" \
         --argjson files "${files}" --argjson stats "${stats}" \
         --argjson u "${r_users}" --argjson d "${r_diaries}" --argjson e "${r_entries}" --argjson p "${r_photos}" \
         '{night: $night, started: $started, finished: $finished, git_commit: $commit, files: $files,
+          photos: (if $snapshot == "" then null else {snapshot: $snapshot} end),
           objects: $stats.objects, object_bytes: $stats.bytes,
           rows: {users: $u, diaries: $d, entries: $e, photos: $p}}' \
         > "${dir}/manifest.json.partial"
 }
 
-# backup_check_files <dir> <key> [suffix]: decrypts each file of a night (with
-# <suffix> appended to the names, e.g. ".partial") and checks it is whole: the
+# backup_check_files <dir> <key> <photo store, or "none"> [suffix]: decrypts each file of a
+# night (with <suffix> appended to the names, e.g. ".partial") and checks it is whole: the
 # dump ends with pg_dump's completion marker, the photo tar has the manifest's
 # object count, and the config tar holds app.env. Prints the reason on failure.
+# "none" leaves the photos out, for a restore that needs only the config.
 backup_check_files() {
-    local dir="$1" key="$2" sfx="${3:-}"
+    local dir="$1" key="$2" repo="$3" sfx="${4:-}"
     set -o pipefail
 
     age -d -i "${key}" < "${dir}/db.sql.gz.age${sfx}" > /dev/null \
@@ -200,13 +221,15 @@ backup_check_files() {
         | tail -n 5 | grep -q '^-- PostgreSQL database dump complete' \
         || { echo "database dump is incomplete (no completion marker)" >&2; return 1; }
 
-    local want got listing
-    want="$(jq -r .objects "${dir}/manifest.json${sfx}")"
-    listing="$(age -d -i "${key}" < "${dir}/photos.tar.age${sfx}" | tar -tvf -)" \
-        || { echo "photo backup does not decrypt or unpack" >&2; return 1; }
-    got="$(grep -c '^-' <<<"${listing}" || true)"
-    [ "${got}" = "${want}" ] \
-        || { echo "photo backup has ${got} objects, the export reported ${want}" >&2; return 1; }
+    if [ "${repo}" != none ]; then
+        local want got listing
+        want="$(jq -r .objects "${dir}/manifest.json${sfx}")"
+        listing="$(photo_tar "${dir}" "${key}" "${repo}" "${sfx}" | tar -tvf -)" \
+            || { echo "photo backup does not decrypt or unpack" >&2; return 1; }
+        got="$(grep -c '^-' <<<"${listing}" || true)"
+        [ "${got}" = "${want}" ] \
+            || { echo "photo backup has ${got} objects, the export reported ${want}" >&2; return 1; }
+    fi
 
     age -d -i "${key}" < "${dir}/config.tar.age${sfx}" | tar -tf - | grep -qx "${PD_ETC#/}/app.env" \
         || { echo "config backup has no app.env" >&2; return 1; }
@@ -216,8 +239,9 @@ backup_check_files() {
 # and only then renames them into place.
 backup_verify_night() {
     local dir="$1" f
-    backup_check_files "${dir}" "${PD_KEY}" .partial || return 1
+    backup_check_files "${dir}" "${PD_KEY}" "${PD_PHOTO_REPO}" .partial || return 1
     for f in db.sql.gz.age photos.tar.age config.tar.age manifest.json; do
+        [ -f "${dir}/${f}.partial" ] || continue
         mv "${dir}/${f}.partial" "${dir}/${f}"
     done
 }
@@ -281,11 +305,13 @@ backup_prune_dumps() {
     fi
 }
 
-# backup_sync_nas <today> [--no-delete]: copies the local nightly folders to the NAS
-# (adding and updating, never deleting), then applies the keep rule to everything
+# backup_sync_nas <today> [--no-delete]: copies the photo store (unless PHOTOS_PROBLEM is
+# set), then the local nightly folders to the NAS, so a night there always has its photos
+# (adding and updating, never deleting). Then applies the keep rule to everything
 # the NAS holds, local and NAS nights together, and deletes only the NAS folders
 # that rule drops. So a rebuilt machine with a few nights never trims the NAS's
-# older history. Deletes nothing with --no-delete, or when the clock looks wrong
+# older history. Last, it clears from the photo store the nights neither place keeps.
+# Deletes nothing with --no-delete, or when the clock looks wrong
 # against the NAS's nights (then RETENTION_SKIP says why).
 # Sets NAS_NIGHTS to the number of dated folders the NAS holds afterwards (with
 # --no-delete or a retention skip, the number it listed); leaves it unset when rsync
@@ -296,6 +322,7 @@ backup_sync_nas() {
     # The copy below creates nightly/ but not its parent; make that first (once).
     parent="${PD_NAS_URL%/}"; parent="${parent%/*}/"
     rsync -r --timeout=60 "${empty}/" "${parent}" || rc=$?
+    [ "${rc}" -eq 0 ] && [ -z "${PHOTOS_PROBLEM:-}" ] && { photo_nas_add || rc=$?; }
     [ "${rc}" -eq 0 ] && { rsync -a --timeout=60 "${PD_NIGHTLY}/" "${PD_NAS_URL}" || rc=$?; }
     [ "${rc}" -eq 0 ] && { listing="$(rsync --list-only --timeout=60 "${PD_NAS_URL}")" || rc=$?; }
     if [ "${rc}" -ne 0 ]; then
@@ -306,6 +333,8 @@ backup_sync_nas() {
     if [ "${no_delete}" = "--no-delete" ]; then
         rmdir "${empty}"; return 0
     fi
+    # shellcheck disable=SC2046  # word splitting of folder names is intended
+    keep="$(backup_keep_list "${today}" $(ls -A "${PD_NIGHTLY}"))"
     if [ -n "${nas}" ]; then
         local why
         # shellcheck disable=SC2086  # word splitting of folder names is intended
@@ -330,6 +359,11 @@ backup_sync_nas() {
         fi
     fi
     rmdir "${empty}"
+    if [ "${rc}" -eq 0 ] && [ -z "${PHOTOS_PROBLEM:-}" ]; then
+        photo_repo_prune "${keep}" || rc=$?
+        # The photo store's own trouble is reported as PHOTOS_PROBLEM, not as a failed copy.
+        [ -n "${PHOTOS_PROBLEM}" ] && rc=0
+    fi
     return "${rc}"
 }
 
@@ -346,6 +380,9 @@ backup_write_status() {
     local sizes='{}'
     [ -f "${PD_NIGHTLY}/${NIGHT:-}/manifest.json" ] && [ "${LOCAL_OK:-}" = 1 ] \
         && sizes="$(jq -c '.files | map_values(.bytes)' "${PD_NIGHTLY}/${NIGHT}/manifest.json")"
+    # Every night's photos together: they share one store.
+    [ -d "${PD_PHOTO_REPO}" ] && [ "${LOCAL_OK:-}" = 1 ] \
+        && sizes="$(jq -c --argjson b "$(du -sb "${PD_PHOTO_REPO}" | cut -f1)" '. + {photos: $b}' <<<"${sizes}")"
     mkdir -p "${PD_STATUS_DIR}"
     local tmp; tmp="$(mktemp "${PD_STATUS_DIR}/.backup-status.XXXX")"
     jq -n --argjson prev "${prev}" --arg result "${result}" --arg error "${error}" --arg now "${now}" \

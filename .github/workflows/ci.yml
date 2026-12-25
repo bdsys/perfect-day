@@ -117,6 +117,10 @@ jobs:
         working-directory: apps/web
         run: npx eslint src --max-warnings 0
 
+      # The backup tests use the real tools (scripts/nuc/tests/backup-photos.test.sh).
+      - name: Install restic and age
+        run: sudo apt-get update -q && sudo apt-get install -y -q restic age
+
       - name: NUC script tests
         run: make test-scripts
 
