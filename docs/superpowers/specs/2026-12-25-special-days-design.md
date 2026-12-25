@@ -1,6 +1,6 @@
 # Special days: suggest an entry (row 140)
 
-Status: **draft, waiting for Andrew's review.** Nothing is built.
+Status: **designed, not built.** Andrew answered both open questions on 2026-12-25: the 12 starting days, and how long a day is offered.
 
 "Andrew" marks what he decided on 2026-12-25. "Call" marks what Claude filled in; he can change any of them.
 
@@ -19,7 +19,7 @@ The days a family most wants to look back on are often the ones with nothing in 
 
 ## The list
 
-50 days, 12 of them on to begin with (call). Everybody starts with the same 12, whatever their name, place or calendar says: the app never guesses what a family observes. The rest wait in the list, one tick away.
+50 days, 12 of them on to begin with (Andrew agreed to the 12). Everybody starts with the same 12, whatever their name, place or calendar says: the app never guesses what a family observes. The rest wait in the list, one tick away.
 
 Why not all 50 on: that is nearly one a week, mostly for days a family doesn't keep, and turning off 38 is a chore.
 
@@ -64,7 +64,7 @@ Why not all 50 on: that is nearly one a week, mostly for days a family doesn't k
 > Add an entry for Thursday, December 24?
 > [ Add entry ]  Not this year · Don't suggest again
 
-- **When:** from that day until 3 days after, in the diary's time zone (call). Few people write on the day itself.
+- **When:** on the day itself and the 3 days after it (Andrew), so 4 days in all: Christmas Eve is offered December 24 to 27. Days are counted in the diary's time zone. Few people write on the day itself.
 - **Not when the diary already has an entry covering that day**, whether a draft, published or "Just for us" (call). A calendar event that already made one counts.
 - **Two at once** (Christmas Eve and Christmas Day on the 25th) share one card, a row each, newest first (call).
 - **"Not this year"** hides it until next year. **"Don't suggest again"** is for good. Both answer in place with Undo (call).
@@ -157,8 +157,3 @@ Approaches weighed:
 - The moving dates match published calendars for 2027 to 2029.
 - The pinned AI input test fails if a birthday title or a choice reaches a prompt.
 - A search of the logs after a test finds no day's name.
-
-## For Andrew to decide
-
-1. **Are these the right 12 to start with?** Easter is the closest call: many families keep it, but it is a religious day that starts on while the others start off. So is Christmas, which you named.
-2. **Is 3 days after the day long enough?**
