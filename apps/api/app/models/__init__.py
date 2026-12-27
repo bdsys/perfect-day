@@ -1829,6 +1829,35 @@ class DeletionRecord(Base):
     )
 
 
+class TakenBackRecord(Base):
+    """A small thing somebody deleted, turned off or replaced: a comment, a wish, a calendar,
+    a password (row 141). `DeletionRecord`'s little sister, for the same restores.
+
+    Written by database triggers only (migration 0073). `subject` is a kind in
+    services/taken_back.py; no CHECK on it, so a release keeps kinds it doesn't know. `state`
+    is "gone", or "back" when it was made or turned on again; the newest `seq` counts. Ids,
+    dates and kinds only: of a password, that it changed, never its hash.
+
+    No foreign keys on purpose. Pruned after taken_back.KEEP, but for the newest record of
+    each account and diary setting.
+    """
+
+    __tablename__ = "taken_back_records"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=_sql_text("gen_random_uuid()")
+    )
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False), nullable=False)
+    at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=_sql_text("clock_timestamp()")
+    )
+    subject: Mapped[str] = mapped_column(Text, nullable=False)
+    subject_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    state: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (Index("ix_taken_back_records_subject", "subject", "subject_id", "seq"),)
+
+
 class AdminStatus(Base):
     """Small values the admin panel shows (tracker row 62): offsite copy date, model check."""
 

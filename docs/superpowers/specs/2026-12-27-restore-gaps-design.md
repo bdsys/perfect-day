@@ -43,7 +43,7 @@ Everything a person can delete, turn off or replace, from every model.
 | **Google connection** (calendar, photos) disconnected | yes | Disconnected; its tokens are gone |
 | **Google sign-in** unlinked | yes | Unlinked. No screen does this today; the trigger is ready |
 | **Invitation given a new link** | yes | No link works; it shows as expired and the owner makes a new one |
-| **Calendar turned off**, the main one included | yes | Off, and its events that are in no entry are forgotten |
+| **Calendar turned off**, the main one included | yes | Off, and its events that are in no entry are forgotten. If the calendar chosen instead is lost with the restore, the diary reads none until the owner picks one |
 | **Scanning turned off** for a diary | yes | Off |
 | **Weekly round-up email** turned off | yes | Off. People who unsubscribed must not be mailed again |
 | **Birth date** or **home place** removed from a diary | yes | Removed |
@@ -54,11 +54,11 @@ Everything a person can delete, turn off or replace, from every model.
 | **Party cancelled** | yes | Cancelled. Guests must not see it as on |
 | **Guest's photo** declined by the parent or taken back by the guest | yes | Gone, file included |
 | **Profile picture** deleted | yes | Gone, file included |
+| **Profile picture** swapped for another, an icon or the initial | yes | The initial shows: the family sees the picture in use. The old one stays among the pictures its owner keeps |
 | **Rule** deleted | yes | Gone |
 | **Message to us** deleted in the admin Mailbox | yes | Gone |
 | Received photo deleted | already (row 67, as a photo) | |
 | Link for photo requests and sent photos turned off | already (row 67, as a link) | |
-| Profile picture swapped for another, an icon or the initial | no | A choice, not a deletion: the picture stays among the kept ones, which only its owner sees |
 | Email address changed | no | The app has no way to change it. Whoever builds one adds a kind: the old address must not get a password reset |
 | Phone notices turned off | no need | A restore ends every session, and a notice only goes to a live one |
 | Bell switches, muted diaries | no | Nothing leaves the app and nobody else sees anything |
@@ -87,7 +87,7 @@ Why not more kinds in `deletion_records`: its CHECK refuses unknown kinds, so an
 
 - **No CHECK on `subject`, on purpose.** A release keeps records of a kind it doesn't know and does nothing with them.
 - **Things without an id** (a reaction, a photo on an entry) use `md5(entry id + the other id)`, which is as meaningless as the ids it is made from.
-- **What goes along with something bigger is not listed.** Cascades are left out by `pg_trigger_depth()`, and the app's own `perfectday.cascading` covers the rest. The hand-over's merge of a doubled Google photo now sets it before it drops links, or a restore would take the picture off the entry.
+- **What goes along with something bigger is not listed.** Cascades are left out by `pg_trigger_depth()`, and the app's own `perfectday.cascading` covers the rest. The same goes for a profile picture whose file was lost: nobody deleted it, and an older backup may still have it. The hand-over's merge of a doubled Google photo now sets it before it drops links, or a restore would take the picture off the entry.
 
 **The file.** The header line of a list file gets `taken_back`: its records. An older release ignores keys it doesn't know, so it reads the same file and repeats what it always did. Files from before this have no such key and count as an empty list.
 
