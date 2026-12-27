@@ -70,6 +70,11 @@ check "does not also append stdout to backup.log" bash -c '! grep -q "backup.log
 check "daily at 03:00 Pacific (follows daylight saving)" grep -qx "OnCalendar=\*-\*-\* 03:00:00 America/Los_Angeles" "${TMR}"
 check "catches up after downtime" grep -qx "Persistent=true" "${TMR}"
 
+DSVC="${PD_SYSTEMD_DIR}/perfect-day-deletions.service"; DTMR="${PD_SYSTEMD_DIR}/perfect-day-deletions.timer"
+check "the list of deletions: runs deletions-copy.sh" grep -qx "ExecStart=/opt/perfect-day/scripts/nuc/deletions-copy.sh" "${DSVC}"
+check "every hour" grep -qx "OnCalendar=\*-\*-\* \*:20:00" "${DTMR}"
+check "enabled" grep -q "enable --now perfect-day-deletions.timer" "${CALLS}"
+
 echo "never_starts_service"
 check "never starts a backup run" bash -c '! grep -q "start perfect-day-backup.service" "$1"' _ "${CALLS}"
 

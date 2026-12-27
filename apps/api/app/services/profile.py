@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal, cast
 
 from fastapi import HTTPException
@@ -11,8 +11,9 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.admin import status_store
 from app.core.agreement import latest_version, missed_changes, must_agree
-from app.models import EmailToken, NotificationPreferences, User
+from app.models import AdminStatus, EmailToken, NotificationPreferences, User
 
 
 class AvatarPhoto(BaseModel):
@@ -62,6 +63,12 @@ class UserProfile(BaseModel):
     # R23: unconfirmed and a confirm link is out (unused, unexpired), so "we sent a link"
     # is true. Accounts from before row 127 were never sent one.
     confirm_pending: bool = False
+    # Row 67: the night Perfect Day was restored from, for two weeks after a restore.
+    restored_from: date | None = None
+
+
+# How long people are told that we went back to a backup.
+TELL_RESTORED = timedelta(days=14)
 
 
 def _avatar(user: User) -> AvatarPhoto | AvatarIcon | AvatarInitial:
@@ -154,4 +161,17 @@ async def build_profile(db: AsyncSession, user: User) -> UserProfile:
                 .limit(1)
             )
         )
-    return user_profile(user, zone, pending)
+    profile = user_profile(user, zone, pending)
+    profile.restored_from = await _restored_from(db, user)
+    return profile
+
+
+async def _restored_from(db: AsyncSession, user: User) -> date | None:
+    """The night of the last restore, unless it is old or they joined after it."""
+    row = await db.get(AdminStatus, status_store.LAST_RESTORE)
+    if row is None:
+        return None
+    at = datetime.fromisoformat(row.value["at"])
+    if user.created_at >= at or datetime.now(UTC) - at >= TELL_RESTORED:
+        return None
+    return date.fromisoformat(row.value["night"])

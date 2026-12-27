@@ -638,6 +638,254 @@ def trash_erase(dry_run: bool, days_ahead: int) -> None:
 
 
 # ---------------------------------------------------------------------------
+# deletions (row 67: what a restored backup is put right with)
+# ---------------------------------------------------------------------------
+
+
+@cli.group()
+def deletions() -> None:
+    """The list of deletions. scripts/nuc/deletions-copy.sh and restore.sh run these.
+
+    Names of people and diaries go to stderr, for the screen: never keep them in a file.
+    """
+
+
+def _in_the_app(work):
+    """Runs work(db) in one async session of the app's own; it commits what it wants to."""
+    from app.services.admin_ops import run_hard_delete
+
+    result = []
+
+    async def run() -> None:
+        from app.core.database import get_session_factory
+
+        async with get_session_factory()() as db:
+            result.append(await work(db))
+
+    run_hard_delete(run)  # a loop of its own, closed properly
+    return result[0]
+
+
+def _read_lists():
+    from app.services.deletion_records import read_snapshots
+
+    good, bad = read_snapshots(click.get_binary_stream("stdin"))
+    for name, why in bad.items():
+        click.echo(f"  not used: {name}: {why}", err=True)
+    return good, bad
+
+
+@deletions.command("export")
+def deletions_export() -> None:
+    """The whole list as one sealed file on stdout; its size as JSON on stderr."""
+    from app.services import deletion_replay
+    from app.services.deletion_records import write_snapshot
+
+    now = datetime.now(UTC)
+
+    async def read(db):
+        # One moment for both reads, so the header never says more than the rows.
+        await db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        return await deletion_replay.read_table(db), await deletion_replay.recording_since(db)
+
+    records, since = _in_the_app(read)
+    out = click.get_binary_stream("stdout")
+    n = write_snapshot(records, recording_since=since or now, made_at=now, out=out)
+    out.flush()
+    click.echo(json.dumps({"records": n}), err=True)
+
+
+@deletions.command("check")
+def deletions_check() -> None:
+    """Reads list files on stdin; exit 1 unless at least one is whole and ours."""
+    good, bad = _read_lists()
+    newest = max((f.made_at for f in good), default=None)
+    click.echo(
+        json.dumps(
+            {
+                "good": len(good),
+                "bad": len(bad),
+                "newest": newest.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if newest else None,
+                "records": max((len(f.records) for f in good), default=0),
+            }
+        )
+    )
+    if not good:
+        sys.exit(1)
+
+
+_KEEP = click.option(
+    "--keep", multiple=True, help="An id from the plan to leave as that night had it."
+)
+_AFTER = click.option(
+    "--after-restore", is_flag=True, help="Straight after a restore, before the app starts."
+)
+
+
+@deletions.command("plan")
+@_KEEP
+@_AFTER
+def deletions_plan(keep: tuple[str, ...], after_restore: bool) -> None:
+    """What `apply` would do, by name, on stderr; numbers as JSON on stdout. Changes nothing."""
+    from app.services import deletion_replay
+
+    files, _ = _read_lists()
+    now = datetime.now(UTC)
+    wanted = [_parse_uuid(k) for k in keep]
+
+    async def look(db):
+        plan = await deletion_replay.make_plan(
+            db, files, keep=wanted, after_restore=after_restore
+        )
+        return plan, await deletion_replay.preview(db, plan, now)
+
+    try:
+        plan, shown = _in_the_app(look)
+    except deletion_replay.ReplayError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(f"The newest list is from {plan.newest:%Y-%m-%d %H:%M} UTC.", err=True)
+    click.echo("Since that night:", err=True)
+    for line in shown.lines:
+        click.echo(line, err=True)
+    click.echo(json.dumps(shown.counts))
+
+
+@deletions.command("apply")
+@_KEEP
+@_AFTER
+@click.option("--night", help="With --after-restore: the night restored, YYYY-MM-DD.")
+@click.option(
+    "--without-list", is_flag=True, help="No list: only the grace and the sign-out of a restore."
+)
+def deletions_apply(
+    keep: tuple[str, ...], after_restore: bool, night: str | None, without_list: bool
+) -> None:
+    """Repeat the deletions, in one transaction. The files are on stdin, as for `plan`."""
+    from app.services import deletion_replay
+    from app.workers.hard_delete import hard_delete_lock
+
+    if after_restore != bool(night):
+        raise click.ClickException("--after-restore and --night go together.")
+    if without_list and not after_restore:
+        raise click.ClickException("--without-list only goes with --after-restore.")
+    files = [] if without_list else _read_lists()[0]
+    now = datetime.now(UTC)
+    wanted = [_parse_uuid(k) for k in keep]
+
+    async def work(db):
+        async with hard_delete_lock(wait=True):
+            if without_list:
+                plan = deletion_replay.Plan(after_restore=True, with_list=False)
+            else:
+                plan = await deletion_replay.make_plan(
+                    db, files, keep=wanted, after_restore=after_restore
+                )
+            await deletion_replay.apply(db, plan, night=night, now=now)
+            await db.commit()
+            return len(plan.states), await deletion_replay.held_diaries(db)
+
+    try:
+        repeated, held = _in_the_app(work)
+    except deletion_replay.ReplayError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(json.dumps({"repeated": repeated, "held": len(held)}))
+    if held:
+        _say_held(held)
+
+
+def _say_held(held: list[dict]) -> None:
+    click.echo("Held, hidden from everyone, because someone they go to is not here:", err=True)
+    for item in held:
+        click.echo(f"  diary {item['diary']} of account {item['account']}", err=True)
+    click.echo(
+        "Once that person has signed up again: admin.sh deletions give <diary> <email>", err=True
+    )
+
+
+@deletions.command("held")
+def deletions_held() -> None:
+    """Diaries a restore could not give to their new owner."""
+    from app.services import deletion_replay
+
+    held = _in_the_app(deletion_replay.held_diaries)
+    if held:
+        _say_held(held)
+    else:
+        click.echo("None.")
+
+
+@deletions.command("give")
+@click.argument("diary")
+@click.argument("email")
+def deletions_give(diary: str, email: str) -> None:
+    """Give a held diary to the person it belongs with, now that they have an account."""
+    from app.services import deletion_replay
+    from app.workers.hard_delete import hard_delete_lock
+
+    diary_id = _parse_uuid(diary)
+    _confirm_destructive("Gives the diary to that account. Its old account may then be erased.")
+
+    async def work(db):
+        async with hard_delete_lock(wait=True):
+            await deletion_replay.give(db, diary_id, email, datetime.now(UTC))
+            await db.commit()
+
+    try:
+        _in_the_app(work)
+    except deletion_replay.ReplayError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo("Done.")
+
+
+@deletions.command("finish")
+def deletions_finish() -> None:
+    """Erase again, now, what the list says is gone. Exit 1 if anything is left."""
+    from app.services import deletion_replay
+    from app.services.admin_ops import run_hard_delete
+
+    left: dict = {}
+
+    async def run() -> None:
+        left.update(await deletion_replay.finish())
+
+    run_hard_delete(run)
+    click.echo(json.dumps({f"{kind}_left": len(ids) for kind, ids in left.items()}))
+    for kind, ids in left.items():
+        for i in ids:
+            click.echo(f"  still here: {kind} {i}", err=True)
+    if any(left.values()):
+        sys.exit(1)
+
+
+@deletions.command("rehearse")
+def deletions_rehearse() -> None:
+    """The drill: nothing marked gone may still show, and a made-up list must work.
+
+    Saves nothing. Refuses on production, where the pretending would lock real rows.
+    """
+    from app.services import deletion_replay
+    from app.workers.hard_delete import hard_delete_lock
+
+    if os.environ.get("PD_DRILL") != "1":
+        raise click.ClickException("only drill.sh runs this, on its throwaway copy.")
+
+    async def work(db):
+        active = await deletion_replay.still_active(db)
+        wrong = [f"marked gone but still showing: {len(i)} {k}" for k, i in active.items() if i]
+        async with hard_delete_lock(wait=True):
+            wrong += await deletion_replay.rehearse(db, datetime.now(UTC))
+            await db.rollback()
+        return wrong
+
+    wrong = _in_the_app(work)
+    for line in wrong:
+        click.echo(line, err=True)
+    click.echo("rehearsal failed" if wrong else "rehearsal ok")
+    if wrong:
+        sys.exit(1)
+
+
+# ---------------------------------------------------------------------------
 # llm (row 28: the local AI gateway)
 # ---------------------------------------------------------------------------
 

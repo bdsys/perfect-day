@@ -93,6 +93,11 @@ Commands: [`nuc-ops.md` § B7](nuc-ops.md#b7--backups).
   whatever was on the share when it was last copied: replace its copy with the
   share's current contents, rather than adding to it, for the same promise to hold
   there.
+- **The list of deletions** (row 67): random ids and dates of what was deleted, handed over or
+  cut off, copied to `deletions/` beside `nightly/` every hour it changed, in the same
+  encryption, and never deleted. A restore repeats it before the app starts, so a restored
+  night doesn't bring anyone back. Design:
+  [`2026-12-22-row-67-deletions-survive-restore-design.md`](../docs/superpowers/specs/2026-12-22-row-67-deletions-survive-restore-design.md).
 - **Hand-made dumps** taken before a deploy, and `restore.sh`'s safety dumps, are
   unencrypted and stay on the NUC. The nightly job deletes those over 30 days old and
   always keeps the newest 3 (Andrew, 2026-12-22): [`nuc-ops.md` § B7](nuc-ops.md#b7--backups).

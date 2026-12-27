@@ -43,41 +43,42 @@ def good_status(**over) -> dict:
 
 GOOD_DRILL = {"finished_at": iso(timedelta(days=30)), "night": "2026-11-05", "result": "passed"}
 GOOD_OFFSITE = {"date": (NOW - timedelta(days=30)).date().isoformat()}
+DELETIONS = {"result": "ok", "error": None, "records": 40, "last_copy": iso(timedelta(hours=8))}
 
 
 # Backups -------------------------------------------------------------------
 
 
 def test_backups_ok() -> None:
-    assert cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW).state == "ok"
+    assert cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS).state == "ok"
 
 
 def test_backups_problem_no_nas_success_36h() -> None:
     s = good_status(last_nas_success=iso(timedelta(hours=36, minutes=1)))
-    assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW).state == "problem"
+    assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS).state == "problem"
 
 
 def test_backups_ok_at_35_hours() -> None:
     s = good_status(last_nas_success=iso(timedelta(hours=35)))
-    assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW).state == "ok"
+    assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS).state == "ok"
 
 
 @pytest.mark.parametrize("result", ["failed", "nas_failed"])
 def test_backups_problem_failed(result: str) -> None:
     s = good_status(result=result, error="boom")
-    card = cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW)
+    card = cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS)
     assert card.state == "problem"
     assert any("boom" in v for _, v in card.lines)
 
 
 def test_backups_warning_result_warning() -> None:
     s = good_status(result="warning")
-    assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW).state == "warning"
+    assert cards.backups_card(s, GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS).state == "warning"
 
 
 def test_backups_warning_when_an_old_dump_could_not_be_deleted() -> None:
     dumps = {"checked_at": iso(timedelta(hours=10)), "deleted": 1, "error": "could not delete x"}
-    card = cards.backups_card(good_status(dumps=dumps), GOOD_DRILL, GOOD_OFFSITE, NOW)
+    card = cards.backups_card(good_status(dumps=dumps), GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS)
     assert ("Last night", "ok") in card.lines
     assert [(f.code, f.state, f.text) for f in card.findings] == [
         (
@@ -91,40 +92,41 @@ def test_backups_warning_when_an_old_dump_could_not_be_deleted() -> None:
 
 @pytest.mark.parametrize("dumps", [None, {"deleted": 2, "error": None}, "odd"])
 def test_backups_ok_whatever_else_dumps_says(dumps) -> None:
-    card = cards.backups_card(good_status(dumps=dumps), GOOD_DRILL, GOOD_OFFSITE, NOW)
+    card = cards.backups_card(good_status(dumps=dumps), GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS)
     assert card.state == "ok"
 
 
 @pytest.mark.parametrize("drill", [None, {**GOOD_DRILL, "finished_at": iso(timedelta(days=91))}])
 def test_backups_warning_no_drill_90_days(drill) -> None:
-    assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW).state == "warning"
+    assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW, DELETIONS).state == "warning"
 
 
 def test_backups_problem_failed_drill() -> None:
     drill = {**GOOD_DRILL, "result": "failed"}
-    assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW).state == "problem"
+    assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW, DELETIONS).state == "problem"
 
 
 @pytest.mark.parametrize("offsite", [None, {"date": (NOW - timedelta(days=91)).date().isoformat()}])
 def test_backups_warning_no_offsite_90_days(offsite) -> None:
-    assert cards.backups_card(good_status(), GOOD_DRILL, offsite, NOW).state == "warning"
+    assert cards.backups_card(good_status(), GOOD_DRILL, offsite, NOW, DELETIONS).state == "warning"
 
 
 def test_backups_problem_when_status_missing() -> None:
-    card = cards.backups_card(None, GOOD_DRILL, GOOD_OFFSITE, NOW)
+    card = cards.backups_card(None, GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS)
     assert card.state == "problem"
     assert "backup-status.json" in (card.note or "")
 
 
 @pytest.mark.parametrize("bad", ["yesterday", None, 5])
 def test_backups_problem_on_bad_timestamp(bad) -> None:
-    card = cards.backups_card(good_status(last_nas_success=bad), GOOD_DRILL, GOOD_OFFSITE, NOW)
+    status = good_status(last_nas_success=bad)
+    card = cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS)
     assert card.state == "problem"
 
 
 def test_backups_bad_drill_file_is_problem() -> None:
     drill = {"finished_at": "soon", "result": "passed"}
-    assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW).state == "problem"
+    assert cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW, DELETIONS).state == "problem"
 
 
 def test_read_status_file_half_written(tmp_path) -> None:
@@ -312,7 +314,7 @@ def test_scans_ai_problem_when_database_unreadable() -> None:
 
 def test_every_card_has_title_and_time() -> None:
     for card in [
-        cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW),
+        cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS),
         cards.site_card(DEPLOY, UP, CERT_OK, NOW),
         cards.storage_card(garage(50), NOW),
         cards.people_card(PEOPLE, [], NOW),

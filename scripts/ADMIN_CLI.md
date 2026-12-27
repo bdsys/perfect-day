@@ -154,6 +154,19 @@ Photos and entries deleted 30 days ago or more are erased for good (`design/08-s
 
 ---
 
+## Deletions (row 67)
+
+```bash
+# Diaries a restore could not give to their new owner, because that account came later
+./scripts/admin.sh deletions held
+# Give one to them, once they have signed up again
+./scripts/admin.sh deletions give <diary id> <email>
+```
+
+The others (`export`, `check`, `plan`, `apply`, `finish`, `rehearse`) are for the scripts: `restore.sh`, `drill.sh` and `deletions-copy.sh`. Don't run them by hand; `plan` prints names. See `deploy/nuc-ops.md` § B7.
+
+---
+
 ## Local AI (row 28)
 
 ### Is the local model good enough yet?

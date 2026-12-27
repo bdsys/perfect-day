@@ -12,6 +12,7 @@ from app.admin import cards
 from app.admin.cards import GarageInfo, OverdueRow, PeopleStats, ScanAiStats
 from tests.unit.test_admin_cards import (
     CERT_OK,
+    DELETIONS,
     DEPLOY,
     GOOD_DRILL,
     GOOD_OFFSITE,
@@ -29,26 +30,61 @@ def texts(card) -> list[str]:
 
 
 def test_all_ok_has_no_findings():
-    assert cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW).findings == []
+    backups = cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS)
+    assert backups.findings == []
     assert cards.site_card(DEPLOY, UP, CERT_OK, NOW).findings == []
 
 
 def test_no_drill_says_run_one():
-    card = cards.backups_card(good_status(), None, GOOD_OFFSITE, NOW)
+    card = cards.backups_card(good_status(), None, GOOD_OFFSITE, NOW, DELETIONS)
     assert texts(card) == ["No restore drill has ever been run. Run one: deploy/nuc-ops.md § B7."]
     assert card.findings[0].state == "warning" and card.findings[0].code == "drill-never"
 
 
+def _with_deletions(deletions, held=0):
+    return cards.backups_card(good_status(), GOOD_DRILL, GOOD_OFFSITE, NOW, deletions, held)
+
+
+def test_the_list_of_deletions():
+    """Row 67: without a fresh copy of it, a restore brings deleted accounts back."""
+    good = _with_deletions(DELETIONS)
+    assert dict(good.lines)["Deletion list"] == "40 records, copied 8 h ago"
+    assert good.state == "ok"
+
+    for missing in (None, {}, {"result": "ok", "last_copy": "yesterday"}):
+        card = _with_deletions(missing)
+        if missing == {}:
+            assert [f.code for f in card.findings] == ["deletions-stale"]
+        else:
+            assert [f.code for f in card.findings] == ["deletions-never"]
+            assert "30-backup.sh" in texts(card)[0]
+
+    failed = {**DELETIONS, "result": "nas_failed", "error": "rsync exit 10"}
+    card = _with_deletions(failed)
+    assert [(f.code, f.state) for f in card.findings] == [("deletions-failed", "warning")]
+    assert "rsync exit 10" in texts(card)[0]
+
+    card = _with_deletions({**failed, "last_copy": iso(timedelta(hours=27))})
+    assert [(f.code, f.state) for f in card.findings] == [("deletions-stale", "problem")]
+    assert "27 h ago" in texts(card)[0] and "rsync exit 10" in texts(card)[0]
+
+
+def test_a_diary_waiting_for_its_new_owner_after_a_restore():
+    card = _with_deletions(DELETIONS, held=1)
+    assert [f.code for f in card.findings] == ["deletions-held"]
+    assert texts(card)[0].startswith("1 diary is hidden since the last restore")
+
+
 def test_old_drill():
     drill = {**GOOD_DRILL, "finished_at": iso(timedelta(days=120))}
-    assert texts(cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW)) == [
+    assert texts(cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW, DELETIONS)) == [
         "The last restore drill is 120 days old (over 90). Run one: deploy/nuc-ops.md § B7."
     ]
 
 
 def test_failed_drill():
     drill = {**GOOD_DRILL, "result": "failed"}
-    assert texts(cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW)) == [
+    assert texts(cards.backups_card(good_status(), drill, GOOD_OFFSITE, NOW, DELETIONS)) == [
         "The last restore drill failed. See deploy/nuc-ops.md § B7."
     ]
 
@@ -56,31 +92,31 @@ def test_failed_drill():
 @pytest.mark.parametrize("result", ["failed", "nas_failed"])
 def test_failed_backup_names_the_error(result):
     status = good_status(result=result, error="NAS did not answer")
-    assert texts(cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW)) == [
+    assert texts(cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS)) == [
         "Last night's backup failed: NAS did not answer. See deploy/nuc-ops.md § B7."
     ]
 
 
 def test_backup_warning_result():
     status = good_status(result="warning", error="slow NAS")
-    assert texts(cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW)) == [
+    assert texts(cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS)) == [
         "Last night's backup finished with a warning: slow NAS. See deploy/nuc-ops.md § B7."
     ]
 
 
 def test_stale_nas_copy():
     status = good_status(last_nas_success=iso(timedelta(hours=50)))
-    assert texts(cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW)) == [
+    assert texts(cards.backups_card(status, GOOD_DRILL, GOOD_OFFSITE, NOW, DELETIONS)) == [
         "No NAS copy for 50 h (over 36). Check last night's backup: deploy/nuc-ops.md § B7."
     ]
 
 
 def test_offsite_never_and_old():
-    assert texts(cards.backups_card(good_status(), GOOD_DRILL, None, NOW)) == [
+    assert texts(cards.backups_card(good_status(), GOOD_DRILL, None, NOW, DELETIONS)) == [
         "No offsite copy recorded. Take one, then press Offsite copy taken."
     ]
     old = {"date": (NOW - timedelta(days=100)).date().isoformat()}
-    assert texts(cards.backups_card(good_status(), GOOD_DRILL, old, NOW)) == [
+    assert texts(cards.backups_card(good_status(), GOOD_DRILL, old, NOW, DELETIONS)) == [
         "The offsite copy is 100 days old (over 90). Take a new one, then press Offsite copy taken."
     ]
 
@@ -170,7 +206,7 @@ def test_gateway_finding_is_its_status():
 
 
 def test_unreadable_card_finding():
-    card = cards.backups_card(None, None, None, NOW)
+    card = cards.backups_card(None, None, None, NOW, DELETIONS)
     assert texts(card) == ["Can't read backup-status.json."]
 
 
@@ -189,7 +225,7 @@ def test_telemetry_findings_are_exact():
 def test_every_non_ok_card_has_a_finding():
     """No card may be amber or red without saying why."""
     samples = [
-        cards.backups_card(good_status(), None, None, NOW),
+        cards.backups_card(good_status(), None, None, NOW, DELETIONS),
         cards.storage_card(GarageInfo(True, 1, 1, 15, 100), NOW),
         cards.site_card(None, None, None, NOW),
         cards.scans_ai_card(None, None, NOW),

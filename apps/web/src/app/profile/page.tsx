@@ -599,6 +599,7 @@ export default function ProfilePage() {
         <section className="card profile-section" aria-labelledby="delete-h">
           <h2 id="delete-h">Delete account</h2>
           <p>Your diaries, entries and photos are deleted after 7 days. Log in during those 7 days to undo it.</p>
+          <p>We keep only a random number and the dates, so a restored backup can&apos;t bring your account back.</p>
           {handoverLostUntil !== null ? (
             <div style={{ marginTop: '0.75rem' }}>
               <p className="error-message" role="alert">
