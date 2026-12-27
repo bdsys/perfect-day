@@ -27,6 +27,7 @@ from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.profile import PersonOut, member_name, member_out
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import effective_role, people_counts
+from app.services.special_days import forget_skipped_birthdays
 from app.services.tier import limits_for, tier_limit_error
 from app.services.viewer_diary import ViewerDiaryOut, viewer_diary
 
@@ -450,12 +451,15 @@ async def patch_diary(
     await ensure_diary_writable(db, diary)
 
     home_before = tuple(getattr(diary, f) for f in _HOME_PLACE_FIELDS)
+    born_before = diary.birth_date
     for field, value in _diary_updates(body).items():
         setattr(diary, field, value)
 
     _check_birth_date(body.birth_date, diary.subject_relation, diary.timezone)
     if diary.subject_relation != "child":
         diary.birth_date = None  # nothing uses it any more, so it isn't kept
+    if diary.birth_date != born_before:
+        await forget_skipped_birthdays(db, diary_id)
 
     # A home place has both coordinates or neither; without them it has no name.
     if (diary.lat is None) != (diary.lon is None):

@@ -877,6 +877,9 @@ class Entry(TimestampMixin, SoftDeleteMixin, Base):
         UUID(as_uuid=True), ForeignKey("entries.id", ondelete="SET NULL")
     )
     title: Mapped[str | None] = mapped_column(Text)
+    # Row 140: the title the app gave this entry when it gives the child's birth date away
+    # ("5 months old"). While the entry still has it, the AI isn't sent it (workers/llm.py).
+    title_kept_from_ai: Mapped[str | None] = mapped_column(Text)
     body_markdown: Mapped[str | None] = mapped_column(Text)
     flagged_tokens: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
     body_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="llm")
@@ -1708,14 +1711,14 @@ class SpecialDayChoice(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    # NULL for a holiday. For the child's own days, which are chosen per diary (part 2).
+    # NULL for a holiday. The child's own days are chosen per diary.
     diary_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), index=True
     )
     day: Mapped[str] = mapped_column(Text, nullable=False)  # SpecialDay.key
     is_on: Mapped[bool | None] = mapped_column(Boolean)  # NULL: as the list has it
     # "Not this year": the date that was skipped. A date and not a year, because Ramadan and
-    # the Eids can fall twice in one year.
+    # the Eids can fall twice in one year. A child's day goes when the birth date changes.
     skipped_on: Mapped[date | None] = mapped_column(Date)
 
     __table_args__ = (

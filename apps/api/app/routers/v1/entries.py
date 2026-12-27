@@ -617,6 +617,18 @@ async def create_entry(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> EntryOut:
+    return await new_handmade_entry(diary_id, body, user, db)
+
+
+async def new_handmade_entry(
+    diary_id: uuid.UUID,
+    body: EntryCreate,
+    user: User,
+    db: AsyncSession,
+    *,
+    title_kept_from_ai: bool = False,
+) -> EntryOut:
+    """*title_kept_from_ai*: the title is the app's own and gives the child's birth date away."""
     diary, role = await _get_diary_or_404(diary_id, user, db)
     if role == "viewer":
         raise HTTPException(status_code=403, detail="forbidden")
@@ -627,6 +639,7 @@ async def create_entry(
         entry_date=body.entry_date,
         entry_end_date=body.entry_end_date,
         title=body.title,
+        title_kept_from_ai=body.title if title_kept_from_ai else None,
         body_markdown=body.body_markdown,
         # Text supplied at creation is the person's own; an empty entry has
         # nothing a person wrote yet.
