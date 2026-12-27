@@ -13,7 +13,7 @@ describe('PlansPage', () => {
     for (const name of ['Free', 'Plus', 'Family']) {
       expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
     }
-    for (const row of ['Diaries', 'AI drafts per month', 'Photos per entry', 'Manual entries', 'Backfill']) {
+    for (const row of ['Diaries', 'AI drafts per month', 'Photos per entry', 'Manual entries', 'Backfill', 'See when each person last looked']) {
       expect(screen.getByRole('rowheader', { name: row })).toBeInTheDocument()
     }
     const backfill = screen.getByRole('rowheader', { name: 'Backfill' }).closest('tr')!

@@ -156,6 +156,7 @@ describe('on this day', () => {
   })
 
   it('failing or empty leaves the Feed as it is', async () => {
+    localStorage.setItem('last-looked-told', '1') // the other box on this page, already answered
     onThisDay.mockRejectedValue(new Error('down'))
     render(<FeedPage />)
     await waitFor(() => expect(cards()).toEqual(['e2 New', 'e1']))

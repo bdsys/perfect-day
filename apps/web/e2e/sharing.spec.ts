@@ -84,6 +84,7 @@ test.describe('Diary sharing', () => {
     await expect(mom.getByText(/Open it to see this diary\./)).toBeVisible({ timeout: 10_000 })
     await mom.goto(await confirmLink(momEmail))
     await mom.waitForURL(inviteLink, { timeout: 10_000 })
+    await expect(mom.getByText(/may see roughly when you last looked at it/)).toBeVisible()
     await mom.getByRole('button', { name: 'Open diary' }).click()
     await mom.waitForURL(`**/diaries/${diaryId}`, { timeout: 10_000 })
 
@@ -100,5 +101,8 @@ test.describe('Diary sharing', () => {
     // Back as the owner: the counter.
     await page.goto(`/diaries/${diaryId}/sharing`)
     await expect(page.getByText('Shared with 1 of 3 people')).toBeVisible({ timeout: 10_000 })
+    // When she last looked is on paid plans: on Free one quiet line, and no word about her.
+    await expect(page.getByText('Seeing when each person last looked is on Plus and Family.')).toBeVisible()
+    await expect(page.getByText(/Last looked:/)).toHaveCount(0)
   })
 })

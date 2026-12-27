@@ -358,6 +358,9 @@ class DiaryPermission(TimestampMixin, Base):
     # Row 121: when this person last saw the diary's entries (in the Feed or the diary).
     # NULL: never, and the last 7 days count as new.
     entries_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The latest day, in the diary's time zone, this person looked at the diary. NULL: not
+    # yet. Only its owner sees it, as a coarse word (services/last_looked.py).
+    last_looked_on: Mapped[date | None] = mapped_column(Date)
     # Phone notices: entries published up to here were told, and no other notice from this
     # diary before `notify_after` (the pause after one, or the wait after a failed send).
     entries_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
