@@ -536,13 +536,11 @@ async def get_photo_copy(
     if photo.dek_ciphertext is None:
         raise HTTPException(status_code=409, detail="not_finalized")
     dek = unwrap_dek(photo.dek_ciphertext, photo.user_id)
-    if photo.display_s3_key is not None:  # the JPEG already made from a HEIC
-        key, purpose, mime = photo.display_s3_key, PURPOSE_DISPLAY, "image/jpeg"
-    else:
-        key, purpose, mime = photo.s3_key, PURPOSE_FULL, photo.mime_type or "image/jpeg"
+    # From the original, a HEIC too: the stored JPEG of it is smaller.
+    key, mime = photo.s3_key, photo.mime_type or "image/jpeg"
 
     def make() -> tuple[bytes, str]:
-        return make_save_copy(_read_object(key, dek, purpose), mime)
+        return make_save_copy(_read_object(key, dek, PURPOSE_FULL), mime)
 
     try:
         data, media_type = await asyncio.get_running_loop().run_in_executor(None, make)

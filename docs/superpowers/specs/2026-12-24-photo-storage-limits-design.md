@@ -38,7 +38,9 @@ Vision: costs nothing on "almost no effort" until someone is full, and then as l
 | sent by a guest, waiting for the parent | nobody yet. It counts when the parent adds it |
 | deleted, in its 30 days | nobody. Otherwise deleting would not make room, and nobody can open or bring back a deleted photo |
 
-**Which bytes: the original file (call).** It is the size people see on their phone, and it doesn't change with how we store it. We carry the thumbnail and, for iPhone HEIC photos, a full-size JPEG copy. That copy is probably two to three times the size of the HEIC itself (an estimate, not measured), so a plan filled with HEIC could cost about three to four times its number. Making that copy smaller is the fix, and a separate change.
+**Which bytes: the original file (call).** It is the size people see on their phone, and it doesn't change with how we store it. We carry the thumbnail and, for HEIC photos, a JPEG copy to look at.
+
+**What the copies cost, measured 2026-12-27** (before that, the plan sizes were checked against originals only). In production all 172 photos were JPEG or PNG, none HEIC: everything stored was 1.02 times the originals. HEIC can still be uploaded, and three public sample photos gave a full-size JPEG copy (quality 90) of 1.0 to 1.4 times the HEIC. So a Family plan full of HEIC could have cost about $6.70 a month with a backup, more than the roughly $6.37 it brings in. The stored copy is therefore now at most 2560 px at quality 80: 0.35 to 0.52 times the HEIC in the same samples, about $4.20 at worst for Family and $2.10 for Plus. Three photos are a small sample. Looking at a photo uses this copy; **saving one still gives the full size**, made from the original. Copies stored before keep their size; there were none.
 
 ## How it is counted
 

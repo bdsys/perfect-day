@@ -210,7 +210,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `source` text NOT NULL  *(`google_photos | upload`)*
 - `external_id` text NULL  *(Google Photos media item id; the Picker item id for imported photos)*
 - `thumbnail_s3_key` text NULL
-- `display_s3_key` text NULL  *(encrypted JPEG display copy of a HEIC/HEIF photo; served for `kind=full`. NULL for other types.)*
+- `display_s3_key` text NULL  *(encrypted JPEG display copy of a HEIC/HEIF photo, at most 2560 px; served for `kind=full`, never for saving. NULL for other types.)*
 - `display_attempted_at` timestamptz NULL  *(migration 0016; stamped on every display-copy attempt. The backfill orders by `display_attempted_at NULLS FIRST, created_at`, so never-tried photos go before ones that already failed.)*
 - `ai_description` text NULL  *(reserved for future vision LLM L3; unused in PoC)*
 - `dek_ciphertext` bytea NULL  *(wrapped DEK for AES-GCM photo encryption; see security doc)*
