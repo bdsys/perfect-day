@@ -89,6 +89,7 @@ def create_app() -> FastAPI:
         photo_requests,
         photo_shares,
         photos,
+        plans,
         profile,
         public,
         push,
@@ -112,6 +113,7 @@ def create_app() -> FastAPI:
     app.include_router(parties.router, prefix="/v1")
     app.include_router(photo_requests.router, prefix="/v1")
     app.include_router(photo_shares.router, prefix="/v1")
+    app.include_router(plans.router, prefix="/v1")
     app.include_router(guest_photos.router, prefix="/v1")
     app.include_router(photo_inbox.router, prefix="/v1")
     app.include_router(public.router, prefix="/v1")

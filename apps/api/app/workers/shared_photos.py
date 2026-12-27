@@ -173,7 +173,14 @@ async def _store(received_photo_id: uuid.UUID, jpeg: bytes, taken_at: datetime |
             # Being deleted or blocked: storing now could outlive the account's scrub.
             return
         photo = await ingest_photo(
-            db, owner=owner, data=jpeg, source="shared", taken_at_fallback=taken_at
+            db,
+            owner=owner,
+            data=jpeg,
+            source="shared",
+            # Checked when the link was opened (claim_share). Refused here, the photo would be
+            # lost: the link works only once.
+            storage_of=None,
+            taken_at_fallback=taken_at,
         )
         row.photo_id = photo.id
         row.status = "ready"

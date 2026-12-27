@@ -37,6 +37,8 @@ export type UploadItem = {
 };
 
 interface Options {
+  /** The entry the photos are for: they need room on its diary owner's plan. */
+  entryId?: string;
   /** Runs after a photo uploads, e.g. attaching it to an entry. A throw marks the row failed;
    * Try again then repeats only this step, not the upload. */
   afterUpload?: (photoId: string) => Promise<void>;
@@ -44,11 +46,12 @@ interface Options {
   onSettled: () => void | Promise<void>;
 }
 
-export function usePhotoUploadQueue({ afterUpload, onSettled }: Options) {
+export function usePhotoUploadQueue({ entryId, afterUpload, onSettled }: Options) {
   const [items, setItems] = useState<UploadItem[]>([]);
   const nextId = useRef(1);
   const afterUploadRef = useLatest(afterUpload);
   const onSettledRef = useLatest(onSettled);
+  const entryIdRef = useLatest(entryId);
   const filesRef = useRef(new Map<number, File>());
   // Uploaded photo per row: Try again after a failed afterUpload repeats it instead of re-uploading.
   const photoIdsRef = useRef(new Map<number, string>());
@@ -75,7 +78,7 @@ export function usePhotoUploadQueue({ afterUpload, onSettled }: Options) {
         try {
           let photoId = photoIdsRef.current.get(id);
           if (!photoId) {
-            const photo = await api.photos.upload(file, (p) => patch(id, { progress: p }));
+            const photo = await api.photos.upload(file, (p) => patch(id, { progress: p }), entryIdRef.current);
             photoId = photo.id;
             photoIdsRef.current.set(id, photoId);
           }
@@ -105,7 +108,7 @@ export function usePhotoUploadQueue({ afterUpload, onSettled }: Options) {
         }
       })();
     }
-  }, [patch, afterUploadRef, onSettledRef]);
+  }, [patch, afterUploadRef, onSettledRef, entryIdRef]);
 
   const enqueue = useCallback(
     (ids: number[]) => {

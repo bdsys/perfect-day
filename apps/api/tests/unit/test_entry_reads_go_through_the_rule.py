@@ -115,7 +115,7 @@ NO_NEED: dict[str, set[str]] = {
         "workers/handover.py _move_photo",
         "workers/hard_delete.py hard_delete_diary",
         "workers/llm.py _generate_draft",
-        "workers/photo_imports.py _entry_is_full",
+        "workers/photo_imports.py _diary_owner",
         "workers/photo_imports.py _can_still_edit",
         "workers/photo_imports.py _on_entry",
         "workers/photo_imports.py _attach",

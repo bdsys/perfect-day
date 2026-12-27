@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { AddPhotos } from '../AddPhotos'
 import { api, ApiError, type Entry, type Photo } from '../../lib/api'
-import { PHOTO_LIMIT_NOTE } from '../../lib/plan'
+import { PHOTO_LIMIT_NOTE, STORAGE_FULL_NOTE, STORAGE_NEAR_FULL_NOTE } from '../../lib/plan'
 
 jest.mock('../PhotoThumbnail', () => ({
   PhotoThumbnail: ({ photoId }: { photoId: string }) => <span data-testid={`lib-${photoId}`}>thumb {photoId}</span>,
@@ -12,7 +12,7 @@ jest.mock('../../lib/api', () => {
     ...actual,
     api: {
       entries: { get: jest.fn() },
-      photos: { upload: jest.fn(), listForUser: jest.fn(), attachToEntry: jest.fn() },
+      photos: { upload: jest.fn(), listForUser: jest.fn(), attachToEntry: jest.fn(), storageForEntry: jest.fn() },
     },
   }
 })
@@ -21,6 +21,7 @@ const upload = api.photos.upload as jest.Mock
 const listForUser = api.photos.listForUser as jest.Mock
 const attach = api.photos.attachToEntry as jest.Mock
 const getEntry = api.entries.get as jest.Mock
+const storageFor = api.photos.storageForEntry as jest.Mock
 
 function photo(id: string): Photo {
   return { id, mime_type: 'image/jpeg', bytes: 1, taken_at: null, lat: null, lon: null, source: 'upload',
@@ -50,6 +51,31 @@ beforeEach(() => {
   listForUser.mockResolvedValue([])
   attach.mockResolvedValue(photo('x'))
   getEntry.mockResolvedValue(entry())
+  storageFor.mockResolvedValue({ near_full: false, full: false })
+})
+
+it.each([
+  [{ near_full: false, full: false }, null],
+  [{ near_full: true, full: false }, STORAGE_NEAR_FULL_NOTE],
+  [{ near_full: true, full: true }, STORAGE_FULL_NOTE],
+])('photo storage %j', async (room, note) => {
+  storageFor.mockResolvedValue(room)
+  await open()
+  expect(storageFor).toHaveBeenCalledWith('e1')
+  for (const text of [STORAGE_NEAR_FULL_NOTE, STORAGE_FULL_NOTE]) {
+    expect(screen.queryAllByText(text)).toHaveLength(text === note ? 1 : 0)
+  }
+  // Never locked: the person can still choose, and the server has the last word.
+  expect(input()).toBeEnabled()
+})
+
+it('photos can be added when the storage cannot be read', async () => {
+  storageFor.mockRejectedValue(new Error('down'))
+  upload.mockResolvedValue(photo('a'))
+  await open()
+  await act(async () => { fireEvent.change(input(), { target: { files: [file('a.jpg')] } }) })
+  await waitFor(() => expect(attach).toHaveBeenCalledWith('e1', 'a'))
+  expect(upload).toHaveBeenCalledWith(expect.any(File), expect.any(Function), 'e1')
 })
 
 it('uploads several files three at a time', async () => {

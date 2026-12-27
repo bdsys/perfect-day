@@ -162,6 +162,12 @@ describe("api.photos.upload", () => {
     await expect(p).resolves.toEqual({ id: "p1" });
   });
 
+  it("names the entry a photo is for", () => {
+    void api.photos.upload(new File(["a"], "a.jpg", { type: "image/jpeg" }), undefined, "e1");
+    void api.photos.upload(new File(["a"], "a.jpg", { type: "image/jpeg" }));
+    expect(FakeXHR.instances.map((x) => new URL(x.open.mock.calls[0][1]).search)).toEqual(["?entry_id=e1", ""]);
+  });
+
   it("rejects with the API error code on 413", async () => {
     const p = api.photos.upload(new File(["a"], "a.jpg", { type: "image/jpeg" }));
     FakeXHR.instances[0].respond(413, { error: { code: "http_error", message: "size_exceeds_limit" } });

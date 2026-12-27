@@ -192,7 +192,7 @@ test.describe('Free plan limits', () => {
   test('a forced photo refusal shows plain words and never the code', async ({ page }) => {
     const user = await freeUser('tier-forced')
     await mockSession(page, user)
-    await page.route(`${API}/v1/photos`, async (route) => {
+    await page.route(`${API}/v1/photos*`, async (route) => {
       const cors = {
         'Access-Control-Allow-Origin': route.request().headers()['origin'] ?? '*',
         'Access-Control-Allow-Credentials': 'true',

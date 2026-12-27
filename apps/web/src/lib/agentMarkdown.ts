@@ -162,6 +162,8 @@ function plans(): string {
 
 ${[header, divider, ...rows].join('\n')}
 
+Each plan also has a limit on photo storage. The Plans page shows it in a browser.
+
 ${PLANS_NOTE}
 
 - [Create an account](/register)
