@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
-from app.workers.calendar_sync import _fetch_events, _scan_window
+from app.workers.calendar_sync import _fetch_events, _scan_window, error_text, events_url
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -197,11 +197,12 @@ async def test_post_filter_drops_out_of_window_events():
 
     filter_result = MagicMock()
     filter_result.scalars = MagicMock(
-        return_value=MagicMock(all=MagicMock(return_value=[]))
+        return_value=[]
     )  # no filters → "primary"
 
     fake_session.execute = AsyncMock(
-        side_effect=[scan_job_result, filter_result, MagicMock()]  # the last: which order
+        side_effect=[scan_job_result, filter_result, *(MagicMock() for _ in range(6))]
+        # the last ones: which order, which to ask about again, and saving the outcome
     )
     fake_session.commit = AsyncMock()
 
@@ -224,7 +225,7 @@ async def test_post_filter_drops_out_of_window_events():
 
         from app.workers.calendar_sync import sync_calendar
 
-        total = await sync_calendar(
+        synced = await sync_calendar(
             diary_id=diary_id,
             access_token="x",  # noqa: S106
             diary_timezone="UTC",
@@ -233,11 +234,14 @@ async def test_post_filter_drops_out_of_window_events():
         )
 
     # Only the in-window event should have been enqueued.
-    assert total == 1, f"Expected 1 ingested event, got {total}"
+    assert synced.events == 1
     assert ingest_mock.await_count == 1, (
         f"_ingest_calendar_event awaited {ingest_mock.await_count} times, expected 1"
     )
-    assert ingest_mock.call_args.kwargs == {"queue_evaluation": False}
+    assert ingest_mock.call_args.kwargs == {
+        "calendar_id": "primary",
+        "queue_evaluation": False,
+    }
     ingest_task_mock.delay.assert_not_called()
     call_args = ingest_mock.call_args
     ingested_event = call_args[0][0]
@@ -314,11 +318,12 @@ async def test_post_filter_handles_all_day_events():
 
     filter_result = MagicMock()
     filter_result.scalars = MagicMock(
-        return_value=MagicMock(all=MagicMock(return_value=[]))
+        return_value=[]
     )
 
     fake_session.execute = AsyncMock(
-        side_effect=[scan_job_result, filter_result, MagicMock()]  # the last: which order
+        side_effect=[scan_job_result, filter_result, *(MagicMock() for _ in range(6))]
+        # the last ones: which order, which to ask about again, and saving the outcome
     )
     fake_session.commit = AsyncMock()
 
@@ -340,7 +345,7 @@ async def test_post_filter_handles_all_day_events():
 
         from app.workers.calendar_sync import sync_calendar
 
-        total = await sync_calendar(
+        synced = await sync_calendar(
             diary_id=diary_id,
             access_token="x",  # noqa: S106
             diary_timezone="UTC",
@@ -348,13 +353,14 @@ async def test_post_filter_handles_all_day_events():
             future_days=90,
         )
 
-    assert total == 1, (
-        f"Expected all-day event to be included (total=1), got total={total}"
-    )
+    assert synced.events == 1, "an all-day event is in the window"
     assert ingest_mock.await_count == 1, (
         f"_ingest_calendar_event awaited {ingest_mock.await_count} times, expected 1"
     )
-    assert ingest_mock.call_args.kwargs == {"queue_evaluation": False}
+    assert ingest_mock.call_args.kwargs == {
+        "calendar_id": "primary",
+        "queue_evaluation": False,
+    }
     ingest_task_mock.delay.assert_not_called()
     ingested_event = ingest_mock.call_args[0][0]
     assert ingested_event["id"] == "evt-allday", (
@@ -462,9 +468,10 @@ async def test_cancelled_event_without_a_start_is_cancelled():
     scan_job_result = MagicMock()
     scan_job_result.scalar_one_or_none = MagicMock(return_value=None)
     filter_result = MagicMock()
-    filter_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))
+    filter_result.scalars = MagicMock(return_value=[])
     fake_session.execute = AsyncMock(
-        side_effect=[scan_job_result, filter_result, MagicMock()]  # the last: which order
+        side_effect=[scan_job_result, filter_result, *(MagicMock() for _ in range(6))]
+        # the last ones: which order, which to ask about again, and saving the outcome
     )
 
     @asynccontextmanager
@@ -483,14 +490,25 @@ async def test_cancelled_event_without_a_start_is_cancelled():
     ):
         from app.workers.calendar_sync import sync_calendar
 
-        total = await sync_calendar(
+        synced = await sync_calendar(
             diary_id=diary_id,
             access_token="x",  # noqa: S106
             diary_timezone="UTC",
         )
 
     # Applied in the scan, before its sweep (row 31); queued only if that fails.
-    cancel_now.assert_awaited_once_with("evt-gone", str(diary_id))
+    cancel_now.assert_awaited_once_with("evt-gone", str(diary_id), calendar_id="primary")
     cancel_task.delay.assert_not_called()
     ingest_task.delay.assert_not_called()
-    assert total == 0
+    assert synced.events == 0
+
+
+def test_a_failed_read_is_kept_without_the_calendars_id():
+    """Row 76: the id is often an email address, and stood in the error's own text."""
+    url = events_url("grandma@example.com")
+    response = httpx.Response(500, request=httpx.Request("GET", url))
+    with pytest.raises(httpx.HTTPStatusError) as failed:
+        response.raise_for_status()
+    assert "grandma" in str(failed.value)
+    assert error_text(failed.value) == "HTTPStatusError: 500"
+    assert error_text(RuntimeError("no answer")) == "RuntimeError: no answer"

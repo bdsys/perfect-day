@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AutoCreationRule, Diary, Entry
+from app.services.private_events import is_private, is_unread
 from app.services.read_only import is_diary_read_only
 from app.workers.rules import match_event, same_as, tidy
 from app.workers.twins import collapse
@@ -31,6 +32,8 @@ async def always_title(db: AsyncSession, entry: Entry, diary: Diary) -> str | No
     picked = collapse(entry.events)
     if entry.creation_source != "calendar_pick" or len(picked) != 1:
         return None
+    if any(is_private(e.payload) or is_unread(e) for e in entry.events):
+        return None  # no rule takes a private event, and this may be one
     payload = picked[0].payload or {}
     title = tidy(str(payload.get("summary") or ""))
     if not title or await is_diary_read_only(db, diary):

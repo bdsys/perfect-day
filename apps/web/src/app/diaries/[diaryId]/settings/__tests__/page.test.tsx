@@ -27,6 +27,7 @@ jest.mock('@/lib/api', () => {
       diaries: {
         get: jest.fn(),
         patch: jest.fn(),
+        getCalendars: jest.fn(),
       },
       rules: { list: jest.fn() },
     },
@@ -48,6 +49,7 @@ beforeEach(() => {
   ;(api.diaries.get as jest.Mock).mockResolvedValue(mockDiary)
   ;(api.diaries.patch as jest.Mock).mockResolvedValue({ ...mockDiary, tone_hint: 'playful' })
   ;(api.rules.list as jest.Mock).mockResolvedValue([])
+  ;(api.diaries.getCalendars as jest.Mock).mockResolvedValue({ calendar: 'none', max: 10, calendars: [] })
 })
 
 describe('DiarySettingsPage — name rule text', () => {

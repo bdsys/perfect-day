@@ -129,3 +129,28 @@ async def _send_roundups(now: datetime | None = None) -> None:
             log.warning("roundup_failed", user_id=str(user_id), error=type(exc).__name__)
     if ids:
         log.info("send_roundups", due=len(ids), queued=queued)
+
+
+@celery_app.task(name="app.workers.email_tasks.send_last_chances")
+def send_last_chances() -> None:
+    run_sync(_send_last_chances())
+
+
+async def _send_last_chances() -> None:
+    """Queue the last-chance email for every deleted account in its last day (row 49).
+    Only enqueues; `dispatch_email` sends within a minute."""
+    from app.services.account_restore import last_chance_ids, queue_last_chance
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        ids = await last_chance_ids(db, datetime.now(UTC))
+    queued = 0
+    for user_id in ids:
+        # One transaction per person: one bad account leaves the others alone.
+        try:
+            async with db_session() as db:
+                queued += await queue_last_chance(db, user_id, datetime.now(UTC))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("last_chance_failed", user_id=str(user_id), error=type(exc).__name__)
+    if ids:
+        log.info("send_last_chances", due=len(ids), queued=queued)

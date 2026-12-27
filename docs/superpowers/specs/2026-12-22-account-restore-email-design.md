@@ -17,7 +17,7 @@ Vision (`design/00-vision.md`): it serves the promise that the diary is safe and
 
 ## Non-goals
 
-- The "last chance" email on day 6, and telling the members of a shared diary by email. Both are in the old design and not built; see Differences.
+- Telling the members of a shared diary by email. It is in the old design and not built; see Differences.
 - Restore links for deleted diaries or entries.
 - Asking for a new link when the email is lost.
 
@@ -65,10 +65,20 @@ Vision (`design/00-vision.md`): it serves the promise that the diary is safe and
 | `design/08` and `design/dns-and-email.md` said | Now |
 |---|---|
 | Confirmation email and restore link on day 0 | Built, for confirmed addresses only |
-| Day 6 "last chance" | Not built. Recommended next |
+| Day 6 "last chance" | Built as a follow-up (Andrew, 2026-12-23), below |
 | Shared-diary members told "export your content now" | Not built as an email; they see a notice in the app (hand-over, 2026-11-22) |
+
+## The last-chance email (follow-up)
+
+Andrew, 2026-12-23: yes, people get a "last chance" email the day before their deleted account is gone for good. It follows every rule of the first: confirmed addresses only, a date and a link, no names, never to an account that is restored, blocked or gone. `/ai` and `/privacy` mention both.
+
+- **When (call):** from 24 hours before the deadline, so at about the time of day the person deleted the account, not in their night. An hourly task at a clock time (`send_last_chances`) queues it. A missed run makes it late, never lost.
+- **Once per deletion (call):** the outbox is the record. Any restore email queued in the last two days before the deadline is this one, since the first goes a week before. The check and the queueing hold the account's lock, so two runs at once send one. No new column and no migration. In the admin panel both emails show as `account_restore`.
+- **Late but true:** it names the deadline and never says "tomorrow". After the deadline it is skipped.
+- **Both links work (call).** The first link can't be repeated, because only its hash is stored, so this email carries a new one. Replacing the first would make the first email untrue ("this link restores your account until then") and tell someone who opens it on the last day that it has expired, when it matters most. Keeping both adds little risk: same address, same deadline, and using either, or signing in, ends both.
+- **Known limit:** if Resend refuses it for about two and a half hours, it gives up like any account email and shows on the admin panel. Signing in and the first link still restore.
 
 ## Verify
 
-- `tests/integration/test_account_restore_link.py`, `test_migration_0051.py`; Jest for the page, the headers and the notices; Playwright "a deleted account: the emailed link restores it" in `e2e/email.spec.ts`.
+- `tests/integration/test_account_last_chance.py`, `test_account_restore_link.py`, `test_migration_0051.py`; Jest for the page, the headers and the notices; Playwright "a deleted account: the emailed link restores it" in `e2e/email.spec.ts`.
 - After deploy: delete a throwaway account with a confirmed address, read the email, open the link (`curl` the page: still deleted), press the button, sign in.

@@ -12,6 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.models import BackfillRun, OAuthToken, ScanRun
+from app.workers.calendar_sync import CalendarSync
 from tests.integration.test_calendar_connection import _diary_with_google
 
 
@@ -56,7 +57,7 @@ async def test_scan_after_disconnect_mid_run_reports_disconnected(client, db_ses
     diary = await _diary_with_google(db_session)
     await db_session.refresh(diary)
     diary_id = diary.id
-    sync = AsyncMock(return_value=0)
+    sync = AsyncMock(return_value=CalendarSync())
 
     with (
         _drop_token_on_second_session(diary.owner_user_id),

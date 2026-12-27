@@ -1,8 +1,8 @@
 """Undoing an account's deletion inside its 7 days (rows 29, 49).
 
 Two ways in: signing in and pressing Restore, or the link emailed when the account was
-deleted. Both end in `_undo_deletion`. The link proves only the address: it restores and
-signs nobody in.
+deleted, and again the day before it is gone. Both end in `_undo_deletion`. A link proves
+only the address: it restores and signs nobody in.
 
 Every path holds `lock_user`, as the hourly hard delete does, so a restore lands before
 the deadline or is refused (row 54).
@@ -11,10 +11,11 @@ the deadline or is refused (row 54).
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import account_unavailable, deletion_state, end_sessions, lock_user
@@ -28,6 +29,9 @@ log = structlog.get_logger()
 
 # Deleting and restoring over and over must not use up the day's 100 emails.
 EMAILS_PER_DAY = 3
+# The second email goes this long before the deadline: the same time of day the person
+# deleted the account, so not in the middle of their night.
+LAST_CHANCE = timedelta(days=1)
 
 
 async def _undo_deletion(db: AsyncSession, user: User, now: datetime) -> None:
@@ -81,7 +85,57 @@ async def email_restore_link(db: AsyncSession, user: User, now: datetime) -> boo
         return False
     # Deleted twice at once: the first email's link is dead already, so it needn't go.
     await outbox.skip_waiting(db, user.id, outbox.RESTORE)
-    raw = await issue_token(db, user, "restore", now, expires_at=deadline)
+    await _queue_link(db, user, deadline, now, templates.account_restore)
+    return True
+
+
+async def last_chance_ids(db: AsyncSession, now: datetime) -> list[uuid.UUID]:
+    """Accounts in their last day. `queue_last_chance` checks each again, under its lock."""
+    ids = await db.scalars(
+        select(User.id)
+        .where(
+            User.deleted_at.is_not(None),
+            User.hard_delete_after > now,
+            User.hard_delete_after <= now + LAST_CHANCE,
+            User.email_verified_at.is_not(None),
+            User.is_admin.is_(False),
+        )
+        .order_by(User.hard_delete_after, User.id)
+    )
+    return list(ids)
+
+
+async def queue_last_chance(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> bool:
+    """Queue one person's last-chance email, once per deletion. False when none goes.
+
+    Any restore email queued this close to the deadline is that one: the first goes when
+    the account is deleted, a week before. So the outbox itself says whether it was done,
+    whatever became of it, and a repeated or late run sends no second one.
+    """
+    user = await lock_user(db, user_id)
+    if user is None or user.is_admin or user.email_verified_at is None:
+        return False
+    deadline = user.hard_delete_after
+    if deadline is None or deletion_state(user, now) != "pending" or deadline > now + LAST_CHANCE:
+        return False
+    if await outbox.queued_since(db, user.id, outbox.RESTORE, deadline - 2 * LAST_CHANCE):
+        return False
+    # The first email says its link works until the deadline, and it may be the one they
+    # open: both work, and restoring ends both.
+    await _queue_link(db, user, deadline, now, templates.account_last_chance, keep_older=True)
+    return True
+
+
+async def _queue_link(
+    db: AsyncSession,
+    user: User,
+    deadline: datetime,
+    now: datetime,
+    template: Callable[[str, str], templates.Rendered],
+    *,
+    keep_older: bool = False,
+) -> None:
+    raw = await issue_token(db, user, "restore", now, expires_at=deadline, keep_older=keep_older)
     link = f"{get_settings().web_base_url.rstrip('/')}/restore/{raw}"
     when = templates.moment(deadline.astimezone(await zone_for(db, user)))
     await outbox.enqueue(
@@ -89,6 +143,5 @@ async def email_restore_link(db: AsyncSession, user: User, now: datetime) -> boo
         user_id=user.id,
         to=user.email,
         kind=outbox.RESTORE,
-        rendered=templates.account_restore(link, when),
+        rendered=template(link, when),
     )
-    return True
