@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import UserPhotosPage from '../page'
-import { api, ApiError, type Photo } from '@/lib/api'
+import { api, ApiError, type Photo, type PhotoStorage } from '@/lib/api'
 
 // Row 104: the Photos page takes several photos from one pick, like an entry's "Add photos".
 
@@ -22,6 +22,7 @@ jest.mock('@/lib/api', () => {
   return {
     ...actual,
     api: {
+      auth: { myPlan: jest.fn() },
       photos: { upload: jest.fn(), listForUser: jest.fn(), delete: jest.fn(), attachToEntry: jest.fn() },
       integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
       photoImports: { listForLibrary: jest.fn(), createForLibrary: jest.fn(), cancel: jest.fn(), dismiss: jest.fn() },
@@ -32,6 +33,10 @@ jest.mock('@/lib/api', () => {
 const upload = api.photos.upload as jest.Mock
 const listForUser = api.photos.listForUser as jest.Mock
 const attach = api.photos.attachToEntry as jest.Mock
+const myPlan = api.auth.myPlan as jest.Mock
+const storage = (over: Partial<PhotoStorage> = {}): PhotoStorage => ({
+  used_bytes: 400_000_000, limit_bytes: 3_000_000_000, photos: 183, near_full: false, full: false, ...over,
+})
 
 function photo(id: string): Photo {
   return { id, mime_type: 'image/jpeg', bytes: 1, taken_at: null, lat: null, lon: null, source: 'upload',
@@ -57,10 +62,43 @@ beforeEach(() => {
   mockAuth = { user: { id: 'u1' }, loading: false }
   mockSearch = new URLSearchParams('')
   listForUser.mockResolvedValue([])
+  myPlan.mockResolvedValue({ storage: storage() })
   ;(api.integrations.list as jest.Mock).mockResolvedValue([
     { provider: 'google', scopes_granted: [], revoked: false, expires_at: null, google_email: null, google_name: null, photos: true },
   ])
   ;(api.photoImports.listForLibrary as jest.Mock).mockResolvedValue([])
+})
+
+describe('photo storage', () => {
+  it('says how much is used, and nothing more while there is room', async () => {
+    await renderPage()
+    expect(await screen.findByText('You use 0.4 GB of 3 GB, about 180 photos.')).toBeInTheDocument()
+  })
+
+  it.each([
+    [{ near_full: true }, /almost full/],
+    [{ near_full: true, full: true }, /Photo storage is full\. Everything already here stays/],
+  ])('%j has a gentle note, and Upload still works', async (over, text) => {
+    myPlan.mockResolvedValue({ storage: storage(over) })
+    await renderPage()
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Upload photos' })).toBeEnabled()
+  })
+
+  it('shows the photos when the use cannot be read', async () => {
+    myPlan.mockRejectedValue(new Error('down'))
+    listForUser.mockResolvedValue([photo('a')])
+    await renderPage()
+    expect(await screen.findByTestId('thumb-a')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('a refused upload says why on its own row', async () => {
+    upload.mockRejectedValue(new ApiError(403, 'tier_limit', 'tier_limit', { source: 'storage' }))
+    await renderPage()
+    await pick([file('a.jpg')])
+    expect(await screen.findByText(/Photo storage is full/)).toBeInTheDocument()
+  })
 })
 
 describe('signed out (row 108)', () => {
@@ -195,10 +233,10 @@ describe('Google Photos (row 110)', () => {
   it('reloads the library when a Google Photos pick finishes', async () => {
     const listForLibrary = api.photoImports.listForLibrary as jest.Mock
     listForLibrary.mockResolvedValueOnce([
-      { id: 'i1', entry_id: null, status: 'copying', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [], over_limit: 0 },
+      { id: 'i1', entry_id: null, status: 'copying', added_count: 0, already_there: 0, skipped_videos: 0, failed_names: [], over_limit: 0, over_storage: 0 },
     ])
     listForLibrary.mockResolvedValue([
-      { id: 'i1', entry_id: null, status: 'done', added_count: 2, already_there: 0, skipped_videos: 0, failed_names: [], over_limit: 0 },
+      { id: 'i1', entry_id: null, status: 'done', added_count: 2, already_there: 0, skipped_videos: 0, failed_names: [], over_limit: 0, over_storage: 0 },
     ])
     listForUser.mockResolvedValueOnce([]).mockResolvedValue([photo('g1'), photo('g2')])
     jest.useFakeTimers()

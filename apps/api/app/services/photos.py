@@ -296,18 +296,27 @@ def make_screen_jpeg(data: bytes) -> bytes:
         raise ValueError("unreadable_image") from e
 
 
-DISPLAY_QUALITY: int = 90
+# The stored copy of a HEIC photo. No storage limit counts it (app/services/storage.py), so it
+# is kept well under the size of the photo: at full size it was as large again, or more.
+DISPLAY_LONGEST_EDGE: int = 2560
+DISPLAY_QUALITY: int = 80
+SAVE_QUALITY: int = 90
 _NEEDS_DISPLAY_COPY = frozenset({"image/heic", "image/heif"})
 
 
 def make_display_jpeg(data: bytes, mime: str) -> bytes | None:
-    """A full-size JPEG of a HEIC/HEIF photo, for browsers that cannot show HEIC.
+    """A JPEG of a HEIC/HEIF photo to look at, for browsers that cannot show HEIC: at most
+    DISPLAY_LONGEST_EDGE px on its longest edge. The original stays as it is.
 
     Returns None for types browsers already display. The JPEG is built without
     any EXIF (only the colour profile is kept), so it carries no location and is
     safe to show to anyone.
     Raises ValueError on undecodable input.
     """
+    return _heic_as_jpeg(data, mime, DISPLAY_QUALITY, DISPLAY_LONGEST_EDGE)
+
+
+def _heic_as_jpeg(data: bytes, mime: str, quality: int, longest_edge: int | None) -> bytes | None:
     if mime not in _NEEDS_DISPLAY_COPY:
         return None
     _refuse_huge(data)
@@ -319,8 +328,10 @@ def make_display_jpeg(data: bytes, mime: str) -> bytes | None:
             icc = img.info.get("icc_profile")  # colour only: no location in it
             upright = ImageOps.exif_transpose(img) or img
             rgb = upright if upright.mode == "RGB" else upright.convert("RGB")
+            if longest_edge is not None:
+                rgb.thumbnail((longest_edge, longest_edge), Image.Resampling.LANCZOS)
             out = BytesIO()
-            rgb.save(out, format="JPEG", quality=DISPLAY_QUALITY, icc_profile=icc, comment=b"")
+            rgb.save(out, format="JPEG", quality=quality, icc_profile=icc, comment=b"")
             return out.getvalue()
     except Exception as e:
         raise ValueError("unreadable_image") from e
@@ -333,7 +344,7 @@ def make_save_copy(data: bytes, mime: str) -> tuple[bytes, str]:
 
     Raises ValueError if the bytes are not a readable image.
     """
-    jpeg = make_display_jpeg(data, mime)
+    jpeg = _heic_as_jpeg(data, mime, SAVE_QUALITY, None)
     if jpeg is not None:
         return jpeg, "image/jpeg"
     return strip_location(data, mime), mime

@@ -43,6 +43,7 @@ from app.services.google_photos import (
 from app.services.photo_limits import photo_room
 from app.services.read_only import is_diary_read_only
 from app.services.sharing import effective_role
+from app.services.storage import counts_toward, ensure_storage_room
 
 log = structlog.get_logger()
 
@@ -332,6 +333,7 @@ async def _copy(
     on_entry = 0
     imp.skipped_videos = 0
     imp.over_limit = 0
+    imp.over_storage = 0
     imp.failed_names = []
     if entry_id is None:
         imp.added_count = 0
@@ -339,6 +341,8 @@ async def _copy(
 
     added_any = False
     full = False  # row 116: the plan's photo limit has filled the entry
+    storage_full = False  # a photo did not fit in the plan's storage: download no more
+    payer = user if entry_id is None else await _diary_owner(db, entry_id) or user
     try:
         for item in items:
             await db.refresh(imp, ["status"])
@@ -368,17 +372,31 @@ async def _copy(
                     await db.commit()
                     continue
                 if photo is None:
+                    if storage_full:
+                        imp.over_storage += 1
+                        await db.commit()
+                        continue
                     token = await access_token_for(db, imp.user_id)
                     data = await google_photos.GooglePhotosClient(token).download(item)
-                    photo = await ingest_photo(
-                        db,
-                        owner=user,
-                        data=data,
-                        source="google_photos",
-                        external_id=item.id,
-                        taken_at_fallback=item.create_time,
-                    )
+                    try:
+                        photo = await ingest_photo(
+                            db,
+                            owner=user,
+                            data=data,
+                            source="google_photos",
+                            storage_of=payer,
+                            external_id=item.id,
+                            taken_at_fallback=item.create_time,
+                        )
+                    except HTTPException:  # only the storage check raises one
+                        storage_full = True
+                        imp.over_storage += 1
+                        await db.commit()
+                        continue
                     del data
+                    # Lets the account go before the entry is locked below (app/services/
+                    # storage.py has the order). A pass that starts again finds the photo.
+                    await db.commit()
                 if entry_id is None:
                     # Into the library only. A pick already there counts too: it is in the
                     # library, which is what was asked (and "none picked" would be wrong).
@@ -399,6 +417,13 @@ async def _copy(
                     imp.over_limit += 1
                     await db.commit()  # also releases the entry row's lock
                     continue
+                if not await counts_toward(db, photo.id, payer.id):
+                    try:
+                        await ensure_storage_room(db, payer, photo.bytes or 0)
+                    except HTTPException:
+                        imp.over_storage += 1
+                        await db.commit()
+                        continue
                 if await _attach(db, entry_id, photo.id, imp.user_id):
                     imp.added_count += 1
                     added_any = True
@@ -411,6 +436,7 @@ async def _copy(
                 await db.rollback()  # expires everything loaded: reload what the loop uses
                 await db.refresh(imp)
                 await db.refresh(user)
+                await db.refresh(payer)
                 imp.failed_names = [*(imp.failed_names or []), _name(item)]
                 await db.commit()
                 log.warning(
@@ -429,6 +455,14 @@ async def _copy(
 
 async def _entry_is_full(db: AsyncSession, entry_id: uuid.UUID, *, lock: bool = False) -> bool:
     """True when the diary owner's plan leaves the entry no room for another photo."""
+    owner = await _diary_owner(db, entry_id)
+    if owner is None:
+        return False
+    return await photo_room(db, entry_id, owner, lock=lock) == 0
+
+
+async def _diary_owner(db: AsyncSession, entry_id: uuid.UUID) -> User | None:
+    """The owner of the entry's diary, as it is now."""
     owner_id = (
         await db.execute(
             select(Diary.owner_user_id)
@@ -436,10 +470,7 @@ async def _entry_is_full(db: AsyncSession, entry_id: uuid.UUID, *, lock: bool = 
             .where(Entry.id == entry_id)
         )
     ).scalar_one_or_none()
-    owner = await db.get(User, owner_id, populate_existing=True) if owner_id is not None else None
-    if owner is None:
-        return False
-    return await photo_room(db, entry_id, owner, lock=lock) == 0
+    return await db.get(User, owner_id, populate_existing=True) if owner_id is not None else None
 
 
 async def _can_still_edit(db: AsyncSession, entry_id: uuid.UUID, user_id: uuid.UUID) -> bool:

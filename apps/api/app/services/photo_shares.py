@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
@@ -31,6 +31,7 @@ from app.models import (
 )
 from app.services.entry_access import JUST_US
 from app.services.public_links import active_link, link_token, resolve_link
+from app.services.storage import ensure_storage_room
 from app.services.tier import limits_for, tier_limit_error
 
 SHARE_DAYS = 7
@@ -340,6 +341,18 @@ async def claim_share(
     await db.execute(select(User.id).where(User.id == user.id).with_for_update())
     if await box_count(db, user.id) + len(photo_ids) > BOX_MAX:
         raise _conflict("box_full")
+    # Room for these photos, and for those of another link still being copied.
+    arriving = select(ReceivedPhoto.source_photo_id).where(
+        ReceivedPhoto.user_id == user.id, ReceivedPhoto.status == "processing"
+    )
+    incoming = (
+        await db.execute(
+            select(func.coalesce(func.sum(Photo.bytes), 0)).where(
+                or_(Photo.id.in_(photo_ids), Photo.id.in_(arriving))
+            )
+        )
+    ).scalar_one()
+    await ensure_storage_room(db, user, int(incoming))
     from_name = await sender_name(db, share) or "Someone"
     rows = [
         ReceivedPhoto(
@@ -550,7 +563,12 @@ async def add_received(
         )
         try:
             photo = await ingest_photo(
-                db, owner=owner, data=data, source="shared", taken_at_fallback=mine.taken_at
+                db,
+                owner=owner,
+                data=data,
+                source="shared",
+                storage_of=owner,
+                taken_at_fallback=mine.taken_at,
             )
         except UnsupportedPhoto:
             raise HTTPException(status_code=422, detail="unsupported_photo") from None
