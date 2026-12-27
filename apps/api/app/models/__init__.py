@@ -13,6 +13,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     LargeBinary,
@@ -1753,6 +1754,45 @@ class AuditLog(Base):
     __table_args__ = (
         Index("ix_audit_log_user_id", "user_id"),
         Index("ix_audit_log_created_at", "created_at"),
+    )
+
+
+class DeletionRecord(Base):
+    """What was deleted, handed over or taken back, one row per change (row 67). A restored
+    backup is put right with it, or it would bring back what families deleted since.
+
+    Written by database triggers only (migration 0069), in the change's own transaction, so
+    no code path can forget it. Each row is the subject's state after the change, and the
+    newest `seq` counts. Ids, dates and flags: never a name, an address or a title.
+
+    No foreign keys on purpose, and kept for good: a row has to outlive the account it is
+    about. It is the one thing that deleting an account leaves behind (/privacy says so).
+    """
+
+    __tablename__ = "deletion_records"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=_sql_text("gen_random_uuid()")
+    )
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(always=False), nullable=False)
+    at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=_sql_text("clock_timestamp()")
+    )
+    subject: Mapped[str] = mapped_column(Text, nullable=False)
+    subject_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    gone: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    hard_delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Diaries only.
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    handover_to_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+
+    __table_args__ = (
+        CheckConstraint(
+            "subject IN ('account','diary','entry','photo','member','link','invitation')",
+            name="ck_deletion_records_subject",
+        ),
+        Index("ix_deletion_records_subject", "subject", "subject_id", "seq"),
     )
 
 

@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 
 import structlog
 from sqlalchemy import delete, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
 from app.core.photo_crypto import unwrap_dek, wrap_dek
@@ -36,6 +37,7 @@ from app.models import (
     ScanJob,
     User,
 )
+from app.services.deletion_records import GOES_WITH_IT
 from app.services.diary_slugs import unique_slug
 from app.services.sharing import lock_diary_sharing
 from app.workers.utils import db_session
@@ -134,66 +136,80 @@ async def _transfer_one(diary_id: uuid.UUID, departing_user_id: uuid.UUID) -> bo
         ).scalar_one_or_none()
         if recipient is None or deletion_state(recipient) != "active":
             return _skip(diary, "recipient_not_active")
-        # A diary the recipient creates or restores at this moment can't take the slug
-        # chosen below (it would fail on uq_diaries_owner_slug).
-        await db.execute(
-            text("SELECT pg_advisory_xact_lock(hashtext(:uid))").bindparams(uid=str(recipient_id))
-        )
-
-        # Before the owner changes: a query here autoflushes, and the new owner's
-        # slugs are what must not clash (uq_diaries_owner_slug).
-        slug = await unique_slug(db, recipient_id, diary.slug, exclude_diary_id=diary.id)
-        diary.owner_user_id = recipient_id
-        diary.owned_since = datetime.now(tz=UTC)
-        diary.handover_to_user_id = None
-        diary.slug = slug
-        # Scanning used the old owner's Google account; the new owner turns it back on.
-        diary.scan_enabled = False
-        await db.delete(perm)
-        await db.execute(
-            delete(DiaryCalendarFilter).where(DiaryCalendarFilter.diary_id == diary.id)
-        )
-        # Events not in any entry came from the old owner's calendar.
-        await db.execute(delete(Event).where(Event.diary_id == diary.id, Event.entry_id.is_(None)))
-        # The new owner connects a calendar of their own: its first scan has the name rule's
-        # limit on past events, as any first scan does (workers/name_picks.py).
-        await db.execute(
-            update(AutoCreationRule)
-            .where(AutoCreationRule.diary_id == diary.id, AutoCreationRule.source == "auto_name")
-            .values(past_until=None, past_picks=None)
-        )
-        await db.execute(
-            update(ScanJob)
-            .where(ScanJob.diary_id == diary.id)
-            .values(
-                last_calendar_cursor=None,
-                last_photos_cursor=None,
-                next_scan_after=None,
-                consecutive_failures=0,
-            )
-        )
-        # A backfill still waiting would read the new owner's Google account, which
-        # they never pointed at this diary.
-        await db.execute(
-            update(BackfillRun)
-            .where(BackfillRun.diary_id == diary.id, BackfillRun.status == "pending")
-            .values(status="cancelled", completed_at=datetime.now(tz=UTC))
-        )
-        await db.execute(
-            delete(Invitation).where(
-                Invitation.diary_id == diary.id, Invitation.accepted_at.is_(None)
-            )
-        )
-        db.add(
-            AuditLog(
-                action="diary.handover",
-                target_type="diary",
-                target_id=diary.id,
-                meta={"to_user_id": str(recipient_id)},
-            )
-        )
+        await give_diary(db, diary, recipient_id)
     log.info("handover_diary_transferred", diary_id=str(diary_id), to_user_id=str(recipient_id))
     return True
+
+
+async def give_diary(db: AsyncSession, diary: Diary, recipient_id: uuid.UUID) -> None:
+    """Make *recipient_id* the diary's owner. The caller holds the diary's row and has checked
+    that the recipient exists. They need not be a member: a restore gives a diary back to its
+    last owner, who may have joined after the night that was restored (row 67).
+    """
+    # A diary the recipient creates or restores at this moment can't take the slug
+    # chosen below (it would fail on uq_diaries_owner_slug).
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:uid))").bindparams(uid=str(recipient_id))
+    )
+
+    # Before the owner changes: a query here autoflushes, and the new owner's
+    # slugs are what must not clash (uq_diaries_owner_slug).
+    slug = await unique_slug(db, recipient_id, diary.slug, exclude_diary_id=diary.id)
+    diary.owner_user_id = recipient_id
+    diary.owned_since = datetime.now(tz=UTC)
+    diary.handover_to_user_id = None
+    diary.slug = slug
+    # Scanning used the old owner's Google account; the new owner turns it back on.
+    diary.scan_enabled = False
+    # Their access becomes ownership; nobody was taken off the diary (row 67).
+    await db.execute(GOES_WITH_IT)
+    await db.execute(
+        delete(DiaryPermission).where(
+            DiaryPermission.diary_id == diary.id, DiaryPermission.user_id == recipient_id
+        )
+    )
+    await db.execute(
+        delete(DiaryCalendarFilter).where(DiaryCalendarFilter.diary_id == diary.id)
+    )
+    # Events not in any entry came from the old owner's calendar.
+    await db.execute(delete(Event).where(Event.diary_id == diary.id, Event.entry_id.is_(None)))
+    # The new owner connects a calendar of their own: its first scan has the name rule's
+    # limit on past events, as any first scan does (workers/name_picks.py).
+    await db.execute(
+        update(AutoCreationRule)
+        .where(AutoCreationRule.diary_id == diary.id, AutoCreationRule.source == "auto_name")
+        .values(past_until=None, past_picks=None)
+    )
+    await db.execute(
+        update(ScanJob)
+        .where(ScanJob.diary_id == diary.id)
+        .values(
+            last_calendar_cursor=None,
+            last_photos_cursor=None,
+            next_scan_after=None,
+            consecutive_failures=0,
+        )
+    )
+    # A backfill still waiting would read the new owner's Google account, which
+    # they never pointed at this diary.
+    await db.execute(
+        update(BackfillRun)
+        .where(BackfillRun.diary_id == diary.id, BackfillRun.status == "pending")
+        .values(status="cancelled", completed_at=datetime.now(tz=UTC))
+    )
+    await db.execute(
+        delete(Invitation).where(
+            Invitation.diary_id == diary.id, Invitation.accepted_at.is_(None)
+        )
+    )
+    db.add(
+        AuditLog(
+            action="diary.handover",
+            target_type="diary",
+            target_id=diary.id,
+            meta={"to_user_id": str(recipient_id)},
+        )
+    )
 
 
 def _skip(diary: Diary, reason: str) -> bool:
@@ -342,6 +358,9 @@ async def _move_photo(
                     .values(photo_id=existing_id)
                     .execution_options(synchronize_session=False)
                 )
+                # Not a deletion: the new owner keeps their copy on the same entries. Written
+                # down as one, a restore would take the picture off those entries (row 67).
+                await db.execute(GOES_WITH_IT)
                 await db.execute(delete(Photo).where(Photo.id == photo.id))
                 log.info(
                     "handover_photo_moved", photo_id=str(photo_id), to_user_id=str(new_owner_id)
