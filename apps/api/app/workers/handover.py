@@ -405,5 +405,7 @@ async def _move_photo(
         for attr, key in new_keys.items():
             setattr(photo, attr, key)
         photo.user_id = new_owner_id
+        # Made for the old account only, and the new owner didn't upload this file.
+        photo.fingerprint = None
     log.info("handover_photo_moved", photo_id=str(photo_id), to_user_id=str(new_owner_id))
     return True

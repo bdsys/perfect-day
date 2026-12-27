@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from tests.integration.photo_helpers import read_fixture, register_and_login, upload_photo
+from tests.integration.photo_helpers import another, read_fixture, register_and_login, upload_photo
 
 
 @pytest.mark.asyncio
@@ -290,8 +290,8 @@ async def test_list_user_photos_ordered(client):
     body = read_fixture("sample.jpg")
 
     pid1 = await upload_photo(client, headers, body)
-    pid2 = await upload_photo(client, headers, body)
-    pid3 = await upload_photo(client, headers, body)
+    pid2 = await upload_photo(client, headers, another(body))
+    pid3 = await upload_photo(client, headers, another(body))
 
     r = await client.get("/v1/photos", headers=headers)
     assert r.status_code == 200, r.text

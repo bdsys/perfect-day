@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import pathlib
+import uuid
 
 from PIL import Image
 
@@ -61,6 +62,12 @@ async def upload_photo(client, headers, body: bytes, content_type: str = "image/
     )
     assert r.status_code == 201, r.text
     return r.json()["id"]
+
+
+def another(body: bytes) -> bytes:
+    """The same picture as a different file: bytes after the end of a JPEG are ignored. The
+    same file, uploaded twice by one person, is one photo."""
+    return body + uuid.uuid4().bytes
 
 
 def heic_bytes() -> bytes:

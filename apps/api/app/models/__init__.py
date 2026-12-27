@@ -1059,6 +1059,9 @@ class Photo(TimestampMixin, SoftDeleteMixin, Base):
     ai_description: Mapped[str | None] = mapped_column(Text)
     dek_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)  # type: ignore[valid-type]
     finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Of a file its owner uploaded themself; made for their account only (photo_crypto.
+    # photo_fingerprint). Never leaves the server: no answer, log line or admin page has it.
+    fingerprint: Mapped[bytes | None] = mapped_column(LargeBinary)  # type: ignore[valid-type]
 
     user: Mapped[User] = relationship(back_populates="photos")
     entry_photos: Mapped[list[EntryPhoto]] = relationship(back_populates="photo")
@@ -1071,6 +1074,13 @@ class Photo(TimestampMixin, SoftDeleteMixin, Base):
             "external_id",
             unique=True,
             postgresql_where=text("external_id IS NOT NULL AND deleted_at IS NULL"),
+        ),
+        Index(
+            "ux_photos_user_fingerprint",
+            "user_id",
+            "fingerprint",
+            unique=True,
+            postgresql_where=text("fingerprint IS NOT NULL AND deleted_at IS NULL"),
         ),
         Index("ix_photos_user_created", "user_id", "created_at"),
         CheckConstraint(
