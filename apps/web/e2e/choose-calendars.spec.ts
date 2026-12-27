@@ -20,6 +20,7 @@ async function setUp(page: Page): Promise<string> {
     headers: { Authorization: `Bearer ${token}` }, data: { name: 'Calendars Diary', timezone: 'UTC' },
   })
   if (!made.ok()) throw new Error(`Diary failed: ${made.status()} ${await made.text()}`)
+  const { id } = (await made.json()) as { id: string }
   await ctx.dispose()
   await page.route(`${API}/v1/auth/refresh`, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ access_token: token }) }),
@@ -30,7 +31,7 @@ async function setUp(page: Page): Promise<string> {
       body: JSON.stringify({ ai_agreed_at: AGREED_AT, id: 'test-user', email, display_name: null }),
     }),
   )
-  return ((await made.json()) as { id: string }).id
+  return id
 }
 
 test('tick a calendar in diary settings, at 360 px, light and dark', async ({ page }) => {
