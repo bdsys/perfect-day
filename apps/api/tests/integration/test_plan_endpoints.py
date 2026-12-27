@@ -181,7 +181,7 @@ async def test_viewer_never_sees_owner_plan(client: AsyncClient, db_session: Asy
 
     d = await client.get(f"/v1/diaries/{diary.id}", headers=_auth(viewer))
     assert d.status_code == 200, d.text
-    assert d.json()["plan"] is None
+    assert "plan" not in d.json()
     e = await client.get(f"/v1/entries/{entry.id}", headers=_auth(viewer))
     assert e.status_code == 200, e.text
     assert "plan" not in e.json()
