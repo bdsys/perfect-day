@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import Link from 'next/link'
 import Avatar from '@/components/Avatar'
 import { Bell } from '@/components/Bell'
+import RestoredNotice from '@/components/RestoredNotice'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
 import { navigateTo } from '@/lib/navigate'
@@ -147,6 +148,7 @@ export default function AppHeader({ back }: Props) {
         <Link href={back.href} className="app-header-back">{back.label}</Link>
       </div>
     )}
+    <RestoredNotice night={user?.restored_from} />
     </>
   )
 }

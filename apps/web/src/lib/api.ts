@@ -226,6 +226,8 @@ export interface UserProfile {
   // R23: unconfirmed, and a confirm link is out (unused, unexpired). Accounts from
   // before row 127 were never sent one.
   confirm_pending: boolean
+  // Row 67: the night ("2026-12-22") Perfect Day was restored from, for two weeks after.
+  restored_from?: string | null
 }
 
 export type PhotoKind = 'full' | 'thumb' | 'screen'

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 from httpx import AsyncClient
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.admin import status_store
 from app.models import NotificationPreferences, User
 from tests.integration.photo_helpers import register_and_login
 
@@ -134,3 +137,32 @@ async def test_confirm_pending_false_once_confirmed(
     await db_session.commit()
     me = (await client.get(ME, headers=headers)).json()
     assert (me["email_verified"], me["confirm_pending"]) == (True, False)
+
+
+async def test_restored_from_is_told_for_two_weeks_to_those_who_were_here(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """Row 67: the message after we had to go back to a backup."""
+    headers = await register_and_login(client, "was-here@example.com")
+
+    async def told_after(restored_at: datetime) -> str | None:
+        value = {"night": "2026-12-22", "at": restored_at.isoformat(), "seq": 1}
+        await status_store.set_status_async(
+            db_session, status_store.LAST_RESTORE, value, datetime.now(UTC)
+        )
+        await db_session.commit()
+        return (await client.get(ME, headers=headers)).json()["restored_from"]
+
+    now = datetime.now(UTC)
+    assert (await client.get(ME, headers=headers)).json()["restored_from"] is None
+    assert await told_after(now + timedelta(seconds=5)) == "2026-12-22"
+    # They joined after the restore: nothing of theirs is gone.
+    assert await told_after(now - timedelta(hours=1)) is None
+
+    user = (
+        await db_session.execute(select(User).where(User.email == "was-here@example.com"))
+    ).scalar_one()
+    user.created_at = now - timedelta(days=60)
+    await db_session.commit()
+    assert await told_after(now - timedelta(days=13)) == "2026-12-22"
+    assert await told_after(now - timedelta(days=15)) is None
