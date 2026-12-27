@@ -1138,6 +1138,14 @@ Undo: delete the unit, its `sysinit.target.wants` link, the systemd and the sysc
 
 ## B-Rollback
 
+**Before going back past the release that reads several calendars (rows 56 and 76, migration 0050):** the release before it can't scan a diary that has ticked another calendar. Turn those scans off first, note which diaries they were, and turn the same ones on again after the next upgrade. Nothing is lost in between.
+
+```sql
+UPDATE diaries SET scan_enabled = false
+WHERE scan_enabled AND id IN (SELECT diary_id FROM diary_calendar_filters)
+RETURNING id;
+```
+
 If `40-update.sh` aborts (or you discover a regression after a deploy):
 
 A rollback to a release from before the move to Garage (row 41) is refused, changing
