@@ -10,7 +10,7 @@ Rolling the app back needs no downgrade: the previous release never reads the ta
 the triggers go on recording. A downgrade throws the list away.
 
 Revision ID: 0069
-Revises: 0064
+Revises: 0068
 Create Date: 2026-12-27
 """
 
@@ -22,7 +22,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "0069"
-down_revision = "0064"
+down_revision = "0068"
 branch_labels = None
 depends_on = None
 

@@ -54,7 +54,7 @@ def test_starts_with_what_is_known_records_from_then_on_and_goes_back(scratch_db
             for statement in statements:
                 conn.execute(sa.text(statement))
 
-    command.upgrade(cfg, "0064")
+    command.upgrade(cfg, "0068")
     run(*BEFORE)
     known = {("account", "0b", False), ("photo", "f1", False), ("diary", "d9", True)}
 
@@ -63,7 +63,7 @@ def test_starts_with_what_is_known_records_from_then_on_and_goes_back(scratch_db
     run("DELETE FROM diaries")
     assert rows() == known | {("diary", "d1", True)}
 
-    command.downgrade(cfg, "0064")
+    command.downgrade(cfg, "0068")
     assert "deletion_records" not in sa.inspect(engine).get_table_names()
     run("UPDATE users SET deleted_at = now()")  # no trigger is left behind
 
