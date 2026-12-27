@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import structlog
 
+from app.services.deletion_records import GOES_WITH_IT
 from app.workers.utils import db_session
 
 log = structlog.get_logger()
@@ -131,6 +132,7 @@ async def hard_delete_diary(diary_id: uuid.UUID, *, even_if_not_due: bool = Fals
     log.info("hard_delete_diary_start", diary_id=str(diary_id))
 
     async with db_session() as db:
+        await db.execute(GOES_WITH_IT)  # the diary's own record covers what is in it
         # Held to the commit, and taken before the first photo leaves storage, which no
         # rollback brings back. Restore takes the same lock and refuses once the deadline
         # has passed: it lands first and this stops, or it waits and finds no diary. If
@@ -318,6 +320,7 @@ async def hard_delete_user(user_id: uuid.UUID) -> None:
         await hard_delete_diary(diary_id, even_if_not_due=True)
 
     async with db_session() as db:
+        await db.execute(GOES_WITH_IT)  # the account's own record covers what is in it
         # The account before its tokens, the order a token refresh takes them in.
         await lock_user(db, user_id)
         # Delete user-level data

@@ -10,6 +10,9 @@
 #     settings that differ are named, not failed on),
 #   - row and object counts match the backup's manifest,
 #   - photos and avatars decrypt (manage.py photos verify),
+#   - the NAS's list of deletions opens, is under 26 hours old, and can be applied to the
+#     night; and a made-up account, hand-over and photo are repeated as they should be, in a
+#     transaction that is undone (row 67). It never erases anything: that calls Google,
 #   - every file of the NAS's photo store, all nights' photos, reads back whole,
 #   - only postgres and the store S3_ENDPOINT_URL names ran, with no published ports.
 # The project and its volumes are always removed afterwards. The data never leaves
@@ -71,6 +74,34 @@ teardown() {
 # was stopped is better than none.
 trap 'drill_on_exit; teardown' EXIT
 
+# drill_deletions: repeats on the drill's copy what a real restore of this night would
+# (restore.sh, row 67). Numbers only: no name is printed.
+drill_deletions() {
+    local cli=(compose_p run --rm --no-deps -T -v "${PD_DEPLOY_DIR}/scripts:/scripts:ro"
+        -e PYTHONPATH=/app -e PD_DRILL=1 api python /scripts/manage.py deletions)
+    local found newest applied
+    mkdir -p "${TMP}/deletions"
+    rsync -a --timeout=60 "$(pd_nas_deletions)" "${TMP}/deletions/" \
+        || { REASONS+=("could not fetch the list of deletions from the NAS"); return 0; }
+    found="$(deletions_stream "${PD_KEY}" "${TMP}/deletions" | "${cli[@]}" check || true)"
+    found="$(grep '^{' <<<"${found}" | tail -n 1 || true)"
+    newest="$(jq -r '.newest // ""' <<<"${found}" 2>/dev/null || true)"
+    if [ -z "${newest}" ]; then
+        REASONS+=("the NAS has no usable list of deletions"); return 0
+    fi
+    [ "$(jq -r .bad <<<"${found}")" = 0 ] || REASONS+=("$(jq -r .bad <<<"${found}") damaged list(s) of deletions on the NAS")
+    [ $(( $(date +%s) - $(date -d "${newest}" +%s) )) -le $((26 * 3600)) ] \
+        || REASONS+=("the newest list of deletions on the NAS is from ${newest}, over 26 hours old")
+    compose_p run --rm --no-deps -T api alembic upgrade head </dev/null \
+        || { REASONS+=("the restored database could not be migrated"); return 0; }
+    if applied="$(deletions_stream "${PD_KEY}" "${TMP}/deletions" | "${cli[@]}" apply --after-restore --night "${DATE}")"; then
+        echo "Drill: deletions since ${DATE}: $(grep '^{' <<<"${applied}" | tail -n 1)"
+    else
+        REASONS+=("the deletions since ${DATE} could not be repeated"); return 0
+    fi
+    "${cli[@]}" rehearse </dev/null || REASONS+=("the rehearsal of a deletion failed")
+}
+
 REASONS=()
 echo "Drill: restoring ${DATE} from the NAS into ${PROJECT}"
 rsync -a --timeout=60 "${PD_NAS_URL}${DATE}/" "${TMP}/night/" \
@@ -118,6 +149,8 @@ if "${HERE}/restore.sh" "${DATE}" --source-dir "${TMP}/night" --photos "${TMP}/p
 
     compose_p "${RUN_API[@]}" python /scripts/manage.py photos verify \
         || REASONS+=("photos verify failed: some photos or avatars did not decrypt")
+
+    drill_deletions
 else
     REASONS+=("restore.sh failed")
 fi
