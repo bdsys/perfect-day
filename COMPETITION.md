@@ -148,13 +148,13 @@ Status key: `—` not started · `🗺` planned / in backlog · `🔨` in progre
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
-| P-1 | "On This Day" surfacing | 🗺 | Entries from same date in prior years. Cheap; high retention value. |
+| P-1 | "On This Day" surfacing | ✅ | Entries from the same date in earlier years, on the diary page (#240, 2026-12-24). |
 | P-2 | Daily prompts library | 🗺 | Static prompt list; UI to start a manual entry from a prompt. |
 | P-3 | Entry templates | 🗺 | `diaries.default_template` or per-entry selection. |
 | P-4 | Journal streaks | 🗺 | Counter per diary; visible on diary view; respects user-set goal. |
-| P-5 | Tags + favorites + advanced search | 🗺 | Schema support exists; needs UI surfacing and filter panel. |
+| P-5 | Tags + favorites + advanced search | 🔨 | Search live, own drafts included (#298, 2026-12-24). No star, by choice (Andrew, 2026-12-24). Tags not started. |
 | P-6 | Map view | 🗺 | `lat`/`lon` already on Diary and Photo (added 2026-05-28). Plot entries on a map. |
-| P-7 | Calendar view | 🗺 | Month view; dot per entry; click to open. |
+| P-7 | Calendar view | ✅ | Month view (#297, 2026-12-24). |
 
 ### Premium content types (Day One Silver)
 
