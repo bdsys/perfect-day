@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
-import { api, type SpecialDayGroup } from '@/lib/api'
+import { api, type SpecialDayGroup, type SpecialDayList } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
 
@@ -19,6 +20,7 @@ export default function SpecialDaysPage() {
   const { refresh } = useFeedSummary()
   const router = useRouter()
   const [groups, setGroups] = useState<SpecialDayGroup[] | null>(null)
+  const [diaries, setDiaries] = useState<SpecialDayList['diaries']>([])
   const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set())
   const [failed, setFailed] = useState<string | null>(null) // the day that wasn't saved
@@ -33,7 +35,11 @@ export default function SpecialDaysPage() {
     if (!userId) return
     let live = true
     api.specialDays.list().then(
-      (found) => { if (live) setGroups(found.groups) },
+      (found) => {
+        if (!live) return
+        setGroups(found.groups)
+        setDiaries(found.diaries)
+      },
       () => { if (live) setLoadFailed(true) },
     )
     return () => { live = false }
@@ -75,6 +81,17 @@ export default function SpecialDaysPage() {
         <p style={{ marginBottom: '1.25rem' }}>
           We suggest an entry on each day you tick, and for three days after. Only you see these choices.
         </p>
+        {diaries.length > 0 && (
+          <p style={{ marginBottom: '1.25rem' }}>
+            A child’s birthday is chosen in their diary’s settings:{' '}
+            {diaries.map((d, i) => (
+              <span key={d.id}>
+                {i > 0 && ', '}
+                <Link href={`/diaries/${d.id}/settings`}>{d.name}</Link>
+              </span>
+            ))}
+          </p>
+        )}
         {loadFailed ? (
           <p className="error-message" role="alert">
             Special days could not be loaded.{' '}

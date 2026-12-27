@@ -7,6 +7,7 @@ import { api, type Diary } from '@/lib/api'
 import { birthDateMessage } from '@/lib/birthDate'
 import { limitMessage } from '@/lib/plan'
 import { useAuth } from '@/lib/auth-context'
+import { ChildsDays } from '@/components/ChildsDays'
 import { DiaryForm, type DiaryFormValues } from '@/components/DiaryForm'
 
 export default function DiarySettingsPage() {
@@ -78,14 +79,16 @@ export default function DiarySettingsPage() {
   if (authLoading || loading) return <div className="loading">Loading…</div>
   if (!user || !diary) return null
 
-  if (diary.role === 'viewer') {
-    // Nothing links here for them, and they aren't sent the settings.
+  if (diary.role === 'viewer' || diary.role === 'editor') {
+    // A viewer isn't sent the settings, and an editor can't save them. An editor's own special
+    // days are here (row 140): Profile and the card on the diary's page lead to them.
     return (
       <>
         <AppHeader back={{ href: `/diaries/${diaryId}`, label: '← Diary' }} />
         <div className="page-container">
           <h1 className="page-title">Diary settings</h1>
-          <p>Only the diary owner can change these settings.</p>
+          {diary.role === 'editor' && <ChildsDays diaryId={diaryId} />}
+          <p>Only the diary owner can change {diary.role === 'editor' ? 'the other' : 'these'} settings.</p>
         </div>
       </>
     )
@@ -139,7 +142,7 @@ export default function DiarySettingsPage() {
         </div>
 
         <div className="card">
-          <DiaryForm mode="edit" initialValues={initialValues} saving={saving} showNameRule={nameRuleOn} onSave={handleSave} />
+          <DiaryForm mode="edit" initialValues={initialValues} saving={saving} showNameRule={nameRuleOn} underBirthDate={<ChildsDays diaryId={diaryId} />} onSave={handleSave} />
         </div>
       </div>
     </>

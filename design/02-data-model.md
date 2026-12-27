@@ -133,6 +133,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `entry_end_date` date NULL  *(NULL = single-day; non-null = multi-day span)*
 - `parent_entry_id` UUID FK → entries NULL  *(reserved; not used in PoC — supports future nesting/merge UX)*
 - `title` text
+- `title_kept_from_ai` text NULL  *(row 140, migration 0074: the title the app gave the entry when it gives the child's birth date away, "Emma's birthday" or "5 months old". While `title` is still this one, no prompt holds it: `title_for_ai` in `workers/llm.py`. Never in an API answer.)*
 - `body_markdown` text  *(narrative)*
 - `status` text NOT NULL  *(`draft | published`)*  *(`archived` removed — no endpoint sets it, and fewer states means fewer test paths)*
 - `created_by` text NOT NULL  *(`auto | manual`)*
@@ -357,13 +358,13 @@ Migration `0027_name_rule` added `source`, `conditions_edited_at`, `diaries.name
 Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A name rule whose diary was scanned before (it has a calendar cursor or any event) starts with `past_until` in 1970 and no picks, so nothing changes for it. The release before it ignores both columns and has no limit on past events. After a rollback, a name changed there keeps its old choice.
 
 ### `special_day_choices`
-*(row 140: what one person changed about one special day. The days and their dates are code, `services/special_day_list.py`; only differences from it are stored. Private: it can hint at a family's religion, so nobody else is sent it and no key goes into a log, telemetry, the admin panel or an email.)*
+*(row 140: what one person changed about one special day. The days and their dates are code, `services/special_day_list.py` and `special_days_child.py`; only differences from it are stored. Private: it can hint at a family's religion, so nobody else is sent it and no key goes into a log, telemetry, the admin panel or an email.)*
 - `id` UUID PK
 - `user_id` UUID NOT NULL FK → users, CASCADE
-- `diary_id` UUID NULL FK → diaries, CASCADE  *(NULL for a holiday; for the child's own days, not built yet)*
+- `diary_id` UUID NULL FK → diaries, CASCADE  *(NULL for a holiday; the child's own days are chosen per person and diary)*
 - `day` text NOT NULL  *(the day's key in the code)*
 - `is_on` boolean NULL  *(NULL: as the list has it)*
-- `skipped_on` date NULL  *("Not this year": the date skipped. A date, because Ramadan and the Eids can fall twice in a year)*
+- `skipped_on` date NULL  *("Not this year": the date skipped. A date, because Ramadan and the Eids can fall twice in a year. A child's day is forgotten when the diary's birth date changes or goes)*
 - UNIQUE NULLS NOT DISTINCT (`user_id`, `diary_id`, `day`)
 
 ### `notification_preferences`

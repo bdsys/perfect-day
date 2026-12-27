@@ -1272,6 +1272,14 @@ section.phone-notices { margin-bottom: 1rem; }
   font-size: 0.82rem;
 }
 
+/* The child's own days, under the birth date in a diary's settings. */
+.childs-days {
+  border: 0;
+  margin: 0.75rem 0;
+  min-width: 0;
+  padding: 0;
+}
+
 /* Reactions and comments (row 122): under a Feed card, and in their own part of an entry's page. */
 .talk {
   border-top: 1px solid var(--border);

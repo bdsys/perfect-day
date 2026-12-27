@@ -44,7 +44,9 @@ export function countsLine({ reactions, comments }: TalkCounts): string {
 export function noticeText(n: Notice): string {
   if (n.kind === 'drafts') return `${plural(n.drafts, 'new draft')} to look at in ${n.diary_name}`
   if (n.kind === 'special_day') {
-    const { name, is_today } = n.special_day!
+    const { name, childs, is_today } = n.special_day!
+    // "Emma’s birthday", "Birthday" or "5 months old": "It’s 5 months old" would not do.
+    if (childs) return is_today ? `${name} today. Add an entry?` : `${name}: add an entry?`
     return is_today ? `It’s ${name}. Add an entry?` : `Add an entry for ${name}?`
   }
   const title = n.entry_title?.trim()

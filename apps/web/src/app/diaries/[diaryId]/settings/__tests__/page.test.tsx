@@ -29,9 +29,11 @@ jest.mock('@/lib/api', () => {
         patch: jest.fn(),
       },
       rules: { list: jest.fn() },
+      specialDays: { childs: jest.fn(), turn: jest.fn() },
     },
   }
 })
+jest.mock('@/lib/feed-summary', () => ({ useFeedSummary: () => ({ refresh: jest.fn().mockResolvedValue(null) }) }))
 
 jest.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ user: { id: 'u1', email: 'a@b.com' }, loading: false }),
@@ -48,6 +50,58 @@ beforeEach(() => {
   ;(api.diaries.get as jest.Mock).mockResolvedValue(mockDiary)
   ;(api.diaries.patch as jest.Mock).mockResolvedValue({ ...mockDiary, tone_hint: 'playful' })
   ;(api.rules.list as jest.Mock).mockResolvedValue([])
+  ;(api.specialDays.childs as jest.Mock).mockResolvedValue({ days: [{ day: 'birthday', name: 'Their birthday', on: true }] })
+})
+
+describe('DiarySettingsPage — the child’s own days (row 140)', () => {
+  const birthday = () => screen.queryByRole('checkbox', { name: 'Their birthday' })
+
+  it('shows them under the birth date, as soon as there is one', async () => {
+    render(<DiarySettingsPage />)
+    const field = await screen.findByLabelText(/their birth date/i)
+    expect(birthday()).toBeNull()
+    fireEvent.change(field, { target: { value: '2023-03-14' } })
+    expect(await screen.findByRole('group', { name: 'Suggest an entry on' })).toContainElement(birthday())
+    fireEvent.click(screen.getByRole('button', { name: 'Myself' }))
+    expect(birthday()).toBeNull()
+  })
+
+  it('a tick is saved for this diary at once, and leaves the form as typed', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ ...mockDiary, birth_date: '2023-03-14' })
+    ;(api.specialDays.turn as jest.Mock).mockResolvedValue(undefined)
+    render(<DiarySettingsPage />)
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Typed' } })
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Their birthday' }))
+    await waitFor(() => expect(birthday()).toBeEnabled())
+    expect(birthday()).not.toBeChecked()
+    expect((api.specialDays.turn as jest.Mock).mock.calls).toEqual([['birthday', false, 'diary-1']])
+    expect(screen.getByLabelText('Name')).toHaveValue('Typed')
+    expect(api.diaries.patch).not.toHaveBeenCalled()
+  })
+
+  it('a tick that was not saved goes back', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ ...mockDiary, birth_date: '2023-03-14' })
+    ;(api.specialDays.turn as jest.Mock).mockRejectedValue(new Error('down'))
+    render(<DiarySettingsPage />)
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Their birthday' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t save that. Try again.')
+    expect(birthday()).toBeChecked()
+  })
+
+  it('an editor gets their own choices and nothing else to change', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ ...mockDiary, role: 'editor', birth_date: null })
+    render(<DiarySettingsPage />)
+    expect(await screen.findByRole('checkbox', { name: 'Their birthday' })).toBeChecked()
+    expect(screen.getByText('Only the diary owner can change the other settings.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Name')).toBeNull()
+  })
+
+  it('a viewer gets none, and is asked for none', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ ...mockDiary, role: 'viewer' })
+    render(<DiarySettingsPage />)
+    expect(await screen.findByText('Only the diary owner can change these settings.')).toBeInTheDocument()
+    expect(api.specialDays.childs).not.toHaveBeenCalled()
+  })
 })
 
 describe('DiarySettingsPage — name rule text', () => {

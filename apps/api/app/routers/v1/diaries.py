@@ -458,14 +458,14 @@ async def patch_diary(
     _check_birth_date(body.birth_date, diary.subject_relation, diary.timezone)
     if diary.subject_relation != "child":
         diary.birth_date = None  # nothing uses it any more, so it isn't kept
-    if diary.birth_date != born_before:
-        await forget_skipped_birthdays(db, diary_id)
 
     # A home place has both coordinates or neither; without them it has no name.
     if (diary.lat is None) != (diary.lon is None):
         raise HTTPException(status_code=422, detail="incomplete_location")
     if diary.lat is None:
         diary.location_name = None
+    if diary.birth_date != born_before:
+        await forget_skipped_birthdays(db, diary_id)
 
     # Sent is enough, changed or not: the release before the name rule can leave a diary
     # whose rule is missing or behind, and its next settings save puts that right.
