@@ -88,3 +88,15 @@ def test_markdown_says_not_reached() -> None:
     text = markdown(Findings(None, None, None, {}, 0, 0, 0))
     assert "Slow (p95 over 1 s) at: not reached" in text
     assert "Errors over 1% at: not reached" in text
+
+
+def test_harness_refuses_on_the_nuc(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+
+    run = _load("load_run_unit", ROOT / "scripts" / "load" / "run.py")
+    marker = tmp_path / "opt" / "perfect-day" / "scripts" / "nuc"
+    monkeypatch.setattr(run, "NUC_MARKER", marker)
+    run.refuse_on_nuc()  # not the NUC: nothing happens
+    marker.mkdir(parents=True)
+    with pytest.raises(SystemExit, match="refusing"):
+        run.refuse_on_nuc()
