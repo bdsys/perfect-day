@@ -94,6 +94,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   const pathRef = useLatest(pathname)
   // Row 133: the API refused a page that was open already, and which page that was.
   const [asked, setAsked] = useState<(AgreementAsked & { path: string | null }) | null>(null)
+  const askedRef = useLatest(asked)
   const userRef = useLatest(user)
   // The requests waiting for the answer.
   const waitingRef = useRef<((agreed: boolean) => void)[]>([])
@@ -126,6 +127,23 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
       const token = ++tokenRef.current
       // The account's choice wins over the browser's, which then keeps it: signing out changes nothing.
       if (isTheme(me?.theme)) setTheme(me.theme)
+      // Row 133: the agreement comes up over an open page, or has just been given there. That
+      // page keeps the same `user`: many load again when it changes, over what was typed.
+      const before = userRef.current
+      const path = pathRef.current
+      if (
+        me && before?.id === me.id && !me.deletion_scheduled_for && !needsToAgree(before) && needsAgreement(path)
+      ) {
+        if (needsToAgree(me)) {
+          setAsked({ version: me.agreement_version ?? 1, changes: me.agreement_changes ?? [], path })
+          return
+        }
+        if (askedRef.current?.path === path) {
+          setAsked(null)
+          answerWaiting(true)
+          return
+        }
+      }
       let url: string | null = null
       if (me?.avatar?.kind === 'photo') {
         try {
@@ -141,13 +159,6 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
       if (!me || !needsToAgree(me)) {
         setAsked(null)
         answerWaiting(!!me)
-      } else if (userRef.current?.id === me.id && !needsToAgree(userRef.current)) {
-        // Found out by reading the profile again, with a page open: that page stays too.
-        setAsked({
-          version: me.agreement_version ?? 1,
-          changes: me.agreement_changes ?? [],
-          path: pathRef.current,
-        })
       }
       // Row 127: the round-up's Saturday 09:00 is read in the browser's zone; tell the server once.
       const zone = browserZone()
@@ -158,7 +169,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
         })
       }
     },
-    [answerWaiting, pathRef, replaceAvatarUrl, userRef],
+    [answerWaiting, askedRef, pathRef, replaceAvatarUrl, userRef],
   )
 
   useEffect(() => {
@@ -265,8 +276,9 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   // agreement in place of any app page. One waiting to be deleted sees the restore screen first.
   const askedHere = asked !== null && asked.path === pathname
   const mustAgree = !!user && needsAgreement(pathname) && (needsToAgree(user) || askedHere)
-  const known = { version: user?.agreement_version ?? 1, changes: user?.agreement_changes ?? [] }
-  const agreement = askedHere && (!user || !needsToAgree(user) || asked.version > known.version) ? asked : known
+  const agreement = askedHere
+    ? asked
+    : { version: user?.agreement_version ?? 1, changes: user?.agreement_changes ?? [] }
   // A page that was open when the question came stays, out of sight, with what was typed.
   const keptPage = mustAgree && askedHere
 

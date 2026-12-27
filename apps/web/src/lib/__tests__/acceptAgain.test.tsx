@@ -3,7 +3,7 @@
  * server. A session that is open when the terms change meets the agreement at its next
  * request, loses nothing that was typed, and the request it was making goes through.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AuthProvider, useAuth } from '../auth-context'
 import { api, setAccessToken } from '../api'
@@ -44,13 +44,17 @@ async function answer(url: string, init: RequestInit = {}) {
     })
   }
   if (init.body) server.bodies.push(JSON.parse(String(init.body)))
-  return reply(200, { id: 'e1', path })
+  return reply(200, { id: 'e1', body_markdown: 'As saved.' })
 }
 
 function Editor() {
   const { user, refreshUser } = useAuth()
   const [text, setText] = useState('')
   const [note, setNote] = useState('')
+  // As the entry, settings and rule pages do: load, and fill the form, whenever `user` changes.
+  useEffect(() => {
+    if (user) api.entries.get('e1').then((e) => setText(e.body_markdown ?? ''), () => {})
+  }, [user])
   if (!user) return <p>Loading…</p>
   const save = () =>
     api.entries.patch('e1', { body_markdown: text }).then(() => setNote('Saved'), (e: Error) => setNote(`Failed: ${e.message}`))
@@ -70,7 +74,9 @@ const count = (call: string) => server.calls.filter((c) => c === call).length
 
 async function openAndType() {
   const view = render(page())
-  fireEvent.change(await screen.findByLabelText('Story'), { target: { value: 'We fed the ducks.' } })
+  const story = await screen.findByLabelText('Story')
+  await waitFor(() => expect(story).toHaveValue('As saved.'))
+  fireEvent.change(story, { target: { value: 'We fed the ducks.' } })
   return view
 }
 
@@ -113,7 +119,20 @@ it('found out from the profile instead: the page still keeps what was typed', as
   expect(agreement()).toBeInTheDocument()
   await agree()
   await waitFor(() => expect(agreement()).toBeNull())
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)) }) // a reload would land
   expect(screen.getByLabelText('Story')).toHaveValue('We fed the ducks.')
+})
+
+it('asked by something in the background, with nothing saved yet: the page does not load again', async () => {
+  await openAndType()
+  server.latest = 2
+  act(() => void api.feed.summary().catch(() => {}))
+  await waitFor(() => expect(agreement()).toBeInTheDocument())
+  await agree()
+  await waitFor(() => expect(agreement()).toBeNull())
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+  expect(screen.getByLabelText('Story')).toHaveValue('We fed the ducks.')
+  expect(count('GET /v1/entries/e1')).toBe(1)
 })
 
 it('opened after the change: the agreement, with no page behind it', async () => {
@@ -160,11 +179,12 @@ it('on a page that stays open, a refused request just fails', async () => {
 it('a page that polls asks the server once while the agreement is up', async () => {
   await openAndType()
   server.latest = 2
+  const loaded = count('GET /v1/entries/e1')
   const polls = [api.entries.get('e1'), api.entries.get('e1')]
   await waitFor(() => expect(agreement()).toBeInTheDocument())
   for (let i = 0; i < 50; i++) polls.push(api.entries.get('e1'))
   const before = count('GET /v1/entries/e1')
-  expect(before).toBeLessThanOrEqual(2)
+  expect(before - loaded).toBeLessThanOrEqual(2)
   await agree()
   await act(async () => { await Promise.all(polls) })
   expect(count('GET /v1/entries/e1')).toBeLessThanOrEqual(before + 2)

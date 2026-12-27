@@ -8,6 +8,7 @@ PoC-grade Postgres schema. All tables have `created_at`, `updated_at` (omitted f
 users ──┬──< social_identities
         ├──< oauth_tokens
         ├──< user_avatars
+        ├──< agreement_acceptances
         ├──< photos ──< diary_photos >── diaries
         ├──< notification_preferences
         └──< diaries ──┬──< diary_permissions >── users
@@ -36,8 +37,9 @@ users ──┬──< social_identities
 - `theme` varchar(6) NOT NULL DEFAULT `'system'`  *(`system | light | dark`, check `ck_users_theme`; migration 0028. The web app copies it into the browser, and it wins over the browser's own choice. Guests' choices are never sent here.)*
 - `deleted_at` timestamptz NULL
 - `hard_delete_after` timestamptz NULL  *(set on account deletion request; 7-day grace)*
-- `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`, never overwritten. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
-- `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed)*
+- `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
+- `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed. Both columns say since when the AI may be used: accepting a later change moves them only if that change had stopped the AI)*
+- `agreed_change` integer NULL  *(row 133, migration 0071: the newest change to the terms, the privacy policy or the AI agreement the account accepted, a number from `CHANGES` in `app/core/agreement.py`. NULL until it next agrees; `accepted_version()` then works it out from `ai_agreement_version`)*
 - `notify_comments`, `notify_reactions` boolean NOT NULL DEFAULT true  *(row 122, migration 0045: whether the bell and the Diaries page tell this person about comments, and about reactions)*
 - `notify_diary` boolean NOT NULL DEFAULT true  *(row 128, migration 0052: "Diary notifications", whether the bell tells this person about new drafts)*
 - `bell_seen_at` timestamptz NULL  *(row 122: when they last opened the bell. It only moves forward.)*
@@ -46,6 +48,15 @@ users ──┬──< social_identities
 - `session_version` integer NOT NULL DEFAULT 0  *(PR #221, migration 0048: stamped into access tokens as `sv` and checked on every request; a password reset, a Google takeover of an unconfirmed account and logout-all raise it, ending every access token at once)*
 - `avatar_icon` text NULL  *(a preset icon name, check `ck_users_avatar_icon`)*
 - `avatar_s3_key` text NULL, `avatar_dek_ciphertext` bytea NULL  *(the picture in use; never with an icon, `ck_users_avatar_exclusive`. Since row 94 a pointer to a `user_avatars` row; kept as columns so the release before row 94 runs on the same schema)*
+
+### `agreement_acceptances`
+Row 133, migration 0071: every time an account accepted the terms. An account that agreed
+before the table existed gets its earlier acceptance copied in when it next agrees.
+- `id` UUID PK
+- `user_id` UUID FK → users ON DELETE CASCADE, indexed
+- `change_version` integer NOT NULL  *(as `users.agreed_change`; 0: only the AI part, before 2026-12-23)*
+- `terms_version` text NULL  *(`AI_TERMS_VERSION` at the time)*
+- `accepted_at` timestamptz NOT NULL
 
 ### `user_avatars`
 Row 94, migration 0043: every profile picture a person uploaded and keeps, up to 5
