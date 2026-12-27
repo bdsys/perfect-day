@@ -394,11 +394,11 @@ describe("shared token refresh", () => {
 
     const a = refreshAccessToken();
     const b = refreshAccessToken();
-    expect(await a).toBe(true);
-    expect(await b).toBe(true);
+    expect(await a).toBe("ok");
+    expect(await b).toBe("ok");
     expect(global.fetch).toHaveBeenCalledTimes(1);
 
-    expect(await refreshAccessToken()).toBe(true);
+    expect(await refreshAccessToken()).toBe("ok");
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -409,13 +409,13 @@ describe("shared token refresh", () => {
       json: async () => ({}),
     })) as unknown as typeof fetch;
 
-    expect(await refreshAccessToken()).toBe(false);
+    expect(await refreshAccessToken()).toBe("unreachable");
   });
 
   it.each([
-    ["a 401", () => ({ ok: false, status: 401, json: async () => ({}) })],
-    ["a network error", () => { throw new Error("net"); }],
-  ])("a failed refresh (%s) clears the in-flight promise", async (_n, first) => {
+    ["a 401", "refused", () => ({ ok: false, status: 401, json: async () => ({}) })],
+    ["a network error", "unreachable", () => { throw new Error("net"); }],
+  ])("a failed refresh (%s) is %s, and clears the in-flight promise", async (_n, result, first) => {
     global.fetch = jest
       .fn()
       .mockImplementationOnce(async () => first())
@@ -425,8 +425,8 @@ describe("shared token refresh", () => {
         json: async () => ({ access_token: "t2" }),
       })) as unknown as typeof fetch;
 
-    expect(await refreshAccessToken()).toBe(false);
-    expect(await refreshAccessToken()).toBe(true);
+    expect(await refreshAccessToken()).toBe(result);
+    expect(await refreshAccessToken()).toBe("ok");
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 });
@@ -437,6 +437,7 @@ it("a call whose refresh can't reach the server fails as a network error, not as
     return { ok: false, status: 401, json: async () => ({}) };
   }) as unknown as typeof fetch;
   await expect(api.photos.attachToEntry("e1", "p1")).rejects.toBeInstanceOf(TypeError);
+  await expect(api.photos.get("p1", "thumb")).rejects.toBeInstanceOf(TypeError);
 });
 
 it("reads Retry-After as seconds or as a date", () => {

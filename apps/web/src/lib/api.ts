@@ -110,20 +110,16 @@ export function parseRetryAfter(value: string | null): number | undefined {
   return Number.isFinite(seconds) ? Math.max(0, seconds) : undefined
 }
 
-type RefreshResult = 'ok' | 'refused' | 'unreachable'
+/** "refused" is the server saying nobody is signed in; "unreachable" is not having been able to ask. */
+export type RefreshResult = 'ok' | 'refused' | 'unreachable'
 
 let inflightRefresh: Promise<RefreshResult> | null = null
 
 /**
- * Refresh the access token via the refresh cookie. True when a new token was stored.
+ * Refresh the access token via the refresh cookie. "ok" when a new token was stored.
  * Single-flight: refresh tokens rotate, so concurrent callers must share one request.
  */
-export async function refreshAccessToken(): Promise<boolean> {
-  return (await refreshSession()) === 'ok'
-}
-
-/** As refreshAccessToken, telling "you are signed out" from "couldn't ask". */
-function refreshSession(): Promise<RefreshResult> {
+export function refreshAccessToken(): Promise<RefreshResult> {
   if (inflightRefresh) return inflightRefresh
   inflightRefresh = (async () => {
     let result: RefreshResult = 'unreachable'
@@ -168,7 +164,9 @@ async function apiFetchBlob(path: string, retryOn401 = true): Promise<Blob> {
     credentials: 'include',
   })
   if (res.status === 401 && retryOn401) {
-    if (await refreshAccessToken()) return apiFetchBlob(path, false)
+    const refreshed = await refreshAccessToken()
+    if (refreshed === 'ok') return apiFetchBlob(path, false)
+    if (refreshed === 'unreachable') throw new TypeError('Failed to fetch')
     throw new ApiError(401, 'unauthorized')
   }
   if (!res.ok) throw signalIfPendingDeletion(await parseApiError(res))
@@ -203,7 +201,7 @@ async function apiFetch<T>(
       _accessToken = null
       throw err
     }
-    const refreshed = await refreshSession()
+    const refreshed = await refreshAccessToken()
     if (refreshed === 'ok') return apiFetch<T>(path, options, false)
     if (refreshed === 'unreachable') throw new TypeError('Failed to fetch')
     throw new Error('unauthorized')
@@ -2024,7 +2022,7 @@ export const api = {
         if (owner && _tokenSubject !== owner) throw new ApiError(401, 'unauthorized', 'unauthorized')
       }
       const freshToken = async () => {
-        const refreshed = await refreshSession()
+        const refreshed = await refreshAccessToken()
         if (refreshed === 'unreachable') throw new Error('upload network error')
         if (refreshed === 'refused') throw new ApiError(401, 'unauthorized', 'unauthorized')
         sameAccount()
