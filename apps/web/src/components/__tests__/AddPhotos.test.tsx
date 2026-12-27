@@ -12,7 +12,7 @@ jest.mock('../../lib/api', () => {
     ...actual,
     api: {
       entries: { get: jest.fn() },
-      photos: { upload: jest.fn(), listForUser: jest.fn(), attachToEntry: jest.fn(), storageForEntry: jest.fn() },
+      photos: { upload: jest.fn(), findUpload: jest.fn(), listForUser: jest.fn(), attachToEntry: jest.fn(), storageForEntry: jest.fn() },
     },
   }
 })
@@ -75,7 +75,7 @@ it('photos can be added when the storage cannot be read', async () => {
   await open()
   await act(async () => { fireEvent.change(input(), { target: { files: [file('a.jpg')] } }) })
   await waitFor(() => expect(attach).toHaveBeenCalledWith('e1', 'a'))
-  expect(upload).toHaveBeenCalledWith(expect.any(File), expect.any(Function), 'e1')
+  expect(upload).toHaveBeenCalledWith(expect.any(File), expect.any(Function), expect.objectContaining({ entryId: 'e1' }))
 })
 
 it('uploads several files three at a time', async () => {
@@ -128,7 +128,7 @@ it('an upload refused at the photo limit shows the plan note, never the raw code
   expect(screen.queryByText(/tier_limit/)).toBeNull()
 })
 
-it('a timed-out upload shows the network message and frees its slot', async () => {
+it('an interrupted upload says it goes again by itself and frees its slot', async () => {
   upload.mockImplementation((f: File) =>
     f.name === 'slow.jpg' ? Promise.reject(new Error('upload network error'))
       : f.name === 'next.jpg' ? Promise.resolve(photo('n')) : new Promise<Photo>(() => {}))
@@ -137,8 +137,9 @@ it('a timed-out upload shows the network message and frees its slot', async () =
   await act(async () => {
     fireEvent.change(input(), { target: { files: [file('a.jpg'), file('b.jpg'), file('slow.jpg'), file('next.jpg')] } })
   })
-  await screen.findByText("The upload didn't finish. Check your connection and try again.")
+  await screen.findByText('Interrupted. Trying again soon.')
   await waitFor(() => expect(upload).toHaveBeenCalledTimes(4))
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('Try again after an attach failure re-attaches without re-uploading', async () => {
@@ -202,7 +203,7 @@ describe('readable upload errors', () => {
     ['proxy 413', new ApiError(413, 'HTTP 413'), 'This photo is over 50 MB.'],
     ['415', new ApiError(415, 'unsupported_mime', 'unsupported_mime'), "This file isn't a photo we can use."],
     ['401', new ApiError(401, 'unauthorized'), "You've been signed out. Sign in again and try."],
-    ['network', new Error('upload network error'), "The upload didn't finish. Check your connection and try again."],
+    ['network', new Error('upload network error'), 'Interrupted. Trying again soon.'],
     ['other', new Error('boom'), "Couldn't add this photo."],
   ]
   it.each(cases)('%s', async (_n, err, text) => {

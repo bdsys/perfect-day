@@ -517,3 +517,15 @@ async def test_the_plans_are_public_and_come_from_the_limits(client):
     assert [(p["tier"], p["storage_bytes"]) for p in r.json()] == [
         (tier, limits.storage_bytes) for tier, limits in PLAN_LIMITS.items()
     ]
+
+
+async def test_a_photo_sent_again_is_not_refused_for_the_room_it_took_itself(client, db_session):
+    """Its first answer was lost: the photo is stored, and now the storage is full."""
+    headers = await register(client, "storage-again@example.com")
+    extra = {"Content-Type": "image/jpeg", "X-Upload-Id": str(uuid.uuid4())}
+    first = await client.post("/v1/photos", content=_jpeg(ROOM), headers={**headers, **extra})
+    assert first.status_code == 201, first.text
+    again = await client.post("/v1/photos", content=_jpeg(ROOM), headers={**headers, **extra})
+    assert (again.status_code, again.json()["id"]) == (201, first.json()["id"])
+    other = {**headers, **extra, "X-Upload-Id": str(uuid.uuid4())}
+    assert (await client.post("/v1/photos", content=_jpeg(ROOM), headers=other)).status_code == 403

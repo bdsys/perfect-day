@@ -38,6 +38,16 @@ describe('LoginPage deletion notice', () => {
     ).toBeInTheDocument()
   })
 
+  it('mentions the emailed link only when one was sent (row 49)', () => {
+    mockSearch = 'deleted=2026-11-24T17:04:00Z&emailed=1'
+    render(<LoginPage />)
+    expect(
+      screen.getByText(
+        "Your account will be deleted on Nov 24 at 9:04 AM. Log in before then to restore it, or use the link we're emailing you.",
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('ignores a value that is not a date', () => {
     mockSearch = 'deleted=banana'
     render(<LoginPage />)

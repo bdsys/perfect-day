@@ -94,7 +94,7 @@ async def test_a_first_scan_hands_over_the_newest_event_first(client, db_session
         patch("app.workers.calendar_sync._fetch_events", AsyncMock(return_value=(events, "t"))),
         patch("app.workers.tasks._ingest_calendar_event", AsyncMock()) as ingest,
     ):
-        assert await sync_calendar(diary.id, "at", "UTC") == 3
+        assert (await sync_calendar(diary.id, "at", "UTC")).events == 3
 
     assert [call.args[0]["id"] for call in ingest.call_args_list] == ["10", "20", "40"]
 
