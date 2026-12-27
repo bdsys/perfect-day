@@ -377,6 +377,7 @@ How it works: [07-notifications.md](07-notifications.md) § Email. What it means
 Design: `docs/superpowers/specs/2026-12-22-child-age-design.md`. Optional, added by the owner in a diary's settings; a diary about a child only.
 
 - **Kept** in `diaries.birth_date`, in our database and its encrypted backups, without extra encryption by the app, like the child's name. Deleted when the owner clears it, when the diary stops being about a child, and with the diary or the account. A hand-over gives it to the new owner.
+- **Birthdays among the special days (row 140).** The owner and editors are offered an entry on the child's birthday, and an editor so learns its day; they are never sent the birth date. The title of such an entry, beside its date, gives the birth date away, so the AI isn't sent it until somebody rewrites it (`entries.title_kept_from_ai`).
 - **Who gets it.** The owner only. Editors, viewers and the Feed get each entry's age as text. That text can give the birthday away ("1st birthday today"): it is meant for family, not a secret kept from them.
 - **Never** sent to the AI (pinned, below), a third party, an email, a log line or telemetry.
 - Announced on `/ai` and in `/privacy` with the release that adds it.

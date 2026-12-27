@@ -69,9 +69,10 @@ export function SpecialDaysCard({ diaryId }: { diaryId: string }) {
       router.push(`/entries/${entry_id}`)
     }, 'Couldn’t add the entry. Try again.')
 
-  const save = ({ day, date }: SpecialDay, answer: Answer, on: boolean) =>
+  const save = ({ day, date, childs }: SpecialDay, answer: Answer, on: boolean) =>
     run(day, async () => {
-      await (answer === 'off' ? api.specialDays.turn(day, !on) : api.specialDays.skip(day, date, on))
+      const whose = childs ? diaryId : undefined
+      await (answer === 'off' ? api.specialDays.turn(day, !on, whose) : api.specialDays.skip(day, date, on, whose))
       setAnswers((all) => {
         const next = { ...all, [day]: answer }
         if (!on) delete next[day]
@@ -92,12 +93,15 @@ export function SpecialDaysCard({ diaryId }: { diaryId: string }) {
               {answer ? (
                 <div className="special-days-buttons">
                   <span role="status">
-                    {answer === 'skipped' ? 'Not suggested again this year.' : 'Not suggested again.'}
+                    {answer === 'off' ? 'Not suggested again.'
+                      : d.monthly ? 'Not suggested again this month.' : 'Not suggested again this year.'}
                   </span>
                   <button type="button" className="talk-link" autoFocus disabled={busy} onClick={() => save(d, answer, false)}>
                     Undo
                   </button>
-                  {answer === 'off' && <Link href="/profile/special-days">All special days</Link>}
+                  {answer === 'off' && (d.childs
+                    ? <Link href={`/diaries/${diaryId}/settings`}>Diary settings</Link>
+                    : <Link href="/profile/special-days">All special days</Link>)}
                 </div>
               ) : (
                 <>
@@ -107,7 +111,7 @@ export function SpecialDaysCard({ diaryId }: { diaryId: string }) {
                       Add entry
                     </button>
                     <button type="button" className="talk-link" disabled={busy} onClick={() => save(d, 'skipped', true)}>
-                      Not this year
+                      {d.monthly ? 'Not this month' : 'Not this year'}
                     </button>
                     <button type="button" className="talk-link" disabled={busy} onClick={() => save(d, 'off', true)}>
                       Don’t suggest again

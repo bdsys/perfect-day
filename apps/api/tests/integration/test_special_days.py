@@ -31,8 +31,9 @@ from app.services.special_days import special_days_now
 from tests.fixtures.factories import make_diary, make_entry, make_user, mark_due_for_hard_delete
 from tests.integration.talk_helpers import auth, share
 
-EVE = {"day": "christmas_eve", "name": "Christmas Eve", "date": "2027-12-24"}
-CHRISTMAS = {"day": "christmas_day", "name": "Christmas Day", "date": "2027-12-25"}
+HOLIDAY = {"childs": False, "monthly": False}
+EVE = {"day": "christmas_eve", "name": "Christmas Eve", "date": "2027-12-24", **HOLIDAY}
+CHRISTMAS = {"day": "christmas_day", "name": "Christmas Day", "date": "2027-12-25", **HOLIDAY}
 
 
 @pytest.fixture
@@ -358,7 +359,12 @@ async def test_the_bells_line(client, f, at):
         "diary_id": str(f.diary.id),
         "diary_name": "Nora's Diary",
         "drafts": 0,
-        "special_day": {"name": "Christmas Eve", "date": "2027-12-24", "is_today": True},
+        "special_day": {
+            "name": "Christmas Eve",
+            "childs": False,
+            "date": "2027-12-24",
+            "is_today": True,
+        },
         "names": [],
         "reactions": [],
         "at": "2027-12-24T08:00:00Z",  # midnight in Los Angeles
@@ -456,8 +462,8 @@ async def test_the_number_of_queries_does_not_grow(client, db_session, f, at):
         await make_entry(db_session, theirs, entry_date=date(2027, 12, 24))
     many = [await queries("/v1/bell"), await queries("/v1/feed/summary")]
     assert one == many
-    at(2027, 7, 20, 18)  # nothing near: the special days ask the database nothing
-    assert await queries("/v1/bell") == one[0] - 4
+    at(2027, 7, 20, 18)  # nothing near: only whose birthday it could be
+    assert await queries("/v1/bell") == one[0] - 3
 
 
 # --- Private --------------------------------------------------------------------------------
@@ -548,6 +554,7 @@ async def test_no_address_holds_a_day(client):
     paths = [p for p in client._transport.app.openapi()["paths"] if "special-days" in p]
     assert sorted(paths) == [
         "/v1/diaries/{diary_id}/special-days",
+        "/v1/diaries/{diary_id}/special-days/childs",
         "/v1/diaries/{diary_id}/special-days/entry",
         "/v1/special-days",
         "/v1/special-days/choice",

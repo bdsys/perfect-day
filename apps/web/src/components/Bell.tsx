@@ -106,7 +106,7 @@ export function Bell() {
           ) : (
             <ul>
               {notices.map((n) => (
-                <li key={`${n.kind} ${n.special_day?.name ?? n.entry_id ?? n.diary_id} ${n.at}`}>
+                <li key={`${n.kind} ${n.special_day?.name} ${n.entry_id ?? n.diary_id} ${n.at}`}>
                   <Link href={noticeHref(n)} onClick={(e) => follow(e, n)}>
                     <span className="bell-line">
                       {noticeText(n)}

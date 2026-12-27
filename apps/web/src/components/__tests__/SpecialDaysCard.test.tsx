@@ -13,8 +13,8 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }))
 
 const { suggested, addEntry, turn, skip } = api.specialDays as unknown as Record<string, jest.Mock>
 
-const eve: SpecialDay = { day: 'christmas_eve', name: 'Christmas Eve', date: '2027-12-24' }
-const christmas: SpecialDay = { day: 'christmas_day', name: 'Christmas Day', date: '2027-12-25' }
+const eve: SpecialDay = { day: 'christmas_eve', name: 'Christmas Eve', date: '2027-12-24', childs: false, monthly: false }
+const christmas: SpecialDay = { day: 'christmas_day', name: 'Christmas Day', date: '2027-12-25', childs: false, monthly: false }
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -84,8 +84,8 @@ it('left open past the last day, the row just goes', async () => {
 })
 
 it.each([
-  ['Not this year', 'Not suggested again this year.', skip, ['christmas_eve', '2027-12-24', true], ['christmas_eve', '2027-12-24', false]],
-  ['Don’t suggest again', 'Not suggested again.', turn, ['christmas_eve', false], ['christmas_eve', true]],
+  ['Not this year', 'Not suggested again this year.', skip, ['christmas_eve', '2027-12-24', true, undefined], ['christmas_eve', '2027-12-24', false, undefined]],
+  ['Don’t suggest again', 'Not suggested again.', turn, ['christmas_eve', false, undefined], ['christmas_eve', true, undefined]],
 ])('%s answers in place, with Undo', async (label, said, call, args, undoArgs) => {
   suggested.mockResolvedValue({ days: [christmas, eve] })
   await show()
@@ -100,6 +100,39 @@ it.each([
   await tap('Undo')
   expect(call.mock.calls[1]).toEqual(undoArgs)
   expect(screen.getAllByRole('button', { name: 'Add entry' })).toHaveLength(2)
+})
+
+describe('the child’s own days', () => {
+  const birthday: SpecialDay = { day: 'birthday', name: 'Emma’s birthday', date: '2027-03-14', childs: true, monthly: false }
+  const month: SpecialDay = { day: 'first_year_months', name: '5 months old', date: '2027-03-14', childs: true, monthly: true }
+
+  it('are answered for this diary, and lead to its settings', async () => {
+    suggested.mockResolvedValue({ days: [birthday] })
+    await show()
+    await tap('Not this year')
+    expect(skip.mock.calls).toEqual([['birthday', '2027-03-14', true, 'd1']])
+    expect(screen.queryByRole('link')).toBeNull()
+    await tap('Undo')
+    expect(skip.mock.calls[1]).toEqual(['birthday', '2027-03-14', false, 'd1'])
+    await tap('Don’t suggest again')
+    expect(turn.mock.calls).toEqual([['birthday', false, 'd1']])
+    expect(screen.getByRole('link', { name: 'Diary settings' })).toHaveAttribute('href', '/diaries/d1/settings')
+  })
+
+  it('a month is passed on until the next one', async () => {
+    suggested.mockResolvedValue({ days: [month] })
+    await show()
+    expect(screen.getByRole('heading', { name: '5 months old' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Not this year' })).toBeNull()
+    await tap('Not this month')
+    expect(screen.getByRole('status')).toHaveTextContent('Not suggested again this month.')
+  })
+})
+
+it('a holiday turned off leads to the list in Profile', async () => {
+  await show()
+  await tap('Don’t suggest again')
+  expect(screen.getByRole('link', { name: 'All special days' })).toHaveAttribute('href', '/profile/special-days')
 })
 
 it('an answer that was not saved stays unanswered', async () => {

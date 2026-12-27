@@ -22,6 +22,7 @@ beforeEach(() => {
   mockUser = { id: 'u1' }
   turn.mockResolvedValue(undefined)
   list.mockResolvedValue({
+    diaries: [],
     groups: [
       { name: 'Everybody starts with these', days: [{ day: 'christmas_eve', name: 'Christmas Eve', next_date: '2027-12-24', on: true }] },
       { name: 'Jewish', days: [{ day: 'purim', name: 'Purim', next_date: '2027-03-23', on: false }, { day: 'sukkot', name: 'Sukkot', next_date: null, on: false }] },
@@ -43,6 +44,17 @@ it('lists the groups, each day with its next date and a tick', async () => {
   expect(box(/Purim.*Tue, Mar 23, 2027/)).not.toBeChecked()
   expect(box(/^Sukkot$/)).toBeInTheDocument()
   expect(screen.getByText(/Only you see these choices/)).toBeInTheDocument()
+})
+
+it('leads to the settings of each diary with a child’s birthday', async () => {
+  await show()
+  expect(screen.queryByText(/child’s birthday/)).toBeNull()
+  list.mockResolvedValue({ groups: [], diaries: [{ id: 'd1', name: 'Emma’s Diary' }, { id: 'd2', name: 'Leo’s Diary' }] })
+  await show()
+  expect(screen.getByText(/child’s birthday is chosen/).textContent).toBe(
+    'A child’s birthday is chosen in their diary’s settings: Emma’s Diary, Leo’s Diary',
+  )
+  expect(screen.getByRole('link', { name: 'Leo’s Diary' })).toHaveAttribute('href', '/diaries/d2/settings')
 })
 
 it('saves a tick at once', async () => {

@@ -108,7 +108,7 @@ describe('DiaryDetailPage special days (row 140)', () => {
 
   it.each(['owner', 'editor'])('offers the %s an entry', async (role) => {
     asRole(role)
-    suggested.mockResolvedValue({ days: [{ day: 'christmas_eve', name: 'Christmas Eve', date: '2027-12-24' }] })
+    suggested.mockResolvedValue({ days: [{ day: 'christmas_eve', name: 'Christmas Eve', date: '2027-12-24', childs: false, monthly: false }] })
     render(<DiaryDetailPage />)
     await waitFor(() => expect(card()).toBeInTheDocument())
     expect(suggested.mock.calls).toEqual([['diary-1']])

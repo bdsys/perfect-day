@@ -9,7 +9,7 @@ comment, a published draft or a lost membership disappears by itself.
 Who hears what: a diary's owner about every comment and reaction on its entries since they
 own it; someone who commented about later comments on that entry; owners and editors about
 drafts new to them, one line per diary, and about a special day, one line for all their
-diaries, never a viewer; nobody about themselves.
+diaries (a child's birthday: for that child's diary), never a viewer; nobody about themselves.
 """
 
 from __future__ import annotations
@@ -56,6 +56,7 @@ MAX_LINES = 50
 
 class SpecialDayNotice(BaseModel):
     name: str
+    childs: bool  # the child's own day, "5 months old", which reads differently
     date: date
     is_today: bool  # in the diary's time zone; the line stays for the days after
 
@@ -217,7 +218,8 @@ async def notices(
                     diary_id=only.id if only else None,
                     diary_name=only.name if only else None,
                     special_day=SpecialDayNotice(
-                        name=special.occasion.day.name,
+                        name=special.occasion.title,
+                        childs=special.occasion.diary_id is not None,
                         date=special.occasion.on,
                         is_today=special.is_today,
                     ),

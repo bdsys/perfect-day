@@ -639,9 +639,19 @@ export interface SpecialDay {
   day: string
   name: string
   date: string
+  /** The child's own day: chosen in this diary's settings, a holiday in Profile. */
+  childs: boolean
+  /** The next one is a month away, not a year. */
+  monthly: boolean
 }
 
 /** Profile → Special days: the whole list, with your own choices. */
+export interface SpecialDayList {
+  groups: SpecialDayGroup[]
+  /** Those with a child's birthday to choose about, in each one's settings. */
+  diaries: { id: string; name: string }[]
+}
+
 export interface SpecialDayGroup {
   name: string
   days: { day: string; name: string; next_date: string | null; on: boolean }[]
@@ -659,7 +669,7 @@ export interface Notice {
   /** How many drafts are new to you, for "drafts". */
   drafts: number
   /** For "special_day". `is_today`: the line stays for the days after. */
-  special_day?: { name: string; date: string; is_today: boolean } | null
+  special_day?: { name: string; childs: boolean; date: string; is_today: boolean } | null
   /** Newest first. */
   names: string[]
   reactions: ReactionKind[]
@@ -1641,16 +1651,20 @@ export const api = {
     async addEntry(diaryId: string, day: string): Promise<{ entry_id: string }> {
       return apiFetch(`/v1/diaries/${diaryId}/special-days/entry`, { method: 'POST', body: JSON.stringify({ day }) })
     },
-    async list(): Promise<{ groups: SpecialDayGroup[] }> {
+    async list(): Promise<SpecialDayList> {
       return apiFetch('/v1/special-days')
     },
-    /** Suggest it from now on, or never again. */
-    async turn(day: string, on: boolean): Promise<void> {
-      return apiFetch('/v1/special-days/choice', { method: 'PUT', body: JSON.stringify({ day, on }) })
+    /** The boxes in a diary's settings: the child's own days, with your own choices. */
+    async childs(diaryId: string): Promise<{ days: { day: string; name: string; on: boolean }[] }> {
+      return apiFetch(`/v1/diaries/${diaryId}/special-days/childs`)
     },
-    /** "Not this year"; `skipped` false undoes it. */
-    async skip(day: string, date: string, skipped: boolean): Promise<void> {
-      return apiFetch('/v1/special-days/skip', { method: 'PUT', body: JSON.stringify({ day, date, skipped }) })
+    /** Suggest it from now on, or never again. `diaryId` for the child's own days, and only for them. */
+    async turn(day: string, on: boolean, diaryId?: string): Promise<void> {
+      return apiFetch('/v1/special-days/choice', { method: 'PUT', body: JSON.stringify({ day, on, diary_id: diaryId }) })
+    },
+    /** "Not this year"; `skipped` false undoes it. `diaryId` as for `turn`. */
+    async skip(day: string, date: string, skipped: boolean, diaryId?: string): Promise<void> {
+      return apiFetch('/v1/special-days/skip', { method: 'PUT', body: JSON.stringify({ day, date, skipped, diary_id: diaryId }) })
     },
   },
 

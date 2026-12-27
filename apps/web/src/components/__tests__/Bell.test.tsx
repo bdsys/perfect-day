@@ -170,7 +170,7 @@ describe('special days (row 140)', () => {
   const special = (name: string, over: Partial<Notice> = {}) =>
     notice({
       kind: 'special_day', entry_id: null, entry_title: null, names: [],
-      special_day: { name, date: '2027-12-24', is_today: true }, ...over,
+      special_day: { name, childs: false, date: '2027-12-24', is_today: true }, ...over,
     })
 
   it('a line per day: it opens the diary, or your diaries when several have no entry', async () => {
@@ -186,6 +186,24 @@ describe('special days (row 140)', () => {
     expect(links.map((l) => l.getAttribute('href'))).toEqual(['/diaries/d1', '/diaries/d1', '/diaries'])
     expect(links[0].textContent).toBe('It’s Christmas Eve. Add an entry?Nora’s Diary · just nowNew')
     expect(links[2].textContent).toBe('It’s Holi. Add an entry?just nowNew')
+    expect(error).not.toHaveBeenCalled() // no two lines share a key
+    error.mockRestore()
+  })
+
+  it('twins with a diary each have a line each, and each names its diary', async () => {
+    const at = new Date().toISOString()
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const birthday = { special_day: { name: 'Birthday', childs: true, date: '2027-03-14', is_today: true }, at }
+    list.mockResolvedValue({
+      notices: [special('', birthday), special('', { ...birthday, diary_id: 'd2', diary_name: 'Leo’s Diary' })],
+      as_of: 'T1',
+    })
+    render(<Bell />)
+    await open()
+    expect(screen.getAllByRole('link').map((l) => l.textContent)).toEqual([
+      'Birthday today. Add an entry?Nora’s Diary · just nowNew',
+      'Birthday today. Add an entry?Leo’s Diary · just nowNew',
+    ])
     expect(error).not.toHaveBeenCalled() // no two lines share a key
     error.mockRestore()
   })
