@@ -760,7 +760,8 @@ async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
     )
     if diary is None:
         return []
-    old_owner = diary.owner_user_id
+    # Read now: nothing loaded here may be touched after expire_all() below.
+    diary_id, old_owner = diary.id, diary.owner_user_id
     heir = await db.scalar(
         select(User.id).where(active, User.id != old_owner).order_by(User.created_at).limit(1)
     )
@@ -771,7 +772,7 @@ async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
         .limit(1)
     )
     if heir is not None:
-        pretend("diary", diary.id, gone=False, owner_user_id=heir)
+        pretend("diary", diary_id, gone=False, owner_user_id=heir)
     if photo_id is not None:
         pretend("photo", photo_id)
     pretend("account", old_owner)
@@ -786,7 +787,7 @@ async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
     if account is None or deletion_state(account, now) != "blocked":
         wrong.append("the account marked gone can still be used")
     if heir is not None:
-        moved = await db.scalar(select(Diary.owner_user_id).where(Diary.id == diary.id))
+        moved = await db.scalar(select(Diary.owner_user_id).where(Diary.id == diary_id))
         if moved != heir:
             wrong.append("the diary did not go to its new owner")
     if photo_id is not None and await db.scalar(
