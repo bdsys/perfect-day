@@ -34,12 +34,26 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(mail).not.toHaveAttribute('target')
   })
 
+  it('says who sees a child’s birth date', () => {
+    expect(text()).toContain('Your child’s birth date, if you choose to add it.')
+    expect(text()).toContain('only you see the date')
+  })
+
   // What Google expects a policy to cover: accessed, used, shared, protected, kept, deleted.
   it('says what is read from Google, and follows Limited Use', () => {
     expect(text()).toContain('read-only')
     expect(text()).toContain('only the photos you pick')
     expect(text()).toContain('including its Limited Use requirements')
     expect(text()).toContain('We don’t sell it, use it for ads, or use it to train AI models.')
+  })
+
+  it('says what the person who keeps a diary may see about the people in it', () => {
+    expect(text()).toContain('The day you last looked at a diary someone shares with you.')
+    // The words of lib/lastLooked.ts.
+    expect(text()).toContain('“Today”, “This week”, “Earlier this month”, “Not this month” or “Not yet”')
+    expect(text()).toContain('Looks from before it started don’t count.')
+    expect(text()).toContain('Nobody else in the diary sees it')
+    expect(text()).toContain('It is deleted when you leave the diary.')
   })
 
   it('names every company that receives data', () => {

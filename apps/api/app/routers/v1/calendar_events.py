@@ -177,7 +177,7 @@ async def create_entry_from_event(
         await db.refresh(
             existing, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"]
         )
-        out = _entry_out_from_orm(existing, can_edit=True, exact_places=True)
+        out = _entry_out_from_orm(existing, diary, can_edit=True, exact_places=True)
         await db.commit()
         queue_location_refresh(live_entry_id)  # this copy may be the one with the address
         try:
@@ -213,7 +213,7 @@ async def create_entry_from_event(
     await db.refresh(
         entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"]
     )
-    out = _entry_out_from_orm(entry, can_edit=True, exact_places=True)  # owner-only route
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=True)  # owner-only route
     # Commit before queuing so the worker can see the entry and its event.
     await db.commit()
 

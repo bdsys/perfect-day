@@ -322,6 +322,8 @@ export interface MyPlan {
   people_per_diary: number | null
   /** Whether the plan allows editors */
   editors: boolean
+  /** Whether the owner sees how recently each person looked at a diary */
+  last_looked: boolean
 }
 
 export type DiaryRole = 'owner' | 'editor' | 'viewer'
@@ -375,12 +377,16 @@ export interface Invitation {
   token: string | null
 }
 
+export type LastLooked = 'today' | 'this_week' | 'this_month' | 'before_this_month' | 'not_yet'
+
 export interface Member {
   user_id: string
   name: string
   email: string
   role: string
   effective_role: string
+  /** null: not on the owner's plan, or in the diary since before looks were counted */
+  last_looked: LastLooked | null
 }
 
 export interface InvitePreview {
@@ -409,6 +415,8 @@ export interface Diary {
   timezone: string
   subject_name: string | null
   subject_relation: string
+  /** The child's, "2023-03-14". Owner only; null for members. */
+  birth_date?: string | null
   voice_override: string | null
   tone_hint: string
   scan_enabled: boolean
@@ -488,6 +496,8 @@ export interface FeedEntry {
   owner: Person
   entry_date: string
   entry_end_date: string | null
+  /** How old the child was: "3 years, 2 months" */
+  child_age?: string | null
   title: string | null
   body_markdown: string | null
   photo_ids: string[]
@@ -732,6 +742,8 @@ export interface Entry {
   diary_id: string
   entry_date: string
   entry_end_date: string | null
+  /** How old the child was: "3 years, 2 months" */
+  child_age?: string | null
   title: string | null
   body_markdown: string | null
   body_source: 'llm' | 'fallback' | 'llm_polished' | 'llm_hybrid' | 'user'
@@ -1525,6 +1537,10 @@ export const api = {
     async entriesSeen(id: string): Promise<void> {
       return apiFetch(`/v1/diaries/${id}/entries/seen`, { method: 'POST' })
     },
+    /** One of this diary's entries is on screen. Its other new entries stay new. */
+    async looked(id: string): Promise<void> {
+      return apiFetch(`/v1/diaries/${id}/looked`, { method: 'POST' })
+    },
     async list(): Promise<Diary[]> {
       return apiFetch('/v1/diaries')
     },
@@ -1536,6 +1552,7 @@ export const api = {
       timezone: string
       subject_name?: string | null
       subject_relation?: string | null
+      birth_date?: string | null
       voice_override?: string | null
       tone_hint?: string
       scan_interval_minutes?: number
@@ -1548,6 +1565,7 @@ export const api = {
       timezone?: string
       subject_name?: string | null
       subject_relation?: string | null
+      birth_date?: string | null
       voice_override?: string | null
       tone_hint?: string
       scan_interval_minutes?: number

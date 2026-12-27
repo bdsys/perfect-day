@@ -20,6 +20,7 @@
 #   --config-only     only /etc/perfect-day, no Docker: step one on a new machine,
 #                     before 20-deploy.sh (see deploy/nuc-ops.md § B7). Never run
 #                     10-secrets.sh on a machine you are restoring.
+#   --photos <dir>    with --source-dir: the photo store the night's photos are in
 #   --key <path>      the backup's private key (default /etc/perfect-day/backup.key)
 set -euo pipefail
 umask 077
@@ -31,7 +32,7 @@ source "${HERE}/lib/backup.sh"
 die() { echo "restore: $*" >&2; exit 1; }
 
 DATE="${1:-}"; [ $# -gt 0 ] && shift
-FROM_NAS=0; INTO=""; WITH_CONFIG=0; CONFIG_ONLY=0; KEY="${PD_KEY}"; SOURCE_DIR=""
+FROM_NAS=0; INTO=""; WITH_CONFIG=0; CONFIG_ONLY=0; KEY="${PD_KEY}"; SOURCE_DIR=""; PHOTOS="${PD_PHOTO_REPO}"
 while [ $# -gt 0 ]; do
     case "$1" in
         --from-nas) FROM_NAS=1 ;;
@@ -40,6 +41,7 @@ while [ $# -gt 0 ]; do
         --config-only) CONFIG_ONLY=1 ;;
         --key) KEY="${2:?--key needs a path}"; shift ;;
         --source-dir) SOURCE_DIR="${2:?--source-dir needs a path}"; shift ;;
+        --photos) PHOTOS="${2:?--photos needs a path}"; shift ;;
         *) die "unknown option: $1" ;;
     esac
     shift
@@ -66,7 +68,21 @@ else
 fi
 [ -f "${SRC}/manifest.json" ] || die "no backup for ${DATE} in ${SRC}"
 
-for f in db.sql.gz.age photos.tar.age config.tar.age; do
+FILES=(db.sql.gz.age config.tar.age)
+if [ "${CONFIG_ONLY}" = 1 ]; then
+    PHOTOS=none
+elif jq -e '.photos.snapshot' "${SRC}/manifest.json" >/dev/null; then
+    # The photos are in the store all nights share (lib/photo-repo.sh).
+    command -v restic >/dev/null || die "restic is not installed: sudo apt-get install restic"
+    if [ -n "${FETCHED}" ]; then
+        PHOTOS="${FETCHED}/photo-store"
+        rsync -a --timeout=600 --exclude='/locks/*' "$(pd_nas_base)photos/" "${PHOTOS}/" \
+            || die "could not fetch the photo store from the NAS"
+    fi
+else
+    FILES+=(photos.tar.age)
+fi
+for f in "${FILES[@]}"; do
     want="$(jq -r --arg f "${f}" '.files[$f].sha256' "${SRC}/manifest.json")"
     got="$(sha256sum "${SRC}/${f}" 2>/dev/null | cut -d' ' -f1 || true)"
     [ -n "${got}" ] && [ "${got}" = "${want}" ] || die "${f} does not match its checksum in manifest.json; not restoring"
@@ -74,7 +90,7 @@ done
 
 # Prove the whole night decrypts and is complete before anything is changed: a
 # wrong or mis-pasted key must fail here, not after production's database is gone.
-backup_check_files "${SRC}" "${KEY}" || die "not restoring: the backup for ${DATE} is not usable (see above)"
+backup_check_files "${SRC}" "${KEY}" "${PHOTOS}" || die "not restoring: the backup for ${DATE} is not usable (see above)"
 
 decrypt() { age -d -i "${KEY}" < "${SRC}/$1"; }
 
@@ -122,7 +138,7 @@ if [ -n "${INTO}" ]; then
     store="$(storage_service_from_env "${PD_ETC}/app.env")" || die "not restoring: see above"
     compose_p up -d --wait postgres "${store}"
     decrypt db.sql.gz.age | gunzip | compose_p exec -T postgres sh -c "${PSQL_RESTORE}"
-    decrypt photos.tar.age | compose_p "${IMPORT[@]}"
+    photo_tar "${SRC}" "${KEY}" "${PHOTOS}" | compose_p "${IMPORT[@]}"
     echo "Restored ${DATE} into project ${INTO}."
     exit 0
 fi
@@ -159,7 +175,7 @@ trap on_prod_exit EXIT
 pd_compose stop api worker beat
 pd_compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\" WITH (FORCE)" -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$POSTGRES_USER\""'
 decrypt db.sql.gz.age | gunzip | pd_compose exec -T postgres sh -c "${PSQL_RESTORE}"
-decrypt photos.tar.age | pd_compose "${IMPORT[@]}"
+photo_tar "${SRC}" "${KEY}" "${PHOTOS}" | pd_compose "${IMPORT[@]}"
 pd_compose up -d api worker beat
 SMOKE_CLEANUP=1 "${PD_DEPLOY_DIR}/scripts/smoke-test.sh" "${PD_SMOKE_URL:-https://perfectday-api.andrewlass.com}"
 PROD_DONE=1

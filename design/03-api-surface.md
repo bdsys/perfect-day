@@ -67,7 +67,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | GET | `/v1/diaries` | Diaries the user owns or has access to. |
 | POST | `/v1/diaries` | Create diary. Tier check (free=1 / plus=2 / family=4). `name_rule_enabled` (default true): false makes the name rule turned off; it does nothing when the name gives no rule. |
 | GET | `/v1/diaries/{id}` | Details + permissions + scan config. The diary's home `lat`/`lon` are returned to the owner only; co-parents and viewers get null, on every diary endpoint (TR-20). |
-| PATCH | `/v1/diaries/{id}` | Owner only. Patchable fields: `name`, `slug`, `subject_name`, `subject_relation`, `voice_override`, `tone_hint`, `timezone`, `scan_interval_minutes`, `scan_enabled`, `cover_photo_id` (must be a photo owned by the diary owner), `notifications_muted`. |
+| PATCH | `/v1/diaries/{id}` | Owner only. Patchable fields: `name`, `slug`, `subject_name`, `subject_relation`, `birth_date` (also on POST; the child's, or `null`. 422 `birth_date_in_future`, `birth_date_too_old` over 100 years, `birth_date_needs_child` for a diary not about a child; returned to the owner only), `voice_override`, `tone_hint`, `timezone`, `scan_interval_minutes`, `scan_enabled`, `cover_photo_id` (must be a photo owned by the diary owner), `notifications_muted`. |
 | DELETE | `/v1/diaries/{id}` | Soft delete + 30-day hard-delete schedule. Owner only. |
 | POST | `/v1/diaries/{id}/restore` | Restore within grace window. Makes or updates the name rule (see § Rules, "Name rule"). |
 
@@ -81,7 +81,7 @@ Built 2026-11-22 (item 19). People limits count members plus pending, unexpired 
 | GET | `/v1/diaries/{id}/invitations` | Owner only. Unaccepted invites, newest first, `status` `pending` or `expired`, no token. |
 | POST | `/v1/diaries/{id}/invitations/{invitationId}/new-link` | Owner only. A new token and 7 more days; the old link stops working. Returns the invitation with the new raw `token`. An expired invite takes a seat again, so the limits are re-checked. 409 `display_name_required` as for a new invite; the old link then keeps working. |
 | DELETE | `/v1/diaries/{id}/invitations/{invitationId}` | Owner only. Cancel an unaccepted invite. 204; 404 once accepted. |
-| GET | `/v1/diaries/{id}/permissions` | Owner only. Members `{user_id, name, email, role, effective_role}`; `effective_role` is `viewer` for an editor whose owner is not on Family. |
+| GET | `/v1/diaries/{id}/permissions` | Owner only. Members `{user_id, name, email, role, effective_role, last_looked}`; `last_looked` is `today`, `this_week`, `this_month`, `before_this_month` or `not_yet`, and null when the owner is on Free; `effective_role` is `viewer` for an editor whose owner is not on Family. |
 | PATCH | `/v1/diaries/{id}/permissions/{userId}` | Owner only. Body `{role}`. 403 `tier_limit` (`editor`) off Family. |
 | DELETE | `/v1/diaries/{id}/permissions/{userId}` | The owner removes anyone; a member removes only themself (leave). 403 `forbidden` for any other member. 204. |
 | GET | `/v1/invitations/{token}` | Signed in. Preview `{diary_id, diary_name, owner_name, role, status}`, `status` `pending`, `member` or `owner` (the web page then goes straight to the diary). Errors, checked in this order: 404 `invite_not_found` (unknown token, accepted by someone else, accepted by you and then you left, or diary deleted); 403 `invite_wrong_email` with `details.masked_email` and `details.owner_name`; 410 `invite_expired` with `details.owner_name`. In both errors `owner_name` is null when the owner has no display name. Nothing about the diary is returned before the email check passes. |
@@ -126,7 +126,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 |---|---|---|
 | GET | `/v1/diaries/{id}/entries` | Timeline. `?status=&from=&to=&cursor=&limit=`. Visibility filtered by role. |
 | POST | `/v1/diaries/{id}/entries` | Manual entry. Tier check. |
-| GET | `/v1/entries/{id}` | Full entry incl. events, photos, enrichments. |
+| GET | `/v1/entries/{id}` | Full entry incl. events, photos, enrichments. `child_age` is text ("3 years, 2 months") or null; it is on every entry answer and on the Feed's entries. |
 | PATCH | `/v1/entries/{id}` | Edit title/body/dates, `location` (`{name, lat, lon}`, or `null` = automatic) and `tz_override` (IANA name or `null`). Editor or owner. A place, date or time zone change queues `refresh_entry_location` so weather follows. |
 | POST | `/v1/entries/{id}/publish` | Draft → published. |
 | POST | `/v1/entries/{id}/unpublish` | Back to draft. |
@@ -157,7 +157,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 The old `upload-url` and `finalize` endpoints and the browser-to-MinIO upload are gone (S-7). The API reads the body itself: auth runs first, a `Content-Length` over 50 MiB is refused up front, and the cap is also enforced while the body streams in. The image is held in memory only, never written to disk, and is encrypted (per-photo key) before it reaches MinIO. Object keys are non-guessable: `{user_id}/{uuid}.enc`. **Downloads always proxied through the API** — no MinIO signed URLs for reads.
 
 `kind`:
-- `full` — the display image. For HEIC/HEIF photos this is an encrypted JPEG copy made at upload (`photos.display_s3_key`), so browsers can show it. A beat sweep makes the copy for any HEIC photo that lacks one.
+- `full` — the display image. For HEIC/HEIF photos this is an encrypted JPEG copy made at upload (`photos.display_s3_key`), so browsers can show it. A beat sweep makes the copy for any HEIC photo that lacks one. Never with a location or camera, for the uploader too (Andrew, 2026-12-24): pressing and holding the picture saves what is on the page.
 - `thumb` — the thumbnail, falling back to the full image when there is none.
 - `screen` — a smaller JPEG made for the request, for the Feed (row 121). 409 `unreadable_photo` when the stored file can't be opened as an image.
 - `original` — the stored file as uploaded.

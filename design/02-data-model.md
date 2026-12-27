@@ -85,6 +85,7 @@ encrypted under its own key, like `photos`.
 - `slug` text NOT NULL  *(derived from name; used in display URLs; UNIQUE per owner — see M17)*
 - `subject_name` text NULL  *(e.g., child's name; used in LLM prompt)*
 - `subject_relation` text NOT NULL DEFAULT `'self'`  *(CHECK: `self | child | family | other_person`)*
+- `birth_date` date NULL  *(migration 0064: the child's, optional, only when `subject_relation` is `child`; choosing anyone else clears it. Sent to the owner only. Everyone else gets each entry's `child_age`, worked out on read and stored nowhere.)*
 - `voice_override` text NULL  *(CHECK: `first_singular | first_plural | second | third`; overrides derivation)*
 - `tone_hint` text NOT NULL DEFAULT `'warm, narrative'`
 - `timezone` text NOT NULL  *(IANA tz — all `entry_date` values in this diary are interpreted in this timezone; see [design/time-and-tz.md](time-and-tz.md))*
@@ -111,6 +112,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `role` text NOT NULL  *(`viewer | editor`)*  *(owner is implied by `diaries.owner_user_id`)*
 - `notifications_muted` boolean NOT NULL DEFAULT false
 - `entries_seen_at` timestamptz NULL  *(row 121, migration 0044: when this person last saw the diary's entries. An entry is new to them when it was published after this and within the last 7 days, and they neither published nor hand-made it. NULL = the last 7 days are new. It only moves forward.)*
+- `last_looked_on` date NULL  *(migration 0066: the latest day, in the diary's time zone, this person looked at the diary, one of its entries, or a Feed page showing it. NULL = not yet; `0001-01-01` = in the diary since before looks were counted, and nothing is said about them until they look again. Only the owner sees it, on Plus and Family, as one of five coarse words.)*
 - UNIQUE (`diary_id`, `user_id`)
 - INDEX `ix_diary_permissions_user_id` (`user_id`)  *(migration 0057: the diaries shared with a person)*
 
@@ -487,6 +489,6 @@ privacy: `design/08-security-privacy.md` § Collected logs.
 - **Table retention (Celery beat daily job):**
   - `notifications`: delete rows where `created_at < now() - 90 days AND read_at IS NOT NULL`
   - `audit_log`: retain for 1 year (legal/compliance signal)
-  - `scan_runs`: retain for 90 days
+  - `scan_runs`: retain for 90 days  *(nightly `delete_old_scan_runs`, 2026-12-24)*
   - `llm_generations`: retain for 1 year (cost + fine-tuning signal)
 - **Subscription tier downgrade mid-cycle:** extra diaries beyond the new tier limit become read-only immediately (scans disabled; entries still readable). The user must delete diaries to re-enable scans. Diary count over the new limit: all over-limit diaries sorted by `created_at ASC` become read-only; the oldest diary is always the active one. Document this behaviour in the UI before allowing tier changes.

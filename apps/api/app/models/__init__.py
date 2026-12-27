@@ -249,6 +249,8 @@ class Diary(TimestampMixin, SoftDeleteMixin, Base):
     slug: Mapped[str] = mapped_column(Text, nullable=False)
     subject_name: Mapped[str | None] = mapped_column(Text)
     subject_relation: Mapped[str] = mapped_column(String(20), nullable=False, server_default="self")
+    # The child's, optional. Only the owner is sent it; members get an age (child_age.py).
+    birth_date: Mapped[date | None] = mapped_column(Date)
     voice_override: Mapped[str | None] = mapped_column(String(20))
     tone_hint: Mapped[str] = mapped_column(Text, nullable=False, server_default="warm, narrative")
     timezone: Mapped[str] = mapped_column(Text, nullable=False)
@@ -358,6 +360,9 @@ class DiaryPermission(TimestampMixin, Base):
     # Row 121: when this person last saw the diary's entries (in the Feed or the diary).
     # NULL: never, and the last 7 days count as new.
     entries_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The latest day, in the diary's time zone, this person looked at the diary. NULL: not
+    # yet. Only its owner sees it, as a coarse word (services/last_looked.py).
+    last_looked_on: Mapped[date | None] = mapped_column(Date)
     # Phone notices: entries published up to here were told, and no other notice from this
     # diary before `notify_after` (the pause after one, or the wait after a failed send).
     entries_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

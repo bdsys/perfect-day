@@ -10,6 +10,7 @@
 #     settings that differ are named, not failed on),
 #   - row and object counts match the backup's manifest,
 #   - photos and avatars decrypt (manage.py photos verify),
+#   - every file of the NAS's photo store, all nights' photos, reads back whole,
 #   - only postgres and the store S3_ENDPOINT_URL names ran, with no published ports.
 # The project and its volumes are always removed afterwards. The data never leaves
 # this machine. Prints DRILL PASSED or DRILL FAILED: <reasons>, and writes the result to
@@ -75,6 +76,12 @@ echo "Drill: restoring ${DATE} from the NAS into ${PROJECT}"
 rsync -a --timeout=60 "${PD_NAS_URL}${DATE}/" "${TMP}/night/" \
     || drill_stop "could not fetch ${DATE} from the NAS"
 MANIFEST="${TMP}/night/manifest.json"
+if jq -e '.photos.snapshot' "${MANIFEST}" >/dev/null 2>&1; then
+    rsync -a --timeout=600 --exclude='/locks/*' "$(pd_nas_base)photos/" "${TMP}/photos/" \
+        || drill_stop "could not fetch the photo store from the NAS"
+    photo_restic "${PD_KEY}" "${TMP}/photos" check --read-data -q \
+        || REASONS+=("the NAS's photo store has damaged or missing files")
+fi
 
 # The drill restores with the live /etc/perfect-day/app.env, so it has only tested the
 # backup if the keys the data is encrypted under are the live ones: MASTER_SECRET
@@ -96,7 +103,7 @@ others="$(diff <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "${TMP}/app.env" | sort) \
 [ -n "${others}" ] && echo "Drill: note: these settings differ from the live config (no key; the live ones are used): ${others}"
 STORE="$(storage_service_from_env "${PD_ETC}/app.env")" || drill_stop "unknown photo store"
 
-if "${HERE}/restore.sh" "${DATE}" --source-dir "${TMP}/night" --into "${PROJECT}" </dev/null; then
+if "${HERE}/restore.sh" "${DATE}" --source-dir "${TMP}/night" --photos "${TMP}/photos" --into "${PROJECT}" </dev/null; then
     rows="$(compose_p exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "select (select count(*) from users), (select count(*) from diaries), (select count(*) from entries), (select count(*) from photos)"')"
     IFS='|' read -r n_users n_diaries n_entries n_photos <<<"${rows}"
     for t in users diaries entries photos; do
