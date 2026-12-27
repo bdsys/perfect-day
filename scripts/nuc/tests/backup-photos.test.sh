@@ -213,6 +213,9 @@ check "the full copy restores" restores_to 2026-11-18 "${OBJECTS}"
 
 echo "the same night again, now with restic: the NAS still has the full copy beside it"
 echo "one more photo" > "${OBJECTS}/u1/later.enc"
+# The first run was hours earlier. Here both fit in one second, and rsync takes a file of the
+# same size and the same second for the same file.
+find "${PD_BACKUP_ROOT}/nightly/2026-11-18" "${NAS}/nightly/2026-11-18" -type f -exec touch -d '2 hours ago' {} +
 night 2026-11-18
 check "ok" test "${RC},$(status .result)" = "0,ok"
 check "the full copy is still on the NAS" test -f "${NAS}/nightly/2026-11-18/photos.tar.age"
