@@ -17,7 +17,11 @@ jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
   return {
     ...actual,
-    api: { entries: { get: jest.fn(), publish: jest.fn(), setAudience: jest.fn(), unpublish: jest.fn() } },
+    api: {
+      entries: { get: jest.fn(), publish: jest.fn(), setAudience: jest.fn(), unpublish: jest.fn() },
+      // A plain function, so resetAllMocks keeps it answering.
+      diaries: { looked: () => Promise.resolve() },
+    },
   }
 })
 jest.mock('@/lib/auth-context', () => {

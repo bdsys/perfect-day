@@ -44,6 +44,7 @@ class MyPlanOut(BaseModel):
     scan_past_days_max: int | None
     people_per_diary: int | None
     editors: bool
+    last_looked: bool
 
 
 def _tier_of(user: User) -> str:
@@ -95,4 +96,5 @@ async def my_plan_out(db: AsyncSession, user: User) -> MyPlanOut:
         scan_past_days_max=limits.scan_past_days,
         people_per_diary=limits.people_per_diary,
         editors=limits.editors,
+        last_looked=limits.last_looked,
     )

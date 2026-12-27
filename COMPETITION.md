@@ -107,6 +107,7 @@ Replaces the Free / Tier 1 / Tier 2 structure in `docs/archive/OPUS_INITIAL_PLAN
 | Send photos (links not yet opened, at a time; row 72) | 3 | 20 | 20 |
 | People who can read | 3 per diary | 10 per diary | Unlimited |
 | Editors | — | — | ✓ |
+| See when each person last looked | — | ✓ | ✓ |
 | PDF export | No | Yes | Yes |
 | Printed books discount | At cost | 25% off | 35% off |
 | Social sharing with OG previews | No | Yes | Yes |
