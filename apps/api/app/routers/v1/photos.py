@@ -220,8 +220,9 @@ async def upload_photo(
     try the app first sends the id with an empty body: the photo if it is stored, else the
     415 any empty body gets.
 
-    A photo this person uploaded before (photos.what_makes_a_photo) is not stored again: the
-    answer is the photo they have, with `already_in_library`. It needs no room, so it comes before the check.
+    A photo this person uploaded before (photos.what_makes_a_photo) is not stored again. The
+    answer is the photo they have, with `already_in_library`. It needs no room, so it comes
+    before the check.
     """
     user_id = user.id  # readable after a rollback, when `user` no longer is
     payer = user
