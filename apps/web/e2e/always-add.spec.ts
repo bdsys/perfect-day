@@ -52,7 +52,7 @@ const newDiary = async () => (await post<{ id: string }>('/v1/diaries', { name: 
 function seedEvent(diaryId: string, title: string): string {
   const start = new Date(Date.now() - 2 * 3600_000).toISOString()
   const end = new Date(Date.now() - 3600_000).toISOString()
-  const payload = JSON.stringify({ summary: title, start: { dateTime: start }, end: { dateTime: end } })
+  const payload = JSON.stringify({ summary: title, visibility: 'default', start: { dateTime: start }, end: { dateTime: end } })
   return sql(
     `INSERT INTO events (id, diary_id, source, external_id, occurred_at, ends_at, payload) VALUES ` +
       `(gen_random_uuid(), '${diaryId}', 'google_calendar', gen_random_uuid()::text, '${start}', '${end}', '${payload}') RETURNING id`,

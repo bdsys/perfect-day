@@ -159,5 +159,5 @@ async def test_a_failed_cancel_is_queued(db_session, scanning):
             )
         },
     )
-    queued.cancel.assert_called_once_with("x", str(scanning.id))
+    queued.cancel.assert_called_once_with("x", str(scanning.id), calendar_id="primary")
     assert run.status == "success"

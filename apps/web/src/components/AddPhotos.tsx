@@ -64,11 +64,12 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
 
   const entryRef = useLatest(entry);
   const onChangedRef = useLatest(onChanged);
-  // Each photo is attached right after it uploads; the entry reloads once when the pick is done.
+  // Each photo is attached right after it uploads, to the entry it was picked for; the entry
+  // reloads once when the pick is done.
   const { items, addFiles, retry } = usePhotoUploadQueue({
     entryId: entry.id,
     afterUpload: async (photoId) => {
-      await api.photos.attachToEntry(entryRef.current.id, photoId);
+      await api.photos.attachToEntry(entry.id, photoId);
     },
     onSettled: async () => {
       onChangedRef.current(await api.entries.get(entryRef.current.id));

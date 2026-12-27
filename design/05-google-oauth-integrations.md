@@ -129,7 +129,7 @@ def fetch_calendar_for_diary(diary):
 
 ## Calendar selection (per-diary)
 
-PoC default: **primary calendar only.** Diary settings UI lists all calendars from Google with checkboxes. Additional calendars stored in `diary_calendar_filters` (one row per diary + calendar_id).
+A diary reads the owner's **main calendar only** until the owner ticks others in diary settings (row 76; design: `docs/superpowers/specs/2026-12-22-choose-calendars-design.md`). The list comes from `calendarList.list`, which `calendar.readonly` covers, so nobody reconnects. Choices are in `diary_calendar_filters`, one row per diary and calendar ever chosen; no rows means the main one. A calendar that isn't ticked is never read, a new one isn't ticked by itself, and at most 10 can be. One that Google no longer finds (404, 403) is marked `gone` on the owner's settings page and doesn't stop the others.
 
 ## Photos filtering (per-diary)
 

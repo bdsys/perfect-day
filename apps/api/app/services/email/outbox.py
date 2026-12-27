@@ -2,7 +2,8 @@
 sends them. `enqueue` never commits, so a rolled-back request sends nothing.
 
 Status: pending, then sent or failed; a round-up whose person turned it off or asked to
-delete their account before it went is `skipped` (never sent, not counted as sent).
+delete their account before it went, or a restore link whose account was restored or is
+past its deadline, is `skipped` (never sent, not counted as sent).
 
 `last_error` keeps a SendError code only, never body text. Each send is counted in
 `email_daily_sends`, which outlives the rows, so the daily cap still counts mail to an
@@ -15,7 +16,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,8 +36,9 @@ BACKOFF = [1, 5, 30, 120]  # minutes after the 1st..4th failed attempt
 log = structlog.get_logger()
 
 ROUNDUP = "weekly_roundup"
-# Their bodies hold a single-use link that signs someone in: cleared once sent (R8, R13).
-LINK_KINDS = frozenset({"confirm_email", "password_reset"})
+RESTORE = "account_restore"
+# Their bodies hold a single-use link that acts on an account: cleared once sent (R8, R13).
+LINK_KINDS = frozenset({"confirm_email", "password_reset", RESTORE})
 BODY_KEEP = timedelta(days=7)
 ROW_KEEP = timedelta(days=30)
 # A round-up whose 4 retries are used up on an error that may pass keeps trying every 2
@@ -76,6 +78,40 @@ async def enqueue(
     )
     db.add(row)
     return row
+
+
+async def queued_since(db: AsyncSession, user_id: uuid.UUID, kind: str, since: datetime) -> int:
+    """Emails of *kind* queued for this person after *since*, whatever became of them."""
+    count = await db.scalar(
+        select(func.count())
+        .select_from(EmailOutbox)
+        .where(
+            EmailOutbox.user_id == user_id,
+            EmailOutbox.kind == kind,
+            EmailOutbox.created_at > since,
+        )
+    )
+    return int(count or 0)
+
+
+async def skip_waiting(db: AsyncSession, user_id: uuid.UUID, kind: str) -> None:
+    """Never send this person's waiting emails of *kind*. One being sent right now is left
+    alone, so the request doesn't wait on Resend. Never commits."""
+    waiting = (
+        select(EmailOutbox.id)
+        .where(
+            EmailOutbox.user_id == user_id,
+            EmailOutbox.kind == kind,
+            EmailOutbox.status == "pending",
+        )
+        .with_for_update(skip_locked=True)
+    )
+    await db.execute(
+        update(EmailOutbox)
+        .where(EmailOutbox.id.in_(waiting))
+        .values(status="skipped", text_body=None, html_body=None)
+        .execution_options(synchronize_session=False)
+    )
 
 
 def _utc_day_start(now: datetime) -> datetime:
@@ -149,6 +185,15 @@ async def _roundup_still_wanted(db: AsyncSession, user_id: uuid.UUID, now: datet
     )
 
 
+async def _still_wanted(db: AsyncSession, row: EmailOutbox, now: datetime) -> bool:
+    if row.kind == ROUNDUP:
+        return await _roundup_still_wanted(db, row.user_id, now)
+    if row.kind == RESTORE:
+        user = await db.get(User, row.user_id, populate_existing=True)
+        return user is not None and deletion_state(user, now) == "pending"
+    return True
+
+
 async def send_one(
     db: AsyncSession, outbox_id: uuid.UUID, sender: Sender, now: datetime
 ) -> Limit | None:
@@ -170,9 +215,10 @@ async def send_one(
         await db.rollback()
         return None
 
-    # A round-up can wait hours or days (the cap, no key yet): if the person turned it
-    # off or asked to delete their account meanwhile, it never goes.
-    if row.kind == ROUNDUP and not await _roundup_still_wanted(db, row.user_id, now):
+    # Mail can wait hours or days (the cap, a Resend limit, no key yet). A round-up the
+    # person turned off or whose account is being deleted meanwhile never goes, nor does a
+    # restore link with nothing left to restore.
+    if not await _still_wanted(db, row, now):
         row.status = "skipped"
         row.text_body = None
         row.html_body = None

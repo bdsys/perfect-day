@@ -26,6 +26,7 @@ from app.models import (
     User,
 )
 from app.services.name_rule import sync_name_rule
+from app.workers.calendar_sync import CalendarSync
 from app.workers.name_picks import pick_past_matches, run_past_picks
 from tests.fixtures.factories import make_diary, make_entry, make_user
 from tests.integration.sharing_helpers import register
@@ -736,7 +737,7 @@ class TestScan:
                 .values(past_until=None, past_picks=None)
             )
             await db_session.commit()
-            return 0
+            return CalendarSync(read=frozenset({"primary"}))
 
         with patch("app.workers.calendar_sync.sync_calendar", saved_meanwhile):
             await self._scan(db_session, scanning, [])

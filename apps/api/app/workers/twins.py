@@ -29,9 +29,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol
 
 import structlog
-from sqlalchemy import delete, exists, func, select, text, update
+from sqlalchemy import delete, exists, func, or_, select, text, update
 
 from app.models import Diary, Entry, EntryRuleMatch, Event, PhotoImport, RuleSeriesClaim
+from app.services.calendar_choice import turned_on
+from app.services.private_events import is_open, is_private, is_unread
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,9 +70,11 @@ def are_twins(a: _EventLike, b: _EventLike) -> bool:
     return bool(title) and title == _title(pb)
 
 
-def _richness(event: _EventLike) -> tuple[int, int, int]:
+def _richness(event: _EventLike) -> tuple[int, int, int, int]:
     p = event.payload or {}
     return (
+        # Someone else's private event comes without its title (row 56).
+        1 if _title(p) else 0,
         1 if str(p.get("location") or "").strip() else 0,
         len(p.get("attendees") or []),
         len(str(p.get("description") or "")),
@@ -80,8 +84,8 @@ def _richness(event: _EventLike) -> tuple[int, int, int]:
 def collapse[T: _EventLike](events: Sequence[T]) -> list[T]:
     """*events* with each happening once, in their order.
 
-    Of a set of twins the copy with the most details stands for them all (a place, then
-    more guests, then a longer description), at the place of the first one.
+    Of a set of twins the copy with the most details stands for them all (a title, a place,
+    then more guests, then a longer description), at the place of the first one.
     """
     groups: list[list[T]] = []
     for event in events:
@@ -114,7 +118,10 @@ async def lock_happening(
 
 
 async def twins_of(db: AsyncSession, event: Event) -> list[Event]:
-    """The other events of *event*'s diary that are its twins, oldest stored first."""
+    """The other events of *event*'s diary that are its twins, oldest stored first.
+
+    One from a calendar that is off counts only if it is already on an entry (row 76).
+    """
     if event.source != CALENDAR or event.occurred_at is None:
         return []
     rows = await db.execute(
@@ -124,10 +131,37 @@ async def twins_of(db: AsyncSession, event: Event) -> list[Event]:
             Event.source == CALENDAR,
             Event.occurred_at == event.occurred_at,
             Event.id != event.id,
+            or_(Event.entry_id.is_not(None), turned_on()),
         )
         .order_by(Event.created_at, Event.id)
     )
     return [other for other in rows.scalars() if are_twins(event, other)]
+
+
+async def has_private_copy(db: AsyncSession, event: Event) -> bool:
+    """Whether the happening is marked private in another of the diary's calendars."""
+    return any(is_private(other.payload) for other in await twins_of(db, event))
+
+
+async def has_unread_copy(db: AsyncSession, event: Event) -> bool:
+    """Whether Google hasn't told yet if a copy in another calendar is private."""
+    return any(is_unread(other) for other in await twins_of(db, event))
+
+
+async def held_back_copies(db: AsyncSession, events: Sequence[Event]) -> list[Event]:
+    """Copies of *events*, on an entry or not, that are private or may be (is_unread)."""
+    starts = {(e.diary_id, e.occurred_at) for e in events if e.source == CALENDAR}
+    if not any(diary_id and start for diary_id, start in starts):
+        return []
+    rows = await db.execute(
+        select(Event).where(
+            Event.diary_id.in_({diary_id for diary_id, _ in starts}),
+            Event.occurred_at.in_({start for _, start in starts}),
+            ~is_open(),
+            or_(Event.entry_id.is_not(None), turned_on()),
+        )
+    )
+    return [copy for copy in rows.scalars() if any(are_twins(copy, e) for e in events)]
 
 
 async def join_copies(db: AsyncSession, event: Event, entry_id: uuid.UUID) -> None:

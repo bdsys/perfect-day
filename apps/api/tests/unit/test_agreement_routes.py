@@ -27,6 +27,7 @@ POST /v1/auth/login
 POST /v1/auth/social/google
 POST /v1/auth/refresh
 POST /v1/auth/logout
+POST /v1/auth/account/restore-link
 POST /v1/auth/email/confirm
 POST /v1/auth/password/forgot
 POST /v1/auth/password/reset
@@ -189,6 +190,8 @@ POST /v1/diaries/{diary_id}/rules/preview
 POST /v1/rules/{rule_id}/apply
 GET /v1/entries/{entry_id}/always-rule
 POST /v1/entries/{entry_id}/always-rule
+GET /v1/diaries/{diary_id}/calendars
+PUT /v1/diaries/{diary_id}/calendars
 GET /v1/diaries/{diary_id}/scan
 POST /v1/diaries/{diary_id}/scan/run
 GET /v1/diaries/{diary_id}/scan/runs
