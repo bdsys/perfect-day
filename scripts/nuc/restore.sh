@@ -116,7 +116,7 @@ repeat_deletions() {
         lists | deletions_cli apply --after-restore --night "${DATE}" "${KEEP[@]}" >/dev/null \
             || die "could not repeat the deletions; nothing of it was applied"
     fi
-    rm -f "${PD_RESTORING}" "${PD_RESTORING}.loaded"
+    rm -f "${PD_RESTORING}" "${PD_RESTORING}.loaded" "${PD_RESTORING}.safety"
     STAGE=applied
 }
 
@@ -141,8 +141,12 @@ on_prod_exit() {
     echo "" >&2
     case "${STAGE}" in
         before)
-            echo "restore: FAILED (exit ${rc}) before the database was touched. Starting api, worker and beat again." >&2
-            pd_compose up -d api worker beat
+            if [ -e "${PD_RESTORING}" ]; then
+                echo "restore: FAILED (exit ${rc}). The app stays OFF: an earlier restore was not finished. Run this again." >&2
+            else
+                echo "restore: FAILED (exit ${rc}) before the database was touched. Starting api, worker and beat again." >&2
+                pd_compose up -d api worker beat
+            fi
             return ;;
         applied)
             echo "restore: FAILED (exit ${rc}) after the database was put right. The app may be on or off:" >&2
@@ -160,7 +164,7 @@ on_prod_exit() {
     echo "    cd ${PD_DEPLOY_DIR} && sudo docker compose --profile nuc stop api worker beat" >&2
     echo "    sudo docker compose --profile nuc exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d postgres -c \"DROP DATABASE IF EXISTS \\\"\$POSTGRES_DB\\\" WITH (FORCE)\" -c \"CREATE DATABASE \\\"\$POSTGRES_DB\\\" OWNER \\\"\$POSTGRES_USER\\\"\"'" >&2
     echo "    sudo gunzip -c ${SAFETY:-${PD_BACKUP_ROOT}/pre-restore-<time>.sql.gz} | sudo docker compose --profile nuc exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"'" >&2
-    echo "    sudo rm -f ${PD_RESTORING} ${PD_RESTORING}.loaded" >&2
+    echo "    sudo rm -f ${PD_RESTORING} ${PD_RESTORING}.loaded ${PD_RESTORING}.safety" >&2
     echo "    sudo docker compose --profile nuc up -d api worker beat" >&2
 }
 
@@ -173,6 +177,7 @@ if [ "${FINISH}" = 1 ]; then
             fetch_lists
             [ -n "${LISTS_NEWEST}" ] || die "there is no usable list of deletions"
         fi
+        SAFETY="$(cat "${PD_RESTORING}.safety" 2>/dev/null || true)"
         STAGE=loaded
         trap on_prod_exit EXIT
         repeat_deletions
@@ -298,14 +303,20 @@ echo "Type the date (${DATE}) to go on:"
 read -r answer || true
 [ "${answer:-}" = "${DATE}" ] || die "nothing changed"
 
-SAFETY="${PD_BACKUP_ROOT}/pre-restore-$(date +%Y%m%d-%H%M%S).sql.gz"
-pd_compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' </dev/null | gzip > "${SAFETY}"
-echo "Safety dump of the current database: ${SAFETY}"
+if [ -e "${PD_RESTORING}" ]; then
+    # What is there now is a half-restored night: the dump to go back to is the first one.
+    SAFETY="$(cat "${PD_RESTORING}.safety" 2>/dev/null || true)"
+    echo "An earlier restore was not finished; its safety dump is kept: ${SAFETY}"
+else
+    SAFETY="${PD_BACKUP_ROOT}/pre-restore-$(date +%Y%m%d-%H%M%S).sql.gz"
+    pd_compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB"' </dev/null | gzip > "${SAFETY}"
+    echo "Safety dump of the current database: ${SAFETY}"
+fi
 
 trap on_prod_exit EXIT
 pd_compose stop api worker beat
 if [ -e "${PD_RESTORING}" ]; then
-    echo "An earlier restore was not finished, so this database's own list is not used."
+    echo "This database's own list is not the live one, so the copies are used."
 elif deletions_save; then
     echo "Saved the live list of deletions (${DELETIONS_RECORDS} records)."
 else
@@ -314,6 +325,7 @@ else
 fi
 
 rm -f "${PD_RESTORING}.loaded"
+echo "${SAFETY}" > "${PD_RESTORING}.safety"
 echo "${DATE}" > "${PD_RESTORING}"
 STAGE=loading
 pd_compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\" WITH (FORCE)" -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$POSTGRES_USER\""' </dev/null

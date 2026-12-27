@@ -222,9 +222,16 @@ setup
 export IMPORT_FAIL=1
 bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' >/dev/null 2>&1 || true
 unset IMPORT_FAIL; : > "${CALLS}/order"
+FIRST="$(ls "${PD_BACKUP_ROOT}"/pre-restore-*.sql.gz)"
+sleep 1.1   # dump names are to the second
+export APPLY_EXIT=1
+RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' 2>&1) || RC=$?
+check "still the first safety dump, no second one of a half-restored night" \
+    bash -c 'grep -q "gunzip -c $1 " <<<"$2" && [ "$(ls "$3"/pre-restore-*)" = "$1" ]' _ "${FIRST}" "${OUT}" "${PD_BACKUP_ROOT}"
+unset APPLY_EXIT; : > "${CALLS}/order"
 RC=0; bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' >/dev/null 2>&1 || RC=$?
 check "exits 0" test "${RC}" -eq 0
-check "no second export" test "$(order)" = "dump stop drop restore migrate import plan apply up smoke finish"
+check "no second dump or export" test "$(order)" = "stop drop restore migrate import plan apply up smoke finish"
 
 echo "no usable list: nothing changes"
 for case in none old damaged; do
