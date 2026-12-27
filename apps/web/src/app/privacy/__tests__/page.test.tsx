@@ -86,6 +86,9 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('within about 4 months')
     // Row 67: services/deletion_records.py keeps exactly this.
     expect(text()).toContain('we keep random ID numbers, what kind of thing it was and the dates, and nothing that was in it.')
+    // Only these are recorded (migration 0069): the page must not promise more.
+    expect(text()).toContain('When you delete your account, a diary, an entry or a photo, stop sharing with someone or hand over a diary')
+    expect(text()).toContain('such as a deleted comment or a new password, would be as they were in the backup')
   })
 
   it('says a photo somebody saved is out of our reach', () => {
