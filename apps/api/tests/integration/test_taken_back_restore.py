@@ -461,7 +461,7 @@ async def test_a_list_from_before_small_things_were_recorded(client, backup):  #
         await backup.save_list()
     backup.load()
     plan = await backup.apply()
-    assert plan.small.missing == [] and plan.gone("diary") == {uuid.UUID(did)}
+    assert plan.small.missing == [] and ("diary", uuid.UUID(did)) in plan.states
     assert await login(client, "ana", OLD_PASSWORD) == 200
 
 

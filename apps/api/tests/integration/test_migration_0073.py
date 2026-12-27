@@ -62,7 +62,8 @@ def test_starts_with_what_is_off_records_from_then_on_and_goes_back(scratch_db_u
             sa.text("SELECT proname FROM pg_proc WHERE proname LIKE '%taken_back%'")
         )
         assert left.all() == []
-        assert conn.scalar(sa.text("SELECT count(*) FROM admin_status")) == 1  # 0069's
+        keys = conn.scalars(sa.text("SELECT key FROM admin_status")).all()
+        assert "taken_back" not in keys and "deletions_recording_since" in keys
     run("DELETE FROM parties", "UPDATE users SET password_hash = 'x'")  # no trigger is left
 
     command.upgrade(cfg, "head")

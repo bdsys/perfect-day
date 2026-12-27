@@ -24,6 +24,7 @@ from app.services import taken_back
 from app.services.deletion_records import GOES_WITH_IT, REPLAYING, TAKEN_BACK_FIELDS
 from tests.fixtures.factories import make_diary, make_entry, make_photo, make_user
 from tests.integration.photo_helpers import jpeg_with_exif, upload_photo
+from tests.integration.sharing_helpers import set_name
 from tests.integration.taken_back_helpers import one_of_everything, pair, take_back
 from tests.integration.test_deletion_records import _entry, _family, _make_due, hourly
 from tests.integration.test_handover import _delete_account
@@ -108,6 +109,7 @@ async def test_a_doubled_photo_merged_at_a_hand_over_is_not_a_removal(client, db
 
 async def test_everyday_use_writes_none(client, listed):
     owner, member, did, _ = await _family(client)
+    await set_name("member@example.com", "Ben")  # talking needs a name
     eid = await _entry(client, owner, did)
     pid = await upload_photo(client, owner, jpeg_with_exif())
 
@@ -134,6 +136,7 @@ async def test_everyday_use_writes_none(client, listed):
 
 async def test_made_or_turned_on_again(client, listed):
     owner, member, did, member_id = await _family(client)
+    await set_name("member@example.com", "Ben")
     eid = await _entry(client, owner, did)
     assert (await client.post(f"/v1/entries/{eid}/publish", headers=owner)).status_code == 200
     url = f"/v1/entries/{eid}/reaction"
