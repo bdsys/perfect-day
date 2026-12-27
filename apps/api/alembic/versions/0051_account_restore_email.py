@@ -6,7 +6,7 @@ writes either value and sends any kind it finds waiting, so rolling the app back
 downgrade.
 
 Revision ID: 0051
-Revises: 0059
+Revises: 0064
 Create Date: 2026-12-22
 """
 
@@ -15,7 +15,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0051"
-down_revision = "0059"
+down_revision = "0064"
 branch_labels = None
 depends_on = None
 
