@@ -290,6 +290,18 @@ export type Photo = {
   has_thumbnail: boolean
 }
 
+/** POST /v1/photos. The field is missing from an API of before 2026-12-27. */
+export type UploadedPhoto = Photo & {
+  /** The person had this very file, so this is the photo they have; nothing was stored. */
+  already_in_library?: boolean
+}
+
+/** POST /v1/entries/{id}/photos. The field is missing from an API of before 2026-12-27. */
+export type AttachedPhoto = Photo & {
+  /** It was on the entry before this request. */
+  already_on_entry?: boolean
+}
+
 /** The diary owner's plan, on GET /v1/diaries/{id} and GET /v1/entries/{id}. null = unlimited. */
 export interface OwnerPlan {
   tier: string
@@ -1958,10 +1970,10 @@ export const api = {
       file: Blob,
       onProgress?: (p: number) => void,
       { uploadId, owner, entryId }: { uploadId?: string; owner?: string | null; entryId?: string } = {},
-    ): Promise<Photo> => {
+    ): Promise<UploadedPhoto> => {
       const query = entryId ? `?entry_id=${encodeURIComponent(entryId)}` : ''
-      const attempt = (retryOn401: boolean): Promise<Photo> =>
-        new Promise<Photo>((resolve, reject) => {
+      const attempt = (retryOn401: boolean): Promise<UploadedPhoto> =>
+        new Promise<UploadedPhoto>((resolve, reject) => {
           const xhr = new XMLHttpRequest()
           xhr.open('POST', `${API_BASE}/v1/photos${query}`)
           xhr.withCredentials = true
@@ -1998,7 +2010,7 @@ export const api = {
             clearStall()
             if (xhr.status >= 200 && xhr.status < 300) {
               try {
-                resolve(JSON.parse(xhr.responseText) as Photo)
+                resolve(JSON.parse(xhr.responseText) as UploadedPhoto)
               } catch {
                 reject(new Error('upload failed: bad response'))
               }
@@ -2066,7 +2078,7 @@ export const api = {
       apiFetch<Photo[]>(near ? `/v1/photos?near=${encodeURIComponent(near)}` : '/v1/photos'),
 
     attachToEntry: (entryId: string, photoId: string, position?: number) =>
-      apiFetch<Photo>(`/v1/entries/${entryId}/photos`, {
+      apiFetch<AttachedPhoto>(`/v1/entries/${entryId}/photos`, {
         method: 'POST',
         body: JSON.stringify({ photo_id: photoId, position }),
       }),
