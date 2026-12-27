@@ -106,21 +106,21 @@ test('new drafts ring the bell for those who may edit, and open on the Draft lis
     expect([theme, extra]).toEqual([theme, 0])
   }
 
-  // 3. The line opens the diary with its drafts in sight, and is gone after that.
+  // 3. The line opens the page to review them, and is gone after that.
   await line.click()
-  await page.waitForURL(new RegExp(`/diaries/${diaryId}\\?show=drafts$`))
-  await expect(page.getByText('Library morning')).toBeInViewport({ timeout: 10_000 })
-  await expect(page.getByText('Swings at the park')).toBeVisible()
+  await page.waitForURL(new RegExp(`/diaries/${diaryId}/review$`))
+  await expect(page.getByRole('heading', { name: 'Library morning' })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('heading', { name: 'Swings at the park' })).toBeVisible()
   await bell(page).click()
   await expect(bellList(page).getByText(/^Nothing new yet/)).toBeVisible()
   await bell(page).click()
   expect(await linesFor(editor)).toEqual([['drafts', 1]]) // the editor hasn't looked
 
-  // 4. Another draft while the diary is open: the line brings it in, on the same page.
+  // 4. Another draft while that page is open: the line brings it in, on the same page.
   await typed('Ducks at the pond')
   await bell(page).click()
   await bellList(page).getByRole('link', { name: `1 new draft to look at in ${DIARY}` }).click()
-  await expect(page.getByText('Ducks at the pond')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('heading', { name: 'Ducks at the pond' })).toBeVisible({ timeout: 10_000 })
 
   // 5. Switched off, a new draft makes no line.
   await page.goto('/profile')

@@ -156,7 +156,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 The old `upload-url` and `finalize` endpoints and the browser-to-MinIO upload are gone (S-7). The API reads the body itself: auth runs first, a `Content-Length` over 50 MiB is refused up front, and the cap is also enforced while the body streams in. The image is held in memory only, never written to disk, and is encrypted (per-photo key) before it reaches MinIO. Object keys are non-guessable: `{user_id}/{uuid}.enc`. **Downloads always proxied through the API** — no MinIO signed URLs for reads.
 
 `kind`:
-- `full` — the display image. For HEIC/HEIF photos this is an encrypted JPEG copy made at upload (`photos.display_s3_key`), so browsers can show it. A beat sweep makes the copy for any HEIC photo that lacks one.
+- `full` — the display image. For HEIC/HEIF photos this is an encrypted JPEG copy made at upload (`photos.display_s3_key`), so browsers can show it. A beat sweep makes the copy for any HEIC photo that lacks one. Never with a location or camera, for the uploader too (Andrew, 2026-12-24): pressing and holding the picture saves what is on the page.
 - `thumb` — the thumbnail, falling back to the full image when there is none.
 - `screen` — a smaller JPEG made for the request, for the Feed (row 121). 409 `unreadable_photo` when the stored file can't be opened as an image.
 - `original` — the stored file as uploaded.
