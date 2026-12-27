@@ -154,7 +154,21 @@ function signalIfPendingDeletion(err: ApiError): ApiError {
   return err
 }
 
-async function apiFetchBlob(path: string, retryOn401 = true): Promise<Blob> {
+/** How long a picture may take, sign-in refresh included. A thumbnail that hangs keeps others waiting (thumbTurns). */
+export const PICTURE_LIMIT_MS = { small: 30_000, big: 120_000, original: 600_000 }
+
+function apiFetchBlob(path: string, limitMs = PICTURE_LIMIT_MS.small): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const abort = new AbortController()
+    const timer = setTimeout(() => {
+      abort.abort()
+      reject(new DOMException('The picture took too long.', 'TimeoutError'))
+    }, limitMs)
+    fetchBlob(path, abort.signal).then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
+
+async function fetchBlob(path: string, signal: AbortSignal, retryOn401 = true): Promise<Blob> {
   const headers: HeadersInit = {}
   if (_accessToken) {
     (headers as Record<string, string>)['Authorization'] = `Bearer ${_accessToken}`
@@ -162,10 +176,11 @@ async function apiFetchBlob(path: string, retryOn401 = true): Promise<Blob> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers,
     credentials: 'include',
+    signal,
   })
   if (res.status === 401 && retryOn401) {
     const refreshed = await refreshAccessToken()
-    if (refreshed === 'ok') return apiFetchBlob(path, false)
+    if (refreshed === 'ok') return fetchBlob(path, signal, false)
     if (refreshed === 'unreachable') throw new TypeError('Failed to fetch')
     throw new ApiError(401, 'unauthorized')
   }
@@ -1436,7 +1451,7 @@ export const api = {
   guestPhotos: {
     /** The decrypted picture, fetched with the sign-in header: an <img> can't send it. */
     image: (id: string, kind: 'thumb' | 'full' = 'thumb'): Promise<Blob> =>
-      apiFetchBlob(`/v1/guest-photos/${id}/image?kind=${kind}`),
+      apiFetchBlob(`/v1/guest-photos/${id}/image?kind=${kind}`, PICTURE_LIMIT_MS[kind === 'thumb' ? 'small' : 'big']),
     async add(id: string, target: { entry_id: string } | { entry_date: string }): Promise<{ entry_id: string; photo_id: string }> {
       return apiFetch(`/v1/guest-photos/${id}/add`, { method: 'POST', body: JSON.stringify(target) })
     },
@@ -2052,10 +2067,10 @@ export const api = {
 
     /** `screen`: at most 1280 px, for the Feed. */
     get: (photoId: string, kind: PhotoKind = 'full'): Promise<Blob> =>
-      apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`),
+      apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`, PICTURE_LIMIT_MS[kind === 'thumb' ? 'small' : 'big']),
 
     /** Full size, to save: without location or camera data, whoever asks. */
-    copy: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}/copy`),
+    copy: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}/copy`, PICTURE_LIMIT_MS.original),
 
     delete: (photoId: string) =>
       apiFetch<void>(`/v1/photos/${photoId}`, { method: 'DELETE' }),
