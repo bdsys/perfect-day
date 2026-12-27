@@ -108,7 +108,7 @@ When an account is erased, its photos in other people's diaries move to the diar
 
 If the answer to adding it was lost and it had to be asked again, the row says the second line: the app can't tell then who put it there.
 
-`/privacy`, "How we protect it" (**wording for Andrew to approve**): "We keep a coded fingerprint of each photo you upload, so that we can skip one you already have. It is made with a secret key and is different for every account, so it can't be used to see who else has the same photo. We don't share it, and it is erased with the photo."
+`/privacy`, "What we collect" (**wording for Andrew to approve**): "A fingerprint of each photo you upload: a code made from the file, so that we can skip a photo you already have. It is made with a secret key and is different for every account, so it can’t show who else has the same photo. It is erased with the photo."
 
 ## Limits to know
 
@@ -121,5 +121,5 @@ If the answer to adding it was lost and it had to be asked again, the row says t
 - `tests/unit/test_photo_fingerprint.py`: keyed, per account, not the plain hash, in no answer.
 - `tests/integration/test_skip_photos_you_have.py`: each rule above, among them two at once, full storage, other accounts, deleted photos, and PostgreSQL's log.
 - `tests/integration/test_migration_0072.py`, `test_handover.py`.
-- Web: `photoUploadQueue.test.ts`, `UploadQueueList.test.tsx`, `AddPhotos.test.tsx`. Browser: `e2e/skip-photos.spec.ts`.
+- Web: `photoUploadQueue.test.ts`, `AddPhotos.test.tsx`. Browser: `e2e/skip-photos.spec.ts`, `storage.spec.ts`.
 - After deploy, with a throwaway account: send one photo twice with two `X-Upload-Id`s; expect one id, and `already_in_library` true the second time.
