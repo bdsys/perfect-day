@@ -35,6 +35,7 @@ apt-get install -y \
     fail2ban \
     rsync \
     age \
+    restic \
     openssl \
     curl \
     jq \
