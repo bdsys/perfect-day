@@ -7,6 +7,7 @@
 #   none, shows the private key once, and asks you to type "saved" once it is in your
 #   password manager. Store MASTER_SECRET from /etc/perfect-day/app.env there too.
 # - Locks down /var/backups/perfect-day (700, files 600).
+# - Installs restic, which keeps each photo once (lib/photo-repo.sh).
 # - Installs perfect-day-backup.service (runs scripts/nuc/backup-run.sh) and
 #   perfect-day-backup.timer (daily 03:00 Pacific), and enables the timer. It never starts a
 #   backup itself: run one with `sudo systemctl start perfect-day-backup.service`.
@@ -26,12 +27,15 @@ PD_SYSTEMD_DIR="${PD_SYSTEMD_DIR:-/etc/systemd/system}"
 
 echo "=== Perfect Day backup install ==="
 
-echo "[1/4] Locking down ${PD_BACKUP_ROOT}"
+echo "[1/5] restic (keeps each photo once)"
+command -v restic >/dev/null || apt-get install -y restic
+
+echo "[2/5] Locking down ${PD_BACKUP_ROOT}"
 mkdir -p "${PD_NIGHTLY}" "${PD_LOG_DIR}"
 chmod 700 "${PD_BACKUP_ROOT}" "${PD_NIGHTLY}"
 find "${PD_BACKUP_ROOT}" -maxdepth 1 -type f -exec chmod 600 {} +
 
-echo "[2/4] Backup key"
+echo "[3/5] Backup key"
 if [ -f "${PD_KEY}" ]; then
     echo "  Keeping the existing key (${PD_KEY}); it is not shown again."
     age-keygen -y "${PD_KEY}" > "${PD_PUB}"
@@ -66,7 +70,7 @@ fi
 chmod 600 "${PD_KEY}"
 chmod 644 "${PD_PUB}"
 
-echo "[3/4] Installing the service and timer"
+echo "[4/5] Installing the service and timer"
 cat > "${PD_SYSTEMD_DIR}/perfect-day-backup.service" <<UNIT
 [Unit]
 Description=Perfect Day nightly backup (database, photos, config) to the NAS
@@ -77,7 +81,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=${PD_DEPLOY_DIR}/scripts/nuc/backup-run.sh
-TimeoutStartSec=15min
+# Long enough to read every photo file back twice; seconds today.
+TimeoutStartSec=2h
 Nice=10
 IOSchedulingClass=idle
 UNIT
@@ -96,7 +101,7 @@ Unit=perfect-day-backup.service
 WantedBy=timers.target
 UNIT
 
-echo "[4/4] Enabling the timer"
+echo "[5/5] Enabling the timer"
 systemctl daemon-reload
 systemctl enable --now perfect-day-backup.timer
 

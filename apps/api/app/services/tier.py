@@ -40,6 +40,7 @@ class PlanLimits:
     open_photo_shares: int  # "Send photos" links not yet opened, at once (row 72)
     storage_bytes: int  # photo originals (app/services/storage.py); Andrew, 2026-12-24
     name_rule_past_drafts: int  # past events the name rule may draft, for each name
+    last_looked: bool  # may the owner see how recently each person looked at the diary
 
 
 # Ordered cheapest first: required_tier() returns the first plan that fits.
@@ -58,6 +59,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         storage_bytes=1 * GB,
         # Fewer than the month's AI drafts, so a first scan leaves some for new events.
         name_rule_past_drafts=3,
+        last_looked=False,
     ),
     "plus": PlanLimits(
         diaries=2,
@@ -72,6 +74,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         open_photo_shares=20,
         storage_bytes=100 * GB,
         name_rule_past_drafts=5,
+        last_looked=True,
     ),
     "family": PlanLimits(
         diaries=4,
@@ -86,6 +89,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         open_photo_shares=20,
         storage_bytes=200 * GB,
         name_rule_past_drafts=5,
+        last_looked=True,
     ),
 }
 

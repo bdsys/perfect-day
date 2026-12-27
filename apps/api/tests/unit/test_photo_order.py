@@ -61,7 +61,8 @@ def test_position_then_time_taken_then_upload_order():
     want = [x.photo.id for x in links]
     stored = [links[i] for i in (4, 6, 2, 0, 5, 3, 1)] + [_link(1, deleted=True)]
     for given in (stored, stored[::-1]):
-        out = _entry_out_from_orm(_entry(given), can_edit=True, exact_places=True)
+        entry = _entry(given)
+        out = _entry_out_from_orm(entry, entry.diary, can_edit=True, exact_places=True)
         assert [p.id for p in out.photos] == want
 
 

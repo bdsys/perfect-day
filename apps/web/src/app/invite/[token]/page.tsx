@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { api, ApiError, type InvitePreview } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
+import { LAST_LOOKED_INVITE_NOTE } from '@/lib/lastLooked'
 import { maskEmail } from '@/components/ConfirmEmailReminder'
 
 type Outcome =
@@ -173,6 +174,7 @@ export default function InvitePage() {
             <p>
               {outcome.preview.owner_name} shared <em>{outcome.preview.diary_name}</em> with you
             </p>
+            <p className="limit-note">{LAST_LOOKED_INVITE_NOTE}</p>
             {acceptError && <p className="error-message">{acceptError}</p>}
             <button
               type="button"

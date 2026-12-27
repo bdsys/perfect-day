@@ -30,6 +30,8 @@ if [ "$1" = "-o" ]; then printf '# public key: age1testpublic\nAGE-SECRET-KEY-1T
 if [ "$1" = "-y" ]; then echo "age1testpublic"; exit 0; fi
 exit 1
 EOF
+    # restic is "installed" by an apt-get shim, so the test also runs where it is missing.
+    printf '#!/usr/bin/env bash\necho "apt-get $*" >> "${CALLS}"\n' > "${WORK}/bin/apt-get"
     chmod +x "${WORK}/bin/"*
     export PATH="${WORK}/bin:${PATH}" CALLS="${WORK}/systemctl.calls" PD_INSTALL_ALLOW_NONROOT=1
     export PD_BACKUP_ROOT="${WORK}/backups" PD_ETC="${WORK}/etc/perfect-day" PD_LOG_DIR="${WORK}/log" \
@@ -61,7 +63,9 @@ echo "unit_files_content"
 SVC="${PD_SYSTEMD_DIR}/perfect-day-backup.service"; TMR="${PD_SYSTEMD_DIR}/perfect-day-backup.timer"
 check "runs backup-run.sh from the deploy dir" grep -qx "ExecStart=/opt/perfect-day/scripts/nuc/backup-run.sh" "${SVC}"
 check "oneshot" grep -qx "Type=oneshot" "${SVC}"
-check "15-minute cap" grep -qx "TimeoutStartSec=15min" "${SVC}"
+check "2-hour cap" grep -qx "TimeoutStartSec=2h" "${SVC}"
+check "restic is there, or gets installed" \
+    bash -c 'command -v restic >/dev/null || grep -qx "apt-get install -y restic" "$1"' _ "${CALLS}"
 check "does not also append stdout to backup.log" bash -c '! grep -q "backup.log" "$1"' _ "${SVC}"
 check "daily at 03:00 Pacific (follows daylight saving)" grep -qx "OnCalendar=\*-\*-\* 03:00:00 America/Los_Angeles" "${TMR}"
 check "catches up after downtime" grep -qx "Persistent=true" "${TMR}"

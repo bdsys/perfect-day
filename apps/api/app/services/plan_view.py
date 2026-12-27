@@ -46,6 +46,7 @@ class MyPlanOut(BaseModel):
     people_per_diary: int | None
     editors: bool
     storage: StorageOut
+    last_looked: bool
 
 
 class PublicPlanOut(BaseModel):
@@ -113,4 +114,5 @@ async def my_plan_out(db: AsyncSession, user: User) -> MyPlanOut:
         people_per_diary=limits.people_per_diary,
         editors=limits.editors,
         storage=await storage_out(db, user),
+        last_looked=limits.last_looked,
     )

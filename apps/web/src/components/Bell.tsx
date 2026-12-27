@@ -70,7 +70,7 @@ export function Bell() {
       if (pathname !== `/entries/${notice.entry_id}`) return
       e.preventDefault()
       showComments(notice.entry_id)
-    } else if (pathname === `/diaries/${notice.diary_id}`) {
+    } else if (pathname === noticeHref(notice)) {
       e.preventDefault()
       showDrafts(notice.diary_id)
     }

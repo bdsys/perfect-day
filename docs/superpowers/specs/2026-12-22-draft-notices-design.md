@@ -14,7 +14,7 @@ Andrew, 2026-12-20: "Have the notification bell system show more stuff. We can c
 
 1. **A line in the bell when drafts are new to you** (Andrew): "1 new draft to look at in Nora's Diary", "3 new drafts to look at in Nora's Diary".
    - **One line per diary, not per draft** (call). A scan can write ten at once. The line carries the number and the time of the newest, and counts as one on the bell, as reactions to one entry do.
-   - Tapping it opens that diary on its Draft list (call).
+   - Tapping it opens the page to review that diary's drafts (Andrew, 2026-12-24; at first it opened the Draft list).
 2. **One rule for "new", shared with row 100** (call). The number in the bell is the number in "Draft (3)". New = a draft you didn't make by hand, that the AI finished or someone else made since you last opened that diary's Draft list. A rewrite you asked for yourself isn't news, and a draft still being written waits until it is done.
 3. **What clears it:**
    - Opening that diary's Draft list removes the line, wherever it was opened from (call; the tracker row's Verify line asks for it). The bell's number follows at once.

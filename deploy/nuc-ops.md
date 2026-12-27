@@ -278,7 +278,8 @@ Then put the client into `app.env` with [B-Config](#b-config--change-an-existing
 ### B7 — Backups
 
 Nightly encrypted backups of the database, the photos and `/etc/perfect-day/` to the
-NAS (`Backups/perfect-day/nightly/`). How it works and why: [`nuc.md` § Backup](nuc.md#backup).
+NAS: `Backups/perfect-day/nightly/` has a folder per night (database and config),
+`Backups/perfect-day/photos/` has every photo once, for all nights. How it works and why: [`nuc.md` § Backup](nuc.md#backup).
 
 **Install (once, in your own terminal, not through an assistant; it shows the private key):**
 
@@ -288,12 +289,12 @@ sudo /opt/perfect-day/scripts/nuc/30-backup.sh
 
 Save the private key it prints in the password manager, and `MASTER_SECRET` from
 `/etc/perfect-day/app.env` as a second entry. Then type `saved`. Running it again is
-safe: an existing key is kept and not shown.
+safe: an existing key is kept and not shown. It also installs restic, which keeps the photos.
 
 **Run one now, and read the result:**
 
 ```bash
-sudo systemctl start perfect-day-backup.service      # takes about a minute
+sudo systemctl start perfect-day-backup.service      # a few minutes; longer as photos grow
 sudo cat /var/log/perfect-day/backup-status.json      # "result": "ok" (a symlink into status/)
 sudo tail -n 20 /var/log/perfect-day/backup.log
 rsync --list-only rsync://192.168.1.112/Backups/perfect-day/nightly/
@@ -306,9 +307,32 @@ systemctl list-timers perfect-day-backup.timer         # next run
 | `nas_failed` | Kept on the NUC, but the NAS copy failed | Check the NAS is up; the next good run copies what's missing |
 | `failed` | Nothing new kept, and nothing deleted | Read `error` and `backup.log` |
 | `warning` | Made and copied, but **nothing was pruned anywhere** because the clock looked wrong (a date before the newest backup, or more than 35 days after it) | Fix the date and time (`timedatectl`); the next run prunes normally |
+| `warning`, and `error` is about the photo store or a photo file | Tonight's backup is complete and copied | See "The photo store" below |
 
-A run stopped part-way (by the 15-minute cap, a reboot or an error) leaves `failed` with "stopped before finishing". Exit 75 in the log means a deploy (or another backup) held the lock. `40-update.sh`
+A run stopped part-way (by the 2-hour cap, a reboot or an error) leaves `failed` with "stopped before finishing". Exit 75 in the log means a deploy (or another backup) held the lock. `40-update.sh`
 waits up to 30 minutes for a running backup.
+
+**The photo store** (2026-12-24). `/var/backups/perfect-day/photos/` is one
+[restic](https://restic.net) repository, copied to the NAS. It holds each photo once and a
+snapshot per night, named in that night's `manifest.json`. It opens with the backup key.
+Every night reads all of it back, on the server, and compares the NAS's copy with it. If it
+can't be used, that night holds every photo in full instead (`photos.tar.age`, as all
+nights did before), and `error` says why:
+
+| `error` says | What to do |
+|---|---|
+| restic is not installed | `sudo /opt/perfect-day/scripts/nuc/30-backup.sh` |
+| the photo store has damaged or missing files | Copy the NAS's good files back: `sudo rsync -a --checksum rsync://192.168.1.112/Backups/perfect-day/photos/ /var/backups/perfect-day/photos/`, then run a backup. Check the disk (`sudo smartctl -a /dev/<disk>`). If the NAS's copy is damaged too, take it from the external drive |
+| N photo file(s) were damaged on the NAS and have been replaced | Already mended. If it happens again, the NAS's disk is failing |
+| the NAS holds a different photo store | Someone else's or an older server's. If its nights matter, move the server's `photos/` away and run a backup: it takes over the NAS's. If not, rename `photos/` on the NAS |
+| this server has no photo store and the NAS can't be reached | Bring the NAS back; the next night takes over its store |
+
+Don't leave it: until it is fixed, every night takes the full size of all photos, and
+erased photos stay in the store. To look inside:
+
+```bash
+sudo sh -c 'RESTIC_PASSWORD=$(grep ^AGE-SECRET-KEY- /etc/perfect-day/backup.key) restic --no-cache -r /var/backups/perfect-day/photos snapshots'
+```
 
 **Prove it restores (the drill).** It doesn't touch production; run it after any change
 to the backup scripts:
@@ -390,6 +414,7 @@ whole database. At the end of each nightly backup whose `result` is `ok`,
    starts.
 2. Put the private key from the password manager in `/etc/perfect-day/backup.key`
    (`sudo install -m 600 /dev/stdin /etc/perfect-day/backup.key`, paste, Ctrl-D).
+   Paste the whole line that starts with `AGE-SECRET-KEY-`.
 3. Restore the config from the newest NAS night (or from the external drive, copied
    into `/var/backups/perfect-day/nightly/`):
    `sudo ./scripts/nuc/restore.sh <date> --from-nas --config-only`
@@ -397,7 +422,8 @@ whole database. At the end of each nightly backup whose `result` is `ok`,
    to exist and never makes new secrets.
 5. Restore the data: `sudo ./scripts/nuc/restore.sh <date> --from-nas`
 6. Reinstall the nightly backup: `sudo ./scripts/nuc/30-backup.sh`. The key already
-   exists, so it isn't regenerated.
+   exists, so it isn't regenerated. The first backup takes over the NAS's photo store,
+   with every night it holds.
 
 Tracker row 63 is a real run of this on a second machine.
 
@@ -937,6 +963,8 @@ Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:
 - **Deploy failed:** the newest `/var/log/perfect-day/update-*.log`. Production may be on the old version or half-way: `sudo ./scripts/nuc/50-rollback.sh` goes back one deploy (§ B-Update). Clears with the next good deploy.
 - **Background work stopped:** no scans, drafts or emails. `sudo docker compose --profile nuc ps`: are `worker`, `beat` and `redis` up? Then their lines on the admin panel's Logs page. `sudo docker compose --profile nuc restart worker beat` once the cause is known.
 - **Real visitor check failing:** a browser could not sign in, open the diary and entry, or see the photo, from either place, for 35 minutes, even though the home page may load. Grafana **Testing & synthetics → Synthetics → real-visitor** shows which step failed, with the run's log. If every step fails at sign-in after a password change, the NUC's copy and Grafana's secret differ: set both again (§ Real-visitor check below).
+
+- **AI failing:** more than half of at least 3 AI calls in the last hour did not answer usably. Overview → **AI** row shows which outcome and which provider. `error` from both providers usually means a provider outage or a key that stopped working (the provider's status page; the admin panel's AI costs page lists each call). `unusable` means the model answered but cut off or declined. The alert counts provider failures only: a reply our own checks rejected still counts as `answered`. Drafts already wait for review, so nothing wrong reaches a family; the entries stay as they were.
 
 - **Uptime target burning fast / slowly:** more API requests than the 99.5% target allows are failing or taking over 1 second (`deploy/grafana/README.md` § Uptime target). At a glance → **Where to look** shows the slowest routes and requests; click a request for where its time went. Slow photos (`GET /v1/photos/{photo_id}`) were the usual cause before #289. A 5xx burst also fires "API errors".
 

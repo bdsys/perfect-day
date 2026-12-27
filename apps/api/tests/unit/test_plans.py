@@ -21,12 +21,12 @@ from app.services.tier import (
 def test_limits_per_plan() -> None:
     # Photo storage is compared with itself: its numbers are written in PLAN_LIMITS only.
     free, plus, family = (PLAN_LIMITS[t].storage_bytes for t in ("free", "plus", "family"))
-    assert limits_for("free") == PlanLimits(1, 5, 1, False, 90, 3, False, 1, 1, 3, free, 3)
+    assert limits_for("free") == PlanLimits(1, 5, 1, False, 90, 3, False, 1, 1, 3, free, 3, False)
     assert limits_for("plus") == PlanLimits(
-        2, None, None, True, None, 10, False, None, 5, 20, plus, 5
+        2, None, None, True, None, 10, False, None, 5, 20, plus, 5, True
     )
     assert limits_for("family") == PlanLimits(
-        4, None, None, True, None, None, True, None, 10, 20, family, 5
+        4, None, None, True, None, None, True, None, 10, 20, family, 5, True
     )
 
 

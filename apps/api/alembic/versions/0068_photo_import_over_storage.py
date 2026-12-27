@@ -4,7 +4,7 @@ One integer column on photo_imports, 0 for every existing import. The previous r
 ignores it, so rolling the app back needs no downgrade.
 
 Revision ID: 0068
-Revises: 0059
+Revises: 0064
 Create Date: 2026-12-24
 """
 
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0068"
-down_revision = "0059"
+down_revision = "0064"
 branch_labels = None
 depends_on = None
 

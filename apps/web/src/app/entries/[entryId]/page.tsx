@@ -193,6 +193,13 @@ function EntryDetailPageInner() {
       })
   })
 
+  // On screen now: the diary's owner may see roughly when a person last looked. If this
+  // fails, only that is out of date.
+  const openedDiaryId = entry?.diary_id
+  useEffect(() => {
+    if (openedDiaryId) api.diaries.looked(openedDiaryId).catch(() => {})
+  }, [openedDiaryId])
+
   function startEdit() {
     if (!entry) return
     setEditTitle(entry.title ?? '')
@@ -485,7 +492,7 @@ function EntryDetailPageInner() {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
           {entry.can_edit && <span className={`status-badge status-${entry.status}`}>{STATUS_LABELS[entry.status]}</span>}
-          <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>{formatDateRange(entry.entry_date, entry.entry_end_date)}</span>
+          <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>{formatDateRange(entry.entry_date, entry.entry_end_date)}{entry.child_age && ` · ${entry.child_age}`}</span>
           <WeatherBadge enrichments={entry.enrichments ?? []} unit={unit} />
         </div>
         {!editing && <EntryPlace entry={entry} onUpdated={setEntry} readOnly={readOnly} />}

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import ReviewDraftsPage from '../page'
 import { api, ApiError, type Entry, type OwnerPlan } from '@/lib/api'
+import { showDrafts } from '@/lib/talk'
 
 jest.mock('@/components/AppHeader', () => ({
   __esModule: true,
@@ -182,6 +183,19 @@ it('does not claim to be caught up when it could not ask', async () => {
   expect(screen.queryByText(/All caught up/)).not.toBeInTheDocument()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
   expect(await screen.findByText(/All caught up/)).toBeInTheDocument()
+})
+
+it('the bell, tapped while this is open, brings in a new draft and leaves the others as they are', async () => {
+  e.waitingDrafts.mockResolvedValueOnce(page([draft('a')]))
+  render(<ReviewDraftsPage />)
+  await screen.findByText('Story a')
+  e.waitingDrafts.mockResolvedValue(page([draft('a', { body_markdown: 'Newer words' }), draft('b')]))
+  await act(async () => showDrafts('another-diary'))
+  expect(e.waitingDrafts).toHaveBeenCalledTimes(1)
+  await act(async () => showDrafts('d1'))
+  expect(await screen.findByText('Story b')).toBeInTheDocument()
+  expect(screen.getByText('Story a')).toBeInTheDocument()
+  expect(e.markDraftsSeen).toHaveBeenCalledTimes(2)
 })
 
 it('loads the next page after the last one shown', async () => {
