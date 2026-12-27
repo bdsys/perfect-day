@@ -6,11 +6,11 @@ from __future__ import annotations
 import pytest
 import sqlalchemy as sa
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from alembic import command
 
 SCRATCH_DB = "migration_0071_test"
-BEFORE = "0068"
 
 
 @pytest.fixture
@@ -28,7 +28,11 @@ def scratch_db_url(db_url_sync):
 def test_up_and_down_with_an_account_in_place(scratch_db_url):
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", scratch_db_url)
-    command.upgrade(cfg, BEFORE)
+    revision = ScriptDirectory.from_config(cfg).get_revision("0071")
+    assert revision is not None
+    before = revision.down_revision
+    assert isinstance(before, str)
+    command.upgrade(cfg, before)
     engine = sa.create_engine(scratch_db_url)
     try:
         with engine.begin() as c:
@@ -52,7 +56,7 @@ def test_up_and_down_with_an_account_in_place(scratch_db_url):
             c.execute(sa.text("DELETE FROM users"))
             left = c.execute(sa.text("SELECT count(*) FROM agreement_acceptances")).scalar_one()
             assert left == 0  # goes with the account
-        command.downgrade(cfg, BEFORE)
+        command.downgrade(cfg, before)
         inspector = sa.inspect(engine)
         assert not inspector.has_table("agreement_acceptances")
         assert "agreed_change" not in {c["name"] for c in inspector.get_columns("users")}
