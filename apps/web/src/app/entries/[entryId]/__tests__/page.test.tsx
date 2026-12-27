@@ -3,6 +3,7 @@ import { useSearchParams } from 'next/navigation'
 import EntryDetailPage from '../page'
 import { api, ApiError, type Entry, type OwnerPlan, type PhotoImport } from '@/lib/api'
 
+const mockLooked = jest.fn<Promise<void>, [string]>(() => Promise.resolve())
 jest.mock('@/lib/navigate', () => ({ navigateTo: jest.fn() }))
 jest.mock('@/components/EntryTalk', () => ({
   EntryTalk: ({ entryId, alwaysOpen }: { entryId: string; alwaysOpen?: boolean }) => <p>{`talk ${entryId} ${alwaysOpen}`}</p>,
@@ -20,6 +21,7 @@ jest.mock('@/lib/api', () => {
       rules: { getAlways: jest.fn(), makeAlways: jest.fn() },
       // Plain functions, so clearAllMocks keeps them answering.
       photoShares: { list: () => Promise.resolve([]) },
+      diaries: { looked: (id: string) => mockLooked(id) },
     },
   }
 })
@@ -766,6 +768,25 @@ describe('entry page: the child’s age', () => {
     get.mockResolvedValue({ ...entry([]), child_age: null })
     render(<EntryDetailPage />)
     expect(await screen.findByText(/^[^·]*16[^·]*2026$/)).toBeInTheDocument()
+  })
+})
+
+describe('telling the server a person looked at the diary', () => {
+  it('once, when the entry is on screen, and a failure changes nothing', async () => {
+    mockLooked.mockRejectedValueOnce(new Error('down'))
+    get.mockResolvedValue({ ...entry([]), status: 'published' })
+    listForEntry.mockResolvedValue([])
+    await act(async () => { render(<EntryDetailPage />) })
+    expect(mockLooked.mock.calls).toEqual([['d1']])
+    expect(screen.getByTestId('entry-body')).toBeInTheDocument()
+    expect(screen.queryByText('down')).not.toBeInTheDocument()
+  })
+
+  it('not when the entry cannot be opened', async () => {
+    get.mockRejectedValue(new ApiError(404, 'not_found'))
+    listForEntry.mockResolvedValue([])
+    await act(async () => { render(<EntryDetailPage />) })
+    expect(mockLooked).not.toHaveBeenCalled()
   })
 })
 

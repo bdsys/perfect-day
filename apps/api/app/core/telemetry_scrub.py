@@ -93,6 +93,11 @@ ALLOWED_HOST_METRIC_ATTRIBUTES: frozenset[str] = frozenset(
 # Celery's task-runtime histogram labels each task by name ("task") and by worker host
 # name ("worker", a container id). The task name is ours and useful; the host isn't.
 ALLOWED_CELERY_METRIC_ATTRIBUTES: frozenset[str] = frozenset({"task"})
+# Our own AI call numbers (row 135 item 4, app/services/ai_metrics.py): no prompt, reply,
+# diary, entry or person, ever.
+ALLOWED_AI_METRIC_ATTRIBUTES: frozenset[str] = frozenset(
+    {"provider", "model", "outcome", "kind", "direction"}
+)
 
 _STATEMENT_KEYS = frozenset({"db.statement", "db.query.text"})
 # service.instance.id: a random id per process (telemetry.py), so the worker's prefork

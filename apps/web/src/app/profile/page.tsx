@@ -15,6 +15,7 @@ import { useAuth } from '@/lib/auth-context'
 import { AVATAR_ICONS, TONES } from '@/lib/avatarIcons'
 import { useFeedSummary } from '@/lib/feed-summary'
 import { googleStatusMessage } from '@/lib/googleStatus'
+import { LAST_LOOKED_PROFILE_NOTE } from '@/lib/lastLooked'
 import { navigateTo } from '@/lib/navigate'
 import { useTheme } from '@/lib/theme'
 import { useAccountTheme } from '@/lib/useAccountTheme'
@@ -410,6 +411,7 @@ export default function ProfilePage() {
           <p>
             Plan: <span>{planName}</span> · <Link href="/plans">See plans</Link>
           </p>
+          <p className="profile-helper">{LAST_LOOKED_PROFILE_NOTE}</p>
         </section>
 
         <section className="card profile-section" aria-labelledby="icon-h">

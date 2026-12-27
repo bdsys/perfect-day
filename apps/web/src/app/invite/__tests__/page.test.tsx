@@ -46,6 +46,12 @@ describe('InvitePage', () => {
     render(<InvitePage />)
     expect(await screen.findByText(/Andrew shared/)).toBeInTheDocument()
     expect(screen.getByText('Baby Book')).toBeInTheDocument()
+    // Told before accepting: the owner may see roughly when they look.
+    expect(
+      screen.getByText(
+        'The person who keeps this diary may see roughly when you last looked at it, like “Today” or “This week”, but never the time.',
+      ),
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open diary' }))
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/diaries/d1'))
     expect(mockAccept).toHaveBeenCalledWith('tok')

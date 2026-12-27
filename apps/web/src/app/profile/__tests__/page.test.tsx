@@ -616,6 +616,17 @@ describe('Appearance', () => {
   })
 })
 
+describe('ProfilePage: what someone who shares a diary with you may see', () => {
+  it('says it plainly', async () => {
+    await renderPage()
+    expect(
+      screen.getByText(
+        'When someone shares a diary with you, they may see roughly when you last looked at it, like “Today” or “This week”, but never the time.',
+      ),
+    ).toBeInTheDocument()
+  })
+})
+
 describe('ProfilePage contact link (row 111)', () => {
   it('links to Contact the developers', async () => {
     await renderPage()
