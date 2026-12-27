@@ -4,7 +4,7 @@
 # checks the ramp and the refusals without loading anything.
 set -u
 cd "$(dirname "$(readlink -f "$0")")/../.."
-IMAGE="grafana/k6:2.4.0"  # the same tag as scripts/load/run.py and visit.js's header
+IMAGE="grafana/k6:2.4.0"  # the same version as run.py's K6_VERSION and visit.js's header
 pass=0; fail=0
 ok()  { echo "  ok   $1"; pass=$((pass + 1)); }
 bad() { echo "  FAIL $1"; fail=$((fail + 1)); }
