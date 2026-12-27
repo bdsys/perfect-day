@@ -637,11 +637,11 @@ async def test_diary_out_guest_photos_waiting_managers_only(client):
         )
         assert listed["guest_photos"] == expected
     one = (await client.get(f"/v1/diaries/{did}", headers=viewer)).json()
-    assert one["guest_photos"] is None
+    assert "guest_photos" not in one
     listed = next(
         d for d in (await client.get("/v1/diaries", headers=viewer)).json() if d["id"] == did
     )
-    assert listed["guest_photos"] is None
+    assert "guest_photos" not in listed
 
 
 async def test_diary_out_guest_photos_null_when_none_ready(client):

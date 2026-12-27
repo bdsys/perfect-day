@@ -63,6 +63,10 @@ async def get_scan_config(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict:
     diary, role = await _get_diary_or_404(diary_id, user, db)
+    if role == "viewer":
+        # Nothing about the owner's calendar or how the diary is scanned (Andrew, 2026-12-24).
+        # Not a 403: the diary page asks before it knows the caller's role.
+        return {"can_scan": False}
     result = await db.execute(select(ScanJob).where(ScanJob.diary_id == diary_id))
     job = result.scalar_one_or_none()
     # Scans read the OWNER's calendar, whoever is looking at the diary.

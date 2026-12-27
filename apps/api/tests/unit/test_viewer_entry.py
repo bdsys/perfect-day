@@ -39,7 +39,8 @@ NOT_FOR_VIEWERS = {
         # The trash is the owner's.
         "erases_at",
     },
-    PhotoOut: {"lat", "lon"},
+    # When it was taken, too: the photos come in order, so nothing has to say it.
+    PhotoOut: {"lat", "lon", "taken_at"},
     LocationOut: {"lat", "lon"},
     EnrichmentOut: set(),
 }  # fmt: skip

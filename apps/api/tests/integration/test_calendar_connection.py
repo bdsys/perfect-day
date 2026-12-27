@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import OAuthToken, ScanRun
 from tests.fixtures.factories import make_diary, make_user
 from tests.integration.google_helpers import connect_cookie_for
+from tests.integration.sharing_helpers import set_tier
 
 SCOPE_CALENDAR = "https://www.googleapis.com/auth/calendar.readonly"
 
@@ -430,6 +431,7 @@ class TestScanConfigReportsTheOwnersCalendar:
         from app.models import DiaryPermission, User
 
         _, diary = await _owner_and_diary(client, "sc-owner@example.com")
+        await set_tier("sc-owner@example.com", "family")  # or an editor is a viewer
         await _give_google(db_session, "sc-owner@example.com", revoked_at=datetime.now(tz=UTC))
         editor_auth = await _register(client, "sc-editor@example.com")
         # The co-parent's own working connection must not count for this diary.
