@@ -444,6 +444,18 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `metadata` jsonb
 - `created_at` timestamptz NOT NULL DEFAULT now()
 
+### `deletion_records`
+
+Row 67: what a restore from backup must repeat (`08-security-privacy.md` § Backup). Written only by database triggers (migration 0069), so no code path can forget it; one row per change, holding the state after it. No foreign keys: it outlasts what it names.
+
+- `seq` BIGINT identity, the order of the changes; `id` UUID, the same in every copy of the list
+- `at` TIMESTAMPTZ
+- `subject` (`account`, `diary`, `entry`, `photo`, `member`, `link`, `invitation`) and `subject_id` UUID
+- `gone` BOOLEAN: erased, or for a person, link or invitation, removed
+- `deleted_at`, `hard_delete_after` TIMESTAMPTZ NULL; for a diary also `owner_user_id` and `handover_to_user_id` UUID NULL
+
+What goes along with something bigger is not listed one by one: the code sets `perfectday.cascading` for that transaction (`services/deletion_records.py`). `admin_status` holds `deletions_recording_since`, `last_restore` and `deletions_held`.
+
 ---
 
 ## Log rules (row 117)
