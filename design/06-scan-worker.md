@@ -39,10 +39,11 @@ scan_diary(diary_id):
      next_scan_after > now() (backoff still active).
   3. Open scan_runs row (status=running).
   4. For each enabled source (silently skipped if scope absent per OAuth doc):
-       a. Calendar via incremental sync (last_calendar_cursor / Google syncToken).
-          Normalize each event into events row (source='google_calendar',
-          external_id=google_event_id) with payload jsonb. Update cursor on
-          success. Filtered by diary_calendar_filters.
+       a. Each calendar the diary reads (diary_calendar_filters; none: the main
+          one) via incremental sync, with its own Google syncToken. Normalize each
+          event into events row (source='google_calendar', calendar_id,
+          external_id=google_event_id) with payload jsonb. Then apply the
+          cancellations of all of them, then save the tokens.
        b. Photos via Google Photos API mediaItems list, date-range + metadata-first
           filter. New photos: insert photos row + queue ingest_photo
           (download bytes, thumbnail, upload to Garage). Update last_photos_cursor.
@@ -81,7 +82,13 @@ Entries come from three places: auto-creation rules, the event picker, and manua
 
 A rule that matches but does not decide creates no series claim. There is no ordering control in the UI.
 
-**Cancellations** (`cancel_calendar_event`). Google reports a deleted event as `status: cancelled`, in an incremental sync with only its id. The event row is always deleted. What happens to its entry:
+**Several calendars** (row 76). Each is read by itself: one that fails or is gone is marked on its `diary_calendar_filters` row, the rest are read, and the run is `partial`. A 401, or nothing read, fails the scan. Turning one off deletes its events that are on no entry, and its sync token (`calendar_choice.forget_turned_off`; Andrew, 2026-12-24). An entry keeps its events, a draft and one in the trash too, and a copy in a calendar that is on is an event of its own. A scan that was reading it stores nothing more of it; what slipped through goes at the end of the next scan, and is skipped until then (`calendar_choice.turned_on`). Ticked again, it is read whole, also when that happens in the middle of a scan. Within a day of its last read no rule gets another turn at its past.
+
+A calendar ticked later has `choose_past` until its past events had their turn. The name rule's 5 (3 on Free) past events are a total over all calendars (`name_picks.pick_from_new_calendars`). Any other rule makes at most as many drafts, the newest, from each such calendar's past, that is the 90 days a scan reads (`name_picks.pick_for_own_rules`; Andrew, 2026-12-24); a series or a date range that shares one entry counts once. "Apply to past days" and a backfill of days not read before take them all. While one calendar fails, a first choice waits for up to two more scans.
+
+**Private events.** `rules.match_event` is false for an event marked private in Google (`payload.visibility`), so no automatic path makes an entry from it; it stays in the picker. An event stored before the mark was kept (migration 0058) has none until its calendar is read again, and is held back the same way (`private_events.is_unread`), unevaluated, so the rules get their turn then. A scan that finds one in the days it covers reads that calendar whole, whatever its token: that is what happens after a rollback and a new upgrade. If Google no longer has the event it becomes `unknown`: still held back, not asked about again. One marked private later keeps its draft, and `_generate_draft` leaves it out of automatic redrafts.
+
+**Cancellations** (`cancel_calendar_event`). Google reports a deleted event as `status: cancelled`, in an incremental sync with only its id. An event moved to another calendar arrives the same way, plus a new event there: if a copy of the happening is stored, it takes the entry over first (row 56). The event row is always deleted. What happens to its entry:
 
 | Entry | Result |
 |---|---|
@@ -109,7 +116,7 @@ A diary with a name has one rule, `source = 'auto_name'`, titled "Events that me
 - **When it is made or updated.** When a diary is created, on every diary PATCH that sends `subject_name` or `subject_relation`, changed or not, and when a diary is restored from the trash. When nothing is missing or behind, this changes nothing. An unchanged save puts right a diary that was named or renamed under the previous release. Restoring covers a diary that was in the trash when migration 0027 ran.
 - **The switch** (row 80). The new diary page has "Start drafts from my calendar", on by default. Its text says what it does, on or off, and that it can be changed on the rules page. Off makes the rule turned off (`name_rule_enabled: false`). It follows the name and can be turned on from the rules page. Turned on before the first scan, it chooses past events as usual. Turned on after it, past events already stored stay out, and past events put in the calendar later can still take the free spots below. The settings page has no switch. Off is saved only when the diary is made with a name that gives a rule: a name added later makes the rule on.
 - **Follows the name** until the owner saves changed conditions (`conditions_edited_at`). A rename keeps the rule's on/off state. A name that gives no word leaves the rule as it is.
-- **30-day limit.** `NAME_RULE_DAYS = 30`. The name rule skips an event that ended more than 30 days ago (an event with no end uses its start). Other rules are unaffected. A skipped event still counts as evaluated.
+- **30-day limit.** `NAME_RULE_DAYS = 30`. The name rule skips an event that ended more than 30 days ago (an event with no end uses its start). Other rules have no such limit. A skipped event still counts as evaluated.
 - **5 past events at most, 3 on Free** (row 79, `workers/name_picks.py`, `PlanLimits.name_rule_past_drafts`). The rule makes drafts from the newest 5 past matches (3 on Free) of the last 30 days, chosen once. Free has fewer so that the month's 5 AI drafts are not all used by the first scan. The owner's plan at the time of the choice decides; after an upgrade the extra spots go to past matches stored since. Two columns on the rule hold the choice: `past_until` (an event over by then is past) and `past_picks` (the chosen event ids). `name_rule_may_take` lets the rule take a chosen event, or one that ended after `past_until`. Until the choice is made both are null, and every event that is over counts as past. A match that is not chosen stays in the event picker.
   - **When it chooses.** At the end of a scan, after every rule has run (`pick_past_matches`), so an event another rule took uses no spot. "Newest" is by start, also in an oldest-first diary. If the calendar could not be read, it chooses only when there is a stored match. A name saved while the calendar is being read is left to its look-back. A rule that is off chooses none; turned on later, it drafts only what ends after that choice.
   - **A failed event** keeps its spot. The choice clears `rules_evaluated_at` on the chosen events, so any later sweep makes a draft that a failure or a crash left out. No other event takes its place.
@@ -147,7 +154,7 @@ The end may differ: the copy a parent typed often ends at another time than the 
 | Rules (`evaluate_event_against_rules`) | A copy of an event that is on a live entry joins that entry, whatever the rules say, and queues no draft. An event that gets an entry takes along its copies that have none and are over (one checked earlier that no rule matched). When a copy joins, the entry's place is looked up again: this copy may be the one with the address. A copy of one whose entry is in the trash makes no entry: the parent already threw that happening out. It stays in the picker. The same once that entry has been erased from the trash (after 30 days): its events, their copies and a series' one entry are recognised by fingerprint (`services/erasing.py`). |
 | Picker list | One row per happening; none for a happening already on a live entry. |
 | Picking (`POST .../entries/from-event`) | The new entry takes the picked event's unattached copies that are over too, and still asks "Always add ...?" (`always_rule.py` counts them as one event). Picking a copy of a happening already on a live entry attaches it there and returns that entry (201, no draft). |
-| Drafting, fallback body, entry page | Each happening counted once (`collapse`). The copy with the most details stands for the others: one with a place, then more guests, then a longer description. |
+| Drafting, fallback body, entry page | Each happening counted once (`collapse`). The copy with the most details stands for the others: one with a title (a private event in someone else's calendar has none), then a place, then more guests, then a longer description. |
 | Name rule's past picks (`pick_past_matches`) | A copy of a chosen event goes with it and takes no spot, then or at a later choice (`_free_spots` counts happenings). An unattached match whose copy is on an entry, live or in the trash, takes none. Copies on separate drafts the rule made take one between them. |
 | End of each scan (`merge_twin_drafts`) | Duplicate drafts made before this change are merged (below). |
 

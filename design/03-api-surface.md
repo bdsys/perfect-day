@@ -226,7 +226,7 @@ A leaf's `op` is `contains`, `contains_word`, `equals` or `not_contains`. `conta
 
 **PATCH and `conditions_edited`.** The edit page sends `condition` every time, so the server compares it, after tidying, with the stored one. Only a different condition sets `conditions_edited`. Saving a new name, options or `enabled` alone does not.
 
-**Event picker list.** `GET /v1/diaries/{id}/calendar-events` takes `limit` 1 to 1000 (default 50). The picker page asks for 1000, so a busy month shows all its events.
+**Event picker list.** `GET /v1/diaries/{id}/calendar-events` takes `limit` 1 to 1000 (default 50). The picker page asks for 1000, so a busy month shows all its events. `private` is true when the event is marked private in Google, in any of the diary's calendars; one without a title is left out.
 
 **Name rule.** Creating a diary, a PATCH that sends its `subject_name` or `subject_relation` (changed or not), and restoring it make or update the diary's name rule (`services/name_rule.py`). When all is well they change nothing. See [06-scan-worker.md](06-scan-worker.md) § The name rule.
 
@@ -235,6 +235,8 @@ A leaf's `op` is `contains`, `contains_word`, `equals` or `not_contains`. `conta
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/diaries/{id}/scan` | Scan config + last status. |
+| GET | `/v1/diaries/{id}/calendars` | The owner's Google calendars and which the diary reads: `{calendar, max, calendars: [{id, name, main, shared, selected, problem}]}`. Owner only. Asks Google; 503 `google_unavailable`. |
+| PUT | `/v1/diaries/{id}/calendars` | `{calendar_ids}` (1 to 10): read exactly these. Owner only. 422 `calendar_unknown` for an id the owner's account doesn't have, 409 `calendar_not_connected`. Turning one on starts a scan. |
 | POST | `/v1/diaries/{id}/scan/run` | On-demand scan now. Owner only: scans read the owner's Google Calendar (decision 2026-11-12, `design/code-review-2026-11.md`). |
 | GET | `/v1/diaries/{id}/scan/runs` | Scan history. Owner and editors; 403 for viewers (it counts calendar events and drafts). Each run has `triggered_by` (`manual` when started from the API, `beat` when scheduled) and `entries_created`. |
 | POST | `/v1/diaries/{id}/scan/backfill` | Queue backfill. `{from_date, to_date, sources}`. Owner only. `entries_created` counts only entries created during the run. If another scan holds the diary's lock, the backfill waits and retries (60 s, 5 times), then fails with "Another scan was still running. Try the backfill again in a few minutes." An event that cannot be saved, or an event in the dates that the rules cannot be run on, is skipped, and the run's note says how many ("N events couldn't be saved or checked. Run the backfill again to retry them."). |

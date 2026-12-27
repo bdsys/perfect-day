@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import OAuthToken, ScanJob, ScanRun
+from app.workers.calendar_sync import CalendarSync
 from tests.integration.test_calendar_connection import _diary_with_google
 
 
@@ -40,7 +41,7 @@ async def _scan_again(diary, **kw) -> ScanRun:
     from app.workers.tasks import _scan_diary
 
     refresh = kw.get("refresh") or AsyncMock(return_value="tok")
-    sync = kw.get("sync") or AsyncMock(return_value=0)
+    sync = kw.get("sync") or AsyncMock(return_value=CalendarSync())
     with (
         patch("app.workers.token_refresh.ensure_fresh_access_token", refresh),
         patch("app.workers.calendar_sync.sync_calendar", sync),

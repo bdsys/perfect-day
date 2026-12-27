@@ -265,6 +265,7 @@ export default function CalendarPickPage() {
                   <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
                     {formatOccurredAt(ev)}
                     {ev.location ? ` · ${ev.location}` : ''}
+                    {ev.private && <span style={{ display: 'block' }}>Private in Google</span>}
                   </div>
                 </button>
               ))

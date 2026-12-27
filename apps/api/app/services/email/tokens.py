@@ -62,10 +62,12 @@ async def issue_token(
     now: datetime,
     *,
     expires_at: datetime | None = None,
+    keep_older: bool = False,
 ) -> str:
     """A new token for *user*, for LIFETIME[purpose] unless *expires_at* says otherwise.
-    Their older unused tokens of this purpose stop working."""
-    await void_tokens(db, user.id, purpose, now)
+    Their older unused tokens of this purpose stop working, unless *keep_older*."""
+    if not keep_older:
+        await void_tokens(db, user.id, purpose, now)
     raw = secrets.token_urlsafe(32)
     db.add(
         EmailToken(

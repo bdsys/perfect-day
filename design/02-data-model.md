@@ -173,7 +173,8 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `external_id` text NULL  *(provider's id; for dedup)*
 - `occurred_at` timestamptz NULL  *(used for ordering events within an entry)*
 - `payload` jsonb NOT NULL  *(provider-specific normalized data)*
-- UNIQUE (`source`, `external_id`) WHERE external_id IS NOT NULL
+- `calendar_id` text NOT NULL DEFAULT 'primary'  *(which of the owner's Google calendars this copy came from; `primary` is Google's name for the main one; row 56, migration 0050)*
+- UNIQUE (`diary_id`, `source`, `calendar_id`, `external_id`) WHERE external_id IS NOT NULL  *(one meeting in two calendars is two rows, so the copies never overwrite each other)*
 - INDEX `ix_events_entry_id` (`entry_id`)  *(migration 0057: an entry's events, on every entry page and AI draft)*
 
 ### `places`
@@ -295,7 +296,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `last_scan_started_at` timestamptz NULL
 - `last_scan_completed_at` timestamptz NULL
 - `last_scan_status` text NULL  *(`success | partial | failed`)*
-- `last_calendar_cursor` text NULL  *(Google syncToken)*
+- `last_calendar_cursor` text NULL  *(the main calendar's Google syncToken; any other's is on its `diary_calendar_filters` row)*
 - `last_photos_cursor` text NULL
 - `consecutive_failures` int NOT NULL DEFAULT 0
 - `next_scan_after` timestamptz NULL  *(backoff control)*
@@ -335,6 +336,10 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `diary_id` UUID FK → diaries
 - `google_calendar_id` text NOT NULL
 - `enabled` boolean NOT NULL DEFAULT true
+- `name` text NULL  *(as Google lists it; NULL for the main calendar, whose name is an email address)*
+- `sync_token` text NULL  *(this calendar's Google syncToken; the main one's is in `scan_jobs`)*
+- `last_read_at` timestamptz NULL, `problem` text NULL  *(`gone | failed` at the last read)*
+- `choose_past` boolean NOT NULL DEFAULT false, `past_until` timestamptz NULL  *(the choice among its past events, for each rule; see [06-scan-worker.md](06-scan-worker.md))*
 - UNIQUE (`diary_id`, `google_calendar_id`)
 
 ### `auto_creation_rules`
@@ -348,7 +353,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `last_applied_at` timestamptz NULL
 - `source` varchar(20) NOT NULL DEFAULT `'user'`  *(where the rule came from: `user | auto_name | auto_learned | ai`. CHECK `ck_auto_creation_rules_source`. Only the server sets `auto_name` and `auto_learned`; a client may send `user` or `ai` when it creates a rule, and can't change it later.)*
 - `conditions_edited_at` timestamptz NULL  *(set when the owner saves a condition that differs from the stored one. It stops the name rule from following the diary's name. Never cleared.)*
-- `past_until` timestamptz NULL, `past_picks` jsonb NULL  *(name rule only: which past events it may make drafts from, at most 5 event ids. Both null until chosen; CHECK `ck_auto_creation_rules_past_picks` keeps them null together. See [06-scan-worker.md](06-scan-worker.md) § The name rule.)*
+- `past_until` timestamptz NULL, `past_picks` jsonb NULL  *(which past events it may make drafts from, as event ids: at most 5 for the name rule; for any other rule, those chosen from calendars ticked later. Both null until chosen; CHECK `ck_auto_creation_rules_past_picks` keeps them null together. See [06-scan-worker.md](06-scan-worker.md) § The name rule.)*
 - Index `ix_auto_creation_rules_diary_enabled` on (`diary_id`, `enabled`).
 - Unique partial index `uq_auto_creation_rules_name_rule` on `diary_id` WHERE `source = 'auto_name'`: a diary has at most one name rule, even when two saves race.
 
@@ -423,7 +428,7 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `purpose` text NOT NULL  *(`confirm | reset | restore` (the last: migration 0051), check `ck_email_tokens_purpose`)*
 - `token_hash` text UNIQUE NOT NULL  *(the raw token is only in the emailed link)*
 - `expires_at` timestamptz NOT NULL  *(confirm 7 days, reset 1 hour, restore: the account's `hard_delete_after`)*
-- `used_at` timestamptz NULL  *(also set when a newer token, a reset, a takeover or, for a restore link, any restore voids it)*
+- `used_at` timestamptz NULL  *(also set when a newer token, a reset, a takeover or, for a restore link, any restore voids it; the last-chance email's link leaves the first one working)*
 - `created_at` timestamptz NOT NULL DEFAULT now()
 
 ### `refresh_tokens`
