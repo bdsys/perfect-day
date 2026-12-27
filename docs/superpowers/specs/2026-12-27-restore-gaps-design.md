@@ -118,7 +118,8 @@ Why not more kinds in `deletion_records`: its CHECK refuses unknown kinds, so an
 ## Verify
 
 - Triggers: each way the app deletes one of these writes one record; everyday use, cascades and a hand-over write none.
-- Real dump, changes through the app's endpoints, real restore, then the list: every covered kind, and a second apply that changes nothing.
+- Real dump, changes, real restore, then the list: every covered kind in one go (changed in the database), then comments, reactions, pictures, scanning, passwords and links through the app's own endpoints, and a second apply that changes nothing.
+- The drill rehearses a made-up deleted comment and changed password, and fails if anything on the list still shows.
 - The old password fails, the new one fails, Forgot password works, for a confirmed account and for one that Google took over.
 - A list file from before this, a file with an unknown kind, and the lines an older release reads.
 - The daily clean-up, then a restore with old files: nothing that is in use goes.
