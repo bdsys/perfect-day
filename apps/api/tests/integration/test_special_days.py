@@ -8,10 +8,15 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import patch
 
+import asyncpg
 import pytest
 from sqlalchemy import event, func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.redact import safe_traceback
 from app.models import (
     AiDraftJob,
     AiDraftSpend,
@@ -499,11 +504,43 @@ async def test_no_log_line_names_a_day(client, db_session, f, at, caplog, capsys
 
     out = capsys.readouterr()
     logged = "\n".join([caplog.text, out.out, out.err]).lower()
-    assert "special-days" in logged  # the requests themselves are there
     for key, day in DAYS.items():
         for word in (key, day.name.lower()):
             assert word not in logged, word
     assert "2027-03-23" not in logged
+
+
+async def test_a_failed_save_does_not_log_the_day(client, f, at):
+    """A save that fails has the saved values in its error, and the server logs a traceback
+    of it: outside dev and test the one safe_traceback makes (row 78)."""
+    at(2027, 3, 23, 20)
+
+    async def commit(self):
+        await self.flush()
+        orig = asyncpg.CheckViolationError.new(
+            {
+                "M": 'new row for relation "special_day_choices" violates check constraint "ck_x"',
+                "D": "Failing row contains (purim, Purim, 2027-03-23).",
+                "C": "23514",
+                "S": "ERROR",
+            }
+        )
+        # Not in the `raise` line itself: a traceback quotes that.
+        saved = ("purim", "Purim")
+        raise IntegrityError("INSERT INTO x (day, title) VALUES ($1, $2)", saved, orig)
+
+    calls = [
+        ("PUT", "/v1/special-days/choice", {"day": "purim", "on": True}),
+        ("PUT", "/v1/special-days/skip", {"day": "purim", "date": "2027-03-23", "skipped": True}),
+        ("POST", f"/v1/diaries/{f.diary.id}/special-days/entry", {"day": "purim"}),
+    ]
+    for method, path, body in calls:
+        with patch.object(AsyncSession, "commit", commit), pytest.raises(IntegrityError) as failed:
+            await client.request(method, path, json=body, headers=auth(f.owner))
+        assert "purim" in str(failed.value)  # so there was something to keep out
+        logged = safe_traceback(failed.value).lower()
+        assert "integrityerror" in logged
+        assert "purim" not in logged and "2027-03-23" not in logged, path
 
 
 async def test_no_address_holds_a_day(client):

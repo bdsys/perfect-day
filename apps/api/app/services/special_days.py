@@ -161,7 +161,7 @@ class BellDay:
 
 async def for_bell(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> list[BellDay]:
     """One line per day, however many diaries. At most four queries."""
-    # What day it is anywhere on earth: most of the year this ends here, without a query.
+    # What day it is anywhere on earth: nearly half the year this ends here, without a query.
     dates = {(now + timedelta(hours=h)).astimezone(UTC).date() for h in (-12, 0, 14)}
     possible = [o for d in dates for o in occasions_on(d)]
     if not possible:
