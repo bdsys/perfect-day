@@ -1693,6 +1693,45 @@ class PushSubscription(Base):
     )
 
 
+class SpecialDayChoice(Base):
+    """Row 140: what one person changed about one special day. Only differences from the list
+    in code (services/special_day_list.py) are stored, so most people have no rows.
+
+    Private: which days a family keeps can hint at its religion. Only the person themselves
+    is ever sent it, and no key goes into a log, telemetry, the admin panel or an email.
+    """
+
+    __tablename__ = "special_day_choices"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    # NULL for a holiday. For the child's own days, which are chosen per diary (part 2).
+    diary_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), index=True
+    )
+    day: Mapped[str] = mapped_column(Text, nullable=False)  # SpecialDay.key
+    is_on: Mapped[bool | None] = mapped_column(Boolean)  # NULL: as the list has it
+    # "Not this year": the date that was skipped. A date and not a year, because Ramadan and
+    # the Eids can fall twice in one year.
+    skipped_on: Mapped[date | None] = mapped_column(Date)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "diary_id",
+            "day",
+            name="uq_special_day_choices_user_diary_day",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "is_on IS NOT NULL OR skipped_on IS NOT NULL",
+            name="ck_special_day_choices_says_something",
+        ),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Auth tokens
 # ---------------------------------------------------------------------------

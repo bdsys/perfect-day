@@ -96,6 +96,7 @@ def create_app() -> FastAPI:
         rules,
         scan,
         sharing,
+        special_days,
         talk,
         wish_lists,
     )
@@ -122,6 +123,7 @@ def create_app() -> FastAPI:
     app.include_router(find_entries.router, prefix="/v1")
     app.include_router(feed.router, prefix="/v1")
     app.include_router(on_this_day.router, prefix="/v1")
+    app.include_router(special_days.router, prefix="/v1")
     app.include_router(people.router, prefix="/v1")
     app.include_router(talk.router, prefix="/v1")
     app.include_router(bell.router, prefix="/v1")
@@ -144,6 +146,13 @@ def create_app() -> FastAPI:
         from app.routers.v1 import dev_mailbox
 
         app.include_router(dev_mailbox.router, prefix="/v1")
+
+    # Browser tests choose the day a special day is offered on. Never in production.
+    if settings.dev_clock_on:
+        from app.core.dev_clock import dev_special_days_now
+        from app.services.special_days import special_days_now
+
+        app.dependency_overrides[special_days_now] = dev_special_days_now
 
     instrument_app(app)
     return app

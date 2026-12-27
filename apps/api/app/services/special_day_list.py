@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from dateutil.easter import EASTER_ORTHODOX, EASTER_WESTERN, easter
+from dateutil.easter import EASTER_ORTHODOX, easter
 
 from app.services.special_day_table import TABLE
 
@@ -76,8 +76,12 @@ def _grandparents_day(year: int) -> tuple[date, ...]:
     return (labor_day + timedelta(days=6),)
 
 
-def _from_easter(days: int, method: int = EASTER_WESTERN) -> Dates:
-    return lambda year: (easter(year, method) + timedelta(days=days),)
+def _from_easter(days: int) -> Dates:
+    return lambda year: (easter(year) + timedelta(days=days),)
+
+
+def _orthodox_easter(year: int) -> tuple[date, ...]:
+    return (easter(year, EASTER_ORTHODOX),)
 
 
 def _table(key: str) -> Dates:
@@ -125,7 +129,7 @@ GROUPS: tuple[Group, ...] = (
             SpecialDay("ash_wednesday", "Ash Wednesday", _from_easter(-46)),
             SpecialDay("palm_sunday", "Palm Sunday", _from_easter(-7)),
             SpecialDay("good_friday", "Good Friday", _from_easter(-2)),
-            SpecialDay("orthodox_easter", "Orthodox Easter", _from_easter(0, EASTER_ORTHODOX)),
+            SpecialDay("orthodox_easter", "Orthodox Easter", _orthodox_easter),
             SpecialDay("st_nicholas_day", "St. Nicholas Day", _fixed(12, 6)),
         ),
     ),

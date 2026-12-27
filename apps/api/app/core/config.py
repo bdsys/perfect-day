@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     env: str = "dev"
     # Opt-in for the dev mailbox route (browser tests); only the e2e compose sets it.
     dev_mailbox: bool = False
+    # Opt-in for choosing the special days' date in a request header (app/core/dev_clock.py),
+    # for browser tests; only the e2e compose sets it. Read it through `dev_clock_on`.
+    dev_clock: bool = False
     secret_key: str  # JWT signing secret (HS256)
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
@@ -108,6 +111,10 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: str = ""
     # Share of traces kept, 0 to 1. Anything else keeps them all.
     otel_traces_sample_ratio: float = 1.0
+
+    @property
+    def dev_clock_on(self) -> bool:
+        return self.dev_clock and self.env in ("dev", "test") and not self.resend_api_key
 
     @field_validator("otel_traces_sample_ratio", mode="before")
     @classmethod

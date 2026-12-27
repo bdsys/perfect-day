@@ -52,6 +52,8 @@ NO_NEED: dict[str, set[str]] = {
         "services/photo_shares.py add_received",
         "services/photo_shares.py check_photos_on_entry",
         "services/photo_shares.py ensure_photo_share_allowed",
+        "services/special_days.py _covered",
+        "services/special_days.py entry_for",
     },
     "its caller has already let the person in to this entry": {
         "routers/v1/entries.py lock_live_entry",

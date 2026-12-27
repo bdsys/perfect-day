@@ -299,9 +299,14 @@ async def client(
             patch.object(_rl.limiter, "_check_request_limit", new=_noop_check),
             patch.object(_rl.public_limiter, "_check_request_limit", new=_noop_check),
         ):
+            from app.core.dev_clock import QUIET_DAY
             from app.main import create_app
+            from app.services.special_days import special_days_now
 
             app_instance = create_app()
+            # No special day is offered (row 140), so no test's bell depends on the date it
+            # runs on. test_special_days.py picks its own days.
+            app_instance.dependency_overrides[special_days_now] = lambda: QUIET_DAY
 
             async with AsyncClient(
                 transport=ASGITransport(app=app_instance),
