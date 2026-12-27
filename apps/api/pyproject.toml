@@ -5,7 +5,9 @@ build-backend = "hatchling.build"
 [project]
 name = "perfect-day-api"
 version = "0.1.0"
-requires-python = ">=3.12"
+# 3.14.0-3.14.4 had a garbage collector that used much more memory; 3.14.5 took it out:
+# https://docs.python.org/3.14/whatsnew/3.14.html#notable-changes-in-3-14-5
+requires-python = ">=3.14.5"
 dependencies = [
     # Web
     "fastapi>=0.121.1",  # Depends(..., scope="function"): commit before the response (D-8)
@@ -100,7 +102,7 @@ markers = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "S"]

@@ -11,7 +11,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${HERE}/../../.." && pwd)"
 IMAGE="cr.fluentbit.io/fluent/fluent-bit:5.2.2@sha256:eea52a2acac36efb36a1c19b14adce3b739ac2fe75aaa1a2cb6947a314db4caa"
-PY_IMAGE="python:3.12-alpine"
+PY_IMAGE="python:3.14-alpine"
 WORK="$(mktemp -d)"
 FB="fb-multiline-test-$$"
 APP="perfect-day-api-$$"

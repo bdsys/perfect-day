@@ -237,7 +237,7 @@ async def db_engine(db_url):
 
 
 @pytest_asyncio.fixture
-async def db_session(db_engine) -> AsyncGenerator[AsyncSession, None]:
+async def db_session(db_engine) -> AsyncGenerator[AsyncSession]:
     factory = async_sessionmaker(db_engine, expire_on_commit=False, class_=AsyncSession)
     async with factory() as session:
         yield session
@@ -251,7 +251,7 @@ async def db_session(db_engine) -> AsyncGenerator[AsyncSession, None]:
 @pytest_asyncio.fixture
 async def client(
     db_url, redis_container, s3_server, s3_endpoint, photos_bucket
-) -> AsyncGenerator[AsyncClient, None]:
+) -> AsyncGenerator[AsyncClient]:
     """AsyncClient wired to the FastAPI app with testcontainer DB + Redis + Garage."""
     redis_url = f"redis://{redis_container.get_container_host_ip()}:{redis_container.get_exposed_port(6379)}/0"
     cfg = s3_server.get_config()
@@ -395,7 +395,7 @@ ADMIN_TEST_FORTIGATE = "192.168.50.1"
 @pytest_asyncio.fixture
 async def admin_client(
     db_url, redis_container, s3_server, s3_endpoint, photos_bucket, tmp_path
-) -> AsyncGenerator[AsyncClient, None]:
+) -> AsyncGenerator[AsyncClient]:
     """The admin app, as seen from a phone on the home network (192.168.50.7)."""
     redis_url = (
         f"redis://{redis_container.get_container_host_ip()}"

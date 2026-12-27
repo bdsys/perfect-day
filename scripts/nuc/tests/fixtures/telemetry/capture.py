@@ -1,7 +1,7 @@
 """Stands in for Grafana Cloud in telemetry-filter.test.sh (row 81): accepts every OTLP
 request and appends it, as one JSON line (path, Authorization header, body unzipped), to
 the file named by argv[2]. Listens on argv[1]. Standard library only: runs in
-python:3.12-alpine.
+python:3.14-alpine.
 """
 
 import gzip
