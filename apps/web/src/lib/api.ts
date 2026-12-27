@@ -652,7 +652,7 @@ export interface PhotoInbox {
   diaries: InboxDiary[]
 }
 
-/** A place from the city search (GET /v1/geocode). */
+/** A place from the city search (POST /v1/geocode). */
 export interface GeocodeResult {
   name: string
   admin1: string | null
