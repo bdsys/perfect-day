@@ -149,7 +149,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). `?entry_id=` names the entry it is for: it then needs room in the diary owner's photo storage, not the uploader's (404 unless the caller may edit the entry). 403 `tier_limit` (`storage`) without room. 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. 1,000 per 10 minutes per account, then 429 with `Retry-After`. |
+| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). `?entry_id=` names the entry it is for: it then needs room in the diary owner's photo storage, not the uploader's (404 unless the caller may edit the entry). 403 `tier_limit` (`storage`) without room. The same file the caller uploaded before is not stored again and needs no room: the answer is the photo they have, with `already_in_library: true`. 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. 1,000 per 10 minutes per account, then 429 with `Retry-After`. |
 | GET | `/v1/entries/{id}/photo-storage` | Owner and editors: `{near_full, full}`, whether the diary owner's plan has room for more photos. Never how much they use. |
 | GET | `/v1/plans` | Public. Each plan's `{tier, plan_name, storage_bytes}`, for the plans page. |
 | GET | `/v1/photos` | The caller's own photo library, newest first. `?near=YYYY-MM-DD` sorts by closeness of the photo's date to that day (photos with no date last). |
@@ -157,7 +157,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
 | GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. 300 per 10 minutes per account, over all photos, then 429 with `Retry-After`. |
 | DELETE | `/v1/photos/{id}` | Soft delete (uploader only); no restore; erased for good 30 days later. |
-| POST | `/v1/entries/{id}/photos` | Attach photos to an entry. |
+| POST | `/v1/entries/{id}/photos` | Attach photos to an entry. `already_on_entry` says that the photo was there before. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
 
 The old `upload-url` and `finalize` endpoints and the browser-to-MinIO upload are gone (S-7). The API reads the body itself: auth runs first, a `Content-Length` over 50 MiB is refused up front, and the cap is also enforced while the body streams in. The image is held in memory only, never written to disk, and is encrypted (per-photo key) before it reaches MinIO. Object keys are non-guessable: `{user_id}/{uuid}.enc`. **Downloads always proxied through the API** — no MinIO signed URLs for reads.

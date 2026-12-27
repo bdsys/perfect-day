@@ -14,7 +14,6 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Select, Uuid, and_, bindparam, exists, func, or_, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import ClientDisconnect
 
@@ -25,12 +24,13 @@ from app.core.photo_crypto import (
     PURPOSE_FULL,
     PURPOSE_THUMB,
     iter_decrypt_stream,
+    photo_fingerprint,
     unwrap_dek,
 )
 from app.middleware.rate_limit import PHOTO_COPY_LIMIT, PHOTO_UPLOAD_LIMIT, limiter
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
 from app.services.entry_access import seen_by_member
-from app.services.photo_ingest import UnsupportedPhoto, ingest_photo
+from app.services.photo_ingest import PhotoAlreadyStored, UnsupportedPhoto, ingest_photo
 from app.services.photo_limits import ensure_photo_room
 from app.services.photos import (
     MAX_BYTES,
@@ -72,6 +72,16 @@ class PhotoOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class UploadedPhotoOut(PhotoOut):
+    # The uploader had this very file, so nothing new was stored.
+    already_in_library: bool = False
+
+
+class AttachedPhotoOut(PhotoOut):
+    # It was on the entry before this request.
+    already_on_entry: bool = False
+
+
 class PhotoAttachRequest(BaseModel):
     photo_id: uuid.UUID
     position: int | None = None
@@ -90,6 +100,12 @@ def _photo_out(photo) -> PhotoOut:
         created_at=photo.created_at,
         deleted_at=photo.deleted_at,
         has_thumbnail=photo.thumbnail_s3_key is not None,
+    )
+
+
+def _uploaded(photo: Photo, *, already_in_library: bool = False) -> UploadedPhotoOut:
+    return UploadedPhotoOut(
+        **_photo_out(photo).model_dump(), already_in_library=already_in_library
     )
 
 
@@ -143,7 +159,35 @@ async def _photo_of_upload(
     ).scalar_one_or_none()
 
 
-@router.post("/photos", response_model=PhotoOut, status_code=201)
+async def _photo_you_have(
+    db: AsyncSession, user_id: uuid.UUID, fingerprint: bytes
+) -> Photo | None:
+    """The live photo *user_id* made of this very file by uploading it before, if any."""
+    return (
+        await db.execute(
+            select(Photo).where(
+                Photo.user_id == user_id,
+                Photo.fingerprint == fingerprint,
+                Photo.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def _stored_before(
+    db: AsyncSession, user_id: uuid.UUID, upload_id: uuid.UUID | None, fingerprint: bytes
+) -> UploadedPhotoOut | None:
+    """The answer to an upload that needs nothing stored: an earlier copy of the same request,
+    or a file this person already has. Only the second is "already in your library"."""
+    if upload_id is not None:
+        earlier = await _photo_of_upload(db, user_id, upload_id)
+        if earlier is not None:
+            return _uploaded(earlier)
+    same = await _photo_you_have(db, user_id, fingerprint)
+    return _uploaded(same, already_in_library=True) if same is not None else None
+
+
+@router.post("/photos", response_model=UploadedPhotoOut, status_code=201)
 @limiter.limit(PHOTO_UPLOAD_LIMIT)
 async def upload_photo(
     request: Request,
@@ -151,7 +195,7 @@ async def upload_photo(
     x_upload_id: uuid.UUID | None = Header(default=None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> PhotoOut:
+) -> UploadedPhotoOut:
     """Store the image sent as the raw request body, encrypted.
 
     The handler takes no body parameter on purpose: a multipart/form parameter
@@ -170,6 +214,9 @@ async def upload_photo(
     browser has finished sending looks like a dropped connection to it. After an interrupted
     try the app first sends the id with an empty body: the photo if it is stored, else the
     415 any empty body gets.
+
+    A file this person uploaded before, byte for byte, is not stored again: the answer is the
+    photo they have, with `already_in_library`. It needs no room, so it comes before the check.
     """
     user_id = user.id  # readable after a rollback, when `user` no longer is
     payer = user
@@ -180,10 +227,10 @@ async def upload_photo(
         await ensure_diary_writable(db, diary)
         payer = await _owner_of(db, diary)
     data = await read_capped_body(request)
-    if x_upload_id is not None:
-        earlier = await _photo_of_upload(db, user_id, x_upload_id)
-        if earlier is not None:
-            return _photo_out(earlier)
+    fingerprint = await run_in_threadpool(photo_fingerprint, user_id, data)
+    before = await _stored_before(db, user_id, x_upload_id, fingerprint)
+    if before is not None:
+        return before
     try:
         photo = await ingest_photo(
             db,
@@ -192,19 +239,19 @@ async def upload_photo(
             source="upload",
             storage_of=payer,
             external_id=str(x_upload_id) if x_upload_id is not None else None,
+            fingerprint=fingerprint,
         )
     except UnsupportedPhoto:
         raise HTTPException(status_code=415, detail="unsupported_mime") from None
-    except IntegrityError:
-        # The first copy was still being stored when this one looked, and has finished since.
+    except (PhotoAlreadyStored, HTTPException):
+        # Another copy was still being stored when this one looked, and has finished since. It
+        # may have taken the last of the room too, so a refusal (the 403) looks again as well.
         await db.rollback()
-        earlier = (
-            await _photo_of_upload(db, user_id, x_upload_id) if x_upload_id is not None else None
-        )
-        if earlier is None:
+        before = await _stored_before(db, user_id, x_upload_id, fingerprint)
+        if before is None:
             raise
-        return _photo_out(earlier)
-    return _photo_out(photo)
+        return before
+    return _uploaded(photo)
 
 
 # ---------------------------------------------------------------------------
@@ -443,7 +490,7 @@ async def attach_photo_to_entry(
     body: PhotoAttachRequest,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> PhotoOut:
+) -> AttachedPhotoOut:
     from app.routers.v1.entries import _get_entry_or_404, lock_live_entry
 
     # require_editor=True rejects viewers with 403
@@ -506,7 +553,9 @@ async def attach_photo_to_entry(
         from app.workers.tasks import queue_location_refresh
 
         queue_location_refresh(entry_id)
-    return _photo_out(photo)
+    return AttachedPhotoOut(
+        **_photo_out(photo).model_dump(), already_on_entry=existing is not None
+    )
 
 
 @router.get("/entries/{entry_id}/photo-storage", response_model=StorageRoomOut)

@@ -69,6 +69,7 @@ The runtime never persists the unwrapped secret to disk.
 
 - No signed URLs: uploads and downloads both go through the API (row 43 removed the unused public endpoint).
 - Thumbnails encrypted with the same DEK; served via `/v1/photos/{id}/thumbnail` with same decrypt-and-stream path.
+- **A fingerprint of each uploaded photo (2026-12-27)**, so that a photo the person already has is skipped: `HMAC-SHA256(key, file)`, with `key = HKDF-SHA256(master_secret, salt=user_id, info="photo-fingerprint/v1")`. A copy of the database alone doesn't show who has a given picture, and two accounts' fingerprints can't be compared. Only for files a person uploads themself: Google, guest and sent photos have none. It is in no API answer, log, telemetry or admin page; photos are inserted with `ON CONFLICT DO NOTHING`, because PostgreSQL logs the values of a refused duplicate. It goes with the photo's row, and is dropped when a photo changes owner. Said on `/privacy`. Design: `docs/superpowers/specs/2026-12-27-skip-photos-you-have-design.md`.
 - Key version prefix in `dek_ciphertext` supports future master_secret rotation (re-wrap DEKs in Postgres; ciphertext in the object store unchanged).
 - OAuth tokens use a **separate** `master_secret` (different secret store entry) and the same AES-256-GCM pattern.
 

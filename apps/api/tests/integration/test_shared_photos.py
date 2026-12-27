@@ -17,7 +17,7 @@ from sqlalchemy import delete, select, update
 
 from app.models import DiaryPermission, User
 from tests.fixtures.factories import make_photo
-from tests.integration.photo_helpers import read_fixture, upload_photo
+from tests.integration.photo_helpers import another, read_fixture, upload_photo
 
 PASSWORD = "Password1!"  # noqa: S105
 
@@ -258,7 +258,7 @@ async def test_viewer_of_published_entry_cannot_read_photo_only_on_other_diarys_
             headers=owner_b,
         )
     ).json()
-    only_b = await upload_photo(client, auth["editor"], read_fixture("sample.jpg"))
+    only_b = await upload_photo(client, auth["editor"], another(read_fixture("sample.jpg")))
     r = await client.post(
         f"/v1/entries/{draft_b['id']}/photos", json={"photo_id": only_b}, headers=auth["editor"]
     )

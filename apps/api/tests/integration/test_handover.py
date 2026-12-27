@@ -459,6 +459,8 @@ async def test_editor_photos_stay_in_owners_diary(client, db_session, s3_client,
     pid = await upload_photo(client, editor, original)
     await _entry_with_photo(client, editor, did, pid, publish=False)
     owner_user = await _user(db_session, "t7f@example.com")
+    before = await _photo(db_session, pid)
+    assert before is not None and before.fingerprint is not None
 
     await _delete_account(client, editor)
     editor_id = await _make_due(db_session, "t7f-e@example.com")
@@ -466,6 +468,8 @@ async def test_editor_photos_stay_in_owners_diary(client, db_session, s3_client,
 
     photo = await _photo(db_session, pid)
     assert photo is not None and photo.user_id == owner_user.id
+    # Made for the editor's account, so it doesn't come along.
+    assert photo.fingerprint is None
     r = await client.get(f"/v1/photos/{pid}", params={"kind": "original"}, headers=owner)
     assert r.status_code == 200, r.text
     assert r.content == original

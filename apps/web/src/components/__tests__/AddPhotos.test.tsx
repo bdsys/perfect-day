@@ -78,6 +78,20 @@ it('photos can be added when the storage cannot be read', async () => {
   expect(upload).toHaveBeenCalledWith(expect.any(File), expect.any(Function), expect.objectContaining({ entryId: 'e1' }))
 })
 
+it.each([
+  [true, false, 'Already in your library. Added to this entry.'],
+  [true, true, 'Already on this entry'],
+  [false, false, 'Added'],
+  [undefined, undefined, 'Added'], // an API of before the release
+])('had it: %s, on the entry: %s', async (had, there, says) => {
+  upload.mockResolvedValue({ ...photo('a'), already_in_library: had })
+  attach.mockResolvedValue({ ...photo('a'), already_on_entry: there })
+  await open()
+  await act(async () => { fireEvent.change(input(), { target: { files: [file('a.jpg')] } }) })
+  expect(await screen.findByText(says)).toBeInTheDocument()
+  expect(attach).toHaveBeenCalledWith('e1', 'a')
+})
+
 it('uploads several files three at a time', async () => {
   const resolvers: Array<(p: Photo) => void> = []
   let pending = 0

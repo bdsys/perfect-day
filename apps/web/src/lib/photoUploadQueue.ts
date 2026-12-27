@@ -68,16 +68,19 @@ export type UploadItem = {
   error?: string
   /** An `error` that was an interruption: leaving the page would lose the photo. */
   interrupted?: boolean
+  /** A `done` photo that the person had already, so it was not stored again: it is in their
+   * `library`, was `added` to the entry from there, or was on the `entry` too. */
+  already?: 'library' | 'added' | 'entry'
 }
 
 export interface UploadQueueOptions {
   /** The entry the photos are for: they need room on its diary owner's plan. A photo keeps the
    * one that was set when it was picked. */
   entryId?: string
-  /** Runs after a photo uploads, e.g. attaching it to an entry. A throw marks the row failed;
-   * trying again then repeats only this step, not the upload. A photo keeps the one that was
-   * set when it was picked. */
-  afterUpload?: (photoId: string) => Promise<void>
+  /** Runs after a photo uploads, e.g. attaching it to an entry; says whether it was there
+   * already. A throw marks the row failed; trying again then repeats only this step, not the
+   * upload. A photo keeps the one that was set when it was picked. */
+  afterUpload?: (photoId: string) => Promise<boolean>
   /** Runs after at least one photo finished, once nothing more is about to happen: the rest
    * are done or refused, or the server has asked for a long wait. */
   onSettled: () => void | Promise<void>
@@ -91,9 +94,13 @@ type Job = {
   /** The account that picked it. */
   owner: string | null
   entryId?: string
-  afterUpload?: (photoId: string) => Promise<void>
+  afterUpload?: (photoId: string) => Promise<boolean>
   /** Set once uploaded: only `afterUpload` is left. */
   photoId?: string
+  /** The person had this photo before this pick. */
+  hadIt?: boolean
+  /** `afterUpload` ran before, and may have worked although its answer was lost. */
+  attachTried?: boolean
   /** A try was cut off, so the photo may have arrived all the same: ask before resending. */
   cutOff?: boolean
   autoTries: number
@@ -256,11 +263,19 @@ export function createPhotoUploadQueue() {
           { ...ids, entryId: job.entryId },
         )
         job.photoId = photo.id
+        job.hadIt = photo.already_in_library
       }
-      await job.afterUpload?.(job.photoId)
+      let already: UploadItem['already'] = job.hadIt ? 'library' : undefined
+      if (job.afterUpload) {
+        const triedBefore = job.attachTried
+        job.attachTried = true
+        const wasThere = await job.afterUpload(job.photoId)
+        // After a lost answer "it was there" may be our own doing: then it was added.
+        if (job.hadIt) already = wasThere && !triedBefore ? 'entry' : 'added'
+      }
       anyDone = true
       jobs.delete(id)
-      patch(id, { status: 'done', progress: 1 })
+      patch(id, { status: 'done', progress: 1, already })
     } catch (e) {
       // The remembered photo is gone: the next try must upload afresh.
       if (e instanceof ApiError && e.status === 404 && e.code === 'photo_not_found') job.photoId = undefined

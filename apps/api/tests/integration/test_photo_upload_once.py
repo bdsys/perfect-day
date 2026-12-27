@@ -13,7 +13,7 @@ from datetime import date
 from sqlalchemy import func, select, update
 
 from app.models import EntryPhoto, Photo, User
-from tests.integration.photo_helpers import read_fixture, register_and_login, upload_photo
+from tests.integration.photo_helpers import another, read_fixture, register_and_login, upload_photo
 
 
 async def _send(client, headers, upload_id: str | None, body: bytes | None = None):
@@ -94,7 +94,12 @@ async def test_two_copies_of_one_upload_at_once_store_one_photo(
         looks += 1
         return None if looks <= 2 else await real(*args)
 
+    async def never(*args):
+        return None
+
     monkeypatch.setattr(photos, "_photo_of_upload", blind_at_first)
+    # That it is the same file is another rule (test_skip_photos_you_have.py): not here.
+    monkeypatch.setattr(photos, "_photo_you_have", never)
     upload_id = str(uuid.uuid4())
     a, b = await asyncio.gather(
         _send(client, headers, upload_id), _send(client, headers, upload_id)
@@ -109,10 +114,10 @@ async def test_two_copies_of_one_upload_at_once_store_one_photo(
     assert new and all(a.json()["id"] in key for key in new)
 
 
-async def test_different_uploads_of_the_same_picture_are_different_photos(client, db_session):
+async def test_different_uploads_of_different_files_are_different_photos(client, db_session):
     headers = await register_and_login(client, "twice@example.com")
     ids = {
-        (await _send(client, headers, upload_id)).json()["id"]
+        (await _send(client, headers, upload_id, another(read_fixture("sample.jpg")))).json()["id"]
         for upload_id in (str(uuid.uuid4()), str(uuid.uuid4()), None, None)
     }
     assert len(ids) == 4
@@ -223,6 +228,8 @@ async def test_the_same_attach_twice_at_once_without_a_limit_is_not_an_error(cli
 async def test_two_photos_at_once_on_free_still_fill_one_place(client, db_session):
     headers = await register_and_login(client, "attach-cap@example.com")
     entry_id = await _entry(client, headers)
-    pids = [await upload_photo(client, headers, read_fixture("sample.jpg")) for _ in range(2)]
+    pids = [
+        await upload_photo(client, headers, another(read_fixture("sample.jpg"))) for _ in range(2)
+    ]
     answers = await asyncio.gather(*(_attach(client, headers, entry_id, p) for p in pids))
     assert sorted(r.status_code for r in answers) == [201, 403]

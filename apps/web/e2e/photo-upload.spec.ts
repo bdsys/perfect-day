@@ -2,6 +2,7 @@ import { test, expect, request as playwrightRequest } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const email = "e2e-photos@example.com";
@@ -9,6 +10,14 @@ const password = "Password1!";
 const diaryName = "E2E Photos Diary";
 
 const FIXTURE = path.join(__dirname, "fixtures/sample.jpg");
+
+/** The fixture as a file nobody uploaded before: bytes after a JPEG's end marker are ignored.
+ * The same file picked twice is one photo (skip-photos.spec.ts). */
+const freshPhoto = (name = "fresh.jpg") => ({
+  name,
+  mimeType: "image/jpeg",
+  buffer: Buffer.concat([fs.readFileSync(FIXTURE), randomBytes(16)]),
+});
 
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 
@@ -133,7 +142,7 @@ test.describe("Photo library (/photos)", () => {
       page.waitForEvent("filechooser"),
       page.getByRole("button", { name: /upload photo/i }).click(),
     ]);
-    await fileChooser.setFiles(FIXTURE);
+    await fileChooser.setFiles(freshPhoto());
 
     // Wait for thumbnail — upload + decrypt + render.
     const thumb = page.locator('img[class*="thumbnail"]').first();
@@ -159,14 +168,13 @@ test.describe("Photo library (/photos)", () => {
     const grid = page.locator("ul.photo-grid > li");
     const before = await grid.count();
 
-    const bytes = fs.readFileSync(FIXTURE);
     const names = ["one.jpg", "two.jpg", "three.jpg", "four.jpg"];
     const [fileChooser] = await Promise.all([
       page.waitForEvent("filechooser"),
       page.getByRole("button", { name: "Upload photos" }).click(),
     ]);
     expect(fileChooser.isMultiple()).toBe(true);
-    await fileChooser.setFiles(names.map((name) => ({ name, mimeType: "image/jpeg", buffer: bytes })));
+    await fileChooser.setFiles(names.map((name) => freshPhoto(name)));
 
     for (const name of names) {
       await expect(page.getByRole("listitem").filter({ hasText: name }).getByText("Added")).toBeVisible({
@@ -198,7 +206,6 @@ test.describe("Photo library (/photos)", () => {
     await page.goto("/photos");
     await initialLoad;
     const before = await stored();
-    const bytes = fs.readFileSync(FIXTURE);
 
     // The first photo reaches the server and is stored, but the network goes before the
     // answer arrives: the worst case, because sending it again could store it twice. The
@@ -210,7 +217,7 @@ test.describe("Photo library (/photos)", () => {
       if (route.request().method() !== "POST" || !cut) return route.fallback();
       if (answersLost === 0) {
         answersLost++;
-        const answer = await route.fetch({ postData: bytes });
+        const answer = await route.fetch({ postData: freshPhoto().buffer });
         expect(answer.status()).toBe(201);
         firstId = (await answer.json()).id;
         await context.setOffline(true);
@@ -223,7 +230,7 @@ test.describe("Photo library (/photos)", () => {
       page.waitForEvent("filechooser"),
       page.getByRole("button", { name: "Upload photos" }).click(),
     ]);
-    await fileChooser.setFiles(names.map((name) => ({ name, mimeType: "image/jpeg", buffer: bytes })));
+    await fileChooser.setFiles(names.map((name) => freshPhoto(name)));
 
     const row = (name: string) => page.getByRole("listitem").filter({ hasText: name });
     for (const name of names) await expect(row(name).getByText(/^No connection\./)).toBeVisible({ timeout: 20_000 });
@@ -271,7 +278,7 @@ test.describe("Photo library (/photos)", () => {
       page.waitForEvent("filechooser"),
       page.getByRole("button", { name: /upload photo/i }).click(),
     ]);
-    await fileChooser.setFiles(FIXTURE);
+    await fileChooser.setFiles(freshPhoto());
     // Wait for the handleUploaded GET to settle the grid before reading any IDs.
     await afterUpload;
     await expect(grid.locator("li").first()).toBeVisible({ timeout: 5_000 });
@@ -327,12 +334,7 @@ test.describe("Inline upload from entry", () => {
 
     // Open the Add photos panel and pick two files at once from "this phone".
     await page.getByRole("button", { name: /add photos/i }).click();
-    const original = fs.readFileSync(FIXTURE);
-    await page.locator('input[type="file"][multiple]').setInputFiles([
-      { name: "one.jpg", mimeType: "image/jpeg", buffer: original },
-      // Trailing bytes after the JPEG end marker make this a distinct file.
-      { name: "two.jpg", mimeType: "image/jpeg", buffer: Buffer.concat([original, Buffer.from("two")]) },
-    ]);
+    await page.locator('input[type="file"][multiple]').setInputFiles([freshPhoto("one.jpg"), freshPhoto("two.jpg")]);
 
     // After upload + attach, both thumbnails appear in the entry's photos strip.
     const strip = page.locator("section").filter({ hasText: /^photos/i }).locator("ul.photo-grid");
@@ -364,7 +366,7 @@ test.describe("Inline upload from entry", () => {
     await page.getByRole("button", { name: /add photos/i }).click();
 
     // Upload a photo from "this phone" so it gets attached to this entry.
-    await page.locator('input[type="file"][multiple]').setInputFiles(FIXTURE);
+    await page.locator('input[type="file"][multiple]').setInputFiles(freshPhoto());
 
     // Wait for the photo strip to appear with the attached thumbnail.
     const photosSection = page.locator("section").filter({ hasText: /photos/i });
