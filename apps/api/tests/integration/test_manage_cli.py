@@ -630,20 +630,28 @@ def test_deletions_from_the_list_to_a_finished_restore(
             {"e": email},
         )
 
+        for hashed in ("first", "second"):
+            conn.execute(
+                sa.text("UPDATE users SET password_hash = :h WHERE email = :e"),
+                {"h": hashed, "e": email},
+            )
+
     def run(*args: str, files: bytes = b""):
         return CliRunner().invoke(manage.cli, ["deletions", *args], input=files)
 
     exported = run("export")
     assert exported.exit_code == 0, exported.output
-    assert json.loads(exported.stderr) == {"records": 1}
+    # Row 141: and that the password was changed.
+    assert json.loads(exported.stderr) == {"records": 2}
     assert email.encode() not in exported.stdout_bytes
+    assert b"password" in exported.stdout_bytes and b"second" not in exported.stdout_bytes
 
     # What deletions_stream (scripts/nuc/lib/deletions.sh) sends, a damaged file among them.
     files = b"\n#file good.jsonl.age\n" + exported.stdout_bytes + b"\n#file cut.jsonl.age\n"
     checked = run("check", files=files)
     assert checked.exit_code == 0, checked.output
     said = json.loads(checked.stdout)
-    assert (said["good"], said["bad"], said["records"]) == (1, 1, 1)
+    assert (said["good"], said["bad"], said["records"]) == (1, 1, 2)
     assert said["newest"].endswith("Z")
     assert "cut.jsonl.age" in checked.stderr
     assert run("check").exit_code == 1
@@ -657,14 +665,19 @@ def test_deletions_from_the_list_to_a_finished_restore(
             {"e": email},
         )
         conn.execute(sa.text("DELETE FROM deletion_records"))
+        conn.execute(sa.text("DELETE FROM taken_back_records"))
 
     plan = run("plan", "--after-restore", files=files)
     assert plan.exit_code == 0, plan.output
     assert email in plan.stderr and email not in plan.stdout
+    assert json.loads(plan.stdout)["passwords ended"] == 1
+    kept = run("plan", "--after-restore", "--keep", "password", files=files)
+    assert kept.exit_code == 0 and "passwords ended" not in kept.stdout, kept.output
+    assert run("plan", "--after-restore", "--keep", "pasword", files=files).exit_code == 1
     assert run("apply", "--after-restore", files=files).exit_code != 0  # which night?
     applied = run("apply", "--after-restore", "--night", "2026-12-22", files=files)
     assert applied.exit_code == 0, applied.output
-    assert json.loads(applied.stdout) == {"repeated": 1, "held": 0}
+    assert json.loads(applied.stdout) == {"repeated": 2, "held": 0}
     with Session(sync_engine) as db:
         assert db.scalar(sa.select(User.deleted_at).where(User.email == email)) is not None
         restore = db.get(AdminStatus, "last_restore")

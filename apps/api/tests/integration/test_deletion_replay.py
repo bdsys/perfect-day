@@ -25,6 +25,7 @@ from app.models import (
     Diary,
     DiaryPermission,
     Entry,
+    EntryComment,
     ErasedHappening,
     Event,
     Invitation,
@@ -36,7 +37,7 @@ from app.models import (
     User,
 )
 from app.services import deletion_replay as replay
-from app.services import erasing
+from app.services import erasing, taken_back
 from app.services.deletion_records import RECORD_FIELDS, read_snapshots, write_snapshot
 from app.workers.hard_delete import hard_delete_lock
 from tests.integration.photo_helpers import jpeg_with_exif, upload_photo
@@ -94,8 +95,17 @@ class Backup:
         async with session() as db:
             records = await replay.read_table(db)
             since = await replay.recording_since(db) or datetime.now(UTC) - timedelta(days=9)
+            small = await taken_back.read_table(db)
+            small_since = await taken_back.recording_since(db)
         out = io.BytesIO()
-        write_snapshot(records, recording_since=since, made_at=datetime.now(UTC), out=out)
+        write_snapshot(
+            records,
+            recording_since=since,
+            made_at=datetime.now(UTC),
+            out=out,
+            taken_back=small,
+            taken_back_since=small_since or since,
+        )
         self.files.append(out.getvalue())
 
     def load(self) -> None:
@@ -836,11 +846,19 @@ async def test_the_rehearsal(client, backup):
     did = await _new_diary(client, h)
     pid = await upload_photo(client, h, jpeg_with_exif())
     async with session() as db:
+        eid, ben = uuid.UUID(await _entry(client, h, did)), await user_id("ben@example.com")
+        db.add(EntryComment(entry_id=eid, user_id=ben, body="Lovely"))
+        await db.commit()
+    async with session() as db:
         assert await replay.rehearse(db, now) == []
         await db.rollback()
-    with patch.object(replay, "_accounts"), patch.object(replay, "_photos"):
+    with (
+        patch.object(replay, "_accounts"),
+        patch.object(replay, "_photos"),
+        patch.object(taken_back, "apply"),
+    ):
         async with session() as db:
-            assert len(await replay.rehearse(db, now)) == 2
+            assert len(await replay.rehearse(db, now)) == 4
             await db.rollback()
     # Nothing of it stays.
     assert deletion_state(await get(User, await user_id("ana@example.com"))) == "active"
@@ -848,6 +866,7 @@ async def test_the_rehearsal(client, backup):
     assert (await get(Diary, did)).owner_user_id == await user_id("ana@example.com")
     async with session() as db:
         assert await db.scalar(select(func.count()).select_from(DeletionRecord)) == 0
+        assert await db.scalar(select(func.count()).select_from(EntryComment)) == 1
 
 
 async def test_the_table_and_the_file_have_the_same_columns():

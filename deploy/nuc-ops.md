@@ -343,7 +343,8 @@ sudo /opt/perfect-day/scripts/nuc/drill.sh 2026-11-18
 ```
 
 It must end with `DRILL PASSED`. It also repeats the deletions made since that night on its
-own copy, and rehearses a made-up account, hand-over and photo (row 67); it fails if the
+own copy, and rehearses a made-up account, hand-over, photo, comment and changed password
+(rows 67, 141); it fails if the
 NAS's list is missing, damaged or over 26 hours old. It always removes the `perfect-day-drill` containers
 and volumes. It starts postgres and Garage, and nights from before the move to Garage
 (2026-11-18) restore unchanged: a restore keeps the live storage address.
@@ -376,10 +377,15 @@ What it does, in order (row 67):
 2. Asks you to type the date, and keeps a safety dump.
 3. **Stops the app**, and saves the live list of deletions if the database still works.
 4. Replaces the database, migrates it, and puts the night's photos back.
-5. Shows, **by name**, what people deleted, handed over or took back since that night. Read
-   it, then type `apply`. Names go to the screen only, not to the logs.
+5. Shows, **by name**, what people deleted, handed over or took back since that night. Small
+   things (comments, wishes, calendars turned off; row 141) are counted by kind. Read it, then
+   type `apply`. Names go to the screen only, not to the logs.
 6. Repeats all of it in one step, signs everyone out, starts the app and runs the smoke test.
 7. Erases again what had been erased for good, with its photos.
+
+**People who changed their password since that night** are named in the plan ("must choose a
+new one"). Neither their old nor their new password works after the restore. Tell them to use
+"Forgot password", or Google if they sign in with it.
 
 For the next 14 days everyone who was here sees, once per browser, that we went back to that
 night's copy.
@@ -391,7 +397,7 @@ nightly backup and the hourly copy of the list refuse, and the Backups card says
 
 | It says | Do |
 |---|---|
-| stopped before "apply" | `sudo ./scripts/nuc/restore.sh <date> --finish` shows the plan again. To leave something as the night had it, add `--keep <id>` (the id is in the plan), once for each |
+| stopped before "apply" | `sudo ./scripts/nuc/restore.sh <date> --finish` shows the plan again. To leave something as the night had it, add `--keep <id>` (the id is in the plan), once for each. For small things add the kind the plan names, such as `--keep comment`: all of that kind stay |
 | half-way, before the night was loaded | Run the same restore again |
 | "something erased for good is still here" | Hidden from everyone already. Look at the message (often the photo store), then `--finish` |
 | a diary is "held" | It was handed to someone whose account came after that night. Nobody can open it and it isn't deleted. `sudo ./scripts/admin.sh deletions held` lists them; once they have signed up again, `sudo ./scripts/admin.sh deletions give <diary id> <email>` |
@@ -399,11 +405,28 @@ nightly backup and the hourly copy of the list refuse, and the Backups card says
 
 What a restore still brings back, because the list doesn't hold it: an entry changed to "Just
 for us" or unpublished after that night is visible to the others again; an editor made a
-viewer is an editor again; an old password works again.
+viewer is an editor again; text that was edited is as it was. The whole list of what is and
+isn't covered: `docs/superpowers/specs/2026-12-27-restore-gaps-design.md`.
+
+**A restore done by a release from before row 141** (after a rollback) repeats accounts,
+diaries, entries, photos, people and links, but not the small things. Once the newer release
+runs again, repeat them from the same lists:
+
+```bash
+cd /opt/perfect-day
+late() { sudo bash -c 'source scripts/nuc/lib/backup.sh; deletions_stream "${PD_KEY}" "${PD_DELETIONS}" | deletions_cli '"$1"; }
+late plan     # shows it and changes nothing
+late apply
+sudo bash -c 'source scripts/nuc/lib/backup.sh; deletions_cli finish </dev/null'
+```
+
+What people changed again since the restore is left alone. The server keeps only the newest 40
+lists, so do it within a day, or copy the NAS's `deletions/` there first.
 
 **The list of deletions** (row 67). The app writes a line whenever an account, diary, entry
 or photo is deleted, restored, handed over or erased, and when a person, link or invitation is
-removed: random ids, dates and what kind of thing it was. `perfect-day-deletions.timer` copies
+removed, or something small is deleted or turned off (row 141): random ids, dates and what kind
+of thing it was. `perfect-day-deletions.timer` copies
 the whole list to a new encrypted file every hour it changed, in
 `/var/backups/perfect-day/deletions/` (the newest 40) and `deletions/` on the NAS (all of
 them, for good: **never delete these**). The nightly backup makes one too.

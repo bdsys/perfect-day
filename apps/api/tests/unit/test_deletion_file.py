@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.services.deletion_records import (
     Record,
     Snapshot,
+    TakenBack,
     last_states,
     missing_records,
     read_snapshots,
@@ -68,6 +69,50 @@ def test_round_trip():
 def test_an_empty_list_is_a_good_file():
     good, bad = read(sealed([]))
     assert [s.records for s in good] == [[]] and bad == {}
+
+
+def small(seq: int, subject="comment", state="gone") -> TakenBack:
+    return TakenBack(uuid.uuid4(), seq, NOW, subject, uuid.uuid4(), state)
+
+
+def test_small_things_travel_in_the_first_line():
+    """Row 141. A release from before them reads the other lines and doesn't look there."""
+    records, taken = [rec(1)], [small(1), small(2, "from_a_later_release", "something")]
+    out = io.BytesIO()
+    since = NOW - timedelta(days=2)
+    n = write_snapshot(
+        records,
+        recording_since=NOW - timedelta(days=9),
+        made_at=NOW,
+        out=out,
+        taken_back=taken,
+        taken_back_since=since,
+    )
+    assert n == 3
+    good, bad = read(out.getvalue())
+    assert bad == {}
+    assert good == [Snapshot(NOW, NOW - timedelta(days=9), records, since, taken)]
+    head, *lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert head["v"] == 1 and len(lines) == 2 and lines[-1]["records"] == 1
+
+
+def test_a_file_from_before_small_things_is_a_good_file():
+    (one,), bad = read(sealed([rec(1)]))
+    assert bad == {} and one.taken_back == [] and one.taken_back_since is None
+
+
+def test_a_changed_small_thing_is_refused():
+    out = io.BytesIO()
+    write_snapshot(
+        [],
+        recording_since=NOW,
+        made_at=NOW,
+        out=out,
+        taken_back=[small(1)],
+        taken_back_since=NOW,
+    )
+    good, bad = read(out.getvalue().replace(b"comment", b"message"))
+    assert good == [] and bad == {"stdin": "its seal does not match"}
 
 
 def test_nothing_at_all_is_no_file():

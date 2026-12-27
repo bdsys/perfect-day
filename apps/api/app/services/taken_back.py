@@ -340,7 +340,7 @@ KINDS: dict[str, Kind] = {
     "message": _rows("messages to us deleted", DeveloperMessage),
 }
 # These rows name files, so the plan only hides them and `erase` does the rest.
-_WITH_FILES = ("guest_photo", "profile_picture")
+_WITH_FILES: dict[str, Any] = {"guest_photo": GuestPhoto, "profile_picture": UserAvatar}
 
 
 # ---------------------------------------------------------------------------
@@ -530,9 +530,9 @@ async def erase(db: AsyncSession) -> None:
 
     back = await back_again(db)
     loop = asyncio.get_running_loop()
-    for name, model in zip(_WITH_FILES, (GuestPhoto, UserAvatar), strict=True):
+    for name, model in _WITH_FILES.items():
         for i in back[name]:
-            row = await db.get(model, i)
+            row: GuestPhoto | UserAvatar | None = await db.get(model, i)
             if row is None:
                 continue
             try:

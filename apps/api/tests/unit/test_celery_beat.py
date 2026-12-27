@@ -54,3 +54,11 @@ def test_erase_deleted_runs_nightly_before_the_backup():
     assert job["task"] == "app.workers.beat_tasks.erase_deleted"
     # The backup is at 03:00 Pacific: 10:00 or 11:00 UTC.
     assert job["schedule"] == crontab(minute=20, hour=8)
+
+
+def test_small_deletions_are_cleaned_up_daily():
+    from app.workers import beat_tasks
+    from app.workers.celery_app import celery_app
+
+    job = celery_app.conf.beat_schedule["prune-taken-back"]
+    assert job["task"] == beat_tasks.prune_taken_back.name

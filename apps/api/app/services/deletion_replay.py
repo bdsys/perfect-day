@@ -844,7 +844,7 @@ async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
     password = (await db.execute(has_password.order_by(User.created_at).limit(1))).first()
     small = await taken_back.read_table(db)
     top = await taken_back.last_seq(db)
-    for kind, i in (("comment", comment_id), ("password", password and password.id)):
+    for kind, i in (("comment", comment_id), ("password", password.id if password else None)):
         if i is not None:
             top += 1
             small.append(TakenBack(uuid.uuid4(), top, now, kind, i, taken_back.GONE))
