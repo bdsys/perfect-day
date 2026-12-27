@@ -112,16 +112,18 @@ photo_repo_save() {
 }
 
 # photo_tar <dir> <key> <repository> [suffix]: a night's photos as the tar the export made,
-# from its own photos.tar.age (nights from before 2026-12-24, and nights copied in full) or
-# from the snapshot its manifest names.
+# from the snapshot its manifest names, else from its own photos.tar.age (nights from before
+# 2026-12-24, and nights copied in full). The manifest decides: a night made again on the
+# same day can still have the earlier run's full copy beside it on the NAS.
 photo_tar() {
     local dir="$1" key="$2" repo="$3" sfx="${4:-}" snapshot
-    if [ -f "${dir}/photos.tar.age${sfx}" ]; then
+    snapshot="$(jq -r '.photos.snapshot // empty' "${dir}/manifest.json${sfx}")" || return 1
+    if [ -z "${snapshot}" ]; then
+        [ -f "${dir}/photos.tar.age${sfx}" ] || { echo "the night names no photos" >&2; return 1; }
         age -d -i "${key}" < "${dir}/photos.tar.age${sfx}"
         return
     fi
-    snapshot="$(jq -r '.photos.snapshot // empty' "${dir}/manifest.json${sfx}")"
-    [[ "${snapshot}" =~ ^[0-9a-f]{8,64}$ ]] || { echo "the night names no photos" >&2; return 1; }
+    [[ "${snapshot}" =~ ^[0-9a-f]{8,64}$ ]] || { echo "the night's photo snapshot has no valid name" >&2; return 1; }
     photo_restic "${key}" "${repo}" dump --no-lock -q "${snapshot}" photos.tar
 }
 

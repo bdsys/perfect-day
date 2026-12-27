@@ -211,6 +211,13 @@ check "warning" test "${RC},$(status .result)" = "5,warning"
 check "says what to do" grep -q "30-backup.sh" <<<"$(status .error)"
 check "the full copy restores" restores_to 2026-11-18 "${OBJECTS}"
 
+echo "the same night again, now with restic: the NAS still has the full copy beside it"
+echo "one more photo" > "${OBJECTS}/u1/later.enc"
+night 2026-11-18
+check "ok" test "${RC},$(status .result)" = "0,ok"
+check "the full copy is still on the NAS" test -f "${NAS}/nightly/2026-11-18/photos.tar.age"
+check "the restore from the NAS has the later photo" restores_to 2026-11-18 "${OBJECTS}" --from-nas
+
 echo "a failed export fails the night and harms no other"
 setup; photo a
 night 2026-11-17
