@@ -411,6 +411,8 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
         backup = read_status_file(status_dir, "backup-status.json")
         drill = read_status_file(status_dir, "drill-status.json")
         deploy = read_status_file(status_dir, "deploy-status.json")
+        deletions = read_status_file(status_dir, "deletions-status.json")
+        held = _safe(status_store.get_status, db, status_store.DELETIONS_HELD) or {}
         offsite = _safe(status_store.get_status, db, status_store.OFFSITE)
         model_check = _safe(status_store.get_status, db, status_store.MODEL_CHECK)
         gateway_switch = _safe(status_store.get_status, db, status_store.LLM_GATEWAY)
@@ -433,7 +435,7 @@ def build_cards(db: Session, r: redis.Redis, settings: AdminSettings, now: datet
         telemetry = telemetry_f.result()
 
     result = [
-        backups_card(backup, drill, offsite, now),
+        backups_card(backup, drill, offsite, now, deletions, len(held.get("items", []))),
         storage_card(garage, now),
         site_card(deploy, probes, settings.origin_cert_not_after, now, places=places),
         scans_ai_card(scans, model_check, now),

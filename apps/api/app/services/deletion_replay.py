@@ -193,7 +193,7 @@ async def apply(db: AsyncSession, plan: Plan, *, night: str | None, now: datetim
     if plan.after_restore:
         await _grace(db, plan, now)
         await _sign_everyone_out(db, now)
-    await _add_records(db, plan, held)
+    await _add_records(db, plan)
     await _write_status(db, plan, held, night, now)
     await db.flush()
 
@@ -373,7 +373,7 @@ async def _sign_everyone_out(db: AsyncSession, now: datetime) -> None:
     )
 
 
-async def _add_records(db: AsyncSession, plan: Plan, held: list[dict]) -> None:
+async def _add_records(db: AsyncSession, plan: Plan) -> None:
     if plan.night_is_older:
         await db.execute(delete(DeletionRecord))
     if plan.missing:
@@ -389,21 +389,13 @@ async def _add_records(db: AsyncSession, plan: Plan, held: list[dict]) -> None:
     )
     # What ends up different from the list gets a record of how it is now, so that the next
     # restore repeats this decision and not the old record.
+    # Held diaries and accounts get none: the next restore must hold them again.
     different = plan.kept | plan.changed_since
-    different |= {("diary", uuid.UUID(item["diary"])) for item in held}
-    different |= {("account", uuid.UUID(item["account"])) for item in held}
     if not plan.after_restore:
         # Applied late: what has been recorded since the restore must not outrank these.
         for record in plan.states.values():
-            if record.gone:
-                again = {
-                    name: getattr(record, name)
-                    for name in RECORD_FIELDS
-                    if name not in ("id", "seq", "at")
-                }
-                await db.execute(insert(DeletionRecord).values(again))
-            else:
-                different.add(record.key)
+            again = {name: getattr(record, name) for name in RECORD_FIELDS[3:]}
+            await db.execute(insert(DeletionRecord).values(again))
     for kind, subject_id in sorted(different, key=lambda s: (s[0], str(s[1]))):
         await _record_now(db, kind, subject_id)
 
@@ -522,7 +514,9 @@ async def give(db: AsyncSession, diary_id: uuid.UUID, email: str, now: datetime)
 
 
 async def back_again(db: AsyncSession) -> dict[str, list[uuid.UUID]]:
-    """What the list says is gone for good and is here all the same, by kind."""
+    """What the list says is gone for good and is here all the same, by kind. Not an account
+    held for its diary: it goes once the diary has been given."""
+    held = {uuid.UUID(item["account"]) for item in await held_diaries(db)}
     newest = (
         select(DeletionRecord.subject, DeletionRecord.subject_id, DeletionRecord.gone)
         .distinct(DeletionRecord.subject, DeletionRecord.subject_id)
@@ -534,7 +528,7 @@ async def back_again(db: AsyncSession) -> dict[str, list[uuid.UUID]]:
             await db.scalars(
                 select(model.id)
                 .join(newest, newest.c.subject_id == model.id)
-                .where(newest.c.subject == kind, newest.c.gone)
+                .where(newest.c.subject == kind, newest.c.gone, model.id.not_in(list(held)))
                 .order_by(model.id)
             )
         )
