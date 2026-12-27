@@ -749,6 +749,13 @@ input:focus {
 .month-day-heading { font-size: 1rem; margin-bottom: 0.5rem; }
 .month-day-heading:focus { outline: none; }
 /* 16 px: iPhones zoom the page when you use anything smaller. */
+/* A word the search found. Bold too, so it doesn't depend on colour. */
+.found-word {
+  color: var(--text);
+  background: var(--limit-yellow-bg);
+  font-weight: 700;
+  border-radius: 2px;
+}
 .entry-search { width: 100%; }
 .entry-search,
 .month-jump {

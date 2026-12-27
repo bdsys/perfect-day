@@ -66,6 +66,8 @@ test('a viewer and the owner search a diary', async ({ browser }) => {
   await box.fill('jose GIRAFFE')
   await expect(page.getByText('1 entry found')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByText('Pancakes')).toHaveCount(0)
+  // The words found are marked, accents and capitals or not.
+  await expect(page.locator('.found-word')).toHaveText(['giraffe', 'José'])
   expect(await overflow(page)).toBe(0)
   await box.press('Enter')
   await page.getByRole('link', { name: /Zoo day/ }).click()
