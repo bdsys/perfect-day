@@ -94,7 +94,7 @@ Built 2026-11-22 (item 19). People limits count members plus pending, unexpired 
 
 A viewer's diary, from both, has just the fields named in `services/viewer_diary.py` (Andrew, 2026-12-24): `id`, `name`, `role`, `owner_name`, `owner`, `new_entries`, `new_photos` and `deletion_notice`. `GET /v1/diaries/{id}/scan` tells a viewer only `{"can_scan": false}`, nothing about the owner's calendar connection. A new field on `DiaryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_diary.py` fails until someone decides.
 
-Viewers get published entries only, in a shorter form that has just the fields named in `services/viewer_entry.py` (Andrew, 2026-12-22): no `events`, `rule_matches`, `creation_source`, `created_by`, `body_source`, `flagged_tokens`, `last_generation`, `suggestion`, `ai_status` or `plan`, no coordinates, and no `taken_at` on a photo (Andrew, 2026-12-24): the photos are already in the order they were taken. A new field on `EntryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_entry.py` fails until someone decides.
+Viewers get published entries only, in a shorter form that has just the fields named in `services/viewer_entry.py` (Andrew, 2026-12-22): no `events`, `rule_matches`, `creation_source`, `created_by`, `body_source`, `flagged_tokens`, `last_generation`, `suggestion`, `ai_status` or `plan`, no coordinates, and of a photo only its `id`: no `taken_at` (Andrew, 2026-12-24), file type, size, source or upload time. The photos are already in the order they were taken. A new field on `EntryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_entry.py` fails until someone decides.
 
 ## Feed (row 121)
 

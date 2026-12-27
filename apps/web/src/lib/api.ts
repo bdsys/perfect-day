@@ -289,6 +289,7 @@ export interface UserProfile {
 
 export type PhotoKind = 'full' | 'thumb' | 'screen'
 
+/** On an entry, someone with view-only access is sent only the id (services/viewer_entry.py). */
 export type Photo = {
   id: string
   mime_type: string | null
