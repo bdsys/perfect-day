@@ -80,7 +80,7 @@ def derive_kek(user_id: uuid.UUID) -> bytes:
 
 
 def photo_fingerprint(user_id: uuid.UUID, data: bytes) -> bytes:
-    """What *data* is recognised by when *user_id* uploads the same file again.
+    """What *data* is recognised by when *user_id* uploads the same photo again.
 
     Keyed, so a copy of the database doesn't show who has a given picture, and per account, so
     two accounts' fingerprints can't be compared. Never log it or send it anywhere.

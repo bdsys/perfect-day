@@ -179,6 +179,47 @@ except ImportError:
     pass
 
 
+# JPEG segments that only describe the picture: EXIF and XMP, IPTC, comments.
+_DESCRIBING_SEGMENTS = {0xE1, 0xED, 0xFE}
+
+
+def what_makes_a_photo(data: bytes) -> bytes:
+    """The part of a file that has to be equal for two files to be the same photo.
+
+    For a JPEG: the picture, which way up it is, and the time and place we read from it. The
+    rest of what describes it is left out, because an iPhone writes a new code into the camera
+    maker's note each time a photo is picked in a browser. Any other file, or a JPEG that
+    can't be taken apart, counts whole.
+    """
+    if data[:3] != b"\xff\xd8\xff":
+        return data
+    picture: list[bytes] = []
+    at = 2
+    while True:
+        if at + 4 > len(data) or data[at] != 0xFF:
+            return data
+        marker = data[at + 1]
+        length = int.from_bytes(data[at + 2 : at + 4], "big")
+        if marker == 0xFF or length < 2 or at + 2 + length > len(data):
+            return data
+        if marker == 0xDA:  # the picture itself, to the end of the file
+            picture.append(data[at:])
+            break
+        if marker not in _DESCRIBING_SEGMENTS:
+            picture.append(data[at : at + 2 + length])
+        at += 2 + length
+    try:
+        from PIL import Image
+
+        with Image.open(BytesIO(data)) as img:
+            way_up = img.getexif().get(274, 1)
+    except Exception:
+        return data
+    exif = parse_exif(data)
+    used = f"{way_up}|{exif['taken_at']}|{exif['lat']}|{exif['lon']}|"
+    return used.encode() + b"".join(picture)
+
+
 def strip_location(data: bytes, mime: str) -> bytes:
     """Return the image with its location and device metadata removed.
 

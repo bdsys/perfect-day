@@ -218,7 +218,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `ai_description` text NULL  *(reserved for future vision LLM L3; unused in PoC)*
 - `dek_ciphertext` bytea NULL  *(wrapped DEK for AES-GCM photo encryption; see security doc)*
 - `finalized_at` timestamptz NULL  *(set after upload confirmed; orphan sweeper uses this)*
-- `fingerprint` bytea NULL  *(migration 0072: HMAC-SHA256 of the file with a key made for this account, so the same file uploaded again is recognised. Only for `source = 'upload'`; NULL for photos from before, and after a photo changes owner. Never leaves the server; see [08-security-privacy.md](08-security-privacy.md) § Photo encryption at rest)*
+- `fingerprint` bytea NULL  *(migration 0072: HMAC-SHA256 of the picture and when and where it was taken, with a key made for this account, so the same photo uploaded again is recognised. Only for `source = 'upload'`; NULL for photos from before, and after a photo changes owner. Never leaves the server; see [08-security-privacy.md](08-security-privacy.md) § Photo encryption at rest)*
 - `deleted_at` timestamptz NULL
 - UNIQUE (`user_id`, `source`, `external_id`) WHERE external_id IS NOT NULL AND deleted_at IS NULL  *(`ux_photos_user_source_external_id`; per user, because two people may pick the same Google item)*
 - UNIQUE (`user_id`, `fingerprint`) WHERE fingerprint IS NOT NULL AND deleted_at IS NULL  *(`ux_photos_user_fingerprint`, migration 0072)*

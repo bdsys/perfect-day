@@ -36,7 +36,7 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
 
   // apps/api/app/core/photo_crypto.py, photo_fingerprint.
   it('says that a fingerprint of each photo is kept, and why', () => {
-    expect(text()).toContain('A fingerprint of each photo you upload: a code made from the file, so that we can skip a photo you already have.')
+    expect(text()).toContain('A fingerprint of each photo you upload: a code made from the picture and when and where it was taken, so that we can skip a photo you already have.')
     expect(text()).toContain('different for every account, so it can’t show who else has the same photo. It is erased with the photo.')
   })
 

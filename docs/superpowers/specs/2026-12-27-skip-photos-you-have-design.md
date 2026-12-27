@@ -14,13 +14,13 @@ Andrew, asked 2026-12-24 whether Perfect Day should skip a photo you already hav
 
 ## Goals
 
-1. The same file picked again is stored once, and its row says "Already in your library" (Andrew).
+1. The same photo picked again is stored once, and its row says "Already in your library" (Andrew).
 2. On an entry, the photo you have is put on the entry. If it is there already, the row says so.
 3. The fingerprint is no use to someone with a copy of the database, and tells nobody anything about anyone else.
 
 ## Non-goals
 
-- **Pictures that look alike.** Only the same file, byte for byte. A cropped, edited or re-sent copy is another photo.
+- **Pictures that look alike.** Only the same picture, to the last pixel, taken at the same time and place. A cropped, edited or re-sent copy is another photo.
 - **Tidying up.** Photos that are in a library twice today stay as they are. Nothing is merged or deleted.
 - **Skipping the sending.** The photo is still sent; the server recognises it when it has arrived. To skip sending, the phone would have to work out a fingerprint itself, and the server's key must never leave the server.
 
@@ -31,7 +31,7 @@ Andrew, asked 2026-12-24 whether Perfect Day should skip a photo you already hav
 
 ## The fingerprint (call)
 
-`HMAC-SHA256(key, the file's bytes)`, 32 bytes, with
+`HMAC-SHA256(key, what makes the photo)`, 32 bytes, with
 
 `key = HKDF-SHA256(MASTER_SECRET, salt = account id, info = "photo-fingerprint/v1")`
 
@@ -113,7 +113,7 @@ If the answer to adding it was lost and it had to be asked again, the row says t
 ## Limits to know
 
 - The same picture as a file and from Google Photos can still be there twice.
-- iPhones can convert a HEIC photo when it is picked in a browser. If the phone makes a different file the second time, it is another photo to us. Not tested on phones.
+- An iPhone converts a HEIC photo each time it is picked in a browser. The same phone gave the same picture four days apart (below). Another phone, or a later version of iOS, may convert it differently; then it is another photo to us.
 - If a photo's stored file were ever lost while its row stayed, picking it again would still say you have it. Deleting the broken photo first makes the next pick a new one.
 - On a Free entry (one photo) the panel closes once the photo is on it, as it does today, so the note is hardly seen there.
 - If `MASTER_SECRET` were ever changed, fingerprints from before would match nothing, and those photos would be like the ones from before this change.
@@ -125,3 +125,11 @@ If the answer to adding it was lost and it had to be asked again, the row says t
 - `tests/integration/test_migration_0072.py`, `test_handover.py`.
 - Web: `photoUploadQueue.test.ts`, `AddPhotos.test.tsx`. Browser: `e2e/skip-photos.spec.ts`, `storage.spec.ts`.
 - After deploy, with a throwaway account: send one photo twice with two `X-Upload-Id`s; expect one id, and `already_in_library` true the second time.
+
+## Changed after the build (2026-12-27): not the whole file
+
+The first build compared whole files. One iPhone photo that had been uploaded twice, four days apart, showed that this would never work: both files had 2,866,437 bytes and every pixel was the same, but 27 bytes differed, all in the EXIF field MakerNote, where the phone writes a new code at each pick. The 12 newest uploads were all from iPhones.
+
+So `services/photos.what_makes_a_photo` decides: for a JPEG, everything except the segments that describe the picture (EXIF and XMP, IPTC, comments), plus what we use of those: which way up, when and where. A photo whose date or place was changed on the phone therefore counts as another one, and nothing a person added is lost. Every other kind of file counts whole.
+
+This rests on one pair from one iPhone. If photos are still added twice, compare two such files the same way.
