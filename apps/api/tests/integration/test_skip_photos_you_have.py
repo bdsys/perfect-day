@@ -1,11 +1,13 @@
-"""A file someone uploaded before is not stored again (docs/superpowers/specs/
+"""A photo someone uploaded before is not stored again (docs/superpowers/specs/
 2026-12-27-skip-photos-you-have-design.md)."""
 
 from __future__ import annotations
 
 import asyncio
+import io
 import uuid
 
+import piexif
 from sqlalchemy import func, select, update
 
 from app.models import EntryPhoto, Photo, User
@@ -45,6 +47,26 @@ async def test_the_same_file_picked_again_gives_the_photo_you_have(
     assert again.json() == {**first.json(), "already_in_library": True}
     assert await _photo_count(db_session) == 1
     assert _keys(s3_client, photos_bucket) == stored
+
+
+async def test_an_iphones_new_note_in_the_file_does_not_make_it_another_photo(
+    client, db_session
+):
+    """Each pick in a browser gives a file with another maker's note, and the same picture."""
+    headers = await register_and_login(client, "iphone@example.com")
+
+    def picked(note: bytes) -> bytes:
+        exif = piexif.load(PICTURE)
+        exif["Exif"][piexif.ExifIFD.MakerNote] = note
+        out = io.BytesIO()
+        piexif.insert(piexif.dump(exif), PICTURE, out)
+        return out.getvalue()
+
+    one, two = picked(b"A" * 36), picked(b"B" * 36)
+    assert one != two
+    first, again = await _pick(client, headers, one), await _pick(client, headers, two)
+    assert again.json() == {**first.json(), "already_in_library": True}
+    assert await _photo_count(db_session) == 1
 
 
 async def test_a_file_one_byte_different_is_another_photo(client, db_session):

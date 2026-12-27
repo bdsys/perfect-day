@@ -38,6 +38,7 @@ from app.services.photos import (
     make_screen_jpeg,
     stream_object,
     strip_location,
+    what_makes_a_photo,
 )
 from app.services.read_only import ensure_diary_writable
 from app.services.storage import (
@@ -73,7 +74,7 @@ class PhotoOut(BaseModel):
 
 
 class UploadedPhotoOut(PhotoOut):
-    # The uploader had this very file, so nothing new was stored.
+    # The uploader had this very photo, so nothing new was stored.
     already_in_library: bool = False
 
 
@@ -159,10 +160,14 @@ async def _photo_of_upload(
     ).scalar_one_or_none()
 
 
+def _fingerprint(user_id: uuid.UUID, data: bytes) -> bytes:
+    return photo_fingerprint(user_id, what_makes_a_photo(data))
+
+
 async def _photo_you_have(
     db: AsyncSession, user_id: uuid.UUID, fingerprint: bytes
 ) -> Photo | None:
-    """The live photo *user_id* made of this very file by uploading it before, if any."""
+    """The live photo *user_id* made of this very photo by uploading it before, if any."""
     return (
         await db.execute(
             select(Photo).where(
@@ -178,7 +183,7 @@ async def _stored_before(
     db: AsyncSession, user_id: uuid.UUID, upload_id: uuid.UUID | None, fingerprint: bytes
 ) -> UploadedPhotoOut | None:
     """The answer to an upload that needs nothing stored: an earlier copy of the same request,
-    or a file this person already has. Only the second is "already in your library"."""
+    or a photo this person already has. Only the second is "already in your library"."""
     if upload_id is not None:
         earlier = await _photo_of_upload(db, user_id, upload_id)
         if earlier is not None:
@@ -215,8 +220,9 @@ async def upload_photo(
     try the app first sends the id with an empty body: the photo if it is stored, else the
     415 any empty body gets.
 
-    A file this person uploaded before, byte for byte, is not stored again: the answer is the
-    photo they have, with `already_in_library`. It needs no room, so it comes before the check.
+    A photo this person uploaded before (photos.what_makes_a_photo) is not stored again. The
+    answer is the photo they have, with `already_in_library`. It needs no room, so it comes
+    before the check.
     """
     user_id = user.id  # readable after a rollback, when `user` no longer is
     payer = user
@@ -227,7 +233,7 @@ async def upload_photo(
         await ensure_diary_writable(db, diary)
         payer = await _owner_of(db, diary)
     data = await read_capped_body(request)
-    fingerprint = await run_in_threadpool(photo_fingerprint, user_id, data)
+    fingerprint = await run_in_threadpool(_fingerprint, user_id, data)
     before = await _stored_before(db, user_id, x_upload_id, fingerprint)
     if before is not None:
         return before

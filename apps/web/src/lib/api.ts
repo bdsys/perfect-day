@@ -346,7 +346,7 @@ export type Photo = {
 
 /** POST /v1/photos. The field is missing from an API of before 2026-12-27. */
 export type UploadedPhoto = Photo & {
-  /** The person had this very file, so this is the photo they have; nothing was stored. */
+  /** The person had this very photo, so this is the photo they have; nothing was stored. */
   already_in_library?: boolean
 }
 

@@ -65,7 +65,7 @@ async def ingest_photo(
     account's row is locked until the caller commits.
 
     *fingerprint* is for a file the *owner* uploaded themself, and no other source: it is what
-    the same file is recognised by later. Raises PhotoAlreadyStored, with nothing stored, when
+    the same photo is recognised by later. Raises PhotoAlreadyStored, with nothing stored, when
     the owner already has the photo; one being added at this moment is waited for.
     """
     mime = detect_mime(data[:32])
