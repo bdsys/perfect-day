@@ -1234,6 +1234,44 @@ section.phone-notices { margin-bottom: 1rem; }
   font-size: 0.82rem;
 }
 
+/* Special days (row 140): a card above "On this day", a row per day; and the list in Profile. */
+.special-days {
+  margin-bottom: 1rem;
+  padding: 0.7rem 0.9rem;
+}
+
+.special-days ul {
+  list-style: none;
+}
+
+.special-days li + li {
+  border-top: 1px solid var(--border);
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+}
+
+.special-days h2 {
+  font-size: 1rem;
+}
+
+.special-days-buttons {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.special-days-buttons .talk-link {
+  min-height: 44px;
+}
+
+.special-days-when {
+  color: var(--text-muted);
+  display: block;
+  font-size: 0.82rem;
+}
+
 /* Reactions and comments (row 122): under a Feed card, and in their own part of an entry's page. */
 .talk {
   border-top: 1px solid var(--border);

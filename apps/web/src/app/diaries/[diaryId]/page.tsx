@@ -22,6 +22,7 @@ import LimitNote from '@/components/LimitNote'
 import DeletionNotice from '@/components/DeletionNotice'
 import ComingUp from '@/components/ComingUp'
 import { OnThisDayCard, useOnThisDay } from '@/components/OnThisDayCard'
+import { SpecialDaysCard } from '@/components/SpecialDaysCard'
 import GuestPhotosBanner from '@/components/GuestPhotosBanner'
 import { BACKFILL_LIMIT_NOTE, formatResetDate, limitMessage, readOnlyBanner } from '@/lib/plan'
 
@@ -909,6 +910,7 @@ export default function DiaryDetailPage() {
         )}
 
         <EntrySearch diaryId={diaryId} query={query} onQuery={setQuery}>
+        {summaryOn && !readOnly && <SpecialDaysCard key={diaryId} diaryId={diaryId} />}
         <OnThisDayCard found={onThisDay} />
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
           {/* Published first (row 93, Andrew 2026-12-06), and selected on open (2026-12-07). */}

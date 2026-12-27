@@ -1,6 +1,6 @@
 # Special days: suggest an entry (row 140)
 
-Status: **designed, not built.** Andrew answered both open questions on 2026-12-25: the 12 starting days, and how long a day is offered.
+Status: **part 1 (the holidays) built on 2026-12-27, not released; the child's days and phone notices are not built.** What the build changed is under "Changed while building". Andrew answered both open questions on 2026-12-25: the 12 starting days, and how long a day is offered.
 
 "Andrew" marks what he decided on 2026-12-25. "Call" marks what Claude filled in; he can change any of them.
 
@@ -129,6 +129,15 @@ Approaches weighed:
 - Other people in the diary never see someone's choices.
 - `/privacy` says so before it ships, for Andrew to approve: "Which special days you turn on or off, so we suggest the right ones. Only you see this."
 - `/ai` needs no change while birthday titles stay out of the prompt.
+
+## Changed while building (2026-12-27)
+
+- **Dates checked against published US calendars.** Five of the 2027 dates in the tables above moved a day earlier: Eid al-Fitr Mar 9, Eid al-Adha May 16, Holi Mar 22, Raksha Bandhan Aug 16, Diwali Oct 28. The table in the code (`services/special_day_table.py`) is the one that counts; it names its sources.
+- **"Not this year" remembers the date, not the year.** Ramadan falls twice in 2030 and Eid al-Fitr twice in 2033, and New Year's Eve is still offered in January.
+- **The bell says "It's Christmas Eve. Add an entry?" on the day only.** On the three days after: "Add an entry for Christmas Eve?"
+- **An entry in the trash doesn't count as covering its day,** so the suggestion comes back when its draft is thrown away. "Not this year" is one tap.
+- **A missing suggestion gives no secret away.** Owners and acting editors see every entry of the diary, "Just for us" included; everybody else gets the same "not found" with or without one. An editor whose owner left Family counts as a viewer.
+- **"Add entry" opens the entry that already covers the day** when there is one by then: a second tap, a repeat after a lost answer, or a scan that was faster.
 
 ## Non-goals
 

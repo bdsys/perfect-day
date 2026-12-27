@@ -32,6 +32,7 @@ from app.services.feed import (
 from app.services.last_looked import record_feed_look, record_look
 from app.services.photo_inbox import waiting_photos
 from app.services.profile import PersonOut, member_out
+from app.services.special_days import special_days_now
 from app.services.talk import ReactionOut, reactions_for, talk_counts
 
 router = APIRouter(tags=["feed"])
@@ -226,6 +227,7 @@ async def mark_diary_looked(
 async def feed_summary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
+    days_now: datetime = Depends(special_days_now),
 ) -> FeedSummaryOut:
     """What the header and the landing page need, in one small answer."""
     own = (
@@ -242,7 +244,7 @@ async def feed_summary(
     return FeedSummaryOut(
         new_entries=sum(counts.values()) + with_photos,
         new_photo_entries=with_photos,
-        new_notices=await new_notices(db, user, now),
+        new_notices=await new_notices(db, user, now, days_now),
         waiting_photos=await waiting_photos(db, user.id),
         home="/feed" if to_feed else "/diaries",
         own_diaries=[OwnDiaryOut(id=i, name=n) for i, n in own],
