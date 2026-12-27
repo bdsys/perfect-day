@@ -116,7 +116,44 @@ function signalIfPendingDeletion(err: ApiError): ApiError {
   return err
 }
 
+/** Row 133: what accepting now covers, and a sentence for each change since they last did. */
+export type AgreementAsked = { version: number; changes: string[] }
+
+let _agreementHandler: ((asked: AgreementAsked) => Promise<boolean>) | null = null
+
+/** Register who asks the person to agree when the API refuses until they do (403). Its
+ * answer is true once they have, or false when they were not asked or left instead. */
+export function setAgreementHandler(fn: ((asked: AgreementAsked) => Promise<boolean>) | null): void {
+  _agreementHandler = fn
+}
+
+const mustAgreeFirst = (err: ApiError) => err.status === 403 && err.code === 'agreement_required'
+
+// A page that polls keeps asking while the agreement is on screen: one waiting read per
+// address, so agreeing hours later doesn't send them all at once.
+const _heldReads = new Map<string, Promise<unknown>>()
+
+/**
+ * The API refused, before doing anything, because the terms changed. The request waits while
+ * the person is asked, then goes again: a save started before the question still saves, and
+ * the page never learns of it. *read*: the address, for a read.
+ */
+function afterAgreeing<T>(err: ApiError, read: string | null, again: () => Promise<T>): Promise<T> {
+  const version = typeof err.details?.version === 'number' ? err.details.version : 1
+  const changes = Array.isArray(err.details?.changes) ? err.details.changes.map(String) : []
+  const asked = _agreementHandler ? _agreementHandler({ version, changes }) : Promise.resolve(false)
+  const later = asked.then((agreed) => {
+    if (read !== null) _heldReads.delete(read)
+    if (!agreed) throw err
+    return again()
+  })
+  if (read !== null) _heldReads.set(read, later)
+  return later
+}
+
 async function apiFetchBlob(path: string, retryOn401 = true): Promise<Blob> {
+  const held = _heldReads.get(path)
+  if (held) return held as Promise<Blob>
   const headers: HeadersInit = {}
   if (_accessToken) {
     (headers as Record<string, string>)['Authorization'] = `Bearer ${_accessToken}`
@@ -129,7 +166,11 @@ async function apiFetchBlob(path: string, retryOn401 = true): Promise<Blob> {
     if (await refreshAccessToken()) return apiFetchBlob(path, false)
     throw new ApiError(401, 'unauthorized')
   }
-  if (!res.ok) throw signalIfPendingDeletion(await parseApiError(res))
+  if (!res.ok) {
+    const err = signalIfPendingDeletion(await parseApiError(res))
+    if (mustAgreeFirst(err)) return afterAgreeing(err, path, () => apiFetchBlob(path))
+    throw err
+  }
   return res.blob()
 }
 
@@ -138,6 +179,10 @@ async function apiFetch<T>(
   options: RequestInit = {},
   retryOn401 = true,
 ): Promise<T> {
+  const read = (options.method ?? 'GET') === 'GET' ? path : null
+  const held = read !== null && _heldReads.get(read)
+  if (held) return held as Promise<T>
+
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...options.headers,
@@ -165,7 +210,11 @@ async function apiFetch<T>(
     throw new Error('unauthorized')
   }
 
-  if (!res.ok) throw signalIfPendingDeletion(await parseApiError(res))
+  if (!res.ok) {
+    const err = signalIfPendingDeletion(await parseApiError(res))
+    if (mustAgreeFirst(err)) return afterAgreeing(err, read, () => apiFetch<T>(path, options))
+    throw err
+  }
 
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
@@ -215,6 +264,11 @@ export interface UserProfile {
   deletion_scheduled_for: string | null
   // Row 112: when the account agreed to the AI; null until it has.
   ai_agreed_at: string | null
+  // Row 133: whether they must agree (again) before going on, what agreeing now accepts,
+  // and what changed since they last did. Missing only from a server older than this page.
+  agreement_needed?: boolean
+  agreement_version?: number
+  agreement_changes?: string[]
   // Row 122: whether the bell and the Diaries page tell you about each.
   notify_comments: boolean
   notify_reactions: boolean
@@ -1179,9 +1233,9 @@ export const api = {
     async restoreAccount(): Promise<void> {
       return apiFetch('/v1/auth/account/restore', { method: 'POST' })
     },
-    /** Row 112: record the account's agreement to the AI (kept from the first time). */
-    async agreeToAi(): Promise<UserProfile> {
-      return apiFetch('/v1/auth/ai-agreement', { method: 'POST' })
+    /** Rows 112 and 133: record that the account agreed. *version*: the newest change shown. */
+    async agreeToAi(version: number): Promise<UserProfile> {
+      return apiFetch('/v1/auth/ai-agreement', { method: 'POST', body: JSON.stringify({ version }) })
     },
     async myPlan(): Promise<MyPlan> {
       return apiFetch('/v1/auth/me/plan')
@@ -1910,7 +1964,10 @@ export const api = {
             parseApiError({
               status: xhr.status,
               json: async () => JSON.parse(xhr.responseText),
-            }).then(reject)
+            }).then((err) => {
+              if (mustAgreeFirst(err)) afterAgreeing(err, null, () => attempt(true)).then(resolve, reject)
+              else reject(err)
+            })
           }
           armStall()
           xhr.send(file)

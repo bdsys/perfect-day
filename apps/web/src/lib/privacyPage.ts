@@ -38,6 +38,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- The day you last looked at a diary someone shares with you.',
       '- What guests enter on your invitations and wish lists, and the photos they send you.',
       '- If you turn on phone notices, the address your browser gives us for sending them. It goes when you turn them off, sign out or delete your account.',
+      '- When you agreed to our terms, this policy and the AI, and which version. It is deleted with your account.',
       '- Server logs, which include IP addresses.',
     ],
   },
@@ -104,6 +105,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     question: 'Changes',
     answer: [
       `We tell you first: a change appears on this page, with its date, before it takes effect. Changes to what the AI is sent, or to who receives your data, also appear on ${AI_LINK}.`,
+      'When a change matters to families, such as a new company receiving your data, we ask you to agree again the next time you use Perfect Day.',
       'The rules for using Perfect Day are in the [Terms of service](/terms).',
     ],
   },

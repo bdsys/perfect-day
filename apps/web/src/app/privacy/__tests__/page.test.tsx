@@ -68,6 +68,11 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on.')
   })
 
+  it('says that agreeing is recorded, and when we ask again (row 133)', () => {
+    expect(text()).toContain('When you agreed to our terms, this policy and the AI, and which version.')
+    expect(text()).toContain('we ask you to agree again the next time you use Perfect Day')
+  })
+
   // Andrew, 2026-12-23: the two pages point at each other.
   it('links to What we do with AI', () => {
     const links = screen.getAllByRole('link', { name: 'What we do with AI' })

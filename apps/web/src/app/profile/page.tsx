@@ -303,8 +303,13 @@ export default function ProfilePage() {
     try {
       const { url } = await api.integrations.getGoogleAuthUrl('calendar', '/profile')
       navigateTo(url)
-    } catch {
-      setGoogleError("Couldn't start the Google connection. Try again.")
+    } catch (e) {
+      // Row 133: this page is open before agreeing; connecting waits until after.
+      setGoogleError(
+        e instanceof ApiError && e.code === 'agreement_required'
+          ? 'There’s something to agree to first. Open your diaries to see it.'
+          : "Couldn't start the Google connection. Try again.",
+      )
       setBusy(null)
     }
   }
