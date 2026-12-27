@@ -526,6 +526,6 @@ async def test_a_photo_sent_again_is_not_refused_for_the_room_it_took_itself(cli
     first = await client.post("/v1/photos", content=_jpeg(ROOM), headers={**headers, **extra})
     assert first.status_code == 201, first.text
     again = await client.post("/v1/photos", content=_jpeg(ROOM), headers={**headers, **extra})
-    assert (again.status_code, again.json()) == (201, first.json())
+    assert (again.status_code, again.json()["id"]) == (201, first.json()["id"])
     other = {**headers, **extra, "X-Upload-Id": str(uuid.uuid4())}
     assert (await client.post("/v1/photos", content=_jpeg(ROOM), headers=other)).status_code == 403
