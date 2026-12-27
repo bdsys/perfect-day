@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, fields
 from datetime import datetime
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -137,7 +137,7 @@ def write_snapshot(
 
 
 def _record(row: dict) -> Record:
-    values = {name: row.get(name) for name in RECORD_FIELDS}
+    values: dict[str, Any] = {name: row.get(name) for name in RECORD_FIELDS}
     for name in _UUIDS:
         if values[name] is not None:
             values[name] = uuid.UUID(values[name])

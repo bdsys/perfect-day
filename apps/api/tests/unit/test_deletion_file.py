@@ -20,7 +20,7 @@ from app.services.deletion_records import (
 )
 
 NOW = datetime(2026, 12, 27, 11, 0, 0, 123456, tzinfo=UTC)
-SECRET = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+SECRET = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"  # noqa: S105
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +57,7 @@ def read(data: bytes) -> tuple[list[Snapshot], dict[str, str]]:
 
 def test_round_trip():
     records = [
-        rec(1, deleted_at=NOW, hard_delete_after=NOW + timedelta(days=30), owner_user_id=uuid.uuid4()),
+        rec(1, deleted_at=NOW, hard_delete_after=NOW, owner_user_id=uuid.uuid4()),
         rec(2, subject="photo", gone=True),
     ]
     good, bad = read(sealed(records))

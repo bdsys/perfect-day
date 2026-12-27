@@ -96,6 +96,9 @@ NO_NEED: dict[str, set[str]] = {
     "a background job: it changes or tidies entries and tells nobody about them": {
         "services/ai_catch_up.py skipped_draft_entries",
         "services/ai_catch_up.py _caught_up",
+        "services/deletion_replay.py _diaries_missing_photos",
+        "services/deletion_replay.py _entries",
+        "services/deletion_replay.py _kept",
         "services/entry_location.py load_entry_for_location",
         "services/entry_notices.py _untold",
         "services/entry_notices.py claim",
