@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
 from app.models import Diary, Entry, EntryPhoto, OAuthToken, Photo, ScanJob, User, UserAvatar
+from app.services.deletion_records import GOES_WITH_IT
 
 
 class AdminOpsError(Exception):
@@ -265,6 +266,7 @@ def purge_smoke(db: Session) -> tuple[int, list[uuid.UUID]]:
             continue
         (full if (avatar or has_photo or has_token or has_kept) else plain).append(uid)
     if plain:
+        db.execute(GOES_WITH_IT)
         db.execute(delete(User).where(User.id.in_(plain)))
     now = datetime.now(UTC)
     for uid in full:

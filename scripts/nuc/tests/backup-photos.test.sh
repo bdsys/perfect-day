@@ -55,6 +55,12 @@ case "$*" in
         [ -n "${EXPORT_FAIL:-}" ] && { echo "store went away" >&2; exit 1; }
         echo "{\"objects\": $(find "${dir}" -type f | wc -l), \"bytes\": 7}" >&2 ;;
     *"photos import"*) rm -rf "${IMPORTED:?}"/*; tar -C "${IMPORTED}" -xf - ;;
+    # The list of deletions (row 67), sealed by the app in real life: here one line.
+    *"deletions export"*) echo "list $(date -u +%FT%TZ)" ;;
+    *"deletions check"*)
+        newest="$(sed -n 's/^list //p' | sort | tail -n 1)"
+        jq -nc --arg n "${newest}" '{good: 1, bad: 0, newest: $n, records: 3}'; [ -n "${newest}" ] ;;
+    *"deletions "*) cat > /dev/null ;;
     *"photos verify"*) echo "checked=1 failures=0" ;;
     *"-At -c"*) echo "1|2|3|4" ;;
     *psql*) cat > /dev/null ;;
@@ -119,7 +125,7 @@ check "the last night" restores_to 2026-11-18 "${OBJECTS}"
 check "the first night, from the NAS" restores_to 2026-11-16 "${WORK}/on-16" --from-nas
 check "nothing fetched is left behind" test -z "$(find "${PD_BACKUP_ROOT}" -maxdepth 1 -name 'restore.*')"
 rm -rf "${IMPORTED:?}"/*
-RC=0; bash "${RESTORE}" 2026-11-16 <<<"2026-11-16" >/dev/null 2>&1 || RC=$?
+RC=0; bash "${RESTORE}" 2026-11-16 <<<$'2026-11-16\napply' >/dev/null 2>&1 || RC=$?
 check "into production too" bash -c '[ "$1" = 0 ] && diff -r "$2" "$3"' _ "${RC}" "${WORK}/on-16" "${IMPORTED}"
 
 echo "the wrong key changes nothing"
@@ -270,7 +276,7 @@ night 2026-11-16
 rm -rf "${REPO}" "${PD_BACKUP_ROOT}/nightly" "${NAS}/photos"
 RC=0; bash "${RESTORE}" 2026-11-16 --from-nas --config-only <<<"replace config" >/dev/null 2>&1 || RC=$?
 check "exits 0" test "${RC}" -eq 0
-RC=0; OUT="$(bash "${RESTORE}" 2026-11-16 --from-nas <<<"2026-11-16" 2>&1)" || RC=$?
+RC=0; OUT="$(bash "${RESTORE}" 2026-11-16 --from-nas <<<$'2026-11-16\napply' 2>&1)" || RC=$?
 check "but the data restore refuses, before changing anything" bash -c '[ "$1" = 1 ] && ! grep -q "Type the date" <<<"$2"' _ "${RC}" "${OUT}"
 
 echo ""

@@ -342,7 +342,9 @@ sudo /opt/perfect-day/scripts/nuc/drill.sh          # newest night on the NAS
 sudo /opt/perfect-day/scripts/nuc/drill.sh 2026-11-18
 ```
 
-It must end with `DRILL PASSED`. It always removes the `perfect-day-drill` containers
+It must end with `DRILL PASSED`. It also repeats the deletions made since that night on its
+own copy, and rehearses a made-up account, hand-over and photo (row 67); it fails if the
+NAS's list is missing, damaged or over 26 hours old. It always removes the `perfect-day-drill` containers
 and volumes. It starts postgres and Garage, and nights from before the move to Garage
 (2026-11-18) restore unchanged: a restore keeps the live storage address.
 
@@ -361,26 +363,59 @@ the store is the right one and complete, `sudo ./scripts/admin.sh avatars missin
 removes them. **Never during a storage move or a restore:** a store being filled answers
 "no such file" for everything.
 
-**Restore production from a night** (replaces the live database and photos). It first checks the whole night decrypts with the key, then asks you to type the date and keeps a safety dump. If a later step fails it starts the app again and prints the exact commands to load the safety dump back:
+**Restore production from a night** (replaces the live database and photos):
 
 ```bash
 sudo /opt/perfect-day/scripts/nuc/restore.sh 2026-11-18 --from-nas
 ```
 
-**A restore brings deleted accounts back.** The night's copy holds every account and diary as it was then, photos included, so anything deleted after that night is back, and nobody is told. Until tracker row 67 makes the restore deal with this, check accounts by hand when the NUC's database still works:
+What it does, in order (row 67):
+
+1. Checks that the whole night decrypts, and that there is a list of deletions at least as
+   new as the night. Nothing has changed yet.
+2. Asks you to type the date, and keeps a safety dump.
+3. **Stops the app**, and saves the live list of deletions if the database still works.
+4. Replaces the database, migrates it, and puts the night's photos back.
+5. Shows, **by name**, what people deleted, handed over or took back since that night. Read
+   it, then type `apply`. Names go to the screen only, not to the logs.
+6. Repeats all of it in one step, signs everyone out, starts the app and runs the smoke test.
+7. Erases again what had been erased for good, with its photos.
+
+For the next 14 days everyone who was here sees, once per browser, that we went back to that
+night's copy.
+
+**If it stops half-way, the app stays off on purpose:** started, it would show deleted
+accounts, and the hourly job could erase an account whose owner took the deletion back. The
+last lines say what to run. Until it is finished, `40-update.sh`, `50-rollback.sh`, the
+nightly backup and the hourly copy of the list refuse, and the Backups card says why.
+
+| It says | Do |
+|---|---|
+| stopped before "apply" | `sudo ./scripts/nuc/restore.sh <date> --finish` shows the plan again. To leave something as the night had it, add `--keep <id>` (the id is in the plan), once for each |
+| half-way, before the night was loaded | Run the same restore again |
+| "something erased for good is still here" | Hidden from everyone already. Look at the message (often the photo store), then `--finish` |
+| a diary is "held" | It was handed to someone whose account came after that night. Nobody can open it and it isn't deleted. `sudo ./scripts/admin.sh deletions held` lists them; once they have signed up again, `sudo ./scripts/admin.sh deletions give <diary id> <email>` |
+| there is no usable list | Bring the NAS back first. If there really is none, `--without-deletion-list`: everything deleted since that night **comes back**, and accounts waiting to be deleted get two more days so their owners can cancel. |
+
+What a restore still brings back, because the list doesn't hold it: an entry changed to "Just
+for us" or unpublished after that night is visible to the others again; an editor made a
+viewer is an editor again; an old password works again.
+
+**The list of deletions** (row 67). The app writes a line whenever an account, diary, entry
+or photo is deleted, restored, handed over or erased, and when a person, link or invitation is
+removed: random ids, dates and what kind of thing it was. `perfect-day-deletions.timer` copies
+the whole list to a new encrypted file every hour it changed, in
+`/var/backups/perfect-day/deletions/` (the newest 40) and `deletions/` on the NAS (all of
+them, for good: **never delete these**). The nightly backup makes one too.
 
 ```bash
-# before restore.sh: save the account list (root-only; it holds emails)
-sudo sh -c 'umask 077; /opt/perfect-day/scripts/admin.sh users list > /var/backups/perfect-day/users-before-restore.txt'
-# after restore.sh
-sudo /opt/perfect-day/scripts/admin.sh users list
+sudo systemctl start perfect-day-deletions.service        # copy now
+sudo cat /var/log/perfect-day/status/deletions-status.json # "result": "ok", "records", "last_copy"
+systemctl list-timers perfect-day-deletions.timer
 ```
 
-- An account in the new list but not in the saved one was permanently deleted after that night: `sudo ./scripts/admin.sh users delete --email <email> --hard`.
-- An account with a DELETED date in the saved list but none now had asked to be deleted: `sudo ./scripts/admin.sh users delete --email <email>` marks it deleted again (it is not then removed on its old deadline; hard-delete it on that date).
-- Then `sudo rm /var/backups/perfect-day/users-before-restore.txt`.
-
-Deleted diaries can't be checked this way, and after losing the NUC there is no list to compare with. Both wait for row 67.
+`nas_failed` keeps the file here and sends it with the next good copy. `last_copy` moves only
+when there is a new file, at least once a night.
 
 **Ad-hoc dump before a big change** (stays on the NUC, never copied to the NAS):
 
@@ -421,7 +456,7 @@ whole database. At the end of each nightly backup whose `result` is `ok`,
 4. Deploy: `sudo ./scripts/nuc/20-deploy.sh`. It only needs `/etc/perfect-day/app.env`
    to exist and never makes new secrets.
 5. Restore the data: `sudo ./scripts/nuc/restore.sh <date> --from-nas`
-6. Reinstall the nightly backup: `sudo ./scripts/nuc/30-backup.sh`. The key already
+6. Reinstall the nightly backup and the hourly copy of the list: `sudo ./scripts/nuc/30-backup.sh`. The key already
    exists, so it isn't regenerated. The first backup takes over the NAS's photo store,
    with every night it holds.
 
@@ -662,7 +697,8 @@ a blank):
 "Offsite copy taken" on the Backups card records today's date, for the external-drive copy.
 
 **The status folder:** `/var/log/perfect-day/status/` (root only, 0700) holds
-`backup-status.json` (nightly backup, with `nas_nights` and `dumps`), `drill-status.json` (`drill.sh`)
+`backup-status.json` (nightly backup, with `nas_nights` and `dumps`),
+`deletions-status.json` (the hourly list of deletions, row 67), `drill-status.json` (`drill.sh`)
 and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` only.
 `40-update.sh` creates it and moves the older `backup-status.json` in, leaving a symlink.
 

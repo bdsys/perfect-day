@@ -7,7 +7,7 @@ ignores it, so rolling the app back needs no downgrade.
 child's own days (the design's part 2), which are chosen per diary.
 
 Revision ID: 0070
-Revises: 0068
+Revises: 0069
 Create Date: 2026-12-27
 """
 
@@ -19,7 +19,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "0070"
-down_revision = "0068"
+down_revision = "0069"
 branch_labels = None
 depends_on = None
 

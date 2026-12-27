@@ -20,6 +20,7 @@ State = Literal["ok", "warning", "problem"]
 _RANK = {"ok": 0, "warning": 1, "problem": 2}
 
 NAS_STALE = timedelta(hours=36)
+DELETIONS_STALE = timedelta(hours=26)  # copied before every nightly backup, at least
 DRILL_STALE = timedelta(days=90)
 OFFSITE_STALE = timedelta(days=90)
 DISK_PROBLEM_PCT = 10.0
@@ -220,8 +221,61 @@ def read_status_file(directory: Path, name: str) -> dict | None:
 # ---------------------------------------------------------------------------
 
 
+def _deletion_list(status: dict | None, held: int, now: datetime) -> tuple[str, list[Finding]]:
+    """The list a restore repeats deletions from (row 67), copied by deletions-copy.sh."""
+    found: list[Finding] = []
+    if held:
+        found.append(
+            Finding(
+                "deletions-held",
+                "warning",
+                f"{_plural(held, 'diary is', 'diaries are')} hidden since the last restore, "
+                "waiting for the new owner to sign up again. See deploy/nuc-ops.md § B7.",
+            )
+        )
+    try:
+        if status is None:
+            raise _Unreadable
+        result, last = status.get("result"), status.get("last_copy")
+        copied = _when(last) if last is not None else None
+        records = int(status.get("records") or 0)
+    except (_Unreadable, TypeError, ValueError):
+        text = (
+            "The list of deletions is not being copied to the NAS. "
+            "Run scripts/nuc/30-backup.sh again: deploy/nuc-ops.md § B7."
+        )
+        return "never copied", [*found, Finding("deletions-never", "warning", text)]
+    if copied is None or now - copied > DELETIONS_STALE:
+        when = "never" if copied is None else f"{int((now - copied).total_seconds() // 3600)} h ago"
+        why = f": {status['error']}" if status.get("error") else ""
+        found.append(
+            Finding(
+                "deletions-stale",
+                "problem",
+                f"The list of deletions was last copied to the NAS {when} (over 26 h){why}. "
+                "A restore now could bring deleted accounts back. See deploy/nuc-ops.md § B7.",
+            )
+        )
+    elif result != "ok":
+        found.append(
+            Finding(
+                "deletions-failed",
+                "warning",
+                f"The last copy of the list of deletions failed: {status.get('error') or result}. "
+                "It is tried again every hour. See deploy/nuc-ops.md § B7.",
+            )
+        )
+    ago = "never copied" if copied is None else f"copied {_ago(copied, now)}"
+    return f"{_plural(records, 'record', 'records')}, {ago}", found
+
+
 def backups_card(
-    status: dict | None, drill: dict | None, offsite: dict | None, now: datetime
+    status: dict | None,
+    drill: dict | None,
+    offsite: dict | None,
+    now: datetime,
+    deletions: dict | None = None,
+    held: int = 0,
 ) -> Card:
     title = "Backups"
     if status is None:
@@ -288,6 +342,9 @@ def backups_card(
         lines.append(("Size", _size(total)))
     nights = status.get("nas_nights")
     lines.append(("Nights on the NAS", str(nights) if isinstance(nights, int) else "not known yet"))
+    deletion_line, deletion_findings = _deletion_list(deletions, held, now)
+    lines.append(("Deletion list", deletion_line))
+    found += deletion_findings
 
     if drill is None:
         lines.append(("Last restore drill", "never"))

@@ -57,7 +57,7 @@ async def test_shared_diary_says_who_shared_it(client, db_session):
     )
     assert item["role"] == "viewer"
     assert item["owner_name"] == "Andrew"
-    assert item["people"] is None
+    assert "people" not in item
     assert item["deletion_notice"] is None
     mine = next(
         d for d in (await client.get("/v1/diaries", headers=owner)).json() if d["id"] == did
@@ -191,7 +191,7 @@ async def test_member_get_has_no_people(client):
     owner, did = await make_shared_diary(client, "do9@example.com")
     guest = await _join(client, owner, did, "do9g@example.com")
     got = (await client.get(f"/v1/diaries/{did}", headers=guest)).json()
-    assert got["people"] is None
+    assert "people" not in got
     assert got["role"] == "viewer"
 
 

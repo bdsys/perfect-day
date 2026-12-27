@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import uuid
 from pathlib import Path
@@ -608,3 +609,72 @@ def test_users_create_needs_exactly_one_password_option(manage, args) -> None:
     )
     assert result.exit_code != 0
     assert "--password" in result.output and "--password-stdin" in result.output
+
+
+# --- deletions (row 67): the commands restore.sh and drill.sh run, one after another ----
+
+
+def test_deletions_from_the_list_to_a_finished_restore(
+    manage, sync_engine, app_storage, monkeypatch
+) -> None:
+    from app.models import AdminStatus
+
+    email = "cli-row67@example.com"
+    _make_user(sync_engine, email)
+    with sync_engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE users SET deleted_at = now(), hard_delete_after = now() + interval '7 days'"
+                " WHERE email = :e"
+            ),
+            {"e": email},
+        )
+
+    def run(*args: str, files: bytes = b""):
+        return CliRunner().invoke(manage.cli, ["deletions", *args], input=files)
+
+    exported = run("export")
+    assert exported.exit_code == 0, exported.output
+    assert json.loads(exported.stderr) == {"records": 1}
+    assert email.encode() not in exported.stdout_bytes
+
+    # What deletions_stream (scripts/nuc/lib/deletions.sh) sends, a damaged file among them.
+    files = b"\n#file good.jsonl.age\n" + exported.stdout_bytes + b"\n#file cut.jsonl.age\n"
+    checked = run("check", files=files)
+    assert checked.exit_code == 0, checked.output
+    said = json.loads(checked.stdout)
+    assert (said["good"], said["bad"], said["records"]) == (1, 1, 1)
+    assert said["newest"].endswith("Z")
+    assert "cut.jsonl.age" in checked.stderr
+    assert run("check").exit_code == 1
+
+    # The restored night: they had not deleted it yet, and the list has nothing of that.
+    with sync_engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE users SET deleted_at = NULL, hard_delete_after = NULL WHERE email = :e"
+            ),
+            {"e": email},
+        )
+        conn.execute(sa.text("DELETE FROM deletion_records"))
+
+    plan = run("plan", "--after-restore", files=files)
+    assert plan.exit_code == 0, plan.output
+    assert email in plan.stderr and email not in plan.stdout
+    assert run("apply", "--after-restore", files=files).exit_code != 0  # which night?
+    applied = run("apply", "--after-restore", "--night", "2026-12-22", files=files)
+    assert applied.exit_code == 0, applied.output
+    assert json.loads(applied.stdout) == {"repeated": 1, "held": 0}
+    with Session(sync_engine) as db:
+        assert db.scalar(sa.select(User.deleted_at).where(User.email == email)) is not None
+        restore = db.get(AdminStatus, "last_restore")
+        assert restore is not None and restore.value["night"] == "2026-12-22"
+    finished = run("finish")
+    assert finished.exit_code == 0, finished.output
+    assert run("held").stdout == "None.\n"
+
+    monkeypatch.delenv("PD_DRILL", raising=False)
+    assert run("rehearse").exit_code == 1  # only on the drill's throwaway copy
+    monkeypatch.setenv("PD_DRILL", "1")
+    rehearsed = run("rehearse")
+    assert rehearsed.exit_code == 0, rehearsed.output

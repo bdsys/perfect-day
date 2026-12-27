@@ -332,6 +332,9 @@ describe('ProfilePage', () => {
     expect(
       screen.getByText('Your diaries, entries and photos are deleted after 7 days. Log in during those 7 days to undo it.'),
     ).toBeInTheDocument()
+    expect(
+      screen.getByText("We keep only a random number and the dates, so a restored backup can't bring your account back."),
+    ).toBeInTheDocument()
     const input = screen.getByLabelText('Type DELETE to confirm')
     const confirm = screen.getByRole('button', { name: 'Delete my account' })
     await waitFor(() => expect(a.auth.handoverOptions).toHaveBeenCalled())

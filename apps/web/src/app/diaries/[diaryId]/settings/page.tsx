@@ -78,6 +78,19 @@ export default function DiarySettingsPage() {
   if (authLoading || loading) return <div className="loading">Loading…</div>
   if (!user || !diary) return null
 
+  if (diary.role === 'viewer') {
+    // Nothing links here for them, and they aren't sent the settings.
+    return (
+      <>
+        <AppHeader back={{ href: `/diaries/${diaryId}`, label: '← Diary' }} />
+        <div className="page-container">
+          <h1 className="page-title">Diary settings</h1>
+          <p>Only the diary owner can change these settings.</p>
+        </div>
+      </>
+    )
+  }
+
   const initialValues: Partial<DiaryFormValues> = {
     name: diary.name,
     subject_relation: diary.subject_relation ?? null,

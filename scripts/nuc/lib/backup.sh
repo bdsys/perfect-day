@@ -36,6 +36,10 @@ backup_log() { echo "[backup $(date -u +%FT%TZ)] $*"; }
 # shellcheck source=lib/photo-repo.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/photo-repo.sh"
 
+# The list of deletions: one sealed, encrypted file per copy (row 67).
+# shellcheck source=lib/deletions.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/deletions.sh"
+
 # docker compose for the production project, run from the deploy dir.
 pd_compose() { (cd "${PD_DEPLOY_DIR}" && docker compose --profile nuc "$@"); }
 # The same project with docker-compose.yml alone (-f overrides COMPOSE_FILE), for a

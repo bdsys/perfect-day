@@ -53,8 +53,20 @@ case "${a}" in
     *"DROP DATABASE"*) step drop; exit 0 ;;
     *"-At -c"*) echo "${ROWS:-1|2|3|4}"; exit 0 ;;
     *psql*) step restore; cat > /dev/null; [ -n "${RESTORE_FAIL:-}" ] && { echo "psql: ERROR" >&2; exit 3; }; exit 0 ;;
-    *"photos import"*) step import; cat > /dev/null; echo '{"objects": 2, "bytes": 7}' >&2; exit 0 ;;
+    *"photos import"*) step import; cat > /dev/null; [ -n "${IMPORT_FAIL:-}" ] && exit 1; echo '{"objects": 2, "bytes": 7}' >&2; exit 0 ;;
     *"photos export"*) tar -C "${OBJECTS}" -cf - a.bin b.bin; exit 0 ;;
+    *"deletions export"*) step export; [ -n "${EXPORT_FAIL:-}" ] && { echo "no table" >&2; exit 1; }; echo "list $(date -u +%FT%TZ)"; exit 0 ;;
+    *"deletions check"*) # a list here is one line, "list <made at>"; anything else is bad
+        in="$(cat)"; newest="$(sed -n 's/^list //p' <<<"${in}" | sort | tail -n 1)"
+        bad="$(grep -vc -e '^list ' -e '^#file ' -e '^$' <<<"${in}" || true)"
+        [ "${bad}" = 0 ] || echo "  not used: a file: cut off" >&2
+        jq -nc --arg n "${newest}" --argjson bad "${bad}" '{good: 1, bad: $bad, newest: (if $n == "" then null else $n end), records: 3}'
+        [ -n "${newest}" ] || exit 1; exit 0 ;;
+    *"deletions plan"*) step plan; cat >> "${CALLS}/plan.stdin"; echo "  delete account  Sam Example" >&2; echo '{}'; exit "${PLAN_EXIT:-0}" ;;
+    *"deletions apply"*) step apply; cat > /dev/null; echo '{"repeated": 1, "held": 0}'; exit "${APPLY_EXIT:-0}" ;;
+    *"deletions finish"*) step finish; exit "${FINISH_EXIT:-0}" ;;
+    *"deletions rehearse"*) step rehearse; exit "${REHEARSE_EXIT:-0}" ;;
+    *"alembic upgrade head"*) step migrate; exit "${MIGRATE_EXIT:-0}" ;;
     *"photos verify"*) step verify; echo "checked=3 failures=0"; exit "${VERIFY_EXIT:-0}" ;;
     *" stop "*) step stop; exit 0 ;;
     *" down "*) step down; exit 0 ;;
@@ -72,6 +84,7 @@ if [[ " $* " == *" --list-only "* ]]; then
     exit 0
 fi
 src="$(map "${@: -2:1}")"; dst="${@: -1}"
+[ -e "${src%/}" ] || { echo "rsync: no such folder" >&2; exit 23; }
 mkdir -p "${dst}"; cp -a "${src%/}/." "${dst}"
 EOF
     chmod +x "${WORK}/bin/"*
@@ -79,12 +92,17 @@ EOF
     export PATH="${WORK}/bin:${PATH}" CALLS="${WORK}/calls" NAS="${WORK}/nas" OBJECTS="${WORK}/objects"
     export PD_BACKUP_ROOT="${WORK}/backups" PD_ETC="${WORK}/etc/perfect-day" \
         PD_LOG_DIR="${WORK}/log" PD_DEPLOY_DIR="${WORK}/deploy" \
-        PD_NAS_URL="rsync://nas.invalid/Backups/perfect-day/nightly/"
+        PD_NAS_URL="rsync://nas.invalid/Backups/perfect-day/nightly/" PD_LOCK="${WORK}/backup.lock"
+    unset EXPORT_FAIL PLAN_EXIT APPLY_EXIT FINISH_EXIT REHEARSE_EXIT MIGRATE_EXIT IMPORT_FAIL
     unset PS_SERVICES PORTS ROWS VERIFY_EXIT RESTORE_FAIL
     touch "${CALLS}/docker" "${CALLS}/order" "${CALLS}/rsync" "${CALLS}/age"
     make_night 2026-11-18 "${WORK}/backups/nightly/2026-11-18"
     mkdir -p "${NAS}/Backups/perfect-day/nightly"
     cp -a "${WORK}/backups/nightly/2026-11-18" "${NAS}/Backups/perfect-day/nightly/"
+    echo "PUBLIC" > "${WORK}/etc/perfect-day/backup.pub"
+    # The list of deletions (row 67), copied an hour ago.
+    mkdir -p "${NAS}/Backups/perfect-day/deletions"
+    echo "list $(date -u -d '1 hour ago' +%FT%TZ)" > "${NAS}/Backups/perfect-day/deletions/nas.jsonl.age"
 }
 
 # make_night <date> <dir>: a night as backup-run.sh writes it (age is cat here).
@@ -126,13 +144,22 @@ check "never stopped the app" bash -c '! grep -q " stop " "$1"' _ "${CALLS}/dock
 
 echo "production_restore_order"
 setup
-RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<"2026-11-18" 2>&1) || RC=$?
+RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' 2>&1) || RC=$?
 check "exits 0" test "${RC}" -eq 0
-check "dump → stop → drop → restore → import → up → smoke" test "$(order)" = "dump stop drop restore import up smoke"
+FULL="dump stop export drop restore migrate import plan apply up smoke finish"
+check "nothing starts before the deletions are repeated" test "$(order)" = "${FULL}"
+check "shows who, by name" grep -q "Sam Example" <<<"${OUT}"
+check "no container that prints names logs to the log database" \
+    bash -c '! grep "manage.py deletions" "$1" | grep -qv -- "compose -f docker-compose.yml "' _ "${CALLS}/docker"
+check "the live list and the NAS's are both read" test "$(grep -c '^list ' "${CALLS}/plan.stdin")" = 2
+check "the live list is kept, private" \
+    bash -c 'f=$(ls "$1"/deletions/*.jsonl.age) && [ "$(stat -c %a "$f")" = 600 ]' _ "${PD_BACKUP_ROOT}"
+check "nothing says a restore is unfinished" test ! -e "${PD_BACKUP_ROOT}/deletions/.restoring"
 check "stops only api, worker and beat" grep -q "stop api worker beat" "${CALLS}/docker"
 # Row 119: production keeps the NUC override, so api, worker and beat restart with
 # their fluentd logging.
-check "production compose calls never use -f" bash -c '! grep "compose" "$1" | grep -q -- " -f "' _ "${CALLS}/docker"
+check "production compose calls never use -f" \
+    bash -c '! grep "compose" "$1" | grep -v "manage.py deletions" | grep -q -- " -f "' _ "${CALLS}/docker"
 check "the safety dump is kept and private" \
     bash -c 'f=$(ls "$1"/pre-restore-*.sql.gz) && [ "$(stat -c %a "$f")" = 600 ]' _ "${PD_BACKUP_ROOT}"
 check "decrypts with the backup key" grep -q -- "-d -i ${PD_ETC}/backup.key" "${CALLS}/age"
@@ -153,7 +180,120 @@ RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<"2026-11-18" 2>&1) || RC=$?
 check "fails" test "${RC}" -ne 0
 check "names the safety dump" grep -q "pre-restore-" <<<"${OUT}"
 check "shows how to load it back" grep -q "gunzip -c" <<<"${OUT}"
-check "starts the app again" test "$(order)" = "dump stop drop restore up"
+check "the app stays off" test "$(order)" = "dump stop export drop restore"
+check "says to run it again" grep -q "run the same restore command" <<<"${OUT}"
+
+echo "restore_stops_with_the_app_off_until_the_list_is_applied"
+UNTIL_PLAN="dump stop export drop restore migrate import plan"
+for case in MIGRATE_EXIT=1 IMPORT_FAIL=1 PLAN_EXIT=1 APPLY_EXIT=1 answer=no answer=; do
+    setup
+    answer=apply
+    case "${case}" in answer=*) answer="${case#answer=}" ;; *) export "${case?}" ;; esac
+    RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<"2026-11-18"$'\n'"${answer}" 2>&1) || RC=$?
+    check "${case}: fails" test "${RC}" -ne 0
+    check "${case}: never starts the app" bash -c '! grep -qE "^(up|smoke)$" "$1"' _ "${CALLS}/order"
+    check "${case}: the safety dump's way back starts it" grep -q "up -d api worker beat" <<<"${OUT}"
+    check "${case}: remembers the unfinished restore" grep -qx 2026-11-18 "${PD_BACKUP_ROOT}/deletions/.restoring"
+    case "${case}" in
+        MIGRATE*|IMPORT*)
+            check "${case}: --finish is refused" bash -c '! bash "$1" 2026-11-18 --finish </dev/null >/dev/null 2>&1' _ "${RESTORE}" ;;
+        *)  check "${case}: names --finish" grep -q -- "2026-11-18 --finish" <<<"${OUT}" ;;
+    esac
+done
+
+echo "finish_goes_on_from_the_plan"
+setup
+bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\nno' >/dev/null 2>&1 || true
+check "stopped at the plan" test "$(order)" = "${UNTIL_PLAN}"
+: > "${CALLS}/order"
+RC=0; bash "${RESTORE}" 2026-11-17 --finish <<<"apply" >/dev/null 2>&1 || RC=$?
+check "another night is refused" test "${RC}" -ne 0 -a ! -s "${CALLS}/order"
+RC=0; bash "${RESTORE}" 2026-11-18 --finish --keep id-1 --keep id-2 <<<"apply" >/dev/null 2>&1 || RC=$?
+check "exits 0" test "${RC}" -eq 0
+check "plan → apply → up → smoke → finish" test "$(order)" = "plan apply up smoke finish"
+check "passes every --keep to both" test "$(grep -cE 'deletions (plan|apply) .*--keep id-1 --keep id-2' "${CALLS}/docker")" = 2
+check "done" test ! -e "${PD_BACKUP_ROOT}/deletions/.restoring"
+: > "${CALLS}/order"
+bash "${RESTORE}" 2026-11-18 --finish </dev/null >/dev/null 2>&1
+check "run once more: only the last steps, no second sign-out" test "$(order)" = "up smoke finish"
+
+echo "run again after a failure half-way: the half-restored list is not taken for the live one"
+setup
+export IMPORT_FAIL=1
+bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' >/dev/null 2>&1 || true
+unset IMPORT_FAIL; : > "${CALLS}/order"
+FIRST="$(ls "${PD_BACKUP_ROOT}"/pre-restore-*.sql.gz)"
+sleep 1.1   # dump names are to the second
+export APPLY_EXIT=1
+RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' 2>&1) || RC=$?
+check "still the first safety dump, no second one of a half-restored night" \
+    bash -c 'grep -q "gunzip -c $1 " <<<"$2" && [ "$(ls "$3"/pre-restore-*)" = "$1" ]' _ "${FIRST}" "${OUT}" "${PD_BACKUP_ROOT}"
+unset APPLY_EXIT; : > "${CALLS}/order"
+RC=0; bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' >/dev/null 2>&1 || RC=$?
+check "exits 0" test "${RC}" -eq 0
+check "no second dump or export" test "$(order)" = "stop drop restore migrate import plan apply up smoke finish"
+
+echo "no usable list: nothing changes"
+for case in none old damaged; do
+    setup
+    case "${case}" in
+        none) rm "${NAS}/Backups/perfect-day/deletions/"* ;;
+        old) echo "list 2026-11-17T01:00:00Z" > "${NAS}/Backups/perfect-day/deletions/nas.jsonl.age" ;;
+        damaged) echo "lis" > "${NAS}/Backups/perfect-day/deletions/nas.jsonl.age" ;;
+    esac
+    RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' 2>&1) || RC=$?
+    check "${case}: exits 1" test "${RC}" -eq 1
+    check "${case}: production untouched" test ! -s "${CALLS}/order"
+    check "${case}: names the way on" grep -q -- "--without-deletion-list" <<<"${OUT}"
+done
+RC=0; bash "${RESTORE}" 2026-11-18 --without-deletion-list <<<"2026-11-18" >/dev/null 2>&1 || RC=$?
+check "--without-deletion-list needs its own sentence" test "${RC}" -eq 1 -a ! -s "${CALLS}/order"
+RC=0; bash "${RESTORE}" 2026-11-18 --without-deletion-list <<<$'bring deletions back\n2026-11-18' >/dev/null 2>&1 || RC=$?
+check "then it goes on" test "${RC}" -eq 0
+check "without a plan" test "$(order)" = "dump stop export drop restore migrate import apply up smoke finish"
+check "and says so to the app" grep -q -- "apply --after-restore --night 2026-11-18 --without-list" "${CALLS}/docker"
+
+echo "one damaged list among good ones"
+setup
+echo "garbage" > "${NAS}/Backups/perfect-day/deletions/bad.jsonl.age"
+RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' 2>&1) || RC=$?
+check "exits 0" test "${RC}" -eq 0
+check "says one was not used" grep -q "not used" <<<"${OUT}"
+
+echo "the NAS is away, or the live list can't be read: the others do"
+setup
+mkdir -p "${PD_BACKUP_ROOT}/deletions"
+mv "${NAS}/Backups/perfect-day/deletions/nas.jsonl.age" "${PD_BACKUP_ROOT}/deletions/here.jsonl.age"
+rm -r "${NAS}/Backups/perfect-day/deletions"
+export EXPORT_FAIL=1
+RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' 2>&1) || RC=$?
+check "exits 0" test "${RC}" -eq 0
+check "says both" bash -c 'grep -q "could not be fetched" <<<"$1" && grep -q "WARNING: the live list" <<<"$1"' _ "${OUT}"
+
+echo "something erased for good is left"
+setup
+export FINISH_EXIT=1
+RC=0; OUT=$(bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' 2>&1) || RC=$?
+check "exits 1 and says to finish" bash -c '[ "$1" = 1 ] && grep -q -- "--finish" <<<"$2"' _ "${RC}" "${OUT}"
+check "the app runs, and stays on" test "$(tail -n 3 "${CALLS}/order" | tr '\n' ' ')" = "up smoke finish "
+
+echo "a backup or a copy of the list is running"
+setup
+exec 6>"${PD_LOCK}"; flock -n 6
+RC=0; bash "${RESTORE}" 2026-11-18 <<<$'2026-11-18\napply' >/dev/null 2>&1 || RC=$?
+exec 6>&-
+check "refuses, nothing changed" test "${RC}" -eq 1 -a ! -s "${CALLS}/order"
+
+echo "--finish, --keep and --without-deletion-list are for production"
+setup
+for flags in "--finish" "--without-deletion-list" "--finish --keep x"; do
+    # shellcheck disable=SC2086  # the flags are words
+    RC=0; bash "${RESTORE}" 2026-11-18 --into perfect-day-drill ${flags} </dev/null >/dev/null 2>&1 || RC=$?
+    check "${flags} with --into" test "${RC}" -eq 1
+done
+RC=0; bash "${RESTORE}" 2026-11-18 --keep x </dev/null >/dev/null 2>&1 || RC=$?
+check "--keep before the plan was seen" test "${RC}" -eq 1
+check "no docker calls" test ! -s "${CALLS}/docker"
 
 echo "--key overrides the key"
 setup
@@ -216,6 +356,24 @@ check "exits 0" test "${RC}" -eq 0
 check "prints DRILL PASSED" grep -q "DRILL PASSED" <<<"${OUT}"
 check "picked the newest night on the NAS" grep -q "nightly/2026-11-18/" "${CALLS}/rsync"
 check "ran photos verify" grep -q "photos verify" "${CALLS}/docker"
+check "repeats the deletions on its copy, and rehearses" \
+    test "$(order)" = "up restore import verify migrate apply rehearse down"
+check "with the night's date" grep -q -- "apply --after-restore --night 2026-11-18" "${CALLS}/docker"
+check "never erases anything: that would call Google" bash -c '! grep -q "deletions finish" "$1"' _ "${CALLS}/docker"
+
+echo "drill: the list of deletions"
+for case in none old damaged APPLY_EXIT=1 REHEARSE_EXIT=1 MIGRATE_EXIT=1; do
+    setup
+    case "${case}" in
+        none) rm "${NAS}/Backups/perfect-day/deletions/"* ;;
+        old) echo "list $(date -u -d '27 hours ago' +%FT%TZ)" > "${NAS}/Backups/perfect-day/deletions/nas.jsonl.age" ;;
+        damaged) echo "lis" > "${NAS}/Backups/perfect-day/deletions/second.jsonl.age" ;;
+        *) export "${case?}" ;;
+    esac
+    RC=0; OUT=$(bash "${DRILL}" 2>&1) || RC=$?
+    check "${case}: fails" test "${RC}" -ne 0
+    check "${case}: says why" grep -qE "DRILL FAILED: [^;]*(list|deletion|migrated)" <<<"${OUT}"
+done
 check "tore the project down with its volumes" grep -q -- "-p perfect-day-drill down -v" "${CALLS}/docker"
 check "removes the borrowed image tag" grep -q "image rm perfect-day-drill-api:latest" "${CALLS}/docker"
 

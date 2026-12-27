@@ -38,7 +38,7 @@ async def _new(client, who) -> int:
 
 async def _card(client, who) -> tuple:
     diaries = (await client.get("/v1/diaries", headers=auth(who))).json()
-    return diaries[0]["new_comments"], diaries[0]["new_reactions"]
+    return diaries[0].get("new_comments"), diaries[0].get("new_reactions")
 
 
 async def test_needs_sign_in(client):

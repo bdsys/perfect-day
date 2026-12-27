@@ -1,6 +1,6 @@
 # Deletions survive a restore (tracker row 67)
 
-Status: **approved by Andrew, 2026-12-23** (yes to all three decisions below). Nothing is built yet; it starts once `feat/erase-after-30-days` is merged.
+Status: **approved by Andrew, 2026-12-23** (yes to all three decisions below). Built 2026-12-27; where the build differs from this text is at the end, under "As built".
 
 "Andrew" marks what he decided. "Call" marks what Claude filled in and Andrew can change.
 
@@ -227,3 +227,17 @@ Most nights that has nothing to do, so it also rehearses: inside one transaction
 ## Docs to change with the build
 
 `deploy/nuc-ops.md` § B7 (the check by hand goes), `deploy/nuc.md` § Backup, `design/02-data-model.md`, `design/08-security-privacy.md` (deletion flow, backup), `scripts/ADMIN_CLI.md`, tracker row 67.
+
+## As built (2026-12-27)
+
+The code had moved on since this was written, so these differ:
+
+- **One migration (0069) and one PR** for every kind of record, instead of four steps. There is no `other_id`: a person's removal is recorded under the id of their access, and the invitation they came in with is recorded as gone too, or it would let them back in.
+- **Erasing after 30 days exists now** and has its own clock (`trash_erasing_since`), which a restored night can turn back. What the list says was erased is erased at once after a restore, whatever that clock says. An erased entry in a trashed diary goes too.
+- **Two drops are not recorded, on purpose:** the doubled Google photo that a hand-over merges, and a sent photo that is added to a diary. Both leave the same picture somewhere else, and repeating the "deletion" would take it off an entry.
+- **Photos are kept in one store (restic) now.** Restoring them is unchanged; the list is applied after them.
+- **A half-finished restore is remembered** in a file (`deletions/.restoring`), and deploys, rollbacks, backups and the hourly copy refuse until it is finished. `restore.sh --finish` goes on from the plan.
+- **A restore done without the list is remembered** (`last_restore.ignore_before`), so a later restore doesn't delete what people have been using again since.
+- **Nights from before this was built** work: their records start when the list did, and what was already deleted then was written down as a starting point.
+- **An account restored by the link in the email** (PR #249) counts as not deleted: the triggers see the account's own row change, whichever screen or link did it.
+- **Phone notices** need nothing: a restore ends every session, and a notice is only sent to a live one.
