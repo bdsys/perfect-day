@@ -269,7 +269,7 @@ async def test_a_change_about_the_ai_stops_drafts_until_the_owner_accepts(
 ):
     """The owner's acceptance counts, whoever else is in the diary (row 112)."""
     changes(True)
-    owner, entry = await _owner_with_entry(db_session)
+    owner, entry = await _owner_with_entry(db_session, tier="family")  # Free has no editors
     editor = await make_user(db_session)
     editor.agreed_change = 2
     await db_session.commit()
