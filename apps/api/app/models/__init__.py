@@ -249,6 +249,8 @@ class Diary(TimestampMixin, SoftDeleteMixin, Base):
     slug: Mapped[str] = mapped_column(Text, nullable=False)
     subject_name: Mapped[str | None] = mapped_column(Text)
     subject_relation: Mapped[str] = mapped_column(String(20), nullable=False, server_default="self")
+    # The child's, optional. Only the owner is sent it; members get an age (child_age.py).
+    birth_date: Mapped[date | None] = mapped_column(Date)
     voice_override: Mapped[str | None] = mapped_column(String(20))
     tone_hint: Mapped[str] = mapped_column(Text, nullable=False, server_default="warm, narrative")
     timezone: Mapped[str] = mapped_column(Text, nullable=False)

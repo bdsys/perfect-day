@@ -10,7 +10,7 @@
  */
 import { AI_PAGE_TITLE, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
-export const PRIVACY_VERSION = '2026-12-24'
+export const PRIVACY_VERSION = '2026-12-27'
 
 export const PRIVACY_PAGE_TITLE = 'Privacy policy'
 
@@ -33,6 +33,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     answer: [
       '- Your name, email address and profile picture.',
       '- The entries, photos and comments you add, and messages you send us.',
+      '- Your child’s birth date, if you choose to add it. People you invite to the diary see your child’s age on each entry; only you see the date.',
       '- The email addresses of people you invite.',
       '- The day you last looked at a diary someone shares with you.',
       '- What guests enter on your invitations and wish lists, and the photos they send you.',

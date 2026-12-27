@@ -40,7 +40,7 @@ export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; is
         <PersonAvatar person={entry.owner} size={32} />
         <div className="feed-card-names">
           <Link href={`/diaries/${entry.diary_id}`} className="feed-card-diary">{entry.diary_name}</Link>
-          <p>{`${entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}`}</p>
+          <p>{`${entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}${entry.child_age ? ` · ${entry.child_age}` : ''}`}</p>
         </div>
         {entry.just_us && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
         {isNew && <span className="new-tag">{newPhotos > 0 ? plural(newPhotos, 'new photo') : 'New'}</span>}

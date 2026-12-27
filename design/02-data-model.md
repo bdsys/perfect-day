@@ -85,6 +85,7 @@ encrypted under its own key, like `photos`.
 - `slug` text NOT NULL  *(derived from name; used in display URLs; UNIQUE per owner — see M17)*
 - `subject_name` text NULL  *(e.g., child's name; used in LLM prompt)*
 - `subject_relation` text NOT NULL DEFAULT `'self'`  *(CHECK: `self | child | family | other_person`)*
+- `birth_date` date NULL  *(migration 0064: the child's, optional, only when `subject_relation` is `child`; choosing anyone else clears it. Sent to the owner only. Everyone else gets each entry's `child_age`, worked out on read and stored nowhere.)*
 - `voice_override` text NULL  *(CHECK: `first_singular | first_plural | second | third`; overrides derivation)*
 - `tone_hint` text NOT NULL DEFAULT `'warm, narrative'`
 - `timezone` text NOT NULL  *(IANA tz — all `entry_date` values in this diary are interpreted in this timezone; see [design/time-and-tz.md](time-and-tz.md))*

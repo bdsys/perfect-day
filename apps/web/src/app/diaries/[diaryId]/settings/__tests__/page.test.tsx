@@ -161,3 +161,14 @@ describe('DiarySettingsPage', () => {
     expect(screen.queryByText(/tier_limit/)).toBeNull()
   })
 })
+
+describe('DiarySettingsPage — birth date', () => {
+  it('shows the stored one, and the API’s refusal in words', async () => {
+    ;(api.diaries.get as jest.Mock).mockResolvedValue({ ...mockDiary, birth_date: '2023-03-14' })
+    ;(api.diaries.patch as jest.Mock).mockRejectedValue(new ApiError(422, 'birth_date_in_future', 'birth_date_in_future'))
+    render(<DiarySettingsPage />)
+    expect(await screen.findByLabelText(/their birth date/i)).toHaveValue('2023-03-14')
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('The birth date can’t be after today.')).toBeInTheDocument()
+  })
+})
