@@ -10,7 +10,7 @@ A table of its own so that an older release, which refuses kinds it doesn't know
 reason. Rolling the app back needs no downgrade; a downgrade throws this list away.
 
 Revision ID: 0073
-Revises: 0058
+Revises: 0072
 Create Date: 2026-12-27
 """
 
@@ -22,7 +22,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "0073"
-down_revision = "0058"
+down_revision = "0072"
 branch_labels = None
 depends_on = None
 

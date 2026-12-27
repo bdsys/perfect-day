@@ -33,7 +33,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     answer: [
       '- Your name, email address and profile picture.',
       '- The entries, photos and comments you add, and messages you send us.',
-      '- Your child’s birth date, if you choose to add it. People you invite to the diary see your child’s age on each entry; only you see the date.',
+      '- Your child’s birth date, if you choose to add it. People you invite to the diary see your child’s age on each entry, and those who can edit it are offered an entry on their birthday; only you see the birth date itself.',
       '- Which special days you turn on or off, so we suggest the right ones. Only you see this.',
       '- A fingerprint of each photo you upload: a code made from the picture and when and where it was taken, so that we can skip a photo you already have. It is made with a secret key and is different for every account, so it can’t show who else has the same photo. It is erased with the photo.',
       '- The email addresses of people you invite.',

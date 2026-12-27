@@ -40,7 +40,7 @@ def test_starts_with_what_is_off_records_from_then_on_and_goes_back(scratch_db_u
             for statement in statements:
                 conn.execute(sa.text(statement))
 
-    command.upgrade(cfg, "0058")
+    command.upgrade(cfg, "0072")
     run(*BEFORE)
     off = {
         ("roundup", A, "gone"),
@@ -55,7 +55,7 @@ def test_starts_with_what_is_off_records_from_then_on_and_goes_back(scratch_db_u
     run(f"DELETE FROM parties WHERE id = '{Q}'", "UPDATE users SET notify_roundup = true")
     assert rows() == off | {("party", Q, "gone"), ("roundup", A, "back")}
 
-    command.downgrade(cfg, "0058")
+    command.downgrade(cfg, "0072")
     assert "taken_back_records" not in sa.inspect(engine).get_table_names()
     with engine.connect() as conn:
         left = conn.execute(

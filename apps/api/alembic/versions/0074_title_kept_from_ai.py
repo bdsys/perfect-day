@@ -7,7 +7,7 @@ One nullable column, empty for every existing entry. The previous release doesn'
 after a rollback the AI is sent such a title again when it polishes that entry.
 
 Revision ID: 0074
-Revises: 0070
+Revises: 0073
 Create Date: 2026-12-27
 """
 
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0074"
-down_revision = "0070"
+down_revision = "0073"
 branch_labels = None
 depends_on = None
 

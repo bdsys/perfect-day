@@ -42,7 +42,7 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
 
   it('says who sees a child’s birth date', () => {
     expect(text()).toContain('Your child’s birth date, if you choose to add it.')
-    expect(text()).toContain('only you see the date')
+    expect(text()).toContain('those who can edit it are offered an entry on their birthday; only you see the birth date itself')
   })
 
   // Row 140: which days a family keeps can hint at its religion.
