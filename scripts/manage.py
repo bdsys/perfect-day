@@ -678,19 +678,31 @@ def _read_lists():
 @deletions.command("export")
 def deletions_export() -> None:
     """The whole list as one sealed file on stdout; its size as JSON on stderr."""
-    from app.services import deletion_replay
+    from app.services import deletion_replay, taken_back
     from app.services.deletion_records import write_snapshot
 
     now = datetime.now(UTC)
 
     async def read(db):
-        # One moment for both reads, so the header never says more than the rows.
+        # One moment for all reads, so the header never says more than the rows.
         await db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-        return await deletion_replay.read_table(db), await deletion_replay.recording_since(db)
+        return (
+            await deletion_replay.read_table(db),
+            await deletion_replay.recording_since(db),
+            await taken_back.read_table(db),
+            await taken_back.recording_since(db),
+        )
 
-    records, since = _in_the_app(read)
+    records, since, small, small_since = _in_the_app(read)
     out = click.get_binary_stream("stdout")
-    n = write_snapshot(records, recording_since=since or now, made_at=now, out=out)
+    n = write_snapshot(
+        records,
+        recording_since=since or now,
+        made_at=now,
+        out=out,
+        taken_back=small,
+        taken_back_since=small_since or now,
+    )
     out.flush()
     click.echo(json.dumps({"records": n}), err=True)
 
@@ -706,7 +718,7 @@ def deletions_check() -> None:
                 "good": len(good),
                 "bad": len(bad),
                 "newest": newest.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if newest else None,
-                "records": max((len(f.records) for f in good), default=0),
+                "records": max((len(f.records) + len(f.taken_back) for f in good), default=0),
             }
         )
     )
@@ -715,11 +727,19 @@ def deletions_check() -> None:
 
 
 _KEEP = click.option(
-    "--keep", multiple=True, help="An id from the plan to leave as that night had it."
+    "--keep",
+    multiple=True,
+    help="An id from the plan to leave as that night had it, or a kind, such as `comment`.",
 )
 _AFTER = click.option(
     "--after-restore", is_flag=True, help="Straight after a restore, before the app starts."
 )
+
+
+def _to_keep(values: tuple[str, ...]) -> list:
+    from app.services.taken_back import KINDS
+
+    return [v if v in KINDS else _parse_uuid(v) for v in values]
 
 
 @deletions.command("plan")
@@ -731,7 +751,7 @@ def deletions_plan(keep: tuple[str, ...], after_restore: bool) -> None:
 
     files, _ = _read_lists()
     now = datetime.now(UTC)
-    wanted = [_parse_uuid(k) for k in keep]
+    wanted = _to_keep(keep)
 
     async def look(db):
         plan = await deletion_replay.make_plan(
@@ -770,7 +790,7 @@ def deletions_apply(
         raise click.ClickException("--without-list only goes with --after-restore.")
     files = [] if without_list else _read_lists()[0]
     now = datetime.now(UTC)
-    wanted = [_parse_uuid(k) for k in keep]
+    wanted = _to_keep(keep)
 
     async def work(db):
         async with hard_delete_lock(wait=True):
@@ -782,7 +802,8 @@ def deletions_apply(
                 )
             await deletion_replay.apply(db, plan, night=night, now=now)
             await db.commit()
-            return len(plan.states), await deletion_replay.held_diaries(db)
+            repeated = len(plan.states) + len(plan.small.states)
+            return repeated, await deletion_replay.held_diaries(db)
 
     try:
         repeated, held = _in_the_app(work)

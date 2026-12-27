@@ -208,10 +208,10 @@ check "stopped at the plan" test "$(order)" = "${UNTIL_PLAN}"
 : > "${CALLS}/order"
 RC=0; bash "${RESTORE}" 2026-11-17 --finish <<<"apply" >/dev/null 2>&1 || RC=$?
 check "another night is refused" test "${RC}" -ne 0 -a ! -s "${CALLS}/order"
-RC=0; bash "${RESTORE}" 2026-11-18 --finish --keep id-1 --keep id-2 <<<"apply" >/dev/null 2>&1 || RC=$?
+RC=0; bash "${RESTORE}" 2026-11-18 --finish --keep id-1 --keep comment <<<"apply" >/dev/null 2>&1 || RC=$?
 check "exits 0" test "${RC}" -eq 0
 check "plan → apply → up → smoke → finish" test "$(order)" = "plan apply up smoke finish"
-check "passes every --keep to both" test "$(grep -cE 'deletions (plan|apply) .*--keep id-1 --keep id-2' "${CALLS}/docker")" = 2
+check "passes every --keep to both" test "$(grep -cE 'deletions (plan|apply) .*--keep id-1 --keep comment' "${CALLS}/docker")" = 2
 check "done" test ! -e "${PD_BACKUP_ROOT}/deletions/.restoring"
 : > "${CALLS}/order"
 bash "${RESTORE}" 2026-11-18 --finish </dev/null >/dev/null 2>&1

@@ -114,6 +114,11 @@ def create_celery() -> Celery:
                 "task": "app.workers.beat_tasks.delete_old_scan_runs",
                 "schedule": crontab(minute=55, hour=4),
             },
+            # Row 141: small deletions no backup is old enough to need any more.
+            "prune-taken-back": {
+                "task": "app.workers.beat_tasks.prune_taken_back",
+                "schedule": crontab(minute=0, hour=5),
+            },
             "sweep-guest-photos": {
                 "task": "app.workers.beat_tasks.sweep_guest_photos",
                 "schedule": timedelta(minutes=10),

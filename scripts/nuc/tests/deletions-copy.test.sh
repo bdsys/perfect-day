@@ -24,7 +24,7 @@ setup() {
 #!/usr/bin/env bash
 echo "docker $*" >> "${CALLS}/docker"
 case "$*" in
-    *"from deletion_records"*) [ -n "${DB_FAIL:-}" ] && exit 1; echo "${TABLE:-3|7}" ;;
+    *"from deletion_records"*) [ -n "${DB_FAIL:-}" ] && exit 1; echo "${TABLE:-3|7|0|0}" ;;
     *"deletions export"*) echo "list"; [ -n "${EXPORT_FAIL:-}" ] && { echo "boom" >&2; exit 1; }; echo '{"records": 3}' >&2 ;;
     *"deletions check"*) cat >/dev/null; [ -n "${CHECK_FAIL:-}" ] && exit 1; echo '{"good": 1, "bad": 0, "newest": "x", "records": 3}' ;;
 esac
@@ -70,8 +70,11 @@ check "exits 0, no new file" test "${RC}/$(files "${HEREDIR}")" = 0/1
 check "last_copy stays, last_attempt moves" bash -c '[ "$1" = "$2" ] && [ "$3" != "$2" ]' _ "$(status .last_copy)" "${WAS}" "$(status .last_attempt)"
 again --always
 check "--always makes one all the same" test "$(files "${NASDIR}")" = 2
-export TABLE="4|8"; again
+export TABLE="4|8|0|0"; again
 check "a change makes one" test "$(files "${NASDIR}")" = 3
+export TABLE="4|8|1|1"; again
+check "a small thing taken back too (row 141)" test "$(files "${NASDIR}")" = 4
+check "which it asks the database for" grep -q "from taken_back_records" "${CALLS}/docker"
 
 echo "the NAS is away"
 setup; export NAS_DOWN=1; run

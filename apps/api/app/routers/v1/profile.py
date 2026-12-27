@@ -36,6 +36,7 @@ from app.services.avatar import (
     make_avatar_jpeg,
     store_avatar,
 )
+from app.services.deletion_records import GOES_WITH_IT
 from app.services.photo_ingest import UnsupportedPhoto
 from app.services.photos import delete_object
 from app.services.profile import Theme, UserProfile, build_profile
@@ -180,10 +181,13 @@ async def _mark_gone(db: AsyncSession, user: User, row: UserAvatar, now: datetim
         return
     if now - row.missing_since < AVATAR_MISSING_FORGET:
         return
+    # They didn't delete it: an older backup that still has the file may bring it back.
+    await db.execute(GOES_WITH_IT)
     if user.avatar_s3_key == row.s3_key:
         user.avatar_s3_key = None
         user.avatar_dek_ciphertext = None
     await db.delete(row)
+    await db.flush()
 
 
 async def _reconcile(db: AsyncSession, user: User) -> None:

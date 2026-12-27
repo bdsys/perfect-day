@@ -15,7 +15,8 @@
 #                     failure leaves the app OFF: it would bring deleted accounts back.
 #   --finish          go on with a restore that stopped before "apply" was done
 #   --keep <id>       with --finish: leave this account, diary, entry or photo (an id
-#                     from the plan) as that night had it. Repeat it for more.
+#                     from the plan) as that night had it. Repeat it for more. For small
+#                     things (row 141) a kind from the plan, such as "comment", not an id.
 #   --without-deletion-list
 #                     restore although there is no usable list of deletions. Everything
 #                     deleted since that night comes back.
@@ -56,7 +57,7 @@ while [ $# -gt 0 ]; do
         --photos) PHOTOS="${2:?--photos needs a path}"; shift ;;
         --finish) FINISH=1 ;;
         --without-deletion-list) WITHOUT_LIST=1 ;;
-        --keep) KEEP+=(--keep "${2:?--keep needs an id from the plan}"); shift ;;
+        --keep) KEEP+=(--keep "${2:?--keep needs an id or a kind from the plan}"); shift ;;
         *) die "unknown option: $1" ;;
     esac
     shift
@@ -110,7 +111,7 @@ repeat_deletions() {
             || die "could not work out what to repeat"
         echo ""
         echo "Type \"apply\" to repeat this and start the app. Anything else stops here with the"
-        echo "app off, to go on later, for example with --finish --keep <id> to keep something:"
+        echo "app off, to go on later, for example with --finish --keep <id or kind> to keep something:"
         read -r answer || true
         [ "${answer:-}" = "apply" ] || die "stopped at the plan; nothing of it was applied"
         lists | deletions_cli apply --after-restore --night "${DATE}" "${KEEP[@]}" >/dev/null \

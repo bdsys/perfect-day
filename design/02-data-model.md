@@ -486,6 +486,16 @@ Row 67: what a restore from backup must repeat (`08-security-privacy.md` § Back
 
 What goes along with something bigger is not listed one by one: the code sets `perfectday.cascading` for that transaction (`services/deletion_records.py`). `admin_status` holds `deletions_recording_since`, `last_restore` and `deletions_held`.
 
+### `taken_back_records`
+
+Row 141: the same for small things, such as a deleted comment, a calendar turned off or a changed password. Written only by database triggers (migration 0073). No foreign keys.
+
+- `seq` BIGINT identity; `id` UUID, the same in every copy of the list; `at` TIMESTAMPTZ
+- `subject` TEXT, the kind (`KINDS` in `services/taken_back.py`), and `subject_id` UUID: the row, the account or the diary; for a reaction and a photo on an entry, a hash of the two ids they join
+- `state` TEXT: `gone`, or `back` when it was made or turned on again
+
+Records older than 130 days are deleted daily (`prune-taken-back`), except the newest one of an account's or diary's setting. `admin_status` holds `taken_back`: since when they are recorded and up to when they were deleted.
+
 ---
 
 ## Log rules (row 117)
