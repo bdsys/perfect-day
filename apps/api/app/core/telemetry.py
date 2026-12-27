@@ -30,7 +30,7 @@ from opentelemetry.propagators.textmap import (
 )
 from opentelemetry.sdk.metrics import AlwaysOffExemplarFilter, MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
-from opentelemetry.sdk.metrics.view import View
+from opentelemetry.sdk.metrics.view import ExplicitBucketHistogramAggregation, View
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter
@@ -45,12 +45,14 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from app.core.config import get_settings
 from app.core.telemetry_scrub import (
+    ALLOWED_AI_METRIC_ATTRIBUTES,
     ALLOWED_CELERY_METRIC_ATTRIBUTES,
     ALLOWED_HOST_METRIC_ATTRIBUTES,
     ALLOWED_METRIC_ATTRIBUTES,
     ALLOWED_SERVER_METRIC_ATTRIBUTES,
     ScrubbingSpanExporter,
 )
+from app.services import ai_metrics
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -234,6 +236,23 @@ def _views() -> list[View]:
             attribute_keys=set(ALLOWED_CELERY_METRIC_ATTRIBUTES),
         )
     )
+    # Our AI numbers (row 135): one View per instrument, so none is exported twice.
+    for name in (ai_metrics.CALLS, ai_metrics.TOKENS, ai_metrics.COST):
+        views.append(
+            View(
+                meter_name=ai_metrics.AI_METER,
+                instrument_name=name,
+                attribute_keys=set(ALLOWED_AI_METRIC_ATTRIBUTES),
+            )
+        )
+    views.append(
+        View(
+            meter_name=ai_metrics.AI_METER,
+            instrument_name=ai_metrics.DURATION,
+            attribute_keys=set(ALLOWED_AI_METRIC_ATTRIBUTES),
+            aggregation=ExplicitBucketHistogramAggregation(ai_metrics.DURATION_BUCKETS),
+        )
+    )
     return views
 
 
@@ -288,7 +307,17 @@ def setup_telemetry(
         log.warning("telemetry_setup_failed", service=service_name, error_class=type(exc).__name__)
         _undo()
         return False
+    # Which AI calls this process makes: rule suggestions in the API, drafts in the worker.
+    ai_metrics.prime_ai_metrics(_AI_KINDS.get(service_name, ()))
     return True
+
+
+_AI_KINDS: dict[str, tuple[str, ...]] = {"api": ("rule_suggestions",), "worker": ("draft",)}
+
+
+def current_meter_provider() -> MeterProvider | None:
+    """This process's meter provider, when telemetry is on."""
+    return _providers[1] if _providers is not None else None
 
 
 def _turn_on(
