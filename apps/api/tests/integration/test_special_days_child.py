@@ -139,7 +139,7 @@ async def test_who_is_offered_it(client, db_session, f):
             await skip(client, who, f.diary, "2027-03-14"),
             await skip(client, who, f.diary, "2027-03-14", skipped=False),
         ):
-            assert (r.status_code, r.json()["detail"]) == (404, "not_found")
+            assert (r.status_code, r.json()["error"]["message"]) == (404, "not_found")
         assert await bell(client, who) == []
         listed = (await client.get("/v1/special-days", headers=auth(who))).json()
         assert listed["diaries"] == []
@@ -323,7 +323,7 @@ async def test_only_the_day_on_the_card_can_be_skipped(client, db_session, f, at
     at(2027, 6, 1, 20)
     for guess in ("2027-03-14", "2027-03-15", "2028-03-14"):
         r = await skip(client, f.editor, f.diary, guess)
-        assert (r.status_code, r.json()["detail"]) == (409, "day_is_over")
+        assert (r.status_code, r.json()["error"]["message"]) == (409, "day_is_over")
     assert await rows(db_session) == []
 
 
