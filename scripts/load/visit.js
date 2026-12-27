@@ -4,7 +4,8 @@
 //
 // Run it only through scripts/load/run.py, which starts a throwaway API with made-up accounts
 // (scripts/load/README.md). It refuses any target but this machine: never the NUC.
-// Image: grafana/k6:2.4.0 (the same tag in run.py and scripts/tests/load-visit.test.sh).
+// k6 2.4.0: run.py runs that release's binary on this machine (pinned checksum);
+// scripts/tests/load-visit.test.sh inspects it with the grafana/k6:2.4.0 image.
 //
 //   SCENARIO=visits    1 to PEAK people over MINUTES (default 30 over 10), each visiting once
 //                      a minute until the end.
@@ -47,7 +48,7 @@ export const options = { scenarios: { [SCENARIO]: SCENARIOS[SCENARIO] } };
 const ACCOUNTS = new SharedArray('accounts', () => JSON.parse(open(__ENV.ACCOUNTS)));
 const ORIGIN = 'http://localhost:3000'; // the refresh call checks it, as from the web app
 const PAGE_PAUSE_S = 3;
-const VISIT_EVERY_S = 60; // one visit a minute is about 25 requests: under 100 a minute each
+const VISIT_EVERY_S = 60; // one visit a minute: about 25 requests each
 
 // Per person (each k6 VU has its own copy of these).
 let token = null;
