@@ -386,6 +386,11 @@ export function inviteUrl(token: string): string {
   return `${window.location.origin}/invite/${token}`
 }
 
+/**
+ * As the owner and editors get it. A viewer is sent only `id`, `name`, `role`, `owner_name`,
+ * `owner`, `new_entries`, `new_photos` and `deletion_notice` (app/services/viewer_diary.py in the
+ * API): on a page a viewer can open, check `role` before reading anything else.
+ */
 export interface Diary {
   id: string
   name: string
@@ -835,7 +840,8 @@ export type EntryPatch = Partial<Pick<Entry, 'title' | 'body_markdown' | 'entry_
 export interface ScanConfig {
   /** Only the owner may scan: scans read the owner's calendar. */
   can_scan: boolean
-  /** The diary OWNER's Google Calendar connection. 'lost': revoked or no calendar access. */
+  /** The diary OWNER's Google Calendar connection. 'lost': revoked or no calendar access.
+   *  A viewer is sent neither this nor anything below, only `can_scan`. */
   calendar: 'connected' | 'lost' | 'none'
   scan_enabled: boolean
   scan_interval_minutes: number

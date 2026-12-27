@@ -1,5 +1,5 @@
 """A diary's home coordinates go to the owner only (TR-20), like photo and entry
-coordinates (S-12). Co-parents and viewers get the place name."""
+coordinates (S-12). Co-parents get the place name; viewers get none of the diary's settings."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import DiaryPermission, User
+from tests.integration.sharing_helpers import set_tier
 
 
 @pytest.mark.parametrize("role", ["viewer", "editor"])
@@ -22,6 +23,7 @@ async def test_co_parents_never_get_home_coordinates(client, db_session, role):
         },
     )
     owner_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    await set_tier(f"home-own-{role}@example.com", "family")  # or an editor is a viewer
     diary = (
         await client.post(
             "/v1/diaries", json={"name": "Home", "timezone": "UTC"}, headers=owner_auth
@@ -52,8 +54,9 @@ async def test_co_parents_never_get_home_coordinates(client, db_session, role):
         if d["id"] == diary["id"]
     )  # fmt: skip
     for body in (one, listed):
-        assert body["lat"] is None and body["lon"] is None
-        assert body["location_name"] == "Seattle"
+        assert body["role"] == role
+        assert body.get("lat") is None and body.get("lon") is None
+        assert body.get("location_name") == ("Seattle" if role == "editor" else None)
 
     # PATCH is owner-only (require_owner=True), so an editor is refused and no
     # PATCH response can leak coordinates to a co-parent.

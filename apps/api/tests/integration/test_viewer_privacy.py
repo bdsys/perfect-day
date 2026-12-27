@@ -1,9 +1,11 @@
-"""People with view-only access are sent the entry, never what it was made from.
+"""People with view-only access are sent the entry, never what it was made from, and the
+diary without its settings.
 
 Decision: Andrew, 2026-12-22. The calendar events behind an entry (titles, times,
 descriptions, attendees, places) go to the owner and editors only. The entry page hid them
 from viewers already; the API still sent them. An editor whose owner's plan doesn't allow
-editors is a viewer here too.
+editors is a viewer here too. The diary's settings, the state of the owner's calendar and the
+time a photo was taken stay with them as well (Andrew, 2026-12-24).
 
 `test_no_get_endpoint_...` reads every GET endpoint in the API's own schema, so an endpoint
 added later is read too, without touching this file.
@@ -54,6 +56,11 @@ OTHER_SECRETS = {
     "the photo's exact place": "47.1234",
     "the entry's exact place": "47.9876",
     "the diary's home": "47.5555",
+    "the diary's home town": "Everett",
+    "the diary's time zone": "Pacific/Chatham",
+    "who the diary is about": "Norabelle",
+    "how the AI should write": "like a sea shanty",
+    "the time a photo was taken": "21:43:17",
     "the AI model": "model-x9",
     "an AI error": "ai-broke-badly",
     "a word the AI was unsure of": "Kettleflag",
@@ -71,6 +78,9 @@ OWNER_AND_EDITOR_KEYS = {
     "events", "attendees", "rule_matches", "last_generation", "suggestion", "flagged_tokens",
     "body_source", "creation_source", "created_by", "ai_status", "lat", "lon", "model",
     "cost_usd", "events_calendar", "events_ingested", "entries_created", "plan",
+    "taken_at", "slug", "subject_name", "subject_relation", "birth_date", "voice_override",
+    "tone_hint", "location_name", "scan_enabled", "scan_interval_minutes", "last_scan_status",
+    "next_scan_after", "consecutive_failures", "calendar", "people", "guest_photos",
 }  # fmt: skip
 
 PEOPLE = [("viewer", "family"), ("editor", "plus")]  # (stored role, the owner's plan)
@@ -85,6 +95,9 @@ async def _family(db, role: str, tier: str) -> SimpleNamespace:
     aunt = await make_user(db, "vp-aunt@example.com", display_name="Ana")
     diary = await make_diary(db, owner, name="Nora's Diary")
     diary.lat, diary.lon, diary.location_name = 47.555555, -122.555555, "Everett, Washington"
+    diary.timezone, diary.subject_name = "Pacific/Chatham", "Norabelle"
+    diary.subject_relation, diary.birth_date = "child", date(2023, 3, 14)
+    diary.voice_override, diary.tone_hint = "third", "like a sea shanty"
     await share(db, diary, reader, role)
     await share(db, diary, aunt)
     entry = await make_entry(
@@ -103,7 +116,10 @@ async def _family(db, role: str, tier: str) -> SimpleNamespace:
         db, entry=entry, payload=EVENT, external_id="gcal-ext-9931",
         occurred_at=datetime(2026, 5, 16, 16, 7, tzinfo=UTC),
     )  # fmt: skip
-    photo = await make_photo(db, user=owner, lat=47.123456, lon=-122.123456)
+    photo = await make_photo(
+        db, user=owner, lat=47.123456, lon=-122.123456,
+        taken_at=datetime(2026, 5, 16, 21, 43, 17, tzinfo=UTC),
+    )  # fmt: skip
     await make_entry_photo(db, entry=entry, photo=photo)
     rule = AutoCreationRule(diary_id=diary.id, name="Zorb rule", condition={}, options={})
     db.add(rule)
@@ -240,6 +256,7 @@ async def test_a_viewer_still_gets_what_the_page_shows(client, db_session, role,
         assert weather["payload"]["temperature_max_c"] == 17.0
         for key in ("events", "rule_matches", "last_generation", "flagged_tokens", "plan"):
             assert key not in body
+        assert "taken_at" not in body["photos"][0]
     assert one["temperature_unit"] == "F"
     assert listed["talk"] == {"reactions": 1, "comments": 2}
 
@@ -301,6 +318,32 @@ async def test_a_viewer_cannot_change_an_entry_or_learn_from_trying(
         assert _leaks(r) == []
 
 
+@pytest.mark.parametrize(("role", "tier"), PEOPLE, ids=PEOPLE_IDS)
+async def test_a_viewer_gets_the_diary_without_its_settings(client, db_session, role, tier):
+    f = await _family(db_session, role, tier)
+
+    one = await client.get(f"/v1/diaries/{f.diary.id}", headers=auth(f.reader))
+    [listed] = (await client.get("/v1/diaries", headers=auth(f.reader))).json()
+
+    assert one.json() == listed == {
+        "id": str(f.diary.id), "name": "Nora's Diary", "role": "viewer", "owner_name": "Sam",
+        "owner": {"id": str(f.owner.id), "name": "Sam", "avatar": {"kind": "initial"}},
+        "new_entries": 1, "new_photos": 0, "deletion_notice": None,
+    }  # fmt: skip
+    # The diary page asks this before it knows who is asking, so it answers, with only that.
+    scan = await client.get(f"/v1/diaries/{f.diary.id}/scan", headers=auth(f.reader))
+    assert (scan.status_code, scan.json()) == (200, {"can_scan": False})
+
+
+async def test_an_editor_keeps_the_diarys_settings(client, db_session):
+    f = await _family(db_session, "editor", "family")
+    [listed] = (await client.get("/v1/diaries", headers=auth(f.reader))).json()
+    assert (listed["role"], listed["timezone"]) == ("editor", "Pacific/Chatham")
+    assert listed["tone_hint"] == "like a sea shanty"
+    scan = (await client.get(f"/v1/diaries/{f.diary.id}/scan", headers=auth(f.reader))).json()
+    assert (scan["can_scan"], scan["calendar"]) == (False, "none")
+
+
 async def test_scan_history_is_not_for_viewers(client, db_session):
     """It counts calendar events and drafts made. Owners and editors keep it."""
     f = await _family(db_session, "viewer", "family")
@@ -331,5 +374,6 @@ async def test_the_owner_and_an_editor_keep_what_they_have(client, db_session):
         assert body["body_source"] == "llm"
         assert body["location"]["source"] == "event"
         assert body["plan"]["tier"] == "family"
+        assert body["photos"][0]["taken_at"].startswith("2026-05-16T21:43:17")
     # Exact places stay the owner's alone.
     assert "47.1234" not in one.text
