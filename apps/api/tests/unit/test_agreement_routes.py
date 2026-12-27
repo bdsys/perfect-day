@@ -168,6 +168,11 @@ POST /v1/diaries/{diary_id}/looked
 GET /v1/feed/summary
 GET /v1/feed/on-this-day
 GET /v1/diaries/{diary_id}/on-this-day
+GET /v1/diaries/{diary_id}/special-days
+POST /v1/diaries/{diary_id}/special-days/entry
+GET /v1/special-days
+PUT /v1/special-days/choice
+PUT /v1/special-days/skip
 GET /v1/people/{user_id}/avatar
 GET /v1/entries/{entry_id}/talk
 PUT /v1/entries/{entry_id}/reaction

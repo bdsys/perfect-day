@@ -8,7 +8,7 @@ Nothing is filled in here. The previous release ignores both, so rolling the app
 no downgrade.
 
 Revision ID: 0071
-Revises: 0058
+Revises: 0070
 Create Date: 2026-12-27
 """
 
@@ -20,7 +20,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "0071"
-down_revision = "0058"
+down_revision = "0070"
 branch_labels = None
 depends_on = None
 

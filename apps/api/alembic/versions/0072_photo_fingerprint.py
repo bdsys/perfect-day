@@ -8,7 +8,7 @@ Rolling the app back needs no downgrade: the previous release ignores the column
 throws the fingerprints away.
 
 Revision ID: 0072
-Revises: 0058
+Revises: 0071
 Create Date: 2026-12-27
 """
 
@@ -19,7 +19,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0072"
-down_revision = "0058"
+down_revision = "0071"
 branch_labels = None
 depends_on = None
 
