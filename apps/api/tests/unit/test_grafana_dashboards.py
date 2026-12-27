@@ -150,6 +150,30 @@ def test_at_a_glance_shows_the_real_visitor_check() -> None:
     ]
 
 
+def test_at_a_glance_shows_the_uptime_target() -> None:
+    """Row 135 item 3: the tiles count exactly the requests the SLO counts."""
+    slo = json.loads((DASHBOARD_DIR / "slo" / "api-uptime.json").read_text())["query"]["ratio"]
+    good = f"sum(increase({slo['successMetric']['prometheusMetric']}[14d]))"
+    total = f"sum(increase({slo['totalMetric']['prometheusMetric']}[14d]))"
+    panels = {p.get("title"): p for p in _panels(_load("at-a-glance.json"))}
+    assert panels["Uptime target (99.5%, 14 days)"]["type"] == "row"
+    met = panels["Requests answered well, 14 days"]
+    left = panels["Allowance left, 14 days"]
+    assert _exprs(met) == f"({good} / {total}) or vector(1)"
+    assert _exprs(left) == f"clamp_min(1 - (1 - (({good} / {total}) or vector(1))) / 0.005, -1)"
+    for panel in (met, left):
+        assert panel["fieldConfig"]["defaults"]["unit"] == "percentunit"
+        assert panel["links"][0]["url"] == "/a/grafana-slo-app/manage-slos"
+    steps = met["fieldConfig"]["defaults"]["thresholds"]["steps"]
+    assert [(s["color"], s["value"]) for s in steps] == [("red", None), ("green", 0.995)]
+    steps = left["fieldConfig"]["defaults"]["thresholds"]["steps"]
+    assert [(s["color"], s["value"]) for s in steps] == [
+        ("red", None),
+        ("orange", 0),
+        ("green", 0.25),
+    ]
+
+
 @pytest.mark.parametrize("name", ["at-a-glance.json", "overview.json"])
 def test_panels_never_overlap(name: str) -> None:
     taken: set[tuple[int, int]] = set()
@@ -169,3 +193,35 @@ def test_page_timing_panels_are_in_milliseconds() -> None:
     ]
     assert len(timings) == 2
     assert {p["fieldConfig"]["defaults"]["unit"] for p in timings} == {"ms"}
+
+
+AI_PANELS = {
+    "AI calls per hour, by outcome": "sum by (outcome) (increase(pd_ai_calls_total[1h]))",
+    "AI call time, 95th percentile": (
+        "histogram_quantile(0.95, sum by (le, provider) "
+        "(rate(pd_ai_call_duration_seconds_bucket[1h])))"
+    ),
+    "Fell back to Gemini, share of draft calls per day": (
+        'sum(increase(pd_ai_calls_total{kind="draft",provider="gemini"}[1d])) / '
+        'clamp_min(sum(increase(pd_ai_calls_total{kind="draft"}[1d])), 1)'
+    ),
+    "Tokens per day": "sum by (direction) (increase(pd_ai_tokens_total[1d]))",
+    "AI cost per day (US$)": "sum by (provider) (increase(pd_ai_cost_usd_total[1d]))",
+}
+
+
+def test_overview_has_the_ai_row() -> None:
+    """Row 135 item 4: speed and failures of AI calls; money stays on the admin panel."""
+    panels = {p.get("title"): p for p in _panels(_load("overview.json"))}
+    assert panels["AI (row 135)"]["type"] == "row"
+    for title, expr in AI_PANELS.items():
+        assert _exprs(panels[title]) == expr, title
+    units = {t: panels[t]["fieldConfig"]["defaults"].get("unit") for t in AI_PANELS}
+    assert units["AI call time, 95th percentile"] == "s"
+    assert units["Fell back to Gemini, share of draft calls per day"] == "percentunit"
+    assert units["AI cost per day (US$)"] == "currencyUSD"
+    assert "admin panel" in panels["AI cost per day (US$)"]["description"]
+    # answered means a full reply came back, not a usable draft: our checks may still reject
+    # it (final review). The description must not promise more.
+    outcomes = panels["AI calls per hour, by outcome"]["description"]
+    assert "full reply" in outcomes and "usable draft" not in outcomes
