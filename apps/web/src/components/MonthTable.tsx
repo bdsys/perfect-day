@@ -57,7 +57,7 @@ export function MonthTable({ month, entries, openDay, listId, onDay }: Props) {
               return (
                 <td key={j}>
                   {here.length === 1 ? (
-                    <Link href={`/entries/${here[0].id}`} className="month-day" aria-label={label} title={label}>{inside}</Link>
+                    <Link href={`/entries/${here[0].id}?month=${month}`} className="month-day" aria-label={label} title={label}>{inside}</Link>
                   ) : (
                     <button type="button" className="month-day" aria-label={label} title={label}
                       aria-expanded={openDay === day} aria-controls={openDay === day ? listId : undefined}

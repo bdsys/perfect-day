@@ -118,7 +118,7 @@ function MonthView() {
           <section id="day-entries" aria-labelledby="day-heading" style={{ marginTop: '1rem' }}>
             <h2 id="day-heading" ref={dayHeading} tabIndex={-1} className="month-day-heading">{formatDate(openDay)}</h2>
             {onOpenDay.map((e) => (
-              <Link key={e.id} href={`/entries/${e.id}`} style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
+              <Link key={e.id} href={`/entries/${e.id}?month=${shown}`} style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
                 <div className={`entry-card ${e.status}`}>
                   {e.entry_end_date && <div className="entry-date">{formatDateRange(e.entry_date, e.entry_end_date)}</div>}
                   <div className="entry-title">{e.title || '(no title yet)'}</div>
