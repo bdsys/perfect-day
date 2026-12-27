@@ -51,5 +51,16 @@ echo "lock free"
 RC=0; ( source "${LIB}"; deploy_lock_take ) || RC=$?
 check "the deploy takes it" test "${RC}" -eq 0
 
+echo "a restore that was not finished (row 67)"
+export PD_BACKUP_ROOT="${WORK}/backups"; mkdir -p "${PD_BACKUP_ROOT}/deletions"
+RC=0; ( source "${LIB}"; restore_finished ) || RC=$?
+check "none: the deploy goes on" test "${RC}" -eq 0
+echo 2026-11-18 > "${PD_BACKUP_ROOT}/deletions/.restoring"
+RC=0; OUT="$( ( source "${LIB}"; restore_finished ) 2>&1 )" || RC=$?
+check "one: it stops, and says how to finish" bash -c '[ "$1" -ne 0 ] && grep -q "2026-11-18 --finish" <<<"$2"' _ "${RC}" "${OUT}"
+for s in 40-update.sh 50-rollback.sh; do
+    check "${s} asks" grep -q "^restore_finished || exit 1" "${HERE}/../${s}"
+done
+
 echo ""
 if [ "${FAILS}" -eq 0 ]; then echo "deploy-lock: all passed"; else echo "deploy-lock: ${FAILS} failed"; exit 1; fi

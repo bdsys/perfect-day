@@ -29,6 +29,7 @@ from app.models import (
     ReceivedPhoto,
     User,
 )
+from app.services.deletion_records import GOES_WITH_IT
 from app.services.entry_access import JUST_US
 from app.services.public_links import active_link, link_token, resolve_link
 from app.services.storage import ensure_storage_room
@@ -573,6 +574,9 @@ async def add_received(
         except UnsupportedPhoto:
             raise HTTPException(status_code=422, detail="unsupported_photo") from None
         del data
+        # Not a deletion: the picture is in the diary now. After a restore the diary may not
+        # have it, and then it must still be in the box (row 67).
+        await db.execute(GOES_WITH_IT)
         await _drop(db, row)
     db.add(EntryPhoto(entry_id=entry.id, photo_id=photo.id, added_by_user_id=user.id))
     await db.flush()

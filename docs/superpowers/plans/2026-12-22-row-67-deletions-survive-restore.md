@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-22-row-67-deletions-survive-restore-design.md`. **Approved by Andrew on 2026-12-23, all three decisions yes.** Within it, Task 4's line on the Delete account screen needs decision 2, Task 11 decision 1, and Task 12 decision 3.
 
+**Built 2026-12-27**, in one PR. The spec's "As built" section says where it differs from the steps below.
+
 **Depends on:** `feat/erase-after-30-days` merged first. This plan assumes its job picks entries and photos by `deleted_at` older than 30 days. Check that when starting; if it uses another column, record and restore that column too.
 
 ## Global Constraints

@@ -37,13 +37,16 @@ def _site(worker: str = "up") -> Card:
     return cards.site_card(DEPLOY, probes, CERT, NOW)
 
 
+GOOD_DELETIONS = {"result": "ok", "records": 1, "last_copy": NOW.isoformat()}
+
+
 def _ok(title: str) -> Card:
     return Card(title, "ok", NOW, [])
 
 
 def test_items_name_each_finding():
     """Row 117: one item per reason, so each has its own "since"."""
-    backups = cards.backups_card(None, None, None, NOW)
+    backups = cards.backups_card(None, None, None, NOW, GOOD_DELETIONS)
     items = items_from_cards([backups, _site(worker="down")])
     assert items["backups:unreadable"] == ("problem", "Can't read backup-status.json.")
     assert items["site:worker"][0] == "problem"
@@ -80,7 +83,7 @@ def test_worker_down_shows_with_its_since():
 
 
 def test_each_finding_is_its_own_item_saying_what_to_do():
-    card = cards.backups_card(None, None, None, NOW)
+    card = cards.backups_card(None, None, None, NOW, GOOD_DELETIONS)
     out = attention([card], {}, errors=0, newest_log=NOW, now=NOW)
     assert [a.text for a in out] == ["Backups: Can't read backup-status.json."]
 
@@ -88,7 +91,7 @@ def test_each_finding_is_its_own_item_saying_what_to_do():
 def test_no_drill_says_what_to_do_not_needs_a_look():
     status = {"result": "ok", "last_attempt": NOW.isoformat(), "last_nas_success": NOW.isoformat()}
     offsite = {"date": NOW.date().isoformat()}
-    card = cards.backups_card(status, None, offsite, NOW)
+    card = cards.backups_card(status, None, offsite, NOW, GOOD_DELETIONS)
     out = attention([card], {}, 0, NOW, NOW)
     assert [a.text for a in out] == [
         "Backups: No restore drill has ever been run. Run one: deploy/nuc-ops.md § B7."

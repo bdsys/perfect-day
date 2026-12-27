@@ -28,6 +28,7 @@ from app.services.profile import PersonOut, member_name, member_out
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import effective_role, people_counts
 from app.services.tier import limits_for, tier_limit_error
+from app.services.viewer_diary import ViewerDiaryOut, viewer_diary
 
 router = APIRouter(prefix="/diaries", tags=["diaries"])
 
@@ -125,6 +126,9 @@ class _DiaryFields(BaseModel):
 
 
 class DiaryOut(_DiaryFields):
+    """For the owner and editors. Viewers get `ViewerDiaryOut`, which has only the fields
+    named in services/viewer_diary.py: decide there whether a new field is for them too."""
+
     plan: OwnerPlanOut | None = None  # the owner's plan; set on GET /diaries/{id} only
     # No defaults: a response built without them must fail, not claim ownership.
     role: Literal["owner", "editor", "viewer"]  # the caller's effective role
@@ -330,11 +334,11 @@ def _check_birth_date(born: date | None, relation: str, tz: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-@router.get("", response_model=list[DiaryOut])
+@router.get("", response_model=list[DiaryOut | ViewerDiaryOut])
 async def list_diaries(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> list[DiaryOut]:
+) -> list[DiaryOut | ViewerDiaryOut]:
     owned = await db.execute(
         select(Diary)
         .where(Diary.owner_user_id == user.id, Diary.deleted_at.is_(None))
@@ -349,7 +353,8 @@ async def list_diaries(
     shared_rows = shared.all()
     roles = {d.id: role for d, role in shared_rows}
     diaries = [*owned.scalars(), *(d for d, _ in shared_rows)]
-    return await _diaries_out(db, diaries, user, roles)
+    outs = await _diaries_out(db, diaries, user, roles)
+    return [viewer_diary(o) if o.role == "viewer" else o for o in outs]
 
 
 @router.post("", response_model=DiaryOut, status_code=status.HTTP_201_CREATED)
@@ -420,16 +425,17 @@ async def list_deleted_diaries(
     return await _diaries_out(db, list(result.scalars()), user)
 
 
-@router.get("/{diary_id}", response_model=DiaryOut)
+@router.get("/{diary_id}", response_model=DiaryOut | ViewerDiaryOut)
 async def get_diary(
     diary_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> DiaryOut:
+) -> DiaryOut | ViewerDiaryOut:
     diary, role = await _get_diary_or_404(diary_id, user, db)
     out = (await _diaries_out(db, [diary], user, {diary.id: role} if role else None))[0]
-    # The owner's numbers go to the owner and editors only, never to viewers.
-    out.plan = None if role == "viewer" else await owner_plan_out(db, diary)
+    if out.role == "viewer":
+        return viewer_diary(out)
+    out.plan = await owner_plan_out(db, diary)
     return out
 
 

@@ -14,6 +14,9 @@ OFFSITE = "offsite_copy"  # {"date": "YYYY-MM-DD"}
 MODEL_CHECK = "model_check"  # {"checked_at", "configured", "warnings", "skipped"}
 LLM_GATEWAY = "llm_gateway"  # {"enabled": bool}: the local AI switch (row 28)
 LLM_GATEWAY_CHECK = "llm_gateway_check"  # {"checked_at", "ok", "reason"}
+# Row 67, both written by a restore (services/deletion_replay.py).
+LAST_RESTORE = "last_restore"  # {"night": "YYYY-MM-DD", "at", "seq", "ignore_before"}
+DELETIONS_HELD = "deletions_held"  # {"items": [...]}: diaries whose new owner isn't here
 
 
 def _upsert(key: str, value: dict, now: datetime):

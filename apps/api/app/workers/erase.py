@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import structlog
-from sqlalchemy import ColumnElement, and_, delete, func, select
+from sqlalchemy import ColumnElement, and_, delete, func, select, true
 
 from app.models import Entry, Event, Photo, RuleSeriesClaim
 from app.services import erasing
@@ -78,6 +78,30 @@ async def erase_deleted(
         await _each(photo_ids, lambda i: _erase_photo(i, now, since), report.photos, "photo")
     # Counts only: never an id, a title or a key.
     log.info("erase_deleted", entries=asdict(report.entries), photos=asdict(report.photos))
+    return report
+
+
+async def erase_named(
+    entry_ids: list[uuid.UUID], photo_ids: list[uuid.UUID], *, now: datetime | None = None
+) -> Report:
+    """Erase these again after a restore brought them back (row 67): they were erased for good
+    once, so neither the 30 days nor `erasing_since` is waited for. They must be marked
+    deleted, which services/deletion_replay.py has done.
+    """
+    from app.workers.hard_delete import hard_delete_lock
+
+    now = now or datetime.now(tz=UTC)
+    long_ago = now - 2 * erasing.ERASE_AFTER
+    report = Report(entries=Counts(due=len(entry_ids)), photos=Counts(due=len(photo_ids)))
+    async with hard_delete_lock(wait=True):
+        await _each(
+            entry_ids,
+            lambda i: _erase_entry(i, now, long_ago, whole_diary_waits=False),
+            report.entries,
+            "entry",
+        )
+        await _each(photo_ids, lambda i: _erase_photo(i, now, long_ago), report.photos, "photo")
+    log.info("erase_named", entries=asdict(report.entries), photos=asdict(report.photos))
     return report
 
 
@@ -149,9 +173,12 @@ async def _each(
             counts.skipped += 1
 
 
-async def _erase_entry(entry_id: uuid.UUID, now: datetime, since: datetime) -> bool:
+async def _erase_entry(
+    entry_id: uuid.UUID, now: datetime, since: datetime, *, whole_diary_waits: bool = True
+) -> bool:
     """The entry and, by the database's cascade, everything on it. Its photos stay in their
-    owner's library. False if it is no longer due."""
+    owner's library. False if it is no longer due. *whole_diary_waits*: an entry of a diary
+    in the trash is left to go, or come back, with the diary."""
     async with db_session() as db:
         # Events, then series claims, then the entry: the order a scan and a cancellation
         # lock in. A scan waiting for the entry has its event or claim already.
@@ -164,7 +191,7 @@ async def _erase_entry(entry_id: uuid.UUID, now: datetime, since: datetime) -> b
             select(Entry.diary_id).where(
                 Entry.id == entry_id,
                 erasing.due(Entry.deleted_at, now, since),
-                erasing.entry_may_go(),
+                erasing.entry_may_go() if whole_diary_waits else true(),
             )
         )
         if diary_id is None:
