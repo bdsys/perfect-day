@@ -498,8 +498,8 @@ async def test_no_log_line_names_a_day(client, db_session, f, at, caplog, capsys
     assert r.status_code == 422
 
     out = capsys.readouterr()
-    ours = [r.getMessage() for r in caplog.records if not r.name.startswith("sqlalchemy")]
-    logged = "\n".join([*ours, out.out, out.err]).lower()
+    logged = "\n".join([caplog.text, out.out, out.err]).lower()
+    assert "special-days" in logged  # the requests themselves are there
     for key, day in DAYS.items():
         for word in (key, day.name.lower()):
             assert word not in logged, word
