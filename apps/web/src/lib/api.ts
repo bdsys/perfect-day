@@ -371,6 +371,8 @@ export interface Diary {
   timezone: string
   subject_name: string | null
   subject_relation: string
+  /** The child's, "2023-03-14". Owner only; null for members. */
+  birth_date?: string | null
   voice_override: string | null
   tone_hint: string
   scan_enabled: boolean
@@ -450,6 +452,8 @@ export interface FeedEntry {
   owner: Person
   entry_date: string
   entry_end_date: string | null
+  /** How old the child was: "3 years, 2 months" */
+  child_age?: string | null
   title: string | null
   body_markdown: string | null
   photo_ids: string[]
@@ -694,6 +698,8 @@ export interface Entry {
   diary_id: string
   entry_date: string
   entry_end_date: string | null
+  /** How old the child was: "3 years, 2 months" */
+  child_age?: string | null
   title: string | null
   body_markdown: string | null
   body_source: 'llm' | 'fallback' | 'llm_polished' | 'llm_hybrid' | 'user'
@@ -1493,6 +1499,7 @@ export const api = {
       timezone: string
       subject_name?: string | null
       subject_relation?: string | null
+      birth_date?: string | null
       voice_override?: string | null
       tone_hint?: string
       scan_interval_minutes?: number
@@ -1505,6 +1512,7 @@ export const api = {
       timezone?: string
       subject_name?: string | null
       subject_relation?: string | null
+      birth_date?: string | null
       voice_override?: string | null
       tone_hint?: string
       scan_interval_minutes?: number
