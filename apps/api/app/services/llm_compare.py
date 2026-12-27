@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
+from app.core.agreement import ai_allowed
 from app.core.auth import deletion_state
 from app.models import Diary, Entry, Event, LLMGeneration, User
 from app.services.entry_access import JUST_US
@@ -140,8 +141,8 @@ async def compare_entries(
             owner = await db.get(User, diary.owner_user_id)
             if owner is None or deletion_state(owner) != "active":
                 continue  # as for real drafts: a deleted account's events go nowhere
-            if owner.ai_agreed_at is None:
-                continue  # row 112: nor do the events of an owner who has not agreed
+            if not ai_allowed(owner):
+                continue  # rows 112, 133: nor do the events of an owner who has not agreed
             rows.append(await _one(entry, diary, owner, provider))
         await db.rollback()  # nothing here is ever written
     return rows

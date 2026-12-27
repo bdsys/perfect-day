@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.agreement import ai_allowed
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.text import InputModel
@@ -929,9 +930,9 @@ async def regenerate_entry(
     entry, diary, role = await _get_entry_or_404(entry_id, user, db, require_editor=True)
     await ensure_diary_writable(db, diary)
     owner = await db.get(User, diary.owner_user_id)
-    # Row 112: the owner's agreement governs the diary. The worker drops the draft without a
+    # Rows 112 and 133: the owner's agreement governs the diary. The worker drops the draft without a
     # word, so say it here. `yours`: whether the caller is the one who has to agree.
-    if owner is not None and owner.ai_agreed_at is None:
+    if owner is not None and not ai_allowed(owner):
         raise HTTPException(
             status_code=409,
             detail={"code": "ai_agreement_required", "details": {"yours": role is None}},

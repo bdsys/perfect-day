@@ -15,6 +15,7 @@ import structlog
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agreement import ai_allowed
 from app.models import AiDraftJob, Diary, Entry, Event, LLMGeneration, User
 from app.services.read_only import read_only_diary_ids
 
@@ -108,17 +109,22 @@ async def retry_missed(db: AsyncSession, now: datetime | None = None) -> int:
     now = now or datetime.now(UTC)
     owners = (
         await db.execute(
-            select(User.id, User.subscription_tier, User.ai_agreed_at).where(
+            select(User).where(
                 User.ai_agreed_at <= now - RETRY_AFTER,
                 User.ai_agreed_at > now - RETRY_FOR,
                 User.deleted_at.is_(None),
                 User.hard_delete_after.is_(None),
             )
         )
-    ).all()
+    ).scalars()
+    waiting = [
+        (u.id, u.subscription_tier, u.ai_agreed_at)
+        for u in owners
+        if u.ai_agreed_at is not None and ai_allowed(u)
+    ]
     redis = get_redis()
     queued = 0
-    for owner_id, tier, agreed_at in owners:
+    for owner_id, tier, agreed_at in waiting:
         room = MAX_CATCH_UP - await _caught_up(db, owner_id, agreed_at)
         if room <= 0:
             continue

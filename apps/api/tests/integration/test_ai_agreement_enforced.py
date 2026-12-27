@@ -10,7 +10,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
-import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -89,9 +88,9 @@ async def test_compare_skips_unagreed_owners(db_session, factory):  # noqa: F811
     assert fake.prompts == []
 
 
-@pytest.mark.parametrize("who", ["owner", "editor"])
-async def test_the_regenerate_button_says_the_owner_must_agree(client, db_session, who):
-    """409 before anything is queued: the draft would be dropped without a word."""
+async def test_the_regenerate_button_says_the_owner_must_agree(client, db_session):
+    """409 before anything is queued: the draft would be dropped without a word. The owner
+    gets the agreement itself instead, as everywhere (row 133)."""
     owner = await make_user(db_session, subscription_tier="family")
     diary = await make_diary(db_session, owner=owner)
     editor = await make_user(db_session)  # has agreed; it's the owner's agreement that counts
@@ -100,13 +99,11 @@ async def test_the_regenerate_button_says_the_owner_must_agree(client, db_sessio
     await _unagree(db_session, owner)
 
     with patch("app.workers.tasks.enqueue_entry_draft", AsyncMock()) as queued:
-        r = await client.post(
-            f"/v1/entries/{entry.id}/regenerate", headers=auth(owner if who == "owner" else editor)
-        )
+        r = await client.post(f"/v1/entries/{entry.id}/regenerate", headers=auth(editor))
+        own = await client.post(f"/v1/entries/{entry.id}/regenerate", headers=auth(owner))
 
     assert r.status_code == 409, r.text
-    assert r.json()["detail"] == {
-        "code": "ai_agreement_required",
-        "details": {"yours": who == "owner"},
-    }
+    assert r.json()["detail"] == {"code": "ai_agreement_required", "details": {"yours": False}}
+    assert own.status_code == 403, own.text
+    assert own.json()["error"]["code"] == "agreement_required"
     queued.assert_not_awaited()

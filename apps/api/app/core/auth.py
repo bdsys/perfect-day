@@ -9,7 +9,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agreement import latest_version, missed_changes, must_agree
 from app.core.database import get_db
+from app.core.errors import WordedError
 from app.core.security import InvalidToken, decode_access_token
 from app.models import User
 
@@ -99,11 +101,17 @@ async def _user_from_token(
     return user
 
 
-async def get_current_user(
+async def get_current_user_before_agreeing(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
+    """The signed-in account, whether or not it has accepted the current terms (row 133).
+
+    Only for what someone needs who has not, or will not: the Profile page (with signing
+    out, deleting the account and disconnecting Google), the plan and Contact. Everything
+    else uses `get_current_user`; test_agreement_routes.py lists both.
+    """
     user = await _user_from_token(credentials, db)
 
     state = deletion_state(user)
@@ -121,16 +129,35 @@ async def get_current_user(
     return user
 
 
+def agreement_required(user: User) -> WordedError:
+    """The refusal carries what the agreement screen shows, so an open tab needs no second
+    question. The sentence is for a tab from before row 133, which can't show the screen."""
+    return WordedError(
+        status.HTTP_403_FORBIDDEN,
+        "agreement_required",
+        "Before you go on, there’s something to agree to. Reload this page to see it. "
+        "If you were writing something here, copy it first.",
+        {"version": latest_version(), "changes": [c.text for c in missed_changes(user)]},
+    )
+
+
+async def get_current_user(user: User = Depends(get_current_user_before_agreeing)) -> User:
+    """The signed-in account, which has accepted the current terms (row 133)."""
+    if must_agree(user):
+        raise agreement_required(user)
+    return user
+
+
 async def get_current_user_within_grace(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> User:
-    """Like get_current_user but also lets an account pending deletion through.
+    """Like get_current_user_before_agreeing but also lets an account pending deletion through.
 
-    Used only by GET /v1/auth/me and POST /v1/auth/account/restore, so the owner can
-    see the deadline and undo the deletion. Blocked accounts (admin CLI, or past the
-    deadline) are refused here too.
+    Used only by GET /v1/auth/me, POST /v1/auth/ai-agreement and POST
+    /v1/auth/account/restore, so the owner can see the deadline and undo the deletion.
+    Blocked accounts (admin CLI, or past the deadline) are refused here too.
     """
     user = await _user_from_token(credentials, db)
     if deletion_state(user) == "blocked":

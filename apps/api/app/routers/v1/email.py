@@ -13,7 +13,7 @@ from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import deletion_state, get_current_user, lock_user
+from app.core.auth import deletion_state, get_current_user_before_agreeing, lock_user
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import hash_password
@@ -106,7 +106,7 @@ async def _sent_since(
 async def confirm_send(
     request: Request,
     body: ConfirmSendRequest | None = None,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict[str, bool]:
     """Send again: at most 1 a minute and 5 a day (the sign-up mail counts).
