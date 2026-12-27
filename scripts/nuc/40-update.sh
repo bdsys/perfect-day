@@ -59,6 +59,7 @@ if ! deploy_lock_take; then
     echo "ERROR: a backup has held the lock for 30 minutes; not deploying." >&2
     exit 1
 fi
+restore_finished || exit 1
 
 # deploy-status.json for the admin panel (row 62): "ok" only when this script reaches
 # its end; any other way out, a failed smoke test included, records "failed".

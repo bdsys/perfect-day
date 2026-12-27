@@ -72,6 +72,9 @@ mkdir -p "${LOG_DIR}"
 exec > >(tee -a "${LOG_FILE}") 2>&1
 
 echo "=== Perfect Day Rollback ==="
+# shellcheck source=lib/deploy-lock.sh
+source "$(dirname "$(readlink -f "$0")")/lib/deploy-lock.sh"
+restore_finished || exit 1
 cd "${DEPLOY_DIR}"
 
 PREV_SHA=$(cat "${DEPLOY_DIR}/previous-deployed-sha" 2>/dev/null || echo '')

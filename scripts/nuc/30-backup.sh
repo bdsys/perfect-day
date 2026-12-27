@@ -11,6 +11,8 @@
 # - Installs perfect-day-backup.service (runs scripts/nuc/backup-run.sh) and
 #   perfect-day-backup.timer (daily 03:00 Pacific), and enables the timer. It never starts a
 #   backup itself: run one with `sudo systemctl start perfect-day-backup.service`.
+# - Installs perfect-day-deletions.service and .timer: the list of deletions, copied to the
+#   NAS every hour it changed (deletions-copy.sh, row 67).
 # Safe to run again: an existing key is kept and not shown.
 # Design: docs/superpowers/specs/2026-11-18-nuc-backups-design.md
 set -euo pipefail
@@ -31,8 +33,8 @@ echo "[1/5] restic (keeps each photo once)"
 command -v restic >/dev/null || apt-get install -y restic
 
 echo "[2/5] Locking down ${PD_BACKUP_ROOT}"
-mkdir -p "${PD_NIGHTLY}" "${PD_LOG_DIR}"
-chmod 700 "${PD_BACKUP_ROOT}" "${PD_NIGHTLY}"
+mkdir -p "${PD_NIGHTLY}" "${PD_DELETIONS}" "${PD_LOG_DIR}"
+chmod 700 "${PD_BACKUP_ROOT}" "${PD_NIGHTLY}" "${PD_DELETIONS}"
 find "${PD_BACKUP_ROOT}" -maxdepth 1 -type f -exec chmod 600 {} +
 
 echo "[3/5] Backup key"
@@ -70,7 +72,7 @@ fi
 chmod 600 "${PD_KEY}"
 chmod 644 "${PD_PUB}"
 
-echo "[4/5] Installing the service and timer"
+echo "[4/5] Installing the services and timers"
 cat > "${PD_SYSTEMD_DIR}/perfect-day-backup.service" <<UNIT
 [Unit]
 Description=Perfect Day nightly backup (database, photos, config) to the NAS
@@ -101,15 +103,48 @@ Unit=perfect-day-backup.service
 WantedBy=timers.target
 UNIT
 
-echo "[5/5] Enabling the timer"
+cat > "${PD_SYSTEMD_DIR}/perfect-day-deletions.service" <<UNIT
+[Unit]
+Description=Perfect Day list of deletions to the NAS (so a restore can repeat them)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=${PD_DEPLOY_DIR}/scripts/nuc/deletions-copy.sh
+# 75: a restore or another copy holds the lock; the next hour tries again.
+SuccessExitStatus=75
+TimeoutStartSec=10min
+Nice=10
+UNIT
+
+cat > "${PD_SYSTEMD_DIR}/perfect-day-deletions.timer" <<UNIT
+[Unit]
+Description=Perfect Day list of deletions, every hour
+
+[Timer]
+OnCalendar=*-*-* *:20:00
+Persistent=true
+Unit=perfect-day-deletions.service
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+echo "[5/5] Enabling the timers"
 systemctl daemon-reload
 systemctl enable --now perfect-day-backup.timer
+systemctl enable --now perfect-day-deletions.timer
 
 cat <<MSG
 
 Backup installed. The first run is at 03:00 Pacific, or start one now:
   sudo systemctl start perfect-day-backup.service
   cat ${PD_LOG_DIR}/status/backup-status.json
+Copy the list of deletions now (every hour at :20 from here on):
+  sudo systemctl start perfect-day-deletions.service
+  cat ${PD_LOG_DIR}/status/deletions-status.json
 Then prove it restores (deploy/nuc-ops.md § B7):
   sudo ${PD_DEPLOY_DIR}/scripts/nuc/drill.sh
 MSG

@@ -14,6 +14,7 @@
 # status and does not change the result or the exit code.
 # Result: /var/log/perfect-day/status/backup-status.json (the admin panel reads it,
 # row 62); /var/log/perfect-day/backup-status.json is a symlink to it.
+# Before the dump it copies the list of deletions to the NAS (deletions-copy.sh, row 67).
 # Exit codes: 0 ok, 1 failed (nothing pruned or copied), 2 kept locally but the NAS
 # copy failed, 4 made and copied but retention skipped because the clock looks
 # wrong (nothing deleted anywhere), 5 made and copied but the photo store needs a look
@@ -69,6 +70,14 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 backup_log "starting backup ${NIGHT}"
+
+# A restored night the deletions were not repeated on is not worth keeping (row 67).
+[ ! -e "${PD_RESTORING}" ] || fail "the restore of $(cat "${PD_RESTORING}") was not finished"
+
+# First, so that a list at least as new as this night exists. It has its own status, and
+# nothing that goes wrong with it stops the backup.
+"${PD_DELETIONS_COPY:-$(dirname "$(readlink -f "$0")")/deletions-copy.sh}" --always 9>&- \
+    || backup_log "WARNING: the list of deletions was not copied (exit $?); see deletions-status.json"
 
 free_kb="$(df -Pk "${PD_BACKUP_ROOT}" | awk 'NR==2 {print $4}')"
 if [ "${free_kb}" -lt "${PD_MIN_FREE_KB}" ]; then

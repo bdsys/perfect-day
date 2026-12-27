@@ -102,13 +102,16 @@ EOF
 echo "Filesystem 1024-blocks Used Available Capacity Mounted"
 echo "/dev/x 100000000 1 ${FREE_KB:-50000000} 1% /"
 EOF
+    # The list of deletions has its own tests (deletions-copy.test.sh).
+    printf '#!/usr/bin/env bash\necho "$* dump:$(grep -c pg_dump "${CALLS}/docker")" >> "${CALLS}/deletions"\nexit "${DELETIONS_EXIT:-0}"\n' \
+        > "${WORK}/bin/deletions-copy"
     chmod +x "${WORK}/bin/"*
 
     export PATH="${WORK}/bin:${PATH}" CALLS="${WORK}/calls" OBJECTS="${WORK}/objects"
     export PD_BACKUP_ROOT="${WORK}/backups" PD_ETC="${WORK}/etc/perfect-day" \
         PD_LOG_DIR="${WORK}/log" PD_DEPLOY_DIR="${WORK}/deploy" \
         PD_NAS_URL="rsync://nas.invalid/Backups/perfect-day/nightly/" \
-        PD_LOCK="${WORK}/backup.lock" TODAY="2026-11-18"
+        PD_LOCK="${WORK}/backup.lock" TODAY="2026-11-18" PD_DELETIONS_COPY="${WORK}/bin/deletions-copy"
     unset FAIL_PGDUMP TRUNCATED_DUMP EXPORT_COUNT RESTIC_FAIL RSYNC_EXIT FREE_KB NAS_LIST AGE_FAIL_NTH SLEEP_PGDUMP
     touch "${CALLS}/docker" "${CALLS}/rsync" "${CALLS}/age" "${CALLS}/restic"
 }
@@ -589,6 +592,22 @@ kill -TERM -- "-${PID}" 2>/dev/null || true
 wait "${PID}" 2>/dev/null || true
 check "result ok" test "$(status .result)" = ok
 unshim rm
+
+echo "the list of deletions is copied first, and never stops the backup (row 67)"
+setup
+export DELETIONS_EXIT=2
+RC=0; OUT="$(bash "${RUN}" 2>&1)" || RC=$?
+check "always, and before the dump" grep -qx -- "--always dump:0" "${CALLS}/deletions"
+check "exits 0 all the same" test "${RC}/$(status .result)" = 0/ok
+check "says so in the log" grep -q "WARNING: the list of deletions was not copied (exit 2)" <<<"${OUT}"
+unset DELETIONS_EXIT
+
+echo "a restore that was not finished is not backed up (row 67)"
+setup
+mkdir -p "${PD_BACKUP_ROOT}/deletions"; echo 2026-11-17 > "${PD_BACKUP_ROOT}/deletions/.restoring"
+RC=0; bash "${RUN}" >/dev/null 2>&1 || RC=$?
+check "fails before the dump" test "${RC}" -eq 1 -a ! -s "${CALLS}/docker"
+check "status says why" grep -q "restore of 2026-11-17 was not finished" <<<"$(status .error)"
 
 echo ""
 if [ "${FAILS}" -eq 0 ]; then echo "backup: all passed"; else echo "backup: ${FAILS} failed"; exit 1; fi
