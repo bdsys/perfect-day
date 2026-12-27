@@ -212,7 +212,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `source` text NOT NULL  *(`google_photos | upload`)*
 - `external_id` text NULL  *(Google Photos media item id; the Picker item id for imported photos)*
 - `thumbnail_s3_key` text NULL
-- `display_s3_key` text NULL  *(encrypted JPEG display copy of a HEIC/HEIF photo; served for `kind=full`. NULL for other types.)*
+- `display_s3_key` text NULL  *(encrypted JPEG display copy of a HEIC/HEIF photo, at most 2560 px; served for `kind=full`, never for saving. NULL for other types.)*
 - `display_attempted_at` timestamptz NULL  *(migration 0016; stamped on every display-copy attempt. The backfill orders by `display_attempted_at NULLS FIRST, created_at`, so never-tried photos go before ones that already failed.)*
 - `ai_description` text NULL  *(reserved for future vision LLM L3; unused in PoC)*
 - `dek_ciphertext` bytea NULL  *(wrapped DEK for AES-GCM photo encryption; see security doc)*
@@ -236,6 +236,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `added_count` int NOT NULL DEFAULT 0
 - `already_there` int NOT NULL DEFAULT 0  *(row 113, migration 0040: picks already on the entry; picks found on the entry in the copy pass less `added_count`, so a re-delivered pass never counts the import's own links; 0 for a library import)*
 - `over_limit` int NOT NULL DEFAULT 0  *(row 116, migration 0042: picks the diary owner's plan photo limit left out; once the entry is full the copy pass sorts the rest without downloading; reset each pass; 0 for a library import)*
+- `over_storage` int NOT NULL DEFAULT 0  *(migration 0068: picks left out because the photo storage is full: the diary owner's, or the caller's own for a library import; nothing more is downloaded after the first; reset each pass)*
 - `skipped_videos` int NOT NULL DEFAULT 0
 - `failed_names` jsonb NOT NULL DEFAULT `[]`  *(file names that could not be copied)*
 - `dismissed_at` timestamptz NULL  *(the parent hid the outcome)*

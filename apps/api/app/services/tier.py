@@ -19,7 +19,11 @@ LimitSource = Literal[
     "party",
     "photo_request",
     "photo_share",
+    "storage",
 ]
+
+# Decimal, as storage is sold.
+GB = 1_000_000_000
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,7 @@ class PlanLimits:
     parties_per_month: int | None  # invitations made per month; None = unlimited
     open_photo_requests: int  # "Ask for photos" links working at once
     open_photo_shares: int  # "Send photos" links not yet opened, at once (row 72)
+    storage_bytes: int  # photo originals (app/services/storage.py); Andrew, 2026-12-24
     name_rule_past_drafts: int  # past events the name rule may draft, for each name
     last_looked: bool  # may the owner see how recently each person looked at the diary
 
@@ -51,6 +56,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         parties_per_month=1,
         open_photo_requests=1,
         open_photo_shares=3,
+        storage_bytes=1 * GB,
         # Fewer than the month's AI drafts, so a first scan leaves some for new events.
         name_rule_past_drafts=3,
         last_looked=False,
@@ -66,6 +72,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         parties_per_month=None,
         open_photo_requests=5,
         open_photo_shares=20,
+        storage_bytes=100 * GB,
         name_rule_past_drafts=5,
         last_looked=True,
     ),
@@ -80,6 +87,7 @@ PLAN_LIMITS: dict[str, PlanLimits] = {
         parties_per_month=None,
         open_photo_requests=10,
         open_photo_shares=20,
+        storage_bytes=200 * GB,
         name_rule_past_drafts=5,
         last_looked=True,
     ),
@@ -112,6 +120,8 @@ def _limit_for_source(limits: PlanLimits, source: LimitSource) -> int | None:
         return limits.open_photo_requests
     if source == "photo_share":
         return limits.open_photo_shares
+    if source == "storage":
+        return limits.storage_bytes
     return limits.photos_per_entry
 
 

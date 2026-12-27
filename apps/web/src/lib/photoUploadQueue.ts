@@ -71,6 +71,9 @@ export type UploadItem = {
 }
 
 export interface UploadQueueOptions {
+  /** The entry the photos are for: they need room on its diary owner's plan. A photo keeps the
+   * one that was set when it was picked. */
+  entryId?: string
   /** Runs after a photo uploads, e.g. attaching it to an entry. A throw marks the row failed;
    * trying again then repeats only this step, not the upload. A photo keeps the one that was
    * set when it was picked. */
@@ -87,6 +90,7 @@ type Job = {
   uploadId: string
   /** The account that picked it. */
   owner: string | null
+  entryId?: string
   afterUpload?: (photoId: string) => Promise<void>
   /** Set once uploaded: only `afterUpload` is left. */
   photoId?: string
@@ -249,7 +253,7 @@ export function createPhotoUploadQueue() {
             lastMove = Date.now()
             patch(id, { progress })
           },
-          ids,
+          { ...ids, entryId: job.entryId },
         )
         job.photoId = photo.id
       }
@@ -302,7 +306,7 @@ export function createPhotoUploadQueue() {
     const added: UploadItem[] = files.map((file) => {
       const id = nextId++
       if (file.size > MAX_BYTES) return { id, file, status: 'error', progress: 0, error: TOO_BIG }
-      jobs.set(id, { file, uploadId: newUploadId(), owner, afterUpload: options.afterUpload, autoTries: 0, busyWaits: 0 })
+      jobs.set(id, { file, uploadId: newUploadId(), owner, entryId: options.entryId, afterUpload: options.afterUpload, autoTries: 0, busyWaits: 0 })
       ids.push(id)
       return { id, file, status: 'queued', progress: 0 }
     })

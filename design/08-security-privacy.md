@@ -2,6 +2,8 @@
 
 ## Our promise to families (Andrew, 2026-12-15)
 
+**Telling people first is paused until the public launch (Andrew, 2026-12-24):** "Remove that told them rule. We're in active development I can't hold to that rule. Maybe we can try again later when we've launched." No change waits for an announcement, and nobody is asked to tell families first. Still in force: designs say whether they change how families' data is handled, `/ai` and `/privacy` are corrected in the same release as the change, a new third party receiving families' data ships with a way to turn it off, and the sign-up agreement. Google's rules for data from Google are separate and still apply (`deploy/google-production-project.md`: tell people and ask again before using it in a new way). Weigh telling people first again before the public launch. The rest of this section is the rule as it was agreed on 2026-12-15.
+
 **We tell you first.** Changes to how families' data is handled, new partners and new features are announced before they take effect, on the public "What we do with AI" page (tracker row 95), which lists our AI partners, links to the project's public code and pull requests, and shows the date it last changed. Where something new needs a family's data sent to a third party, the app gives them a choice: a control to turn it off.
 
 The AI that writes drafts and suggests rules is the product. Families agree to it once, with a required checkbox at sign-up that names what is sent and links to the page (tracker row 112).
@@ -15,7 +17,7 @@ Andrew, 2026-12-15, replacing an earlier "we ask first, for anything new" the sa
 How to apply it:
 
 - Every design says whether it touches the promise, and, if it does, what the page will say and when.
-- A change is announced on the page before it ships, and the page's date moves.
+- The page is changed in the same release as the change it describes, and its date moves (before 2026-12-24: announced on the page before it ships).
 - A new third party receiving families' data (a new AI company, a print partner, any outside service), or a new kind of data sent to an existing one (photos to the AI, for example), ships with a way for families to turn it off, unless it is part of what they agreed to at sign-up. The sign-up agreement covers sending to our AI partners, as listed on the page, what drafts and rule suggestions need.
 - Making something more private needs no choice; it is still announced.
 - **One exception so far (Andrew, 2026-12-19, row 123):** the IP, country and browser kept with a message to the developers are told on the contact form, where it happens, and not on `/ai`. That page promises families to announce changes to what the AI is sent and to who receives it, and this is neither.
@@ -434,6 +436,7 @@ When a user's tier is downgraded (by the operator via admin, or by expiry of a p
 - Diaries over the new tier limit become **read-only**: scan disabled, new entries blocked, existing entries and photos still readable.
 - Selection: diaries sorted by `created_at ASC` — the oldest diary stays active; newest over-limit diaries are downgraded.
 - The user is shown a banner: "You have [N] diaries over your plan limit. Delete [N] diaries to restore scanning."
+- **Photo storage over the new plan's limit:** every photo stays, opens and saves as before, entries can be written and automatic drafts go on. Only adding photos stops, until there is room again. Counting and checks: `docs/superpowers/specs/2026-12-24-photo-storage-limits-design.md`.
 - No data is deleted on downgrade. The user can restore access by upgrading or by deleting diaries to get back under the limit.
 - This behaviour is communicated in the plan-change confirmation screen before the downgrade is applied.
 

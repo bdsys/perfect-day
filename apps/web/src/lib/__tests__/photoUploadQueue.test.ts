@@ -132,6 +132,15 @@ describe('an interrupted photo goes again by itself', () => {
     expect(findUpload).toHaveBeenCalledTimes(MAX_AUTO_TRIES)
   })
 
+  it('every try says which entry the photo is for: the one it was picked on', async () => {
+    upload.mockRejectedValueOnce(dropped()).mockResolvedValue(photo('p'))
+    const { queue, onSettled } = make({ entryId: 'e1' })
+    queue.addFiles([file()])
+    queue.setOptions({ onSettled, entryId: 'e2' })
+    await wait(RETRY_PAUSES_MS[0])
+    expect(upload.mock.calls.map((c) => c[2].entryId)).toEqual(['e1', 'e1'])
+  })
+
   it('two different photos have different ids', async () => {
     upload.mockResolvedValue(photo('p'))
     const { queue } = make()

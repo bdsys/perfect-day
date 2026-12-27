@@ -322,8 +322,30 @@ export interface MyPlan {
   people_per_diary: number | null
   /** Whether the plan allows editors */
   editors: boolean
+  storage: PhotoStorage
   /** Whether the owner sees how recently each person looked at a diary */
   last_looked: boolean
+}
+
+/** Whether there is room for more photos: all an editor learns about the diary's owner. */
+export interface PhotoStorageRoom {
+  /** From 90%. */
+  near_full: boolean
+  full: boolean
+}
+
+/** What the caller's photos take up, and what their plan has room for. */
+export interface PhotoStorage extends PhotoStorageRoom {
+  used_bytes: number
+  limit_bytes: number
+  photos: number
+}
+
+/** GET /v1/plans: what the plans page shows from the API's own limits. */
+export interface PublicPlan {
+  tier: string
+  plan_name: string
+  storage_bytes: number
 }
 
 export type DiaryRole = 'owner' | 'editor' | 'viewer'
@@ -674,6 +696,8 @@ export interface PhotoImport {
   failed_names: string[]
   /** Picks the plan's photo limit left out (row 116); 0 for a library import. */
   over_limit: number
+  /** Picks left out because the photo storage is full. */
+  over_storage: number
 }
 
 export interface EventItem {
@@ -1873,6 +1897,11 @@ export const api = {
     },
   },
 
+  /** The plans, for the public plans page. */
+  plans: {
+    list: (): Promise<PublicPlan[]> => apiFetch('/v1/plans'),
+  },
+
   photos: {
     /**
      * Upload one image: the raw bytes are the request body (no multipart).
@@ -1882,17 +1911,19 @@ export const api = {
      *
      * `uploadId`: a random id for this pick, repeated when the same photo is sent again, so
      * the server stores it once. `owner`: the account that picked it (getTokenSubject);
-     * the photo is never sent under another one.
+     * the photo is never sent under another one. `entryId`: the entry it is for, so that it
+     * needs room on the diary owner's plan.
      */
     upload: async (
       file: Blob,
       onProgress?: (p: number) => void,
-      { uploadId, owner }: { uploadId?: string; owner?: string | null } = {},
+      { uploadId, owner, entryId }: { uploadId?: string; owner?: string | null; entryId?: string } = {},
     ): Promise<Photo> => {
+      const query = entryId ? `?entry_id=${encodeURIComponent(entryId)}` : ''
       const attempt = (retryOn401: boolean): Promise<Photo> =>
         new Promise<Photo>((resolve, reject) => {
           const xhr = new XMLHttpRequest()
-          xhr.open('POST', `${API_BASE}/v1/photos`)
+          xhr.open('POST', `${API_BASE}/v1/photos${query}`)
           xhr.withCredentials = true
           xhr.timeout = UPLOAD_TIMEOUT_MS
           xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
@@ -1977,6 +2008,9 @@ export const api = {
         throw e
       }
     },
+    /** Whether a photo added to this entry still fits on the diary owner's plan. */
+    storageForEntry: (entryId: string): Promise<PhotoStorageRoom> =>
+      apiFetch(`/v1/entries/${entryId}/photo-storage`),
 
     /** `screen`: at most 1280 px, for the Feed. */
     get: (photoId: string, kind: PhotoKind = 'full'): Promise<Blob> =>

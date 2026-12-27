@@ -222,7 +222,7 @@ async def test_ingest_logs_display_failure(client, db_session):
         capture_logs() as logs,
     ):
         photo = await ingest_photo(
-            db_session, owner=user, data=heic_bytes(), source="upload"
+            db_session, owner=user, data=heic_bytes(), source="upload", storage_of=user
         )
     assert photo.display_s3_key is None
     events = [e for e in logs if e["event"] == "display_copy_failed"]

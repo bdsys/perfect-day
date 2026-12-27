@@ -8,6 +8,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.services.tier import (
+    PLAN_LIMITS,
     PLAN_NAMES,
     PlanLimits,
     ensure_backfill_allowed,
@@ -18,12 +19,14 @@ from app.services.tier import (
 
 
 def test_limits_per_plan() -> None:
-    assert limits_for("free") == PlanLimits(1, 5, 1, False, 90, 3, False, 1, 1, 3, 3, False)
+    # Photo storage is compared with itself: its numbers are written in PLAN_LIMITS only.
+    free, plus, family = (PLAN_LIMITS[t].storage_bytes for t in ("free", "plus", "family"))
+    assert limits_for("free") == PlanLimits(1, 5, 1, False, 90, 3, False, 1, 1, 3, free, 3, False)
     assert limits_for("plus") == PlanLimits(
-        2, None, None, True, None, 10, False, None, 5, 20, 5, True
+        2, None, None, True, None, 10, False, None, 5, 20, plus, 5, True
     )
     assert limits_for("family") == PlanLimits(
-        4, None, None, True, None, None, True, None, 10, 20, 5, True
+        4, None, None, True, None, None, True, None, 10, 20, family, 5, True
     )
 
 

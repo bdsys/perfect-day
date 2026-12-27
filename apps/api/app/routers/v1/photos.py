@@ -40,6 +40,13 @@ from app.services.photos import (
     strip_location,
 )
 from app.services.read_only import ensure_diary_writable
+from app.services.storage import (
+    StorageOut,
+    StorageRoomOut,
+    counts_toward,
+    ensure_storage_room,
+    storage_out,
+)
 
 logger = logging.getLogger(__name__)
 log = structlog.get_logger()
@@ -84,6 +91,12 @@ def _photo_out(photo) -> PhotoOut:
         deleted_at=photo.deleted_at,
         has_thumbnail=photo.thumbnail_s3_key is not None,
     )
+
+
+async def _owner_of(db: AsyncSession, diary: Diary) -> User:
+    owner = await db.get(User, diary.owner_user_id)
+    assert owner is not None
+    return owner
 
 
 async def read_capped_bytearray(request: Request) -> bytearray:
@@ -134,6 +147,7 @@ async def _photo_of_upload(
 @limiter.limit(PHOTO_UPLOAD_LIMIT)
 async def upload_photo(
     request: Request,
+    entry_id: uuid.UUID | None = None,
     x_upload_id: uuid.UUID | None = Header(default=None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
@@ -145,6 +159,10 @@ async def upload_photo(
     before auth or the size cap could run. Here auth runs first, and the body is
     read in memory only until it passes MAX_BYTES.
 
+    *entry_id* is the entry the photo is about to be attached to: it then needs room in the
+    diary owner's storage, not the uploader's. The photo itself goes into the uploader's
+    library either way.
+
     X-Upload-Id is a random id the app makes per picked photo and repeats when it sends
     that photo again, because it can lose the answer to a request that worked. The photo
     keeps it as `external_id`, whose unique index makes the repeat answer with the first
@@ -154,6 +172,13 @@ async def upload_photo(
     415 any empty body gets.
     """
     user_id = user.id  # readable after a rollback, when `user` no longer is
+    payer = user
+    if entry_id is not None:
+        from app.routers.v1.entries import _get_entry_or_404
+
+        _, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)
+        await ensure_diary_writable(db, diary)
+        payer = await _owner_of(db, diary)
     data = await read_capped_body(request)
     if x_upload_id is not None:
         earlier = await _photo_of_upload(db, user_id, x_upload_id)
@@ -165,6 +190,7 @@ async def upload_photo(
             owner=user,
             data=data,
             source="upload",
+            storage_of=payer,
             external_id=str(x_upload_id) if x_upload_id is not None else None,
         )
     except UnsupportedPhoto:
@@ -457,10 +483,11 @@ async def attach_photo_to_entry(
         existing = (await db.execute(link)).scalar_one_or_none()
     if existing is None:
         # The plan is the diary owner's, whoever attaches.
-        owner = await db.get(User, diary.owner_user_id)
-        assert owner is not None
+        owner = await _owner_of(db, diary)
         # lock=False: the entry is already held, so two attaches can't both see the last place.
         await ensure_photo_room(db, entry_id, owner, lock=False)
+        if not await counts_toward(db, photo.id, owner.id):
+            await ensure_storage_room(db, owner, photo.bytes or 0)
         ep = EntryPhoto(
             entry_id=entry_id,
             photo_id=body.photo_id,
@@ -480,6 +507,19 @@ async def attach_photo_to_entry(
 
         queue_location_refresh(entry_id)
     return _photo_out(photo)
+
+
+@router.get("/entries/{entry_id}/photo-storage", response_model=StorageRoomOut)
+async def entry_photo_storage(
+    entry_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> StorageOut:
+    """Whether the diary's owner has room for more photos. Never how much they use."""
+    from app.routers.v1.entries import _get_entry_or_404
+
+    _, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)
+    return await storage_out(db, await _owner_of(db, diary))
 
 
 @router.delete(
@@ -561,13 +601,11 @@ async def get_photo_copy(
     if photo.dek_ciphertext is None:
         raise HTTPException(status_code=409, detail="not_finalized")
     dek = unwrap_dek(photo.dek_ciphertext, photo.user_id)
-    if photo.display_s3_key is not None:  # the JPEG already made from a HEIC
-        key, purpose, mime = photo.display_s3_key, PURPOSE_DISPLAY, "image/jpeg"
-    else:
-        key, purpose, mime = photo.s3_key, PURPOSE_FULL, photo.mime_type or "image/jpeg"
+    # From the original, a HEIC too: the stored JPEG of it is smaller.
+    key, mime = photo.s3_key, photo.mime_type or "image/jpeg"
 
     def make() -> tuple[bytes, str]:
-        return make_save_copy(_read_object(key, dek, purpose), mime)
+        return make_save_copy(_read_object(key, dek, PURPOSE_FULL), mime)
 
     try:
         data, media_type = await asyncio.get_running_loop().run_in_executor(None, make)

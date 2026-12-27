@@ -89,24 +89,15 @@ async def test_heic_is_saved_as_a_clean_jpeg(client, db_session, has_display_cop
         _assert_clean(r.content)
 
 
-async def test_an_old_jpeg_copy_that_tells_is_cleaned_too(client, db_session, s3_client,
-                                                          photos_bucket):
-    """The stored JPEG of a HEIC is made clean today; saving doesn't rely on it always was."""
-    from app.core.photo_crypto import PURPOSE_DISPLAY, encrypt_stream, unwrap_dek
-
-    auth, pid, _ = await _setup(client, db_session, "copy-old", True, body=gps_heic_bytes())
-    photo = (
-        await db_session.execute(select(Photo).where(Photo.id == uuid.UUID(pid)))
-    ).scalar_one()
-    dek = unwrap_dek(photo.dek_ciphertext, photo.user_id)
-    s3_client.put_object(
-        Bucket=photos_bucket,
-        Key=photo.display_s3_key,
-        Body=encrypt_stream(_telltale("JPEG"), dek, PURPOSE_DISPLAY),
-    )
-    r = await client.get(f"/v1/photos/{pid}/copy", headers=auth["viewer"])
-    assert r.status_code == 200
-    _assert_clean(r.content)
+async def test_a_heic_is_saved_at_full_size_not_as_the_smaller_copy_we_show(
+    client, db_session, monkeypatch
+):
+    monkeypatch.setattr("app.services.photos.DISPLAY_LONGEST_EDGE", 16)
+    auth, pid, _ = await _setup(client, db_session, "copy-size", True, body=gps_heic_bytes())
+    shown = await client.get(f"/v1/photos/{pid}?kind=full", headers=auth["viewer"])
+    assert _upright_size(shown.content) == (16, 12)
+    saved = await client.get(f"/v1/photos/{pid}/copy", headers=auth["viewer"])
+    assert _upright_size(saved.content) == (32, 24)
 
 
 async def test_only_people_who_may_see_it_may_save_it(client, db_session):
