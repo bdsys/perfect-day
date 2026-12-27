@@ -743,6 +743,63 @@
         "dashboard": "/d/pd-at-a-glance"
       },
       "isPaused": false
+    },
+    {
+      "uid": "pd-ai-failing",
+      "title": "AI failing",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 3600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "(sum(increase(pd_ai_calls_total{outcome!=\"answered\"}[1h])) / sum(increase(pd_ai_calls_total[1h])) and sum(increase(pd_ai_calls_total[1h])) >= 3) or vector(0)",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0.5
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "More than half of AI calls failed in the last hour",
+        "description": "At least 3 AI calls in the last hour, and more than half did not answer usably (unusable, error or abandoned). Overview, AI row: which outcome and which provider. The admin panel's AI costs page lists each call. Check the providers' status pages. Runbook: deploy/nuc-ops.md, \"AI failing\".",
+        "dashboard": "/d/pd-overview"
+      },
+      "isPaused": false
     }
   ]
 }
