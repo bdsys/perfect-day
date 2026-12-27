@@ -10,6 +10,7 @@ jest.mock("@/lib/api", () => ({
   },
   setAccessToken: jest.fn(),
   refreshAccessToken: jest.fn(),
+  setAgreementHandler: jest.fn(),
   setPendingDeletionHandler: jest.fn(),
   ApiError: jest.requireActual("@/lib/api").ApiError,
 }));

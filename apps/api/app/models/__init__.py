@@ -113,6 +113,9 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     # Row 112: when the account agreed to the AI, and to which version of the terms.
     ai_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ai_agreement_version: Mapped[str | None] = mapped_column(Text)
+    # Row 133: the newest change it accepted. Read it through app/core/agreement.py: empty
+    # doesn't mean "nothing accepted".
+    agreed_change: Mapped[int | None] = mapped_column(Integer)
     # Row 122: the two notice settings, and when this person last opened the bell.
     notify_comments: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     notify_reactions: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
@@ -187,6 +190,26 @@ class UserAvatar(Base):
     missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (Index("ix_user_avatars_user_created", "user_id", "created_at"),)
+
+
+class AgreementAcceptance(Base):
+    """Every time an account accepted the terms, the privacy policy and the AI agreement
+    (row 133). `users` says what is accepted now; this keeps the earlier ones too."""
+
+    __tablename__ = "agreement_acceptances"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # The newest of CHANGES (app/core/agreement.py) accepted; 0: only the AI part.
+    change_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    # AI_TERMS_VERSION at the time: which text of the pages.
+    terms_version: Mapped[str | None] = mapped_column(Text)
+    accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class SocialIdentity(TimestampMixin, Base):

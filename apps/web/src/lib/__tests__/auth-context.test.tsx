@@ -12,6 +12,7 @@ jest.mock("@/lib/api", () => ({
   setAccessToken: jest.fn(),
   refreshAccessToken: jest.fn(),
   setPendingDeletionHandler: jest.fn(),
+  setAgreementHandler: jest.fn(),
 }));
 
 jest.mock("@/lib/push", () => ({ syncPush: jest.fn(), forgetHere: jest.fn() }));

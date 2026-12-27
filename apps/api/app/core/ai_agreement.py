@@ -6,7 +6,8 @@ that. Change both on the day the page or the agreement changes.
 
 Since 2026-12-23 the agreement is one box for the terms of service, the privacy policy and
 the AI: an account whose `ai_agreement_version` is that date or later accepted all three.
-An older version, or none, means the terms were never accepted.
+An older version, or none, means the terms were never accepted. Moving this date asks nobody
+again: the changes that do are listed in app/core/agreement.py (row 133).
 """
 
 AI_TERMS_VERSION = "2026-12-27"

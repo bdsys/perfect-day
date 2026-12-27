@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agreement import ai_allowed
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.core.text import InputModel
@@ -318,7 +319,7 @@ async def suggest_rules(
     diary, _ = await _get_diary_or_404(diary_id, user, db, require_owner=True)
     await ensure_diary_writable(db, diary)
     # Row 112: owner only, so the caller's agreement is the owner's.
-    if user.ai_agreed_at is None:
+    if not ai_allowed(user):
         raise HTTPException(status_code=409, detail={"code": "ai_agreement_required"})
 
     now = datetime.now(tz=UTC)

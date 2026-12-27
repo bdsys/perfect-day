@@ -10,16 +10,17 @@ from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Request, Re
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from opentelemetry import trace
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agreement import BEFORE_NUMBERS, latest_version
 from app.core.ai_agreement import AI_TERMS_VERSION
 from app.core.auth import (
     account_unavailable,
     deletion_state,
     end_sessions,
-    get_current_user,
+    get_current_user_before_agreeing,
     get_current_user_within_grace,
     lock_user,
 )
@@ -44,6 +45,7 @@ from app.models import (
     User,
 )
 from app.services import account_restore, ai_catch_up
+from app.services.agreement import accept, keep_acceptance
 from app.services.email.claim import claim_account
 from app.services.email.tokens import invite_next, send_confirm
 from app.services.google_revoke import revoke_and_forget_google
@@ -160,15 +162,18 @@ async def register(
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="email_taken")
 
+    now = datetime.now(tz=UTC)
     user = User(
         email=body.email.lower(),
         password_hash=hash_password(body.password),
         display_name=body.display_name,
-        ai_agreed_at=datetime.now(tz=UTC),
+        ai_agreed_at=now,
         ai_agreement_version=AI_TERMS_VERSION,
+        agreed_change=latest_version(),
     )
     db.add(user)
     await db.flush()
+    keep_acceptance(db, user, latest_version(), AI_TERMS_VERSION, now)
 
     # Create default notification preferences
     db.add(NotificationPreferences(user_id=user.id))
@@ -520,7 +525,7 @@ async def logout(
 @router.post("/logout-all", status_code=status.HTTP_204_NO_CONTENT)
 async def logout_all(
     response: Response,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     await db.refresh(user, with_for_update={"key_share": True})  # as lock_user
@@ -546,25 +551,28 @@ async def me(
     return await build_profile(db, user)
 
 
+class AgreeRequest(BaseModel):
+    # The newest change the screen showed (`agreement_version` in the profile).
+    version: int = Field(default=BEFORE_NUMBERS, ge=1)
+
+
 @router.post("/ai-agreement", response_model=UserProfile)
-async def agree_to_ai(
+async def agree(
+    body: AgreeRequest | None = Body(default=None),
     user: User = Depends(get_current_user_within_grace),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserProfile:
-    """Record the account's agreement to the AI (row 112). Agreeing again keeps the
-    first time, so a double click or a second tab changes nothing. Uses the grace
-    dependency like /me, so an account pending deletion is never trapped behind it."""
-    result = await db.execute(
-        update(User)
-        .where(User.id == user.id, User.ai_agreed_at.is_(None))
-        .values(ai_agreed_at=datetime.now(tz=UTC), ai_agreement_version=AI_TERMS_VERSION)
-    )
-    first_time = getattr(result, "rowcount", 0) == 1
+    """Record the account's agreement to the terms, the privacy policy and the AI (rows 112
+    and 133). Agreeing again keeps the first time, so a double click or a second tab changes
+    nothing. Uses the grace dependency like /me, so an account pending deletion is never
+    trapped behind it."""
+    shown = body.version if body is not None else BEFORE_NUMBERS
+    ai_opened = await accept(db, user.id, shown, datetime.now(tz=UTC))
     # Committed before any draft is queued: the worker must see the agreement.
     await db.commit()
     await db.refresh(user)
-    if first_time:
-        # Entries made while the owner had not agreed have no draft; draft them now.
+    if ai_opened:
+        # Entries made while the AI had to wait have no draft; draft them now.
         # The agreement is saved whatever happens here.
         try:
             queued = await ai_catch_up.draft_skipped_entries(db, user.id)
@@ -576,7 +584,7 @@ async def agree_to_ai(
 
 @router.get("/me/plan", response_model=MyPlanOut)
 async def my_plan(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MyPlanOut:
     return await my_plan_out(db, user)
@@ -612,7 +620,7 @@ class HandoverOptionOut(BaseModel):
 
 @router.get("/account/handover-options", response_model=list[HandoverOptionOut])
 async def handover_options(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[HandoverOptionOut]:
     """Owned live diaries that have at least one member whose account is active."""
@@ -648,7 +656,7 @@ def _invalid_handover() -> HTTPException:
 async def delete_account(
     response: Response,
     body: AccountDeletionIn | None = Body(default=None),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> AccountDeletionOut:
     # Row 55: lock the account first. A Google connect finishing in another tab takes

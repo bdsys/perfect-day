@@ -7,7 +7,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/v1/auth/register` | Email + password registration. Requires `ai_agreement: true` (row 112; missing or anything else is 422) and records the agreement. Returns access + refresh tokens. |
-| POST | `/v1/auth/ai-agreement` | Record the caller's agreement to the AI (row 112): Google sign-ups and accounts from before row 112. Keeps the first time when called again. The first time, queues drafts for the owner's entries skipped meanwhile (draft, events, no text, no draft tried; up to 50, newest first). Also served to an account pending deletion. Returns the profile. |
+| POST | `/v1/auth/ai-agreement` | Record the caller's agreement to the terms, the privacy policy and the AI (rows 112 and 133). Body `{version}`: the newest change shown (`agreement_version` in the profile); without one, 1. Accepts nothing newer than that, and changes nothing when it is accepted already. When the AI had to wait for it, queues drafts for the owner's entries skipped meanwhile (draft, events, no text, no draft tried; up to 50, newest first). Also served to an account pending deletion. Returns the profile. |
 | POST | `/v1/auth/login` | Email + password login. |
 | POST | `/v1/auth/social/google` | Exchange Google ID token for app JWTs. Auto-creates user on first login. |
 | POST | `/v1/auth/social/facebook` | Same, for Facebook. |

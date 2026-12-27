@@ -32,8 +32,25 @@ def error_response(
     )
 
 
+class WordedError(HTTPException):
+    """A refusal with a code for the web app and a sentence for a person. The sentence is
+    what a page shows that doesn't know the code, such as a tab opened before a release."""
+
+    def __init__(
+        self, status_code: int, code: str, message: str, details: dict | None = None
+    ) -> None:
+        super().__init__(status_code=status_code, detail=code)
+        self.code = code
+        self.message = message
+        self.details = details
+
+
 async def http_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     http_exc = exc if isinstance(exc, HTTPException) else HTTPException(500)
+    if isinstance(http_exc, WordedError):
+        return error_response(
+            http_exc.code, http_exc.message, http_exc.status_code, http_exc.details
+        )
     extra_headers = http_exc.headers or {}
     # Pass structured dict details through as-is (e.g. tier_limit, diary-create pattern).
     # Only wrap plain string details in the error envelope.

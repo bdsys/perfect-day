@@ -172,7 +172,8 @@ export const AI_SECTIONS: AiSection[] = [
  * and the AI (Andrew, 2026-12-23). It must go on naming what the AI is sent: that is the
  * consent. `[label](url)` is a link. The account records AI_TERMS_VERSION with it, and
  * from 2026-12-23 that version covers the terms and the privacy policy too, so a change to
- * this text, or one to those pages that people must accept again, moves it.
+ * this text moves it. That asks nobody again: a change people must accept again is listed by
+ * hand in apps/api/app/core/agreement.py (row 133).
  */
 export const AGREEMENT_TEXT =
   'I’m an adult, and I agree to the [Terms of service](/terms) and [Privacy policy](/privacy). Perfect Day’s AI writes my draft entries and suggests rules. For that, its AI partners are sent my calendar events (titles, times, places, notes and the names of the people on them), the day’s weather, my diary’s name for my child, and any text I’ve written on an entry it drafts. They are never sent my photos, where they were taken, or anyone’s email address. You tell me about changes first, on [What we do with AI](/ai).'
