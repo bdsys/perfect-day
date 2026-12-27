@@ -232,6 +232,7 @@ const ROUTES: Route[] = [
   { pattern: '/invite/:token', kind: 'private-link', title: 'Private link' },
   { pattern: '/confirm/:token', kind: 'private-link', title: 'Private link' },
   { pattern: '/reset/:token', kind: 'private-link', title: 'Private link' },
+  { pattern: '/restore/:token', kind: 'private-link', title: 'Private link' },
   { pattern: '/unsubscribe', kind: 'private-link', title: 'Private link' },
 
   { pattern: '/diaries', kind: 'signed-in', title: 'Your diaries' },

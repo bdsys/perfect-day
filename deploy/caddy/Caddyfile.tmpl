@@ -6,11 +6,11 @@
 	log {
 		format filter {
 			# Link tokens: /p/ (invitations, wish lists, guest photos), /s/ (sent photos,
-			# row 72), /v1/public/, the emailed links (row 127: /confirm/, /reset/, the unsubscribe
+			# row 72), /v1/public/, the emailed links (/confirm/, /reset/, /restore/, the unsubscribe
 			# query) and the sign-in links the /s/ page shows (?next=/s/...).
 			request>uri multi_regexp {
 				regexp ^/(p|s|v1/public)/[^/?]+ /${1}/[redacted]
-				regexp ^/(confirm|reset)/[^/?]+ /${1}/[redacted]
+				regexp ^/(confirm|reset|restore)/[^/?]+ /${1}/[redacted]
 				regexp ^/(unsubscribe|v1/email/unsubscribe)\?.* /${1}?[redacted]
 				regexp next=%2F(p|s)%2F[^&]* next=%2F${1}%2F[redacted]
 			}
@@ -80,11 +80,11 @@
 		output stdout
 		format filter {
 			# Link tokens: /p/ (invitations, wish lists, guest photos), /s/ (sent photos,
-			# row 72), /v1/public/, the emailed links (row 127: /confirm/, /reset/, the unsubscribe
+			# row 72), /v1/public/, the emailed links (/confirm/, /reset/, /restore/, the unsubscribe
 			# query) and the sign-in links the /s/ page shows (?next=/s/...).
 			request>uri multi_regexp {
 				regexp ^/(p|s|v1/public)/[^/?]+ /${1}/[redacted]
-				regexp ^/(confirm|reset)/[^/?]+ /${1}/[redacted]
+				regexp ^/(confirm|reset|restore)/[^/?]+ /${1}/[redacted]
 				regexp ^/(unsubscribe|v1/email/unsubscribe)\?.* /${1}?[redacted]
 				regexp next=%2F(p|s)%2F[^&]* next=%2F${1}%2F[redacted]
 			}

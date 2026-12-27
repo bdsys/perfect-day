@@ -11,13 +11,19 @@ import { authErrorMessage } from '@/lib/authErrors'
 import { formatDeadline } from '@/lib/deadline'
 import { HOME, goNext, safeNext } from '@/lib/nextPath'
 
-/** After deleting an account, /login?deleted=<iso> says when it will be deleted. */
+/**
+ * After deleting an account, /login?deleted=<iso> says when it will be deleted, and
+ * &emailed=1 that a link to undo it is on its way (row 49).
+ */
 function DeletionNotice() {
-  const iso = useSearchParams().get('deleted')
+  const params = useSearchParams()
+  const iso = params.get('deleted')
   if (!iso || Number.isNaN(new Date(iso).getTime())) return null
   return (
     <p className="success-message" role="status" style={{ marginBottom: '1rem' }}>
-      Your account will be deleted on {formatDeadline(iso)}. Log in before then to restore it.
+      {`Your account will be deleted on ${formatDeadline(iso)}. Log in before then to restore it${
+        params.get('emailed') === '1' ? ", or use the link we're emailing you" : ''
+      }.`}
     </p>
   )
 }

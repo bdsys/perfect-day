@@ -29,7 +29,7 @@ export function safeNext(raw: string | null): string {
  * edge (deploy/cloudflare.md), so the app must reach them by a full page load: a client-side
  * navigation would let the beacon already running on the sign-in page report the secret path.
  */
-export const SECRET_PATH = /^\/(p|s|invite|confirm|reset)\//
+export const SECRET_PATH = /^\/(p|s|invite|confirm|reset|restore)\//
 
 /**
  * Goes to `next` after sign-in. A secret page gets a full page load; anything else stays in the

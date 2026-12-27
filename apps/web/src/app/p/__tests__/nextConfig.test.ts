@@ -43,6 +43,19 @@ describe('next.config headers for invitation links (row 81)', () => {
   })
 })
 
+describe('next.config headers for emailed links (rows 127, 49)', () => {
+  it.each(['/confirm/:path*', '/reset/:path*', '/restore/:path*'])('keeps %s out of search, referrers and caches', async (source) => {
+    const rules: Array<{ source: string; headers: Array<{ key: string; value: string }> }> = await config.headers()
+    const rule = rules.find((r) => r.source === source)
+    expect(rule).toBeDefined()
+    expect(Object.fromEntries(rule!.headers.map((h) => [h.key, h.value]))).toEqual({
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': 'no-store',
+    })
+  })
+})
+
 describe('next.config redirects (row 126)', () => {
   it('sends the two old photo pages to the photo inbox', async () => {
     const rules = await config.redirects()
