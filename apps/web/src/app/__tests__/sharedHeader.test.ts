@@ -18,6 +18,7 @@ const PAGES = [
   'rules/[ruleId]/page.tsx',
   'photos/page.tsx',
   'plans/page.tsx',
+  'profile/special-days/page.tsx',
 ]
 
 it.each(PAGES)('%s renders AppHeader and no className="nav"', (p) => {

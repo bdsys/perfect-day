@@ -8,8 +8,8 @@ import { noticeHref, noticeText, showComments, showDrafts, timeAgo } from '@/lib
 
 /**
  * Row 122: what others said on your entries, and after your own comments. Row 128: drafts
- * new to you, a line per diary. The count comes
- * with the header's summary; the list is asked for each time it is opened.
+ * new to you, a line per diary. Row 140: a special day without an entry, a line per day. The
+ * count comes with the header's summary; the list is asked for each time it is opened.
  */
 export function Bell() {
   const { summary, pathname, refresh } = useFeedSummary()
@@ -70,9 +70,9 @@ export function Bell() {
       if (pathname !== `/entries/${notice.entry_id}`) return
       e.preventDefault()
       showComments(notice.entry_id)
-    } else if (pathname === noticeHref(notice)) {
+    } else if (notice.kind === 'drafts' && pathname === noticeHref(notice)) {
       e.preventDefault()
-      showDrafts(notice.diary_id)
+      showDrafts(notice.diary_id!)
     }
   }
 
@@ -106,13 +106,13 @@ export function Bell() {
           ) : (
             <ul>
               {notices.map((n) => (
-                <li key={`${n.kind} ${n.entry_id ?? n.diary_id} ${n.at}`}>
+                <li key={`${n.kind} ${n.special_day?.name ?? n.entry_id ?? n.diary_id} ${n.at}`}>
                   <Link href={noticeHref(n)} onClick={(e) => follow(e, n)}>
                     <span className="bell-line">
                       {noticeText(n)}
                       <small>
-                        {/* A line about the diary has already named it. */}
-                        {`${n.kind === 'drafts' ? '' : `${n.diary_name} · `}${timeAgo(n.at, new Date())}`}
+                        {/* A line about new drafts has already named the diary; one about a special day may be for several. */}
+                        {`${n.kind === 'drafts' || !n.diary_name ? '' : `${n.diary_name} · `}${timeAgo(n.at, new Date())}`}
                       </small>
                     </span>
                     {n.is_new && <span className="new-tag">New</span>}

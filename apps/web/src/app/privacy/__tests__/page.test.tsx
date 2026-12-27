@@ -39,6 +39,11 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('only you see the date')
   })
 
+  // Row 140: which days a family keeps can hint at its religion.
+  it('says special-day choices are kept, and who sees them', () => {
+    expect(text()).toContain('Which special days you turn on or off, so we suggest the right ones. Only you see this.')
+  })
+
   // What Google expects a policy to cover: accessed, used, shared, protected, kept, deleted.
   it('says what is read from Google, and follows Limited Use', () => {
     expect(text()).toContain('read-only')

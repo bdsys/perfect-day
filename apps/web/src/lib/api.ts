@@ -517,16 +517,32 @@ export interface OnThisDay {
   memories: Memory[]
 }
 
+/** A special day a diary has no entry for (row 140), on the card on its page. */
+export interface SpecialDay {
+  day: string
+  name: string
+  date: string
+}
+
+/** Profile → Special days: the whole list, with your own choices. */
+export interface SpecialDayGroup {
+  name: string
+  days: { day: string; name: string; next_date: string | null; on: boolean }[]
+}
+
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts'
+  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts' | 'special_day'
   /** Null when the line is about the diary, not one entry. */
   entry_id: string | null
   entry_title: string | null
-  diary_id: string
-  diary_name: string
+  /** Null for a special day that more than one of your diaries has no entry for. */
+  diary_id: string | null
+  diary_name: string | null
   /** How many drafts are new to you, for "drafts". */
   drafts: number
+  /** For "special_day". `is_today`: the line stays for the days after. */
+  special_day?: { name: string; date: string; is_today: boolean } | null
   /** Newest first. */
   names: string[]
   reactions: ReactionKind[]
@@ -1464,6 +1480,28 @@ export const api = {
     },
     async diary(diaryId: string): Promise<OnThisDay> {
       return apiFetch(`/v1/diaries/${diaryId}/on-this-day`)
+    },
+  },
+
+  // A day can hint at a family's religion, so it goes in the body, never in the address.
+  specialDays: {
+    async suggested(diaryId: string): Promise<{ days: SpecialDay[] }> {
+      return apiFetch(`/v1/diaries/${diaryId}/special-days`)
+    },
+    /** Makes the draft, or finds the entry that already covers the day. */
+    async addEntry(diaryId: string, day: string): Promise<{ entry_id: string }> {
+      return apiFetch(`/v1/diaries/${diaryId}/special-days/entry`, { method: 'POST', body: JSON.stringify({ day }) })
+    },
+    async list(): Promise<{ groups: SpecialDayGroup[] }> {
+      return apiFetch('/v1/special-days')
+    },
+    /** Suggest it from now on, or never again. */
+    async turn(day: string, on: boolean): Promise<void> {
+      return apiFetch('/v1/special-days/choice', { method: 'PUT', body: JSON.stringify({ day, on }) })
+    },
+    /** "Not this year"; `skipped` false undoes it. */
+    async skip(day: string, date: string, skipped: boolean): Promise<void> {
+      return apiFetch('/v1/special-days/skip', { method: 'PUT', body: JSON.stringify({ day, date, skipped }) })
     },
   },
 

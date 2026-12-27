@@ -643,7 +643,7 @@ describe('Notices (row 122)', () => {
     await renderPage()
     expect(comments()).toBeChecked()
     expect(reactions()).not.toBeChecked()
-    expect(screen.getByText('Diary notifications tell you when a new draft is ready to look at. Off means no notices. Comments and reactions still show on the entry, and drafts in the diary.')).toBeInTheDocument()
+    expect(screen.getByText('Diary notifications tell you when a new draft is ready to look at, or a special day has no entry yet. Off means no notices. Comments and reactions still show on the entry, and drafts and special days in the diary.')).toBeInTheDocument()
   })
 
   it('each switch saves only its own', async () => {
@@ -694,4 +694,10 @@ describe('Weekly round-up switch (row 127)', () => {
     expect(a.auth.updateProfile.mock.calls).toEqual([[{ notify_roundup: false }]])
     expect(roundup()).not.toBeChecked()
   })
+})
+
+it('leads to the special days (row 140)', async () => {
+  render(<ProfilePage />)
+  const link = await screen.findByRole('link', { name: 'Choose the days to suggest an entry for' })
+  expect(link).toHaveAttribute('href', '/profile/special-days')
 })
