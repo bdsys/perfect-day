@@ -114,6 +114,8 @@ If the answer to adding it was lost and it had to be asked again, the row says t
 
 - The same picture as a file and from Google Photos can still be there twice.
 - iPhones can convert a HEIC photo when it is picked in a browser. If the phone makes a different file the second time, it is another photo to us. Not tested on phones.
+- If a photo's stored file were ever lost while its row stayed, picking it again would still say you have it. Deleting the broken photo first makes the next pick a new one.
+- On a Free entry (one photo) the panel closes once the photo is on it, as it does today, so the note is hardly seen there.
 - If `MASTER_SECRET` were ever changed, fingerprints from before would match nothing, and those photos would be like the ones from before this change.
 
 ## Verify
