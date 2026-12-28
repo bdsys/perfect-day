@@ -1,6 +1,6 @@
 # GIFs in comments (row 149)
 
-Status: **approved by Andrew, 2026-12-28.** Nothing is built: it waits for a KLIPY test key, to prove the four points below first. "Andrew" marks what he decided; "call" marks what Claude filled in.
+Status: **approved by Andrew, 2026-12-28.** Nothing is built. The four points below were tested with a KLIPY test key on 2026-12-28 and hold. "Andrew" marks what he decided; "call" marks what Claude filled in.
 
 ## Why
 
@@ -28,12 +28,14 @@ GIPHY forbids going through our server at all ([best practices](https://develope
 - Ads are asked for with `ad-*` parameters ([ads](https://docs.klipy.com/advertisements/receiving-an-ad)). We send none. That none then appear is likely, but **not stated**.
 - Not for anyone under 13 ([terms](https://klipy.com/support/terms-services)).
 
-**To prove with a test key before anything else is built.** If one fails, stop and tell Andrew:
+**Tested on 2026-12-28 with a test key, from a page in a real browser, 10 searches as a computer and as two phones:**
 
-1. A web page may call the API and load the pictures (CORS is not mentioned).
-2. Search works without `customer_id`, KLIPY's number for one person. We don't want to send one.
-3. No ads come back.
-4. A slug fetched again gives the same GIF.
+1. A web page may call the API and load the pictures: yes, also without a referrer or cookies. KLIPY set no cookies.
+2. Search works without `customer_id`, KLIPY's number for one person: yes. We don't send one.
+3. No ads came back: 240 results, all of type `gif`. Look again with the production key, before the release.
+4. A slug fetched again gives the same GIF: yes, same id and files. **But search adds an ending to each slug (`dancing-happy-dance-43--k6Q7H0SRE`) that changes with the search words and the kind of device.** Kept in a comment, it would tell KLIPY which search a GIF came from each time a reader opens it. The Items API answers with the plain slug (`dancing-happy-dance-43`), which works too, so that is what a comment keeps.
+
+An unknown slug gives an empty list, not an error.
 
 The key is in each request's address, so anyone signed in can read it in their browser. Whether it can be tied to our site is not stated. The worst case is that somebody uses up our requests: GIFs stop, nothing of a family's is behind it (call: accepted).
 
@@ -54,9 +56,9 @@ The key is in each request's address, so anyone signed in can read it in their b
 ## For the builder
 
 - Migration: `entry_comments.gif_slug` text NULL. `body` may be empty only with a slug. Additive: the release before shows an empty comment.
-- `POST …/comments` takes `gif_slug`: letters, digits, `-` and `_`, at most 200 characters; `CommentOut` returns it. The server never calls KLIPY.
+- `POST …/comments` takes `gif_slug`: letters, digits, `-` and `_`, at most 200 characters, refused with search's `--` ending; `CommentOut` returns it. The server never calls KLIPY.
 - The key comes from the server (`KLIPY_APP_KEY` in `app.env`, added by `envfile.py ensure`) to signed-in people only, so it can be changed without a build.
-- `apps/web/src/lib/klipy.ts` is the only file that knows KLIPY: search and one by slug, `referrerPolicy: 'no-referrer'`, no cookies, no `customer_id`, no share call. Small formats (webp or mp4) from the answer, addresses used as they come and never kept.
+- `apps/web/src/lib/klipy.ts` is the only file that knows KLIPY: search and one by slug, `referrerPolicy: 'no-referrer'`, no cookies, no `customer_id`, no share call. When a GIF is picked, one Items call gives its plain slug to send with the comment. `xs` webp (about 30 KB) in the results, `sm` webp or mp4 (60 to 100 KB) in a comment; a `gif` file is 5 to 20 times larger. Addresses used as they come and never kept.
 - The browser measurements (Grafana) must not record KLIPY requests: their addresses hold the search words and the key.
 - Whether it is one entry or many, the search closes on Escape and works from the keyboard.
 
@@ -70,7 +72,7 @@ The key is in each request's address, so anyone signed in can read it in their b
 
 ## Verify
 
-- The four points above, with the test key.
+- Point 3 above with the production key.
 - Server tests: a GIF with and without words, a wrong slug, neither words nor GIF.
 - A browser test with KLIPY replaced by a stand-in: opening an entry with a GIF makes **no** request to KLIPY until Show GIF is tapped; the search sends only the words, the filter and the key.
 - A test that no AI prompt, email or measurement holds a slug or a KLIPY address.
@@ -78,4 +80,4 @@ The key is in each request's address, so anyone signed in can read it in their b
 
 ## Needs from Andrew
 
-A KLIPY account and a test key; production access before the release.
+The test key is there (2026-12-28). Before the release: production access, asked for in the Partner Panel.
