@@ -197,12 +197,54 @@ async def test_once_the_line_is_gone_it_can_be_sent_again(client, db_session, f,
 async def test_the_friends_page_knows_what_stays_open_by_its_link(
     client, db_session, f, path, kind
 ):
-    async def sent_pages(who) -> int:
+    async def sent_pages(who) -> list[str]:
         (friend,) = (await client.get("/v1/friends", headers=auth(who))).json()["friends"]
         return friend["sent_pages"]
 
     it = await page(client, f, path)
     await send(client, f.owner, path, it, f.eve)
-    assert (await sent_pages(f.owner), await sent_pages(f.eve)) == (1, 0)
+    assert (await sent_pages(f.owner), await sent_pages(f.eve)) == (["Nora turns 6"], [])
     await client.post(f"/v1/{path}/{it['id']}/link/off", headers=auth(f.owner))
-    assert await sent_pages(f.owner) == 0
+    assert await sent_pages(f.owner) == []
+
+
+@pytest.mark.parametrize("new_links", [False, True])
+@pytest.mark.parametrize(("path", "kind"), KINDS)
+async def test_removing_a_friend_can_give_what_they_were_sent_a_new_link(
+    client, db_session, f, path, kind, new_links
+):
+    """Only when asked: everybody else with the old link needs the new one too."""
+    leo = await make_user(db_session, display_name="Leo")
+    await make_friends(db_session, f.owner.id, leo.id)
+    await db_session.commit()
+    it, other = await page(client, f, path), await page(client, f, path)
+    for friend in (f.eve, leo):
+        await send(client, f.owner, path, it, friend)
+    await send(client, f.owner, path, other, leo)  # Eve never got this one: it stays as it is
+    body = {"user_id": str(f.eve.id), "new_links": new_links}
+    r = await client.post("/v1/friends/remove", json=body, headers=auth(f.owner))
+    assert r.status_code == 204, r.text
+
+    async def opens(path_: str) -> bool:
+        return (await client.get(f"/v1/public/{path_.removeprefix('/p/')}")).status_code == 200
+
+    old = it["link"]["path"]
+    assert await opens(old) is not new_links
+    now = (await client.get(f"/v1/{path}/{it['id']}", headers=auth(f.owner))).json()["link"]["path"]
+    assert (now != old) is new_links
+    assert await opens(now)
+    assert await opens(other["link"]["path"])
+    assert now in {line["page_path"] for line in await _bell(client, leo)}  # Leo needs nothing
+
+
+async def test_new_links_that_can_not_be_made_are_said_not_skipped(client, db_session, f):
+    """Eve removed Sam a moment before: nothing says any more what Sam had sent."""
+    it = await page(client, f, "parties")
+    await send(client, f.owner, "parties", it, f.eve)
+    r = await client.post(
+        "/v1/friends/remove", json={"user_id": str(f.owner.id)}, headers=auth(f.eve)
+    )
+    assert r.status_code == 204
+    body = {"user_id": str(f.eve.id), "new_links": True}
+    r = await client.post("/v1/friends/remove", json=body, headers=auth(f.owner))
+    assert (r.status_code, code(r)) == (409, "sent_pages_changed")

@@ -138,7 +138,7 @@ it('removing a friend says they lose your diaries, and does so by default', asyn
   expect(q.getByText('They won’t be able to open Emma’s Diary any more. Photos they saved stay with them.')).toBeInTheDocument()
   expect(q.getByRole('checkbox', { name: 'Let Kate keep what you’ve shared' })).not.toBeChecked()
   await press(q, 'Remove')
-  expect(f.remove).toHaveBeenCalledWith('k', false)
+  expect(f.remove).toHaveBeenCalledWith('k', false, false)
   expect(screen.queryByText('Kate')).toBeNull()
 })
 
@@ -147,7 +147,7 @@ it('the box lets them keep the diaries', async () => {
   fireEvent.click(q.getByRole('checkbox'))
   expect(q.getByText('They can still open Emma’s Diary. You can change that on its Sharing page.')).toBeInTheDocument()
   await press(q, 'Remove')
-  expect(f.remove).toHaveBeenCalledWith('k', true)
+  expect(f.remove).toHaveBeenCalledWith('k', true, false)
 })
 
 it('a friend you share nothing with has no box; what they share with you stays', async () => {
@@ -155,15 +155,49 @@ it('a friend you share nothing with has no box; what they share with you stays',
   expect(q.queryByRole('checkbox')).toBeNull()
   expect(q.getByText('You can still open Leo’s Diary, until you leave it.')).toBeInTheDocument()
   await press(q, 'Remove')
-  expect(f.remove).toHaveBeenCalledWith('s', false)
+  expect(f.remove).toHaveBeenCalledWith('s', false, false)
 })
 
-it.each([
-  [1, 'The wish list or invitation you sent them stays open to anyone who has its link. Turn the link off on its own page.'],
-  [3, 'The 3 wish lists and invitations you sent them stay open to anyone who has their link. Turn each link off on its own page.'],
-])('says that %d sent by name stay open by their link', async (sent_pages, text) => {
-  f.list.mockResolvedValue({ friends: [{ ...JOE, sent_pages }], links: [] })
-  expect((await askToRemove('Joe')).getByText(text)).toBeInTheDocument()
+describe('pages sent by name open by their link', () => {
+  const SENT = { ...JOE, sent_pages: ['Party at the pool'] }
+
+  it('says so, and changes no link unless asked', async () => {
+    f.list.mockResolvedValue({ friends: [SENT], links: [] })
+    const q = await askToRemove('Joe')
+    expect(q.getByText('They can still open ‘Party at the pool’, like anyone who has its link.')).toBeInTheDocument()
+    expect(q.getByRole('checkbox', { name: 'Also give ‘Party at the pool’ a new link' })).not.toBeChecked()
+    await press(q, 'Remove')
+    expect(f.remove).toHaveBeenCalledWith('j', false, false)
+  })
+
+  it('the box gives new links, and says who needs them', async () => {
+    f.list.mockResolvedValue({ friends: [{ ...SENT, sent_pages: ['Party at the pool', 'Nora turns 6'] }], links: [] })
+    const q = await askToRemove('Joe')
+    fireEvent.click(q.getByRole('checkbox', { name: 'Also give ‘Party at the pool’ and ‘Nora turns 6’ new links' }))
+    expect(q.getByText('The old links stop working for everyone who has them. Friends you sent them to by name find the new ones in their bell; anyone else needs them sent again.')).toBeInTheDocument()
+    await press(q, 'Remove')
+    expect(f.remove).toHaveBeenCalledWith('j', false, true)
+  })
+
+  it('says when no link could be renewed, and looks again', async () => {
+    f.list.mockResolvedValue({ friends: [SENT], links: [] })
+    const q = await askToRemove('Joe')
+    fireEvent.click(q.getByRole('checkbox', { name: /Also give/ }))
+    f.remove.mockRejectedValue(fail(409, 'sent_pages_changed'))
+    await press(q, 'Remove')
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Nothing was changed: .* make a new link on the page itself\.$/)
+    expect(f.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('letting them keep what you’ve shared leaves the links alone', async () => {
+    f.list.mockResolvedValue({ friends: [{ ...KATE, sent_pages: ['Party at the pool'] }], links: [] })
+    const q = await askToRemove('Kate')
+    fireEvent.click(q.getByRole('checkbox', { name: /Also give/ }))
+    fireEvent.click(q.getByRole('checkbox', { name: /keep what you’ve shared/ }))
+    expect(q.queryByRole('checkbox', { name: /Also give/ })).toBeNull()
+    await press(q, 'Remove')
+    expect(f.remove).toHaveBeenCalledWith('k', true, false)
+  })
 })
 
 it('Cancel changes nothing', async () => {
@@ -203,5 +237,5 @@ it('a friend with a tag and no diary has the box too', async () => {
   fireEvent.click(q.getByRole('checkbox'))
   expect(q.getByText('They can still open 1 entry they’re tagged in. You can change that on the entry.')).toBeInTheDocument()
   await press(q, 'Remove')
-  expect(f.remove).toHaveBeenCalledWith('j', true)
+  expect(f.remove).toHaveBeenCalledWith('j', true, false)
 })

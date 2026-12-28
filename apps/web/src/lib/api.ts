@@ -509,8 +509,8 @@ export interface Friend extends Person {
   diaries: { id: string; name: string; yours: boolean }[]
   /** How many entries they are tagged in close when you remove them (row 148). */
   tagged_entries?: number
-  /** Wish lists and invitations you sent them by name that open now, by their link. */
-  sent_pages?: number
+  /** Titles of the wish lists and invitations you sent them by name that open now, by their link. */
+  sent_pages?: string[]
 }
 
 /** A link that makes you and the one person who accepts it friends. */
@@ -1600,9 +1600,10 @@ export const api = {
     async list(): Promise<{ friends: Friend[]; links: FriendLink[] }> {
       return apiFetch('/v1/friends')
     },
-    /** They lose the diaries you shared with them, unless `keepAccess`. */
-    async remove(userId: string, keepAccess: boolean): Promise<void> {
-      return apiFetch('/v1/friends/remove', { method: 'POST', body: JSON.stringify({ user_id: userId, keep_access: keepAccess }) })
+    /** They lose the diaries you shared with them, unless `keepAccess`. `newLinks`: the pages you
+     *  sent them get new links, so the ones they have stop working. */
+    async remove(userId: string, keepAccess: boolean, newLinks: boolean): Promise<void> {
+      return apiFetch('/v1/friends/remove', { method: 'POST', body: JSON.stringify({ user_id: userId, keep_access: keepAccess, new_links: newLinks }) })
     },
     async makeLink(): Promise<FriendLink> {
       return apiFetch('/v1/friend-links', { method: 'POST' })

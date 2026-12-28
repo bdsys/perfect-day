@@ -22,7 +22,7 @@ from app.core.text import InputModel
 from app.models import Diary, DiaryPermission, FriendLink, User
 from app.routers.v1.profile import _jpeg
 from app.services import friends
-from app.services.friend_sends import count_pages_from
+from app.services.friend_sends import pages_from, renew_links
 from app.services.profile import PersonOut, has_name, member_out
 from app.services.tags import count_tags_from, end_tags_from
 
@@ -39,7 +39,7 @@ class FriendOut(PersonOut):
     has_name: bool  # False: `name` is "Someone", and nobody can pick them by it
     diaries: list[SharedDiaryOut]
     tagged_entries: int  # how many close when the caller removes them (row 148)
-    sent_pages: int  # wish lists and invitations by name: they stay open by their link
+    sent_pages: list[str]  # wish lists and invitations by name: they stay open by their link
 
 
 class FriendLinkOut(BaseModel):
@@ -58,9 +58,12 @@ class FriendIn(BaseModel):
 
 
 class RemoveIn(FriendIn):
-    # Theirs to the caller's diaries, and to the entries they are tagged in. Without it, removing a friend ends that (Andrew,
-    # 2026-12-28).
+    # Theirs to the caller's diaries, and to the entries they are tagged in. Without it, removing
+    # a friend ends that (Andrew, 2026-12-28).
     keep_access: bool = False
+    # For the pages the caller sent them by name: only when asked, because everybody else with
+    # the old link needs the new one (Andrew, 2026-12-28).
+    new_links: bool = False
 
 
 class TokenIn(InputModel):
@@ -108,7 +111,7 @@ async def list_friends(
             SharedDiaryOut(id=diary.id, name=diary.name, yours=yours)
         )
     tagged = await count_tags_from(db, user.id)
-    sent = await count_pages_from(db, user.id)
+    sent = await pages_from(db, user.id)
     return FriendsOut(
         friends=[
             FriendOut(
@@ -116,7 +119,7 @@ async def list_friends(
                 has_name=has_name(p),
                 diaries=shared[p.id],
                 tagged_entries=tagged.get(p.id, 0),
-                sent_pages=sent[p.id],
+                sent_pages=sent.get(p.id, []),
             )
             for p in people
         ],
@@ -130,6 +133,9 @@ async def remove_friend(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
+    if body.new_links and not await renew_links(db, user.id, body.user_id):
+        # They removed the caller first, or the pages closed: never a tick that did nothing.
+        raise HTTPException(status_code=409, detail="sent_pages_changed")
     ended = await friends.unfriend(db, user.id, body.user_id)
     # Also when they removed the caller first: the page said they would lose the diaries.
     if not body.keep_access:
