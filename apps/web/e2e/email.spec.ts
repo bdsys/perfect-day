@@ -7,7 +7,8 @@
  * - "Forgot password" mails a reset link; the new password signs in, the old one doesn't,
  *   and the other browser is signed out;
  * - deleting an account mails a link that restores it: opening it changes nothing, the
- *   button does, and the person then signs in as usual (row 49);
+ *   button does, and the person then signs in as usual (row 49). "Forgot password" mails
+ *   that person another such link, and its page says the same as to anyone;
  * - the Saturday round-up is built for a keeper and a viewer, names no diary, and its
  *   unsubscribe link turns the Profile switch off.
  */
@@ -225,8 +226,16 @@ test.describe('Email', () => {
       expect(mail.subject).not.toContain(secret)
       expect(mail.text_body).not.toContain(secret)
     }
-    const link = linkIn(mail, '/restore/')
+    const first = linkIn(mail, '/restore/')
+
+    // The email is lost: Forgot password sends another link. The page doesn't say so.
+    await page.goto('/forgot')
+    await page.fill('#email', email)
+    await page.getByRole('button', { name: 'Send the link' }).click()
+    await expect(page.getByText("If there's an account for that address, we've sent a link.")).toBeVisible({ timeout: 10_000 })
+    const link = linkIn(await newestMail(email, 'account_restore'), '/restore/')
     expect(link).toMatch(/^http:\/\/localhost:3000\/restore\/[A-Za-z0-9_-]+$/)
+    expect(link).not.toBe(first)
 
     // Opened on another device, signed out. Opening alone leaves the account as it was.
     const other = await (await browser.newContext()).newPage()
@@ -254,12 +263,14 @@ test.describe('Email', () => {
     await other.context().close()
     await ctx.dispose()
 
-    // Used up.
-    const again = await (await browser.newContext()).newPage()
-    await again.goto(link)
-    await again.getByRole('button', { name: 'Restore my account' }).click()
-    await expect(again.getByText('This link has already been used or has expired.')).toBeVisible({ timeout: 10_000 })
-    await again.context().close()
+    // Used up, and the first email's link with it.
+    for (const used of [link, first]) {
+      const again = await (await browser.newContext()).newPage()
+      await again.goto(used)
+      await again.getByRole('button', { name: 'Restore my account' }).click()
+      await expect(again.getByText('This link has already been used or has expired.')).toBeVisible({ timeout: 10_000 })
+      await again.context().close()
+    }
   })
 
   test('the round-up for a keeper and a viewer; its unsubscribe link turns the switch off', async ({ browser }) => {
