@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 import uuid
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
@@ -21,6 +24,7 @@ from app.core.text import InputModel
 from app.middleware.rate_limit import auth_limiter
 from app.models import User
 from app.routers.v1.auth import TokenResponse, _issue_tokens, check_new_password
+from app.services import account_restore
 from app.services.email import outbox, templates
 from app.services.email.claim import claim_account
 from app.services.email.roundup import check_unsubscribe
@@ -37,6 +41,8 @@ CONFIRM_KIND = "confirm_email"
 # The Google-only answer is a reset email too: one kind, one count per address.
 RESET_KIND = "password_reset"
 RESETS_PER_HOUR = 3
+# Every answer to Forgot password takes this many seconds: well over what the slowest does.
+FORGOT_TAKES = 0.3
 
 
 class ConfirmRequest(InputModel):
@@ -119,17 +125,30 @@ def _may_reset(user: User, now: datetime) -> bool:
     return not user.is_admin and deletion_state(user, now) == "active"
 
 
+async def _same_time_for_everyone() -> AsyncGenerator[None, None]:
+    """Finding an account and saving an email takes a little longer than finding nothing.
+    The rest of FORGOT_TAKES is waited out here, so that doesn't show.
+
+    Declared before the database, so it ends after the commit: nothing is held meanwhile.
+    """
+    started = time.monotonic()
+    yield
+    await asyncio.sleep(max(0.0, started + FORGOT_TAKES - time.monotonic()))
+
+
 @password_router.post("/forgot", status_code=status.HTTP_202_ACCEPTED)
 @auth_limiter.limit(_AUTH_RATE_LIMIT)
 async def forgot(
     request: Request,
     body: ForgotRequest,
+    _: None = Depends(_same_time_for_everyone, scope="function"),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict[str, bool]:
     """Always the same answer, so it never tells whether the address has an account.
 
     A password account gets a reset link; a Google-only account an email saying it
-    signs in with Google; no account, nothing. At most 3 an hour per account.
+    signs in with Google; one its owner deleted, inside its 7 days, the link that restores
+    it; no account, nothing. At most 3 an hour per account.
     """
     email = body.email.lower()
     # Counting and sending are one step per address. The lock is on the address, not the
@@ -139,10 +158,14 @@ async def forgot(
     )
     now = datetime.now(tz=UTC)
     user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
-    if user is not None and _may_reset(user, now):
-        # A claim crossing this one ends first, so its "void every link" misses none.
+    # Not an account past its deadline: erasing one can hold it for a while.
+    if user is not None and deletion_state(user, now) != "blocked":
+        # A claim, a deletion or a restore crossing this one ends first, so its "void every
+        # link" misses none, and the email is the right one for the account as it is now.
         user = await lock_user(db, user.id)
-    if (
+    if user is not None and deletion_state(user, now) == "pending":
+        await account_restore.email_link_again(db, user, now, RESET_KIND, RESETS_PER_HOUR)
+    elif (
         user is not None
         and _may_reset(user, now)
         and await outbox.queued_since(db, user.id, RESET_KIND, now - timedelta(hours=1))
