@@ -80,11 +80,14 @@ test('add a friend with a link, then share a diary by name', async ({ browser, p
   await kates.getByRole('link', { name: /Sam shared Family Diary with you/ }).click()
   await kates.waitForURL(`**/diaries/${diaryId}`)
 
-  // No longer friends: gone from the list, still in the diary.
+  // No longer friends: gone from the list, and out of the diary.
   await page.goto('/profile/friends')
-  page.once('dialog', (d) => void d.accept())
   await page.getByRole('button', { name: 'Remove Kate' }).click()
+  await page.getByRole('group', { name: 'Remove Kate from your friends?' }).getByRole('button', { name: 'Remove' }).click()
   await expect(page.getByText('Nobody yet.', { exact: false })).toBeVisible()
   await kates.reload()
-  await expect(kates.getByRole('heading', { name: 'Family Diary' })).toBeVisible()
+  await expect(kates.getByRole('heading', { name: 'Family Diary' })).toHaveCount(0)
+  await kates.goto('/diaries')
+  await expect(kates.getByRole('button', { name: /^Notices/ })).toBeVisible()
+  await expect(kates.getByText('Family Diary')).toHaveCount(0)
 })

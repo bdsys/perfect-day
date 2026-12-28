@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, update
 
-from app.models import FriendLink, Friendship, User
+from app.core.security import hash_token
+from app.models import (
+    DeletionRecord,
+    DiaryPermission,
+    FriendLink,
+    Friendship,
+    Invitation,
+    User,
+)
 from app.services import friends
 from tests.fixtures.factories import make_diary, make_entry, make_user
 from tests.integration.sharing_helpers import accept, invite, make_shared_diary, register
@@ -243,15 +252,82 @@ async def test_someone_being_deleted_is_away_and_comes_back(client, db_session, 
     assert await names(client, sam) == ["Kate"]
 
 
-async def test_either_can_end_it_and_diaries_stay_as_they_are(client, db_session):
+async def opens(client, who: User, diary) -> bool:
+    r = await client.get(f"/v1/diaries/{diary.id}", headers=auth(who))
+    assert r.status_code in (200, 404), r.text
+    return r.status_code == 200
+
+
+async def test_removing_a_friend_ends_what_you_shared_with_them(client, db_session):
+    f = await make_family(db_session)
+    trashed = await make_diary(db_session, f.owner, name="In the trash")
+    trashed.deleted_at = datetime.now(UTC)
+    db_session.add(DiaryPermission(diary_id=trashed.id, user_id=f.mary.id, role="viewer"))
+    f.diary.handover_to_user_id = f.mary.id
+    for who in (f.mary, f.ana):
+        await friends.make_friends(db_session, f.owner.id, who.id)
+    waiting = {"role": "viewer", "expires_at": datetime.now(UTC) + timedelta(days=5)}
+    for email in (f.mary.email, "gran@example.com"):
+        db_session.add(
+            Invitation(diary_id=f.diary.id, invited_email=email, token=hash_token(email), **waiting)
+        )
+    await db_session.commit()
+    r = await remove(client, f.owner, f.mary)
+    assert r.status_code == 204
+    assert await names(client, f.owner) == ["Ana"]
+    assert not await opens(client, f.mary, f.diary)
+    assert await opens(client, f.ana, f.diary)
+    # Taken out of the trash, the other diary is not theirs to read again either.
+    left = select(DiaryPermission.diary_id).where(DiaryPermission.user_id == f.mary.id)
+    assert (await db_session.scalars(left)).all() == []
+    assert (await db_session.scalars(select(Invitation.invited_email))).all() == [
+        "gran@example.com"
+    ]
+    await db_session.refresh(f.diary)
+    assert f.diary.handover_to_user_id is None
+    # A restored backup ends the same again: two diaries and one invite.
+    kinds = await db_session.scalars(
+        select(DeletionRecord.subject).where(DeletionRecord.subject.in_(("member", "invitation")))
+    )
+    assert sorted(kinds) == ["invitation", "member", "member"]
+
+
+async def test_removing_a_friend_can_leave_the_diaries_shared(client, db_session):
     f = await make_family(db_session)
     await friends.make_friends(db_session, f.owner.id, f.mary.id)
     await db_session.commit()
-    r = await remove(client, f.mary, f.owner)
+    body = {"user_id": str(f.mary.id), "keep_access": True}
+    r = await client.post("/v1/friends/remove", json=body, headers=auth(f.owner))
     assert r.status_code == 204
+    assert await names(client, f.owner) == []
+    assert await opens(client, f.mary, f.diary)
+
+
+async def test_removing_the_owner_of_a_diary_you_are_in_leaves_you_in_it(client, db_session):
+    f = await make_family(db_session)
+    await friends.make_friends(db_session, f.owner.id, f.mary.id)
+    await db_session.commit()
+    assert (await remove(client, f.mary, f.owner)).status_code == 204
     assert (await names(client, f.owner), await names(client, f.mary)) == ([], [])
-    assert (await client.get(f"/v1/diaries/{f.diary.id}", headers=auth(f.mary))).status_code == 200
-    r = await remove(client, f.mary, f.owner)
+    assert await opens(client, f.mary, f.diary)
+    assert (await remove(client, f.mary, f.owner)).status_code == 404
+
+
+async def test_a_friend_who_removed_you_first_still_loses_your_diary(client, db_session):
+    """Your page still had them on it and said what Remove would do."""
+    f = await make_family(db_session)
+    await friends.make_friends(db_session, f.owner.id, f.mary.id)
+    await db_session.commit()
+    assert (await remove(client, f.mary, f.owner)).status_code == 204
+    assert (await remove(client, f.owner, f.mary)).status_code == 204
+    assert not await opens(client, f.mary, f.diary)
+
+
+async def test_removing_nobody_is_a_404(client, people):
+    sam, kate, _ = people
+    assert (await remove(client, sam, kate)).status_code == 404
+    nobody = {"user_id": str(uuid.uuid4())}
+    r = await client.post("/v1/friends/remove", json=nobody, headers=auth(sam))
     assert r.status_code == 404
 
 

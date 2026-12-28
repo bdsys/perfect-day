@@ -19,9 +19,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
 from app.core.security import decrypt_secret, encrypt_secret, hash_token
-from app.models import FriendLink, Friendship, TakenBackRecord, User
+from app.models import (
+    Diary,
+    DiaryPermission,
+    FriendLink,
+    Friendship,
+    Invitation,
+    TakenBackRecord,
+    User,
+)
 from app.services.profile import need_a_name
 from app.services.public_links import LINK_INACTIVE
+from app.services.sharing import lock_diary_sharing, normalize_email
 from app.services.taken_back import GONE, pair_id
 
 # Starts the token in the web address, /s/friend-{token}: everything that keeps the /s/ links
@@ -88,13 +97,49 @@ async def make_friends(
 
 
 async def unfriend(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> bool:
-    """False when they weren't. Diaries they share stay as they are."""
+    """False when they weren't. `stop_sharing` ends what one shared with the other."""
     gone = await db.scalars(
         delete(Friendship)
         .where(Friendship.user_a_id == min(one, other), Friendship.user_b_id == max(one, other))
         .returning(Friendship.id)
     )
     return gone.first() is not None
+
+
+async def stop_sharing(db: AsyncSession, owner_id: uuid.UUID, friend_id: uuid.UUID) -> bool:
+    """Take *friend_id* out of every diary *owner_id* keeps, those in the trash too: restoring
+    one must not bring them back. An invite still waiting for them stops working. False when
+    nothing was shared with them."""
+    friend = await db.get(User, friend_id)
+    if friend is None:
+        return False
+    owned = select(Diary).where(Diary.owner_user_id == owner_id).order_by(Diary.id)
+    diaries = (await db.scalars(owned)).all()
+    for diary in diaries:
+        await lock_diary_sharing(db, diary)
+    # The diary rows before the permission rows, as leaving does (routers/v1/sharing.py), and
+    # read again: one handed over meanwhile isn't theirs to change.
+    locked = owned.with_for_update(key_share=True).execution_options(populate_existing=True)
+    ids = []
+    for diary in (await db.scalars(locked)).all():
+        ids.append(diary.id)
+        if diary.handover_to_user_id == friend_id:
+            diary.handover_to_user_id = None
+    members = await db.scalars(
+        delete(DiaryPermission)
+        .where(DiaryPermission.diary_id.in_(ids), DiaryPermission.user_id == friend_id)
+        .returning(DiaryPermission.id)
+    )
+    invites = await db.scalars(
+        delete(Invitation)
+        .where(
+            Invitation.diary_id.in_(ids),
+            Invitation.invited_email == normalize_email(friend.email),
+            Invitation.accepted_at.is_(None),
+        )
+        .returning(Invitation.id)
+    )
+    return bool([*members, *invites])
 
 
 async def _ensure_room_for_friend(db: AsyncSession, *people: uuid.UUID) -> None:

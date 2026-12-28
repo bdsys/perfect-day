@@ -53,6 +53,12 @@ class FriendIn(BaseModel):
     user_id: uuid.UUID
 
 
+class RemoveIn(FriendIn):
+    # Theirs to the caller's diaries. Without it, removing a friend ends that (Andrew,
+    # 2026-12-28).
+    keep_access: bool = False
+
+
 class TokenIn(InputModel):
     token: str = Field(min_length=1, max_length=200)
 
@@ -108,11 +114,15 @@ async def list_friends(
 
 @router.post("/friends/remove", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_friend(
-    body: FriendIn,
+    body: RemoveIn,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    if not await friends.unfriend(db, user.id, body.user_id):
+    ended = await friends.unfriend(db, user.id, body.user_id)
+    # Also when they removed the caller first: the page said they would lose the diaries.
+    if not body.keep_access:
+        ended = await friends.stop_sharing(db, user.id, body.user_id) or ended
+    if not ended:
         raise HTTPException(status_code=404, detail="not_found")
 
 

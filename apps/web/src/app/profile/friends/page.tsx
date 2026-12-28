@@ -19,16 +19,42 @@ const PROBLEMS: Record<string, string> = {
 
 const names = (f: Friend, yours: boolean) => f.diaries.filter((d) => d.yours === yours).map((d) => d.name)
 
-/** Removing a friend changes no diary, so the question says what they can still read. */
-function removeQuestion(f: Friend): string {
-  const mine = names(f, true)
-  const theirs = names(f, false)
-  return [
-    `Remove ${f.name} from your friends? They aren’t told.`,
-    mine.length > 0 &&
-      `${f.name} can still read ${listNames(mine)}: change that on ${mine.length === 1 ? 'its Sharing page' : 'their Sharing pages'}.`,
-    theirs.length > 0 && `You can still read ${listNames(theirs)}.`,
-  ].filter(Boolean).join(' ')
+/** Removing a friend ends what you share with them unless you say otherwise (Andrew, 2026-12-28). */
+function RemoveFriend({ friend, busy, onRemove, onCancel }: {
+  friend: Friend
+  busy: boolean
+  onRemove: (keepAccess: boolean) => void
+  onCancel: () => void
+}) {
+  const [keep, setKeep] = useState(false)
+  const mine = names(friend, true)
+  const theirs = names(friend, false)
+  const question = `Remove ${friend.name} from your friends?`
+  return (
+    <div role="group" aria-label={question} className="friend-remove">
+      <p><strong>{question}</strong> They aren’t told.</p>
+      {mine.length > 0 && (
+        <>
+          <p>
+            {keep
+              ? `They can still open ${listNames(mine)}. You can change that on ${mine.length === 1 ? 'its Sharing page' : 'their Sharing pages'}.`
+              : `They won’t be able to open ${listNames(mine)} any more. Photos they saved stay with them.`}
+          </p>
+          <label>
+            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />{' '}
+            Let {friend.name} keep {listNames(mine)}
+          </label>
+        </>
+      )}
+      {theirs.length > 0 && (
+        <p>You can still open {listNames(theirs)}, until you leave {theirs.length === 1 ? 'it' : 'them'}.</p>
+      )}
+      <div className="friend-picks">
+        <button type="button" className="btn btn-danger" disabled={busy} onClick={() => onRemove(keep)}>Remove</button>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  )
 }
 
 /** Row 147: the people you can pick by name when you share something. */
@@ -42,6 +68,7 @@ export default function FriendsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [needsName, setNeedsName] = useState(false)
+  const [removing, setRemoving] = useState<string | null>(null) // the friend's id
   const [copied, setCopied] = useState<string | null>(null) // the link's id
 
   useEffect(() => {
@@ -101,17 +128,16 @@ export default function FriendsPage() {
       setLinks((all) => all.filter((l) => l.id !== link.id))
     })
 
-  const remove = (friend: Friend) => {
-    if (!window.confirm(removeQuestion(friend))) return
-    return run(async () => {
+  const remove = (friend: Friend, keepAccess: boolean) =>
+    run(async () => {
       try {
-        await api.friends.remove(friend.id)
+        await api.friends.remove(friend.id, keepAccess)
       } catch (e: unknown) {
-        if (code(e) !== 'not_found') throw e // they removed you first
+        if (code(e) !== 'not_found') throw e // they removed you first, and nothing was shared
       }
+      setRemoving(null)
       setFriends((all) => all && all.filter((f) => f.id !== friend.id))
     })
-  }
 
   const url = (link: FriendLink) => `${window.location.origin}/s/${link.token}`
 
@@ -175,9 +201,12 @@ export default function FriendsPage() {
                             {mine.length > 0 && <small>In {listNames(mine)}</small>}
                             {theirs.length > 0 && <small>Shares {listNames(theirs)} with you</small>}
                           </span>
-                          <button type="button" className="btn btn-secondary" aria-label={`Remove ${f.name}`} disabled={busy} onClick={() => remove(f)}>
+                          <button type="button" className="btn btn-secondary" aria-label={`Remove ${f.name}`} aria-expanded={removing === f.id} disabled={busy} onClick={() => setRemoving(f.id)}>
                             Remove
                           </button>
+                          {removing === f.id && (
+                            <RemoveFriend friend={f} busy={busy} onRemove={(keep) => void remove(f, keep)} onCancel={() => setRemoving(null)} />
+                          )}
                         </li>
                       )
                     })}
