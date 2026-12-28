@@ -1169,6 +1169,14 @@ WHERE scan_enabled AND id IN (SELECT diary_id FROM diary_calendar_filters)
 RETURNING id;
 ```
 
+**Before going back past "Just for us" (migration 0067):** the release before it doesn't know that status, and would show such an entry to a viewer who still has its address. Run the downgrade to 0063 first (below, "Migrations are not reverted"): it turns these entries into drafts, never into published ones.
+
+**Before going back past the child's own special days (#333, migration 0074):** the release before it sends the AI titles that give a birth date away, such as "5 months old", when it polishes such an entry. Count them first. If there are any, fix forward instead of going back:
+
+```sql
+SELECT count(*) FROM entries WHERE title = title_kept_from_ai;
+```
+
 If `40-update.sh` aborts (or you discover a regression after a deploy):
 
 A rollback to a release from before the move to Garage (row 41) is refused, changing
