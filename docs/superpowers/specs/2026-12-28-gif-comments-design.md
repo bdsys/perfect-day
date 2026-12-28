@@ -1,6 +1,6 @@
 # GIFs in comments (row 149)
 
-Status: **way chosen by Andrew on 2026-12-28 (KLIPY); this design waits for his approval.** Nothing is built. "Andrew" marks what he decided; "call" marks what Claude filled in.
+Status: **approved by Andrew, 2026-12-28.** Nothing is built: it waits for a KLIPY test key, to prove the four points below first. "Andrew" marks what he decided; "call" marks what Claude filled in.
 
 ## Why
 
@@ -78,5 +78,4 @@ The key is in each request's address, so anyone signed in can read it in their b
 
 ## Needs from Andrew
 
-1. Approval of this design.
-2. A KLIPY account and a test key; production access before the release.
+A KLIPY account and a test key; production access before the release.
