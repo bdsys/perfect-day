@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Bell } from '@/components/Bell'
 import { api, type Notice } from '@/lib/api'
-import { onShowComments, onShowDrafts, onShowEntry } from '@/lib/talk'
+import { onShowComments, onShowDrafts, onShowEntry, onShowPhotoInbox } from '@/lib/talk'
 
 jest.mock('@/lib/api', () => ({ api: { bell: { list: jest.fn(), seen: jest.fn() } } }))
 let mockFeed: Record<string, unknown>
@@ -260,4 +260,33 @@ it('two friends tagged in one save are two lines', async () => {
   expect(screen.getAllByRole('link')).toHaveLength(2)
   expect(errors).not.toHaveBeenCalled() // React's warning about two lines with one key
   errors.mockRestore()
+})
+
+it.each([
+  [{ kind: 'photos', names: ['Sam'], photos: 1 }, 'Sam sent you a photo', '/photo-inbox'],
+  [{ kind: 'photos', names: ['Sam'], photos: 5 }, 'Sam sent you 5 photos', '/photo-inbox'],
+  [{ kind: 'photos_sent', names: ['Uma', 'Kate'], photos: 2, entry_id: 'e1', entry_title: 'Beach day' }, "Uma sent Kate 2 photos from 'Beach day'", '/entries/e1'],
+  [{ kind: 'photos_sent', names: ['Uma', 'Kate'], photos: 2, diary_id: 'd1' }, 'Uma sent Kate 2 photos from an entry that was deleted', '/diaries/d1'],
+  [{ kind: 'wish_list', names: ['Sam'], page_title: 'Nora turns 6', page_path: '/p/tok' }, "Sam sent you a wish list: 'Nora turns 6'", '/p/tok'],
+  [{ kind: 'party', names: ['Sam'], page_title: 'Nora turns 6', page_path: '/p/tok' }, "Sam sent you an invitation: 'Nora turns 6'", '/p/tok'],
+])('what a friend sent you by name (row 147): %j', async (over, text, href) => {
+  list.mockResolvedValue({
+    notices: [notice({ entry_id: null, entry_title: null, diary_id: null, diary_name: null, ...over } as Partial<Notice>)], as_of: 'T1',
+  })
+  render(<Bell />)
+  await open()
+  const link = screen.getByRole('link', { name: new RegExp(text.replace(/[()?]/g, '.')) })
+  expect(link).toHaveAttribute('href', href)
+})
+
+it('photos sent to you while the photo inbox is on screen: it looks again', async () => {
+  const shown = jest.fn()
+  const stop = onShowPhotoInbox(shown)
+  summary(1, '/photo-inbox')
+  list.mockResolvedValue({ notices: [notice({ kind: 'photos', entry_id: null, photos: 2 })], as_of: 'T1' })
+  render(<Bell />)
+  await open()
+  await act(async () => { fireEvent.click(screen.getByRole('link')) })
+  expect(shown).toHaveBeenCalledTimes(1)
+  stop()
 })

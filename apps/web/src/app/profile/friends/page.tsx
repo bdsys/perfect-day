@@ -15,6 +15,7 @@ const code = (e: unknown) => (e as { code?: string } | null)?.code
 const PROBLEMS: Record<string, string> = {
   too_many_friend_links: 'You have 20 links waiting. Turn one off first.',
   too_many_friends: 'You have 200 friends, which is the most there can be.',
+  sent_pages_changed: 'Nothing was changed: what you had sent them is different now. To close a page to them, make a new link on the page itself.',
 }
 
 const names = (f: Friend, yours: boolean) => f.diaries.filter((d) => d.yours === yours).map((d) => d.name)
@@ -23,13 +24,19 @@ const names = (f: Friend, yours: boolean) => f.diaries.filter((d) => d.yours ===
 function RemoveFriend({ friend, busy, onRemove, onCancel }: {
   friend: Friend
   busy: boolean
-  onRemove: (keepAccess: boolean) => void
+  onRemove: (keepAccess: boolean, newLinks: boolean) => void
   onCancel: () => void
 }) {
   const [keep, setKeep] = useState(false)
+  const [newLinks, setNewLinks] = useState(false)
   const mine = names(friend, true)
   const theirs = names(friend, false)
   const tagged = friend.tagged_entries ?? 0 // row 148
+  // Wish lists and invitations open by their link, so removing somebody doesn't close them.
+  const pages = friend.sent_pages ?? []
+  const one = pages.length === 1
+  const titles = listNames(pages.map((t) => `‘${t}’`))
+  const renew = newLinks && !keep
   // "Emma’s Diary and 2 entries they’re tagged in"
   const open = listNames([...mine, ...(tagged > 0 ? [`${plural(tagged, 'entry', 'entries')} they’re tagged in`] : [])])
   const where = listNames([
@@ -53,11 +60,26 @@ function RemoveFriend({ friend, busy, onRemove, onCancel }: {
           </label>
         </>
       )}
+      {pages.length > 0 && (
+        <>
+          <p>
+            {renew
+              ? `The old ${one ? 'link stops' : 'links stop'} working for everyone who has ${one ? 'it' : 'them'}. Friends you sent ${one ? 'it' : 'them'} to by name find the new ${one ? 'one' : 'ones'} in their bell; anyone else needs ${one ? 'it' : 'them'} sent again.`
+              : `They can still open ${titles}, like anyone who has ${one ? 'its link' : 'their links'}.`}
+          </p>
+          {!keep && (
+            <label>
+              <input type="checkbox" checked={newLinks} onChange={(e) => setNewLinks(e.target.checked)} />{' '}
+              Also give {titles} {one ? 'a new link' : 'new links'}
+            </label>
+          )}
+        </>
+      )}
       {theirs.length > 0 && (
         <p>You can still open {listNames(theirs)}, until you leave {theirs.length === 1 ? 'it' : 'them'}.</p>
       )}
       <div className="friend-picks">
-        <button type="button" className="btn btn-danger" disabled={busy} onClick={() => onRemove(keep)}>Remove</button>
+        <button type="button" className="btn btn-danger" disabled={busy} onClick={() => onRemove(keep, renew)}>Remove</button>
         <button type="button" className="btn btn-secondary" disabled={busy} onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -135,11 +157,12 @@ export default function FriendsPage() {
       setLinks((all) => all.filter((l) => l.id !== link.id))
     })
 
-  const remove = (friend: Friend, keepAccess: boolean) =>
+  const remove = (friend: Friend, keepAccess: boolean, newLinks: boolean) =>
     run(async () => {
       try {
-        await api.friends.remove(friend.id, keepAccess)
+        await api.friends.remove(friend.id, keepAccess, newLinks)
       } catch (e: unknown) {
+        if (code(e) === 'sent_pages_changed') setAttempt((n) => n + 1) // show what is so now
         if (code(e) !== 'not_found') throw e // they removed you first, and nothing was shared
       }
       setRemoving(null)
@@ -176,7 +199,7 @@ export default function FriendsPage() {
           <h1 className="page-title">Friends and family</h1>
         </div>
         <p style={{ marginBottom: '1.25rem' }}>
-          Pick them by name to share a diary or tag them in an entry. They see nothing of yours until you share it.
+          Pick them by name to share a diary, photos, a wish list or an invitation, or to tag them in an entry. They see nothing of yours until you share it.
         </p>
         {error && <p className="error-message" role="alert" style={{ marginBottom: '1rem' }}>{error}</p>}
         {loadFailed ? (
@@ -212,7 +235,7 @@ export default function FriendsPage() {
                             Remove
                           </button>
                           {removing === f.id && (
-                            <RemoveFriend friend={f} busy={busy} onRemove={(keep) => void remove(f, keep)} onCancel={() => setRemoving(null)} />
+                            <RemoveFriend friend={f} busy={busy} onRemove={(keep, newLinks) => void remove(f, keep, newLinks)} onCancel={() => setRemoving(null)} />
                           )}
                         </li>
                       )

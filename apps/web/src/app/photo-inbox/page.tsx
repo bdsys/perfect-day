@@ -11,6 +11,7 @@ import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
 import { partyErrorMessage } from '@/lib/partyErrors'
 import { readOnlyBanner } from '@/lib/plan'
+import { onShowPhotoInbox } from '@/lib/talk'
 import { usePolling } from '@/lib/usePolling'
 
 /** The home server makes each picture on request, so a full inbox isn't asked for at once. */
@@ -65,6 +66,8 @@ function Inbox({ only }: { only?: string }) {
       .then((all) => setDiaries(all.filter((d) => d.role !== 'viewer').map(({ id, name }) => ({ id, name }))))
       .catch(() => setDiaries([]))
   }, [signedIn, load])
+
+  useEffect(() => onShowPhotoInbox(() => void load()), [load])
 
   const photos = (inbox?.photos ?? []).filter((p) => !gone.has(p.id))
   const processing = inbox?.processing ?? 0

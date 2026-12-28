@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
@@ -31,6 +31,7 @@ from app.models import (
 )
 from app.services.deletion_records import GOES_WITH_IT
 from app.services.entry_access import JUST_US
+from app.services.friends import pick_friend
 from app.services.public_links import active_link, link_token, resolve_link
 from app.services.storage import ensure_storage_room
 from app.services.tier import limits_for, tier_limit_error
@@ -39,11 +40,13 @@ SHARE_DAYS = 7
 MAX_PHOTOS = 20
 BOX_MAX = 500  # photos in one account's Shared-with-you box (processing or ready)
 
-ShareState = Literal["open", "opened", "off", "expired"]
+# "sent": to a friend by name (row 147), so there was never a link.
+ShareState = Literal["open", "opened", "sent", "off", "expired"]
 
 
 class PhotoShareCreate(BaseModel):
     photo_ids: list[uuid.UUID] = Field(min_length=1, max_length=MAX_PHOTOS)
+    friend_id: uuid.UUID | None = None  # straight to them, instead of a link
 
 
 class ClaimIn(InputModel):
@@ -136,6 +139,13 @@ def new_share(entry: Entry, user: User, now: datetime) -> PhotoShare:
     )
 
 
+def add_items(db: AsyncSession, share: PhotoShare, photo_ids: list[uuid.UUID]) -> None:
+    db.add_all(
+        PhotoShareItem(share_id=share.id, position=i, photo_id=photo_id)
+        for i, photo_id in enumerate(photo_ids)
+    )
+
+
 async def sender_can_send(db: AsyncSession, share: PhotoShare) -> bool:
     """Whether the person who made the link may still hand its photos over.
 
@@ -156,9 +166,17 @@ async def sender_can_send(db: AsyncSession, share: PhotoShare) -> bool:
     return role != "viewer"
 
 
+def sent_by_name() -> ColumnElement[bool]:
+    """For a query on PhotoShare: it went to a friend, without a link."""
+    return ~exists().where(
+        PublicLink.kind == "photo_share", PublicLink.target_id == PhotoShare.id
+    ).correlate(PhotoShare)
+
+
 async def share_state(db: AsyncSession, share: PhotoShare, now: datetime) -> ShareState:
     if share.claimed_at is not None:
-        return "opened"
+        by_name = select(PhotoShare.id).where(PhotoShare.id == share.id, sent_by_name())
+        return "sent" if await db.scalar(by_name) is not None else "opened"
     link = await active_link(db, kind="photo_share", target_id=share.id)
     if link is None:
         return "off"
@@ -338,8 +356,63 @@ async def claim_share(
     of = await item_count(db, share)
     if not photo_ids:
         raise _conflict("nothing_left")
-    # Lock the recipient too, so two links opened at once cannot both overfill the box.
-    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    return len(photo_ids), of, await _hand_over(db, share, photo_ids, user, now)
+
+
+async def send_to_friend(
+    db: AsyncSession,
+    entry: Entry,
+    photo_ids: list[uuid.UUID],
+    sender: User,
+    friend_id: uuid.UUID,
+    now: datetime,
+) -> tuple[PhotoShare, list[uuid.UUID]]:
+    """The photos, straight into a friend's box: (share, received-photo ids). Those of this
+    entry that are in the box already aren't sent twice: the earlier share when that is all of
+    them. The caller has checked the entry and that the photos are on it. Does not commit."""
+    friend = await pick_friend(db, sender, friend_id)
+    await _lock_recipient(db, friend)
+    there = {
+        photo_id: share_id
+        for photo_id, share_id in await db.execute(
+            select(ReceivedPhoto.source_photo_id, ReceivedPhoto.share_id)
+            .join(PhotoShare, PhotoShare.id == ReceivedPhoto.share_id)
+            .where(
+                ReceivedPhoto.user_id == friend.id,
+                ReceivedPhoto.source_photo_id.in_(photo_ids),
+                ReceivedPhoto.status.in_(("processing", "ready")),
+                PhotoShare.entry_id == entry.id,
+            )
+            .order_by(PhotoShare.claimed_at)
+        )
+    }
+    new = [photo_id for photo_id in photo_ids if photo_id not in there]
+    if not new:
+        return await db.get_one(PhotoShare, there[photo_ids[0]]), []
+    share = new_share(entry, sender, now)
+    db.add(share)
+    await db.flush()
+    add_items(db, share, new)
+    try:
+        return share, await _hand_over(db, share, new, friend, now)
+    except HTTPException:
+        # Their box or their plan's storage. Which one, and what plan, is theirs to know.
+        raise _conflict("friend_box_full") from None
+
+
+async def _lock_recipient(db: AsyncSession, user: User) -> None:
+    """So two links opened at once cannot both overfill the box. Not FOR UPDATE: a share *they*
+    are sending at this moment holds their row by its foreign key, and two friends sending to
+    each other would wait for one another."""
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+
+
+async def _hand_over(
+    db: AsyncSession, share: PhotoShare, photo_ids: list[uuid.UUID], user: User, now: datetime
+) -> list[uuid.UUID]:
+    """Put the photos in *user*'s box, to be copied: the received-photo ids. Refused as a whole
+    when there is no room."""
+    await _lock_recipient(db, user)
     if await box_count(db, user.id) + len(photo_ids) > BOX_MAX:
         raise _conflict("box_full")
     # Room for these photos, and for those of another link still being copied.
@@ -369,7 +442,7 @@ async def claim_share(
     share.claimed_by_user_id = user.id
     share.claimed_at = now
     await db.flush()
-    return len(rows), of, [row.id for row in rows]
+    return [row.id for row in rows]
 
 
 STUCK_AFTER = timedelta(minutes=15)

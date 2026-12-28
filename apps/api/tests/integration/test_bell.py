@@ -61,6 +61,9 @@ async def test_the_owner_hears_about_comments_and_reactions(client, db_session, 
         "diary_name": "Nora's Diary",
         "drafts": 0,
         "special_day": None,
+        "photos": 0,
+        "page_title": None,
+        "page_path": None,
         "is_new": True,
     }
     assert [{k: v for k, v in n.items() if k != "at"} for n in notices] == [

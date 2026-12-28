@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import DisplayNameForm from '@/components/DisplayNameForm'
+import { SendToFriends } from '@/components/SendToFriends'
+import type { Person } from '@/lib/api'
 
 interface Props {
   link: { path: string } | null
@@ -14,14 +16,19 @@ interface Props {
   onLinkOff: () => void
   onNewLink: () => void
   onError: (message: string) => void
+  /** The friends told by name, and telling another (row 147). */
+  sentTo: Person[]
+  onSend: (friendId: string) => Promise<void>
   /** The owner only: saves their name; resolves true when it was saved. */
   onChangeName?: (name: string) => Promise<boolean>
 }
 
 /** The public link of a published wish list or invitation. Turning it off stays possible on a read-only diary. */
-export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, onLinkOff, onNewLink, onError, onChangeName }: Props) {
+export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, onLinkOff, onNewLink, onError, sentTo, onSend, onChangeName }: Props) {
   const [copied, setCopied] = useState(false)
   const [editingName, setEditingName] = useState(false)
+  // Their bell looks the link up each time (row 147).
+  const byName = sentTo.length > 0 ? ' Friends you sent it to by name find the new one in their bell.' : ''
   const url = link ? `${window.location.origin}${link.path}` : ''
 
   async function copy() {
@@ -69,20 +76,21 @@ export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, on
               {copied ? 'Copied' : 'Copy link'}
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => {
-              if (!window.confirm("People with the link won't be able to open it any more. You can make a new link later, which you'll need to send again.")) return
+              if (!window.confirm(`People with the link won't be able to open it any more. You can make a new link later, which you'll need to send again.${byName}`)) return
               setCopied(false)
               onLinkOff()
             }} disabled={busy}>
               Turn link off
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => {
-              if (!window.confirm("The old link stops working. You'll need to send the new link again.")) return
+              if (!window.confirm(`The old link stops working. You'll need to send the new link again.${byName}`)) return
               setCopied(false)
               onNewLink()
             }} disabled={busy || readOnly}>
               Make a new link
             </button>
           </div>
+          <SendToFriends sentTo={sentTo} noun={noun} disabled={busy || readOnly} onSend={onSend} />
         </>
       ) : (
         <>

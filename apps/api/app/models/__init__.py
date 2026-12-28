@@ -461,6 +461,42 @@ class Friendship(Base):
     )
 
 
+class FriendSend(Base):
+    """A wish list or an invitation a friend was told about by name (row 147, release 2). For
+    the bell only: it gives no access. Only services/friend_sends.py reads it, and
+    services/friends.py ends it with the friendship."""
+
+    __tablename__ = "friend_sends"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    from_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    to_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    wish_list_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("wish_lists.id", ondelete="CASCADE")
+    )
+    party_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("parties.id", ondelete="CASCADE")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(wish_list_id, party_id) = 1", name="ck_friend_sends_one_page"
+        ),
+        UniqueConstraint("to_user_id", "wish_list_id", name="uq_friend_sends_wish_list"),
+        UniqueConstraint("to_user_id", "party_id", name="uq_friend_sends_party"),
+        Index("ix_friend_sends_from", "from_user_id", "to_user_id"),
+        Index("ix_friend_sends_wish_list", "wish_list_id"),
+        Index("ix_friend_sends_party", "party_id"),
+    )
+
+
 class EntryTag(Base):
     """A friend tagged in an entry (row 148). It opens that entry to them, while it is
     published. Only services/tags.py writes it; `entry_access.tagged_in` reads it."""

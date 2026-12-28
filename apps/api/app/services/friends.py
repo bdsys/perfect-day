@@ -23,12 +23,13 @@ from app.models import (
     Diary,
     DiaryPermission,
     FriendLink,
+    FriendSend,
     Friendship,
     Invitation,
     TakenBackRecord,
     User,
 )
-from app.services.profile import need_a_name
+from app.services.profile import has_name, need_a_name
 from app.services.public_links import LINK_INACTIVE
 from app.services.sharing import lock_diary_sharing, normalize_email
 from app.services.taken_back import GONE, pair_id
@@ -77,6 +78,18 @@ async def hold_friendship(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) ->
     return held is not None and await are_friends(db, one, other)
 
 
+async def pick_friend(db: AsyncSession, by: User, friend_id: uuid.UUID) -> User:
+    """The friend *by* picked by name, to share something with; `hold_friendship` for why it
+    can't end meanwhile."""
+    need_a_name(by)
+    if not await hold_friendship(db, by.id, friend_id):
+        raise HTTPException(status_code=404, detail="not_a_friend")
+    friend = await db.get_one(User, friend_id)
+    if not has_name(friend):
+        raise HTTPException(status_code=409, detail="friend_has_no_name")
+    return friend
+
+
 async def _was_ended(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> bool:
     """One of them removed the other, and they haven't agreed again since."""
     a, b = str(min(one, other)), str(max(one, other))
@@ -112,6 +125,13 @@ async def unfriend(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> bool:
         delete(Friendship)
         .where(Friendship.user_a_id == min(one, other), Friendship.user_b_id == max(one, other))
         .returning(Friendship.id)
+    )
+    # What they told each other about goes from both bells, and stays gone if they agree again.
+    pair = (one, other)
+    await db.execute(
+        delete(FriendSend).where(
+            FriendSend.from_user_id.in_(pair), FriendSend.to_user_id.in_(pair)
+        )
     )
     return gone.first() is not None
 

@@ -23,7 +23,8 @@ from sqlalchemy.orm import selectinload
 from app.core.security import hash_token
 from app.core.text import InputModel
 from app.models import Diary, User, WishList, WishListClaim, WishListItem
-from app.services.profile import member_name
+from app.services.friend_sends import sent_to
+from app.services.profile import PersonOut, member_name
 from app.services.public_links import active_link, link_token
 from app.services.sharing import person_name
 
@@ -117,6 +118,8 @@ class WishListOut(BaseModel):
     status: str
     items: list[ItemOut]
     link: LinkOut | None = None
+    # Managers only: the friends who were told about it (row 147).
+    sent_to: list[PersonOut] | None = None
     # Managers only: the name people with the link see ("Shared by ..."), as on the
     # public page. None for viewers, and when the owner has no name.
     shared_by: str | None = None
@@ -212,6 +215,7 @@ async def wish_list_out(
             link = LinkOut(token=token, path=f"/p/{token}")
         shared_by = await shared_by_name(db, wl.diary_id)
     return WishListOut(
+        sent_to=await sent_to(db, wl) if manager else None,
         id=wl.id,
         diary_id=wl.diary_id,
         title=wl.title,

@@ -4,7 +4,22 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import Link from 'next/link'
 import { api, type Notice } from '@/lib/api'
 import { useFeedSummary } from '@/lib/feed-summary'
-import { noticeHref, noticeText, showComments, showDrafts, showEntry, timeAgo } from '@/lib/talk'
+import { noticeHref, noticeText, showComments, showDrafts, showEntry, showPhotoInbox, timeAgo } from '@/lib/talk'
+
+function Line({ n }: { n: Notice }) {
+  return (
+    <>
+      <span className="bell-line">
+        {noticeText(n)}
+        <small>
+          {/* A line about new drafts, or a diary shared with you, has already named the diary; one about a special day may be for several. */}
+          {`${n.kind === 'drafts' || n.kind === 'diary_shared' || !n.diary_name ? '' : `${n.diary_name} · `}${timeAgo(n.at, new Date())}`}
+        </small>
+      </span>
+      {n.is_new && <span className="new-tag">New</span>}
+    </>
+  )
+}
 
 /**
  * Row 122: what others said on your entries, and after your own comments. Row 128: drafts
@@ -69,12 +84,14 @@ export function Bell() {
     if (notice.entry_id !== null) {
       if (pathname !== `/entries/${notice.entry_id}`) return
       e.preventDefault()
-      // A tag is about the entry, not its comments.
-      if (notice.kind === 'tagged' || notice.kind === 'tagged_friend') showEntry(notice.entry_id)
+      // A tag, or photos sent, is about the entry, not its comments.
+      if (['tagged', 'tagged_friend', 'photos_sent'].includes(notice.kind)) showEntry(notice.entry_id)
       else showComments(notice.entry_id)
     } else if (notice.kind === 'drafts' && pathname === noticeHref(notice)) {
       e.preventDefault()
       showDrafts(notice.diary_id!)
+    } else if (notice.kind === 'photos' && pathname === '/photo-inbox') {
+      showPhotoInbox() // the link still goes: it may be open for one diary only
     }
   }
 
@@ -109,16 +126,13 @@ export function Bell() {
             <ul>
               {notices.map((n) => (
                 <li key={`${n.kind} ${n.special_day?.name} ${n.entry_id ?? n.diary_id} ${n.at} ${n.names.join()}`}>
-                  <Link href={noticeHref(n)} onClick={(e) => follow(e, n)}>
-                    <span className="bell-line">
-                      {noticeText(n)}
-                      <small>
-                        {/* A line about new drafts, or a diary shared with you, has already named the diary; one about a special day may be for several. */}
-                        {`${n.kind === 'drafts' || n.kind === 'diary_shared' || !n.diary_name ? '' : `${n.diary_name} · `}${timeAgo(n.at, new Date())}`}
-                      </small>
-                    </span>
-                    {n.is_new && <span className="new-tag">New</span>}
-                  </Link>
+                  {n.page_path ? (
+                    // A page of its own, loaded as one: moving there inside the app would tell
+                    // the browser's measurements its secret address (row 147).
+                    <a href={n.page_path}><Line n={n} /></a>
+                  ) : (
+                    <Link href={noticeHref(n)} onClick={(e) => follow(e, n)}><Line n={n} /></Link>
+                  )}
                 </li>
               ))}
             </ul>

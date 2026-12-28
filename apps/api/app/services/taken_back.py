@@ -19,7 +19,7 @@ import asyncio
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -56,6 +56,7 @@ from app.models import (
     EntryReaction,
     EntryTag,
     FriendLink,
+    FriendSend,
     Friendship,
     GuestPhoto,
     Invitation,
@@ -156,6 +157,27 @@ def _pairs(
         )
 
     return Kind(label, lambda db, ids: _ids(db, this, ids), undo, setting, erased=True)
+
+
+def _friends() -> Kind:
+    pairs = _pairs(
+        "friends removed", Friendship, Friendship.user_b_id, one=Friendship.user_a_id, setting=True
+    )
+    end_pairs, sent = pairs.undo, FriendSend
+    assert not isinstance(end_pairs, dict)  # noqa: S101 - _pairs has one way
+    pair = pair_id(
+        func.least(sent.from_user_id, sent.to_user_id),
+        func.greatest(sent.from_user_id, sent.to_user_id),
+    )
+
+    async def undo(db: AsyncSession, ids: Ids, now: datetime) -> None:
+        await end_pairs(db, ids, now)
+        # What they told each other about, as `friends.unfriend` does.
+        await db.execute(
+            delete(sent).where(_among(pair, ids)).execution_options(synchronize_session=False)
+        )
+
+    return replace(pairs, undo=undo)
 
 
 def _values(
@@ -390,13 +412,7 @@ KINDS: dict[str, Kind] = {
     ),
     # Its newest record is kept: a removed friend is never added again by itself
     # (services/friends.py).
-    "friend": _pairs(
-        "friends removed",
-        Friendship,
-        Friendship.user_b_id,
-        one=Friendship.user_a_id,
-        setting=True,
-    ),
+    "friend": _friends(),
     # What people said, wished and sent.
     "comment": _rows("comments deleted", EntryComment),
     "reaction": _pairs("reactions removed", EntryReaction, EntryReaction.user_id),

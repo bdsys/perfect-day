@@ -1,4 +1,5 @@
-"""Send photos to another parent (tracker row 72): the sender's endpoints."""
+"""Send photos to another parent (tracker row 72), by a link or to a friend by name (row 147):
+the sender's endpoints."""
 
 from __future__ import annotations
 
@@ -12,8 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
-from app.models import Entry, PhotoShare, PhotoShareItem, User
+from app.models import Entry, PhotoShare, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.routers.v1.entries import _lock_status
 from app.services import photo_shares as shares
 from app.services.entry_access import JUST_US, can_see, may_edit
 from app.services.photo_shares import (
@@ -67,6 +69,9 @@ async def send_photos(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PhotoShareOut:
     entry, diary, role = await _entry_for_manager(db, entry_id, user)
+    if body.friend_id is not None:
+        # They have the photos at once; a link looks at the entry again when it is opened.
+        await _lock_status(db, entry)
     if entry.status == JUST_US:
         raise HTTPException(status_code=409, detail="just_us")
     now = _now()
@@ -74,18 +79,23 @@ async def send_photos(
     # The link names who sent it, so the sender (owner or editor) needs a name of their own.
     need_a_name(user)
     await check_photos_on_entry(db, entry, body.photo_ids)
-    await ensure_photo_share_allowed(db, diary, now)
-    share = new_share(entry, user, now)
-    db.add(share)
-    await db.flush()
-    db.add_all(
-        PhotoShareItem(share_id=share.id, position=i, photo_id=photo_id)
-        for i, photo_id in enumerate(body.photo_ids)
-    )
-    await create_link(db, diary_id=diary.id, kind="photo_share", target_id=share.id)
+    received: list[uuid.UUID] = []
+    if body.friend_id is not None:
+        share, received = await shares.send_to_friend(
+            db, entry, body.photo_ids, user, body.friend_id, now
+        )
+    else:
+        await ensure_photo_share_allowed(db, diary, now)
+        share = new_share(entry, user, now)
+        db.add(share)
+        await db.flush()
+        shares.add_items(db, share, body.photo_ids)
+        await create_link(db, diary_id=diary.id, kind="photo_share", target_id=share.id)
     await db.flush()
     out = await photo_share_out(db, share, now)
     await db.commit()
+    for rid in received:
+        shares.queue_shared_photo(rid)
     return out
 
 

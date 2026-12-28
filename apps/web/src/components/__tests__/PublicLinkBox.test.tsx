@@ -1,6 +1,11 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import PublicLinkBox from '../PublicLinkBox'
 
+jest.mock('@/lib/api', () => ({
+  ...jest.requireActual('@/lib/api'),
+  api: { friends: { list: () => Promise.resolve({ friends: [], links: [] }) } },
+}))
+
 const LINK = { token: 'tok', path: '/p/tok' }
 
 function setup(over: Partial<React.ComponentProps<typeof PublicLinkBox>> = {}) {
@@ -13,6 +18,8 @@ function setup(over: Partial<React.ComponentProps<typeof PublicLinkBox>> = {}) {
     onLinkOff: jest.fn(),
     onNewLink: jest.fn(),
     onError: jest.fn(),
+    sentTo: [],
+    onSend: jest.fn(),
     ...over,
   }
   render(<PublicLinkBox {...props} />)
@@ -85,6 +92,17 @@ describe('PublicLinkBox', () => {
     confirmSpy.mockReturnValue(true)
     fireEvent.click(screen.getByRole('button', { name: 'Turn link off' }))
     expect(props.onLinkOff).toHaveBeenCalledTimes(1)
+  })
+
+  it('friends told by name find the new link by themselves, and the questions say so', () => {
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    setup({ sentTo: [{ id: 'k', name: 'Kate', avatar: { kind: 'initial' } }] })
+    for (const name of ['Turn link off', 'Make a new link']) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      expect(confirmSpy).toHaveBeenLastCalledWith(
+        expect.stringMatching(/ Friends you sent it to by name find the new one in their bell\.$/),
+      )
+    }
   })
 
   it('Make a new link replacing a live link asks first; with the link off it does not', () => {

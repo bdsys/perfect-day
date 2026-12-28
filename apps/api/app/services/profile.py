@@ -88,10 +88,10 @@ class PersonOut(BaseModel):
     avatar: AvatarPhoto | AvatarIcon | AvatarInitial
 
 
-def member_name(user: User) -> str:
+def member_name(user: User | None) -> str:
     """What other people in a diary call them, its owner too (rows 122 and 125): never their
     email address. `person_name` is for the owner, about people they invited by email."""
-    return (user.display_name or "").strip() or "Someone"
+    return ((user.display_name if user else None) or "").strip() or "Someone"
 
 
 def has_name(user: User) -> bool:

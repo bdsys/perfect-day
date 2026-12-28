@@ -260,6 +260,8 @@ export default function InvitationPage() {
                     onLinkOff={() => change(() => api.parties.linkOff(partyId))}
                     onNewLink={() => change(() => api.parties.newLink(partyId))}
                     onError={setError}
+                    sentTo={party.sent_to ?? []}
+                    onSend={async (id) => take(await api.parties.send(partyId, id))}
                     onChangeName={diary?.role === 'owner' ? changeName : undefined}
                   />
                 )}

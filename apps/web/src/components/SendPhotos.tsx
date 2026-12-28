@@ -1,11 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, type PhotoShare } from '@/lib/api'
+import { api, ApiError, type Friend, type PhotoShare } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { limitMessage } from '@/lib/plan'
 import DisplayNameForm from './DisplayNameForm'
+import { onShowEntry } from '@/lib/talk'
 import { PhotoThumbnail } from './PhotoThumbnail'
+import { useNamedFriends } from './SendToFriends'
 
 /** At most this many photos in one link (the API refuses more). */
 export const MAX_SEND = 20
@@ -30,6 +32,8 @@ export function shareStatus(s: PhotoShare): string {
       return s.opened_by_name
         ? `Opened by ${s.opened_by_name} on ${dayMonth(s.opened_at)}`
         : `Opened on ${dayMonth(s.opened_at)}`
+    case 'sent':
+      return `Sent to ${s.opened_by_name ?? 'a friend'} on ${dayMonth(s.opened_at!)}`
     case 'off':
       return 'Turned off'
     case 'expired':
@@ -43,14 +47,25 @@ function linkFor(token: string): string {
   return `${window.location.origin}/s/${token}`
 }
 
-/** "Send photos" on an entry (tracker row 72): a link for one other parent. */
+function friendProblem(e: unknown, to: Friend | 'link'): string | null {
+  if (to === 'link' || !(e instanceof ApiError)) return null
+  if (e.code === 'friend_box_full') return `${to.name} has no room for these photos right now. Nothing was sent.`
+  if (e.code === 'not_a_friend') return `You and ${to.name} aren’t friends any more.`
+  if (e.code === 'friend_has_no_name') return 'They haven’t filled in their name yet.'
+  return null
+}
+
+/** "Send photos" on an entry (tracker row 72): a link for one other parent, or a friend by name
+ *  (row 147). */
 export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props) {
   const [open, setOpen] = useState(false)
   const { refreshUser } = useAuth()
   // Nothing ticked to start: sending is permanent and leaves the family, so each photo
   // is a deliberate pick (design/00-vision.md point 3).
   const [ticked, setTicked] = useState<Set<string>>(() => new Set())
-  const [needsName, setNeedsName] = useState(false)
+  // Who to send to once the sender has a name: a friend, or whoever gets the link.
+  const [needsName, setNeedsName] = useState<Friend | 'link' | null>(null)
+  const friends = useNamedFriends(open)
   const [shares, setShares] = useState<PhotoShare[]>([])
   const [made, setMade] = useState<PhotoShare | null>(null)
   const [busy, setBusy] = useState(false)
@@ -73,6 +88,9 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
     return () => { cancelled = true }
   }, [entryId])
 
+  // The bell led to this entry while it was on screen: somebody else sent photos from it.
+  useEffect(() => onShowEntry(entryId, () => void load()), [entryId, load])
+
   function toggle(id: string) {
     setTicked((cur) => {
       const next = new Set(cur)
@@ -82,29 +100,31 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
     })
   }
 
-  async function makeLink() {
+  async function send(to: Friend | 'link') {
     setError('')
     setBusy(true)
     try {
-      const share = await api.photoShares.create(entryId, photoIds.filter((id) => ticked.has(id)))
+      const picked = photoIds.filter((id) => ticked.has(id))
+      const share = await (to === 'link' ? api.photoShares.create(entryId, picked) : api.photoShares.create(entryId, picked, to.id))
       setMade(share)
       setCopied(false)
       setShares((cur) => [share, ...cur.filter((s) => s.id !== share.id)])
       setOpen(false)
-      setNeedsName(false)
+      setTicked(new Set()) // each send is its own pick: the next may be for somebody else
+      setNeedsName(null)
     } catch (e: unknown) {
       if (e instanceof ApiError && e.code === 'display_name_required') {
-        // The link says who sent the photos, so the sender needs a name first.
-        setNeedsName(true)
+        // They read who sent the photos, so the sender needs a name first.
+        setNeedsName(to)
       } else {
-        setError(limitMessage(e, plan) ?? 'Something went wrong. Please try again.')
+        setError(limitMessage(e, plan) ?? friendProblem(e, to) ?? 'Something went wrong. Please try again.')
       }
     } finally {
       setBusy(false)
     }
   }
 
-  async function saveNameAndMake(name: string) {
+  async function saveNameAndSend(name: string, to: Friend | 'link') {
     setError('')
     setBusy(true)
     try {
@@ -115,7 +135,7 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
       setBusy(false)
       return
     }
-    await makeLink()
+    await send(to)
   }
 
   async function turnOff(id: string) {
@@ -168,11 +188,29 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
               </li>
             ))}
           </ul>
-          <button type="button" className="btn btn-primary" disabled={busy || ticked.size === 0} onClick={makeLink}>
+          {friends.length > 0 && (
+            <>
+              <div className="friend-picks">
+                {friends.map((f) => (
+                  <button key={f.id} type="button" className="btn btn-secondary" disabled={busy || ticked.size === 0} onClick={() => send(f)}>
+                    Send to {f.name}
+                  </button>
+                ))}
+              </div>
+              <p className="talk-note" style={{ marginBottom: '0.75rem' }}>
+                A friend gets their own copy at once, which can’t be taken back. For anybody else, make a link.
+              </p>
+            </>
+          )}
+          <button type="button" className="btn btn-primary" disabled={busy || ticked.size === 0} onClick={() => send('link')}>
             Make link
           </button>
           {needsName && (
-            <DisplayNameForm submitLabel="Save and make link" busy={busy} onSubmit={saveNameAndMake} />
+            <DisplayNameForm
+              submitLabel={needsName === 'link' ? 'Save and make link' : 'Save and send'}
+              busy={busy}
+              onSubmit={(name) => saveNameAndSend(name, needsName)}
+            />
           )}
         </div>
       )}

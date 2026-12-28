@@ -14,6 +14,8 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import Diary, Party, PartyQuestion, PartyRsvp, PublicLink, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.routers.v1.friends import FriendIn
+from app.services.friend_sends import send_page
 from app.services.parties import (
     PartyCreate,
     PartyOut,
@@ -305,6 +307,21 @@ async def link_new(
     if party.status != "published":
         raise HTTPException(status_code=409, detail="party_not_published")
     await create_link(db, diary_id=party.diary_id, kind="party", target_id=party.id)
+    out = await party_out(db, party, diary, caller=user, manager=True)
+    await db.commit()
+    return out
+
+
+@router.post("/parties/{party_id}/send", response_model=PartyOut)
+async def send_to_friend(
+    party_id: uuid.UUID,
+    body: FriendIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PartyOut:
+    """Tell a friend about the published invitation: their bell opens its page."""
+    party, diary, _ = await _manage_party(db, party_id, user, lock=True)
+    await send_page(db, party, diary, user, body.user_id)
     out = await party_out(db, party, diary, caller=user, manager=True)
     await db.commit()
     return out

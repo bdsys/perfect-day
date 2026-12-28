@@ -16,7 +16,7 @@ from sqlalchemy.orm import aliased
 
 from app.models import Diary, DiaryPermission, Entry, EntryTag, User
 from app.services.entry_access import PUBLISHED
-from app.services.friends import friends_of, hold_friendship
+from app.services.friends import friends_of, pick_friend
 from app.services.profile import has_name, need_a_name
 
 MAX_TAGS = 10  # an entry
@@ -72,10 +72,7 @@ async def add_tags(
     if len(there.union(user_ids)) > MAX_TAGS:
         raise HTTPException(status_code=409, detail="too_many_tags")
     for user_id in sorted(user_ids):  # one lock order for all requests
-        if not await hold_friendship(db, by.id, user_id):
-            raise HTTPException(status_code=404, detail="not_a_friend")
-        if not has_name(await db.get_one(User, user_id)):
-            raise HTTPException(status_code=409, detail="friend_has_no_name")
+        await pick_friend(db, by, user_id)
     rows = [{"entry_id": entry.id, "user_id": i, "tagged_by_user_id": by.id} for i in user_ids]
     await db.execute(insert(EntryTag).values(rows).on_conflict_do_nothing())
     await db.refresh(entry, ["tag_rows"])

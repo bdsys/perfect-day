@@ -1,7 +1,8 @@
 """The bell: what others said about entries a person cares about (row 122), and what the
 diary itself has for them (row 128): new drafts to look at, and special days without an
 entry (row 140). Also a friend who accepted your link, a diary a friend put you in
-(row 147), an entry somebody tagged you in, and a tag an editor made in your diary (row 148).
+(row 147), photos, a wish list or an invitation a friend sent you, an entry somebody tagged
+you in, and what an editor of your diary opened or sent to somebody outside it (row 148).
 
 Nothing is stored per notice. Every read works the notices out from the comments, reactions
 and drafts themselves, the person's access right now and when they last looked, so a deleted
@@ -45,13 +46,18 @@ from app.models import (
     EntryReaction,
     EntryTag,
     FriendLink,
+    PhotoShare,
+    PhotoShareItem,
     User,
 )
 from app.services.entry_access import finished_for, seen_by_member, tagged_in
 from app.services.feed import opened_at
+from app.services.friend_sends import parties_for, wish_lists_for
 from app.services.friends import friends_with
 from app.services.new_drafts import new_drafts
+from app.services.photo_shares import sent_by_name
 from app.services.profile import member_name
+from app.services.public_links import link_token
 from app.services.sharing import may_edit_diary
 from app.services.special_days import for_bell
 from app.services.talk import ReactionKind
@@ -80,6 +86,10 @@ class NoticeOut(BaseModel):
         "diary_shared",  # they put you in their diary
         "tagged",  # in an entry
         "tagged_friend",  # an editor of your diary tagged somebody who isn't in it
+        "photos",  # a friend sent you photos
+        "photos_sent",  # an editor of your diary sent its photos to somebody who isn't in it
+        "wish_list",  # a friend sent you its page
+        "party",
     ]
     entry_id: uuid.UUID | None  # None: about the diary, not one entry
     entry_title: str | None
@@ -88,8 +98,12 @@ class NoticeOut(BaseModel):
     diary_id: uuid.UUID | None
     diary_name: str | None
     drafts: int = 0  # how many are new, for "drafts"
+    photos: int = 0  # how many were sent, for "photos" and "photos_sent"
+    page_title: str | None = None  # for "wish_list" and "party"
+    page_path: str | None = None
     special_day: SpecialDayNotice | None = None  # for "special_day"
-    # Newest first, one per person. For "tagged_friend": who tagged, then who was tagged.
+    # Newest first, one per person. For "tagged_friend" and "photos_sent":
+    # who did it, then for whom.
     names: list[str]
     reactions: list[ReactionKind]
     at: datetime
@@ -198,8 +212,8 @@ def _drafts(user: User, since: datetime) -> Select:
 
 
 def _about_a_friend(
-    kind: Literal["friend", "diary_shared"],
-    friend: User,
+    kind: Literal["friend", "diary_shared", "photos", "photos_sent", "wish_list", "party"],
+    friend: User | None,
     diary: Diary | None,
     at: datetime,
     is_new: bool,
@@ -240,6 +254,63 @@ def _shared_by_friends(user: User, since: datetime) -> Select:
             DiaryPermission.user_id == user.id,
             DiaryPermission.created_at > since,
             Diary.deleted_at.is_(None),
+        )
+    )
+
+
+def _sent_photos(since: datetime) -> Select:
+    """The photos sent to friends by name after *since*, one row per time."""
+    count = (
+        select(func.count())
+        .where(PhotoShareItem.share_id == PhotoShare.id)
+        .correlate(PhotoShare)
+        .scalar_subquery()
+    )
+    return (
+        select(PhotoShare.claimed_at.label("at"), count.label("photos"))
+        .select_from(PhotoShare)
+        .where(PhotoShare.claimed_at > since, sent_by_name())
+    )
+
+
+def _photos_for(user: User, since: datetime) -> Select:
+    return (
+        _sent_photos(since)
+        .add_columns(User)
+        .join(User, User.id == PhotoShare.created_by_user_id)
+        .where(PhotoShare.claimed_by_user_id == user.id)
+    )
+
+
+def _photos_by_editors(user: User, since: datetime) -> Select:
+    """Out of *user*'s own diaries, by others, to people who aren't in them. The photos can't be
+    taken back, so the line stays when the entry or either person is gone since."""
+    by, to = aliased(User), aliased(User)
+    inside = exists().where(
+        DiaryPermission.diary_id == PhotoShare.diary_id,
+        DiaryPermission.user_id == PhotoShare.claimed_by_user_id,
+    )
+    return (
+        _sent_photos(since)
+        .add_columns(by, to, Entry, Diary)
+        .join(Diary, Diary.id == PhotoShare.diary_id)
+        .outerjoin(by, by.id == PhotoShare.created_by_user_id)
+        .outerjoin(to, to.id == PhotoShare.claimed_by_user_id)
+        .outerjoin(
+            Entry,
+            and_(
+                Entry.id == PhotoShare.entry_id,
+                Entry.deleted_at.is_(None),
+                seen_by_member(user.id),
+            ),
+        )
+        .where(
+            Diary.owner_user_id == user.id,
+            Diary.deleted_at.is_(None),
+            PhotoShare.claimed_at > Diary.owned_since,
+            PhotoShare.created_by_user_id.is_distinct_from(user.id),
+            PhotoShare.claimed_by_user_id.is_distinct_from(user.id),
+            ~inside,
         )
     )
 
@@ -289,6 +360,24 @@ async def notices(
                 is_new=is_new(at),
             )
         )
+    for at, photos, sender in (await db.execute(_photos_for(user, since))).all():
+        told = _about_a_friend("photos", sender, None, at, is_new(at))
+        told.photos = photos
+        lines.append(told)
+    for at, photos, by, to, entry, diary in (
+        await db.execute(_photos_by_editors(user, since))
+    ).all():
+        told = _about_a_friend("photos_sent", by, diary, at, is_new(at))
+        told.names.append(member_name(to))
+        told.photos = photos
+        if entry is not None:
+            told.entry_id, told.entry_title = entry.id, entry.title
+        lines.append(told)
+    for pages in (wish_lists_for, parties_for):
+        for at, sender, title, link, kind in (await db.execute(pages(user, since))).all():
+            told = _about_a_friend(kind, sender, None, at, is_new(at))
+            told.page_title, told.page_path = title, f"/p/{link_token(link)}"
+            lines.append(told)
     if user.notify_comments:
         rows = await db.execute(
             select(EntryComment.created_at, User, Entry, Diary, _in_the_diary(user))
@@ -390,7 +479,16 @@ async def new_notices(db: AsyncSession, user: User, now: datetime, days_now: dat
     if user.bell_seen_at is not None:
         since = max(since, user.bell_seen_at)
     total = 0
-    always = (_new_friends, _shared_by_friends, _tags, _tags_by_editors)
+    always = (
+        _new_friends,
+        _shared_by_friends,
+        _tags,
+        _tags_by_editors,
+        _photos_for,
+        _photos_by_editors,
+        wish_lists_for,
+        parties_for,
+    )
     for stmt in (about(user, since) for about in always):
         only_at = stmt.with_only_columns(stmt.selected_columns["at"])
         total += await db.scalar(select(func.count()).select_from(only_at.subquery())) or 0
