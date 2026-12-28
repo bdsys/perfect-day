@@ -1,6 +1,10 @@
 import { insertName, matching, mentionAt } from '../mention'
 
-const at = (text: string) => mentionAt(text.replace('|', ''), text.indexOf('|'))
+/** "|" is the cursor. */
+function at(marked: string) {
+  const [before, after] = marked.split('|')
+  return mentionAt(before + after, before.length)
+}
 
 it.each([
   ['We went with @ka|', 13, 'ka'],
