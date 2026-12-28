@@ -19,6 +19,8 @@ from app.models import (
     EntryComment,
     EntryPhoto,
     EntryReaction,
+    FriendLink,
+    Friendship,
     GuestPhoto,
     GuestPhotoSender,
     Invitation,
@@ -113,6 +115,8 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         google,
         invitation,
         member,
+        friend,
+        friend_link,
     ) = await add(
         EntryComment(entry_id=entry.id, user_id=ben.id, body="Lovely"),
         EntryReaction(entry_id=entry.id, user_id=ben.id, kind="love"),
@@ -141,6 +145,13 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
             expires_at=now + timedelta(days=5),
         ),
         DiaryPermission(diary_id=diary.id, user_id=ben.id, role="editor"),
+        Friendship(user_a_id=min(ana.id, ben.id), user_b_id=max(ana.id, ben.id)),
+        FriendLink(
+            user_id=ana.id,
+            token_hash="h",  # noqa: S106
+            token_encrypted=b"t",
+            expires_at=now + timedelta(days=5),
+        ),
     )
     await db.commit()
     return {
@@ -171,6 +182,8 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         "message": message.id,
         "entry_hidden": entry.id,
         "member_viewer": member.id,
+        "friend": pair(friend.user_a_id, friend.user_b_id),
+        "friend_link": friend_link.id,
     }
 
 
@@ -181,6 +194,7 @@ async def take_back(db: AsyncSession, things: dict[str, uuid.UUID]) -> None:
         await db.execute(delete(model).where(model.id == things[kind]))
     await db.execute(delete(EntryReaction))
     await db.execute(delete(EntryPhoto))
+    await db.execute(delete(Friendship))
     await db.execute(
         update(User)
         .where(User.id == ana)
@@ -200,6 +214,7 @@ async def take_back(db: AsyncSession, things: dict[str, uuid.UUID]) -> None:
     await db.execute(update(DiaryCalendarFilter).values(enabled=False))
     await db.execute(update(Invitation).values(token="new"))  # noqa: S106
     await db.execute(update(Party).values(cancelled_at=func.now()))
+    await db.execute(update(FriendLink).values(revoked_at=func.now()))
     await db.execute(update(Entry).values(status="just_us"))
     await db.execute(update(DiaryPermission).values(role="viewer"))
     await db.commit()

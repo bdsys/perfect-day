@@ -34,6 +34,13 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(mail).not.toHaveAttribute('target')
   })
 
+  // apps/api/app/services/friends.py (row 147).
+  it('says what friends see of each other and who becomes one', () => {
+    expect(text()).toContain('Friends see each other’s name and profile picture, and nothing else until one of you shares it.')
+    expect(text()).toContain('When you accept an invitation to a diary, you and the person who keeps it become friends.')
+    expect(text()).toContain('Nobody can search for people on Perfect Day.')
+  })
+
   // apps/api/app/core/photo_crypto.py, photo_fingerprint.
   it('says that a fingerprint of each photo is kept, and why', () => {
     expect(text()).toContain('A fingerprint of each photo you upload: a code made from the picture and when and where it was taken, so that we can skip a photo you already have.')
@@ -101,7 +108,7 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     // Row 67: services/deletion_records.py keeps exactly this.
     expect(text()).toContain('we keep random ID numbers, what kind of thing it was and the dates, and nothing that was in it.')
     // Only these are recorded (migrations 0069, 0073 and 0076): the page must not promise more.
-    expect(text()).toContain('When you delete your account, a diary, an entry, a photo, a comment, a reaction, a wish list, a party or a profile picture, stop sharing with someone, make someone view-only, hide an entry again, turn off a link or a calendar, disconnect Google, hand over a diary or change your password, we keep')
+    expect(text()).toContain('When you delete your account, a diary, an entry, a photo, a comment, a reaction, a wish list, a party or a profile picture, remove a friend, stop sharing with someone, make someone view-only, hide an entry again, turn off a link or a calendar, disconnect Google, hand over a diary or change your password, we keep')
     // Row 141: services/taken_back.py ends the restored password.
     expect(text()).toContain('neither the old nor the new one works then, and you choose another with “Forgot password”')
     expect(text()).toContain('Other changes made after that backup, such as new text, would be as they were in the backup.')

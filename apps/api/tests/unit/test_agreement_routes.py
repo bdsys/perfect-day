@@ -90,10 +90,17 @@ POST /v1/diaries/{diary_id}/invitations
 GET /v1/diaries/{diary_id}/invitations
 DELETE /v1/diaries/{diary_id}/invitations/{invitation_id}
 POST /v1/diaries/{diary_id}/invitations/{invitation_id}/new-link
+POST /v1/diaries/{diary_id}/members
 GET /v1/diaries/{diary_id}/permissions
 PATCH /v1/diaries/{diary_id}/permissions/{user_id}
 DELETE /v1/diaries/{diary_id}/permissions/{user_id}
 POST /v1/diaries/{diary_id}/handover/decline
+GET /v1/friends
+POST /v1/friends/remove
+POST /v1/friend-links
+DELETE /v1/friend-links/{link_id}
+POST /v1/friend-links/look
+POST /v1/friend-links/accept
 GET /v1/invitations/{token}
 POST /v1/invitations/{token}/accept
 POST /v1/diaries/{diary_id}/wish-lists

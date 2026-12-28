@@ -556,6 +556,11 @@ export default function ProfilePage() {
           <PhoneNoticesSwitch />
         </section>
 
+        <section className="card profile-section" aria-labelledby="friends-h">
+          <h2 id="friends-h">Friends and family</h2>
+          <Link href="/profile/friends">Add people, or see who you can share with</Link>
+        </section>
+
         <section className="card profile-section" aria-labelledby="special-days-h">
           <h2 id="special-days-h">Special days</h2>
           <Link href="/profile/special-days">Choose the days to suggest an entry for</Link>

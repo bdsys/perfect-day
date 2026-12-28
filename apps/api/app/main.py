@@ -79,6 +79,7 @@ def create_app() -> FastAPI:
         entries,
         feed,
         find_entries,
+        friends,
         geocode,
         guest_photos,
         integrations,
@@ -126,6 +127,7 @@ def create_app() -> FastAPI:
     app.include_router(on_this_day.router, prefix="/v1")
     app.include_router(special_days.router, prefix="/v1")
     app.include_router(people.router, prefix="/v1")
+    app.include_router(friends.router, prefix="/v1")
     app.include_router(talk.router, prefix="/v1")
     app.include_router(bell.router, prefix="/v1")
     app.include_router(calendar_events.router, prefix="/v1")

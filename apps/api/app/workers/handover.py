@@ -39,6 +39,7 @@ from app.models import (
 )
 from app.services.deletion_records import GOES_WITH_IT
 from app.services.diary_slugs import unique_slug
+from app.services.friends import make_friends
 from app.services.sharing import lock_diary_sharing
 from app.workers.utils import db_session
 
@@ -168,6 +169,10 @@ async def give_diary(db: AsyncSession, diary: Diary, recipient_id: uuid.UUID) ->
             DiaryPermission.diary_id == diary.id, DiaryPermission.user_id == recipient_id
         )
     )
+    # The people in it are the new owner's friends, as they were the old one's (row 147).
+    in_it = select(DiaryPermission.user_id).where(DiaryPermission.diary_id == diary.id)
+    for member_id in (await db.scalars(in_it)).all():
+        await make_friends(db, recipient_id, member_id, by_itself=True)
     await db.execute(
         delete(DiaryCalendarFilter).where(DiaryCalendarFilter.diary_id == diary.id)
     )

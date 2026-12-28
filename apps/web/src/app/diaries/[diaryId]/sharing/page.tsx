@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import DisplayNameForm from '@/components/DisplayNameForm'
 import LimitNote from '@/components/LimitNote'
-import { api, inviteUrl, type Diary, type Invitation, type Member, type MyPlan } from '@/lib/api'
+import { api, inviteUrl, type Diary, type Friend, type Invitation, type Member, type MyPlan } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { formatShortDate } from '@/lib/date'
 import { LAST_LOOKED_LABELS, LAST_LOOKED_PLAN_NOTE } from '@/lib/lastLooked'
@@ -22,6 +22,8 @@ function inviteErrorMessage(e: unknown, plan: MyPlan | null): string {
       return 'That person already has an invite. Use New link to send it again.'
     case 'already_member':
       return 'That person already has access.'
+    case 'friend_has_no_name':
+      return 'They haven’t filled in their name yet, so you can’t be sure who it is.'
     case 'cannot_invite_self':
       return "That's your own address."
   }
@@ -37,6 +39,8 @@ export default function SharingPage() {
   const [plan, setPlan] = useState<MyPlan | null>(null)
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [members, setMembers] = useState<Member[]>([])
+  const [friends, setFriends] = useState<Friend[]>([])
+  const [friendRole, setFriendRole] = useState('viewer')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [email, setEmail] = useState('')
@@ -72,11 +76,14 @@ export default function SharingPage() {
           router.replace(`/diaries/${diaryId}`)
           return
         }
-        const [p, inv, mem] = await Promise.all([
+        const [p, inv, mem, mine] = await Promise.all([
           api.auth.myPlan(),
           api.sharing.invitations(diaryId),
           api.sharing.members(diaryId),
+          // Without them the page still works: an invite link reaches anybody.
+          api.friends.list().then((f) => f.friends, () => []),
         ])
+        setFriends(mine)
         setDiary(d)
         setPlan(p)
         setInvitations(inv)
@@ -133,6 +140,12 @@ export default function SharingPage() {
     })
   }
 
+  const shareWithFriend = (friend: Friend) =>
+    run(async () => {
+      await api.sharing.addFriend(diaryId, friend.id, plan?.editors ? friendRole : 'viewer')
+      await refreshPeople()
+    })
+
   const newLink = (inv: Invitation) =>
     run(async () => {
       showLink(await api.sharing.newLink(diaryId, inv.id))
@@ -186,6 +199,10 @@ export default function SharingPage() {
   const atLimit = people != null && people.limit != null && people.used >= people.limit
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
   const editorsOk = plan?.editors ?? false
+  const notInIt = friends.filter((f) => !members.some((m) => m.user_id === f.id))
+  const picks = notInIt.filter((f) => f.has_name)
+  // At the limit an invite may be holding a friend's own place; the server knows whose it is.
+  const showFriends = notInIt.length > 0 && (!atLimit || invitations.some((i) => i.status === 'pending'))
 
   return (
     <>
@@ -198,6 +215,35 @@ export default function SharingPage() {
         {people && <p>{peopleCounter(people.used, people.limit)}</p>}
 
         {error && <p className="error-message" role="alert" style={{ marginBottom: '1rem' }}>{error}</p>}
+
+        {!afterName && showFriends && (
+          <section style={{ marginBottom: '1.5rem' }}>
+            <h2>Friends and family</h2>
+            <p>
+              They can open the diary right away, and the bell tells them. They can save your photos, and a saved
+              copy can&apos;t be taken back.
+            </p>
+            {editorsOk && (
+              <label>
+                A friend you pick is a{' '}
+                <select value={friendRole} onChange={(e) => setFriendRole(e.target.value)}>
+                  <option value="viewer">Viewer</option>
+                  <option value="editor">Editor</option>
+                </select>
+              </label>
+            )}
+            <div className="friend-picks">
+              {picks.map((f) => (
+                <button key={f.id} type="button" className="btn btn-secondary" disabled={busy} onClick={() => shareWithFriend(f)}>
+                  Share with {f.name}
+                </button>
+              ))}
+            </div>
+            {picks.length < notInIt.length && (
+              <p className="talk-note">A friend who hasn’t filled in their name yet isn’t shown here.</p>
+            )}
+          </section>
+        )}
 
         {afterName ? (
           <div style={{ marginBottom: '1.5rem' }}>
@@ -221,6 +267,7 @@ export default function SharingPage() {
           </div>
         ) : (
           <form onSubmit={makeInvite} style={{ marginBottom: '1.5rem' }}>
+            {showFriends && <h2>Someone else</h2>}
             <label>
               Email
               <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />

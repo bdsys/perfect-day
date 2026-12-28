@@ -135,6 +135,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `entries_seen_at` timestamptz NULL  *(row 121, migration 0044: when this person last saw the diary's entries. An entry is new to them when it was published after this and within the last 7 days, and they neither published nor hand-made it. NULL = the last 7 days are new. It only moves forward.)*
 - `last_looked_on` date NULL  *(migration 0066: the latest day, in the diary's time zone, this person looked at the diary, one of its entries, or a Feed page showing it. NULL = not yet; `0001-01-01` = in the diary since before looks were counted, and nothing is said about them until they look again. Only the owner sees it, on Plus and Family, as one of five coarse words.)*
 - `entries_notified_at`, `notify_after` timestamptz NULL  *(phone notices, migration 0059: entries published up to the first were told; no other notice from this diary before the second)*
+- `added_by_user_id` UUID FK → users NULL, ON DELETE SET NULL  *(row 147, migration 0077: the owner who picked this person from their friends, for the bell. NULL = they accepted an invite.)*
 - UNIQUE (`diary_id`, `user_id`)
 - INDEX `ix_diary_permissions_user_id` (`user_id`)  *(migration 0057: the diaries shared with a person)*
 
@@ -152,6 +153,18 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `expires_at` timestamptz NOT NULL
 - `accepted_at` timestamptz NULL
 - `accepted_by_user_id` UUID FK → users NULL
+
+### `friendships`
+*(row 147, migration 0077)* Two people who agreed to pick each other by name. It opens nothing but the other's name and profile picture. Made by a friend link, by accepting a diary invite (with the diary's owner), and for the new owner when a diary changes hands. Only `services/friends.py` reads or writes it.
+- `user_a_id`, `user_b_id` UUID FK → users, both ON DELETE CASCADE  *(the lower id first: CHECK `user_a_id < user_b_id`)*
+- UNIQUE (`user_a_id`, `user_b_id`), INDEX (`user_b_id`)
+
+### `friend_links`
+*(row 147, migration 0077)* A link, `/s/friend-…`, that makes its owner and the one person who accepts it friends. Works for 7 days; at most 20 open per person.
+- `user_id` UUID FK → users, ON DELETE CASCADE  *(whose link it is)*
+- `token_hash` text NOT NULL UNIQUE, `token_encrypted` bytea NOT NULL  *(the hash finds it; the encrypted token lets its owner copy it again)*
+- `expires_at` timestamptz NOT NULL, `accepted_at`, `revoked_at` timestamptz NULL
+- `accepted_by_user_id` UUID FK → users NULL, ON DELETE SET NULL
 
 ### `entries`
 - `id` UUID PK
@@ -605,7 +618,7 @@ What goes along with something bigger is not listed one by one: the code sets `p
 Row 141: the same for small things, such as a deleted comment, a calendar turned off or a changed password, and for who may see an entry or edit. Written only by database triggers (migrations 0073 and 0076). No foreign keys.
 
 - `seq` BIGINT identity; `id` UUID, the same in every copy of the list; `at` TIMESTAMPTZ
-- `subject` TEXT, the kind (`KINDS` in `services/taken_back.py`), and `subject_id` UUID: the row, the account or the diary; for a reaction and a photo on an entry, a hash of the two ids they join; for `member_viewer`, the member or the invitation they came in with
+- `subject` TEXT, the kind (`KINDS` in `services/taken_back.py`), and `subject_id` UUID: the row, the account or the diary; for a reaction, a photo on an entry and a removed friend, a hash of the two ids they join; for `member_viewer`, the member or the invitation they came in with
 - `state` TEXT: `gone`, or `back` when it was made or turned on again. For `entry_hidden` it is `just_us` or `draft`, for `member_viewer` it is `viewer`; `back` when it was shared, or they were made an editor, again
 
 Records older than 130 days are deleted daily (`prune-taken-back`), except the newest one of a setting of an account, a diary, an entry or a member. `admin_status` holds `taken_back`: since when they are recorded and up to when they were deleted.

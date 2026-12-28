@@ -111,8 +111,8 @@ export function Bell() {
                     <span className="bell-line">
                       {noticeText(n)}
                       <small>
-                        {/* A line about new drafts has already named the diary; one about a special day may be for several. */}
-                        {`${n.kind === 'drafts' || !n.diary_name ? '' : `${n.diary_name} · `}${timeAgo(n.at, new Date())}`}
+                        {/* A line about new drafts, or a diary shared with you, has already named the diary; one about a special day may be for several. */}
+                        {`${n.kind === 'drafts' || n.kind === 'diary_shared' || !n.diary_name ? '' : `${n.diary_name} · `}${timeAgo(n.at, new Date())}`}
                       </small>
                     </span>
                     {n.is_new && <span className="new-tag">New</span>}

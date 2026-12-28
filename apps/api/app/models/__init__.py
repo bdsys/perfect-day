@@ -395,13 +395,18 @@ class DiaryPermission(TimestampMixin, Base):
     # diary before `notify_after` (the pause after one, or the wait after a failed send).
     entries_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notify_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Row 147: the owner who picked them from their friends. NULL: they accepted an invite.
+    added_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
 
     diary: Mapped[Diary] = relationship(back_populates="permissions")
-    user: Mapped[User] = relationship()
+    user: Mapped[User] = relationship(foreign_keys=[user_id])
 
     __table_args__ = (
         UniqueConstraint("diary_id", "user_id", name="uq_diary_permissions_diary_user"),
         Index("ix_diary_permissions_user_id", "user_id"),
+        Index("ix_diary_permissions_added_by", "added_by_user_id"),
         CheckConstraint("role IN ('viewer','editor')", name="ck_diary_permissions_role"),
     )
 
@@ -425,6 +430,60 @@ class Invitation(TimestampMixin, Base):
     diary: Mapped[Diary] = relationship(back_populates="invitations")
 
     __table_args__ = (CheckConstraint("role IN ('viewer','editor')", name="ck_invitations_role"),)
+
+
+class Friendship(Base):
+    """Two people who agreed to pick each other by name (row 147). One row per pair, the lower
+    id first. It opens nothing but a name and a picture. Only services/friends.py uses it."""
+
+    __tablename__ = "friendships"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=_sql_text("gen_random_uuid()"),
+    )
+    user_a_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    user_b_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_a_id", "user_b_id", name="uq_friendships_pair"),
+        CheckConstraint("user_a_id < user_b_id", name="ck_friendships_order"),
+        Index("ix_friendships_user_b_id", "user_b_id"),
+    )
+
+
+class FriendLink(TimestampMixin, Base):
+    """A link that makes its owner and the one person who accepts it friends (row 147).
+    Works for 7 days. Not a PublicLink: those belong to a diary."""
+
+    __tablename__ = "friend_links"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
+    token_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    accepted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_friend_links_user_id", "user_id"),
+        Index("ix_friend_links_accepted_by", "accepted_by_user_id"),
+    )
 
 
 class PublicLink(TimestampMixin, Base):

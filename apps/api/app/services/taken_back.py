@@ -54,6 +54,8 @@ from app.models import (
     EntryComment,
     EntryPhoto,
     EntryReaction,
+    FriendLink,
+    Friendship,
     GuestPhoto,
     Invitation,
     OAuthToken,
@@ -141,15 +143,18 @@ def pair_id(one: Any, other: Any) -> ColumnElement[uuid.UUID]:
     return cast(func.md5(cast(one, Text).concat(cast(other, Text))), UUID(as_uuid=True))
 
 
-def _pairs(label: str, model: Any, other: Any) -> Kind:
-    this = pair_id(model.entry_id, other)
+def _pairs(
+    label: str, model: Any, other: Any, *, one: Any = None, setting: bool = False
+) -> Kind:
+    """*one*: the first of the two, when it isn't the entry."""
+    this = pair_id(model.entry_id if one is None else one, other)
 
     async def undo(db: AsyncSession, ids: Ids, now: datetime) -> None:
         await db.execute(
             delete(model).where(_among(this, ids)).execution_options(synchronize_session=False)
         )
 
-    return Kind(label, lambda db, ids: _ids(db, this, ids), undo, erased=True)
+    return Kind(label, lambda db, ids: _ids(db, this, ids), undo, setting, erased=True)
 
 
 def _values(
@@ -374,6 +379,22 @@ KINDS: dict[str, Kind] = {
     ),
     "home_place": _values(
         "home places removed", Diary, Diary.lat.is_not(None), lat=None, lon=None, location_name=None
+    ),
+    "friend_link": _values(
+        "friend links ended",
+        FriendLink,
+        FriendLink.revoked_at.is_(None) & FriendLink.accepted_at.is_(None),
+        setting=False,
+        revoked_at=_NOW,
+    ),
+    # Its newest record is kept: a removed friend is never added again by itself
+    # (services/friends.py).
+    "friend": _pairs(
+        "friends removed",
+        Friendship,
+        Friendship.user_b_id,
+        one=Friendship.user_a_id,
+        setting=True,
     ),
     # What people said, wished and sent.
     "comment": _rows("comments deleted", EntryComment),

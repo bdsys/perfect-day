@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, EmailStr
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state, get_current_user
@@ -17,8 +17,9 @@ from app.core.security import hash_token
 from app.core.text import InputModel
 from app.models import Diary, DiaryPermission, Invitation, User
 from app.routers.v1.diaries import _get_diary_or_404
+from app.services.friends import are_friends, make_friends
 from app.services.last_looked import LastLooked, diary_day, last_looked_label
-from app.services.profile import member_name, need_a_name
+from app.services.profile import has_name, member_name, need_a_name
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import (
     INVITE_TTL,
@@ -49,6 +50,11 @@ class RolePatch(BaseModel):
     role: ShareRole
 
 
+class MemberCreate(BaseModel):
+    user_id: uuid.UUID
+    role: ShareRole = "viewer"
+
+
 class InvitationOut(BaseModel):
     id: uuid.UUID
     invited_email: str
@@ -61,18 +67,30 @@ class InvitationOut(BaseModel):
 class MemberOut(BaseModel):
     user_id: uuid.UUID
     name: str
-    email: str
+    email: str | None  # only of somebody invited by email: a friend's isn't the owner's to see
     role: str
     effective_role: str
     # null: the owner's plan doesn't show it, or nothing was counted for them yet
     last_looked: LastLooked | None
 
 
-def _member_out(perm: DiaryPermission, member: User, owner_tier: str, today: date) -> MemberOut:
+def _invited(diary: Diary) -> ColumnElement[bool]:
+    """For a query on User: they are in *diary* by an invitation its owner sent to their email
+    address, not one of an owner before."""
+    return exists().where(
+        Invitation.diary_id == diary.id,
+        Invitation.accepted_by_user_id == User.id,
+        Invitation.accepted_at >= diary.owned_since,
+    )
+
+
+def _member_out(
+    perm: DiaryPermission, member: User, owner_tier: str, today: date, *, invited: bool
+) -> MemberOut:
     return MemberOut(
         user_id=member.id,
-        name=person_name(member),
-        email=member.email,
+        name=person_name(member) if invited else member_name(member),
+        email=member.email if invited else None,
         role=perm.role,
         effective_role=effective_role(perm.role, owner_tier),
         last_looked=last_looked_label(perm.last_looked_on, today)
@@ -275,14 +293,56 @@ async def _members(db: AsyncSession, diary: Diary) -> list[MemberOut]:
     owner_tier = await _owner_tier(db, diary)
     rows = (
         await db.execute(
-            select(DiaryPermission, User)
+            select(DiaryPermission, User, _invited(diary))
             .join(User, User.id == DiaryPermission.user_id)
             .where(DiaryPermission.diary_id == diary.id)
         )
     ).all()
     today = diary_day(diary.timezone, datetime.now(UTC))
-    out = [_member_out(p, u, owner_tier, today) for p, u in rows]
+    out = [_member_out(p, u, owner_tier, today, invited=i) for p, u, i in rows]
     return sorted(out, key=lambda m: m.name.lower())
+
+
+@router.post("/{diary_id}/members", response_model=MemberOut, status_code=status.HTTP_201_CREATED)
+async def add_friend(
+    diary_id: uuid.UUID,
+    body: MemberCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> MemberOut:
+    """Share the diary with a friend by name (row 147). They are in at once: they agreed to be
+    friends, the bell tells them, and they can leave. Someone who isn't a friend is a 404.
+    They have a name, so nothing of the owner's shows their email address instead of one."""
+    diary, _ = await _get_diary_or_404(diary_id, user, db, require_owner=True)
+    await ensure_diary_writable(db, diary)
+    if not await are_friends(db, user.id, body.user_id):
+        raise HTTPException(status_code=404, detail="not_found")
+    friend = await db.get_one(User, body.user_id)
+    if not has_name(friend):  # the owner couldn't tell who they let in
+        raise HTTPException(status_code=409, detail="friend_has_no_name")
+    await lock_diary_sharing(db, diary)
+    # An invite still waiting for them is answered by this, and held a place in the limit.
+    await db.execute(
+        delete(Invitation).where(
+            Invitation.diary_id == diary.id,
+            Invitation.invited_email == normalize_email(friend.email),
+            Invitation.accepted_at.is_(None),
+        )
+    )
+    await _ensure_not_member_or_invited(db, diary, normalize_email(friend.email))
+    owner_tier = await _owner_tier(db, diary)
+    if body.role == "editor":
+        ensure_editor_allowed(owner_tier)
+    await ensure_room_for_person(db, diary, owner_tier)
+    need_a_name(user)
+    perm = DiaryPermission(
+        diary_id=diary.id, user_id=friend.id, role=body.role, added_by_user_id=user.id
+    )
+    db.add(perm)
+    await db.flush()
+    invited = bool(await db.scalar(select(_invited(diary)).where(User.id == friend.id)))
+    today = diary_day(diary.timezone, datetime.now(UTC))
+    return _member_out(perm, friend, owner_tier, today, invited=invited)
 
 
 @router.get("/{diary_id}/permissions", response_model=list[MemberOut])
@@ -326,8 +386,11 @@ async def change_member_role(
             perm.entries_notified_at = datetime.now(tz=UTC)
     perm.role = body.role
     await db.flush()
-    member = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
-    return _member_out(perm, member, owner_tier, diary_day(diary.timezone, datetime.now(UTC)))
+    member, invited = (
+        await db.execute(select(User, _invited(diary)).where(User.id == user_id))
+    ).one()
+    today = diary_day(diary.timezone, datetime.now(UTC))
+    return _member_out(perm, member, owner_tier, today, invited=invited)
 
 
 @router.delete("/{diary_id}/permissions/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -492,5 +555,7 @@ async def accept_invitation(
         db.add(DiaryPermission(diary_id=diary.id, user_id=user.id, role=inv.role))
         inv.accepted_at = datetime.now(UTC)
         inv.accepted_by_user_id = user.id
+        # Saying yes to the diary is saying yes to its owner (row 147, Andrew 2026-12-28).
+        await make_friends(db, diary.owner_user_id, user.id)
         await db.flush()
     return InviteAcceptOut(diary_id=diary.id)
