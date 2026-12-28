@@ -170,6 +170,7 @@ GET /v1/feed/on-this-day
 GET /v1/diaries/{diary_id}/on-this-day
 GET /v1/diaries/{diary_id}/special-days
 POST /v1/diaries/{diary_id}/special-days/entry
+GET /v1/diaries/{diary_id}/special-days/childs
 GET /v1/special-days
 PUT /v1/special-days/choice
 PUT /v1/special-days/skip

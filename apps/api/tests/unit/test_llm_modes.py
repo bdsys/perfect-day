@@ -561,6 +561,46 @@ class TestPolishTitlePreservation:
         assert "CURRENT_TITLE: My Title" in entry_data_arg
 
 
+class TestTitleKeptFromTheAi:
+    """Row 140: the app's own "Emma's birthday" gives the child's birth date away."""
+
+    TITLE = "Emma’s birthday"
+
+    async def _sent(self, provider_name: str, events: list, kept: str | None = TITLE):
+        from app.workers.llm import generate_draft_for_entry
+
+        entry_id, entry, diary = _make_entry(
+            body_markdown="We had cake.", events=events, title=self.TITLE, body_source="user"
+        )
+        entry.title_kept_from_ai = kept
+        ctx, entry_update, _ = _db_context(entry, diary)
+        reply = _HYBRID_OUTPUT if events else _POLISH_OUTPUT
+        provider = _make_provider(name=provider_name, result=_llm_result(reply))
+        chain = AsyncMock(return_value=[provider])
+        with (
+            patch("app.workers.llm.db_session", return_value=ctx),
+            patch("app.workers.llm.provider_chain", new=chain),
+        ):
+            await generate_draft_for_entry(entry_id, trigger="regenerate")
+        provider.generate.assert_awaited_once()
+        return " ".join(map(str, provider.generate.call_args.args)), entry_update
+
+    @pytest.mark.parametrize("provider", ["anthropic", "gemini", "gateway"])
+    @pytest.mark.parametrize("with_event", [False, True])
+    async def test_it_is_not_sent_and_the_entry_keeps_it(self, provider, with_event):
+        sent, entry = await self._sent(provider, [_make_event()] if with_event else [])
+        assert "We had cake." in sent
+        assert "birthday" not in sent.lower()
+        # The AI, told of no title, made one up: the suggestion has the entry's own.
+        assert entry.suggested_title == self.TITLE
+        assert entry.suggested_body_markdown
+        assert "Title" not in (entry.suggested_flagged_tokens or [])
+
+    async def test_the_same_title_typed_by_hand_is_sent_like_any_other(self):
+        sent, _ = await self._sent("anthropic", [], kept=None)
+        assert f"CURRENT_TITLE: {self.TITLE}" in sent
+
+
 # ---------------------------------------------------------------------------
 # A slow generation must not overwrite an entry the diarist published or deleted meanwhile
 # ---------------------------------------------------------------------------

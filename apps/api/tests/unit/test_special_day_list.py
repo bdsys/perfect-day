@@ -17,7 +17,7 @@ def on(key: str, year: int) -> list[str]:
 
 
 def test_the_list_is_the_one_agreed():
-    # 50 in the design, less the child's birthday, half birthday and months (part 2).
+    # 50 in the design, less the child's three (special_days_child.py).
     assert [(g.name, len(g.days)) for g in GROUPS] == [
         ("Everybody starts with these", 11),
         ("Around the year", 10),

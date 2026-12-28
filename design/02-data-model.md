@@ -159,6 +159,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `entry_end_date` date NULL  *(NULL = single-day; non-null = multi-day span)*
 - `parent_entry_id` UUID FK → entries NULL  *(reserved; not used in PoC — supports future nesting/merge UX)*
 - `title` text
+- `title_kept_from_ai` text NULL  *(row 140, migration 0074: the title the app gave the entry when it gives the child's birth date away, "Emma's birthday" or "5 months old". While `title` is still this one, no prompt holds it: `title_for_ai` in `workers/llm.py`. Never in an API answer.)*
 - `body_markdown` text  *(narrative)*
 - `body_source` varchar(20) NOT NULL DEFAULT `'llm'`  *(`llm | fallback | llm_polished | llm_hybrid | user`: who wrote the text)*
 - `flagged_tokens` text[] NULL  *(words of the AI's that aren't in the source data, to check before publishing)*
@@ -240,7 +241,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `s3_key` text NOT NULL UNIQUE  *(object key in Garage — ciphertext stored at this key)*
 - `mime_type` text
 - `bytes` bigint
-- `taken_at` timestamptz NULL  *(EXIF)*
+- `taken_at` timestamptz NULL  *(EXIF. A file that doesn't name its time zone, in an offset or by the GPS time beside its clock, is read in the diary's zone when the photo is for a diary, else in the person's saved zone, else as UTC. Rows from before that (2026-12-27) were read as UTC, and nothing marks them. A photo's `fingerprint` never depends on the zone.)*
 - `lat` numeric(9,6) NULL
 - `lon` numeric(9,6) NULL
 - `source` text NOT NULL  *(`google_photos | upload | guest | shared`: `guest` came through a party or photo-request link, `shared` from another parent)*
@@ -426,13 +427,13 @@ Migration `0027_name_rule` added `source`, `conditions_edited_at`, `diaries.name
 Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A name rule whose diary was scanned before (it has a calendar cursor or any event) starts with `past_until` in 1970 and no picks, so nothing changes for it. The release before it ignores both columns and has no limit on past events. After a rollback, a name changed there keeps its old choice.
 
 ### `special_day_choices`
-*(row 140: what one person changed about one special day. The days and their dates are code, `services/special_day_list.py`; only differences from it are stored. Private: it can hint at a family's religion, so nobody else is sent it and no key goes into a log, telemetry, the admin panel or an email.)*
+*(row 140: what one person changed about one special day. The days and their dates are code, `services/special_day_list.py` and `special_days_child.py`; only differences from it are stored. Private: it can hint at a family's religion, so nobody else is sent it and no key goes into a log, telemetry, the admin panel or an email.)*
 - `id` UUID PK
 - `user_id` UUID NOT NULL FK → users, CASCADE
-- `diary_id` UUID NULL FK → diaries, CASCADE  *(NULL for a holiday; for the child's own days, not built yet)*
+- `diary_id` UUID NULL FK → diaries, CASCADE  *(NULL for a holiday; the child's own days are chosen per person and diary)*
 - `day` text NOT NULL  *(the day's key in the code)*
 - `is_on` boolean NULL  *(NULL: as the list has it)*
-- `skipped_on` date NULL  *("Not this year": the date skipped. A date, because Ramadan and the Eids can fall twice in a year)*
+- `skipped_on` date NULL  *("Not this year": the date skipped. A date, because Ramadan and the Eids can fall twice in a year. A child's day is forgotten when the diary's birth date changes or goes)*
 - UNIQUE NULLS NOT DISTINCT (`user_id`, `diary_id`, `day`)
 
 ### `entry_rule_matches`
@@ -596,6 +597,16 @@ Row 67: what a restore from backup must repeat (`08-security-privacy.md` § Back
 - `deleted_at`, `hard_delete_after` TIMESTAMPTZ NULL; for a diary also `owner_user_id` and `handover_to_user_id` UUID NULL
 
 What goes along with something bigger is not listed one by one: the code sets `perfectday.cascading` for that transaction (`services/deletion_records.py`). `admin_status` holds `deletions_recording_since`, `last_restore` and `deletions_held`.
+
+### `taken_back_records`
+
+Row 141: the same for small things, such as a deleted comment, a calendar turned off or a changed password. Written only by database triggers (migration 0073). No foreign keys.
+
+- `seq` BIGINT identity; `id` UUID, the same in every copy of the list; `at` TIMESTAMPTZ
+- `subject` TEXT, the kind (`KINDS` in `services/taken_back.py`), and `subject_id` UUID: the row, the account or the diary; for a reaction and a photo on an entry, a hash of the two ids they join
+- `state` TEXT: `gone`, or `back` when it was made or turned on again
+
+Records older than 130 days are deleted daily (`prune-taken-back`), except the newest one of an account's or diary's setting. `admin_status` holds `taken_back`: since when they are recorded and up to when they were deleted.
 
 ### `admin_status`
 *(row 62, migration 0031)* Small values, mostly for the admin panel: the offsite copy's date, the model check, the last restore.

@@ -4,7 +4,8 @@ A restored night brings back what people deleted, handed over or took back since
 every account, diary, entry and photo in its last recorded state, and ends again the access
 that was ended, before anyone can use the app. It erases nothing itself: what was erased is
 marked due, and `finish` runs the app's own hard delete, which also moves photos that live on
-in other people's diaries.
+in other people's diaries. The small things (comments, wishes, passwords: row 141) are in
+services/taken_back.py; `plan`, `apply` and `finish` here do them in the same go.
 
 Run by scripts/nuc/restore.sh through `manage.py deletions`, with the api, worker and beat
 stopped. The design: docs/superpowers/specs/2026-12-22-row-67-deletions-survive-restore-design.md.
@@ -13,7 +14,7 @@ stopped. The design: docs/superpowers/specs/2026-12-22-row-67-deletions-survive-
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -29,6 +30,7 @@ from app.models import (
     Diary,
     DiaryPermission,
     Entry,
+    EntryComment,
     EntryPhoto,
     Invitation,
     OAuthToken,
@@ -38,7 +40,7 @@ from app.models import (
     RefreshToken,
     User,
 )
-from app.services import erasing
+from app.services import erasing, taken_back
 from app.services.deletion_records import (
     RECORD_FIELDS,
     REPLAYING,
@@ -46,6 +48,7 @@ from app.services.deletion_records import (
     Record,
     Snapshot,
     Subject,
+    TakenBack,
     last_states,
     missing_records,
 )
@@ -54,6 +57,7 @@ from app.services.deletion_records import (
 # outage must not use up someone's week, and what they took back in the lost hour can be
 # taken back again.
 GRACE = timedelta(days=2)
+_status = status_store.get_status_async
 ROWS: dict[str, Any] = {"account": User, "diary": Diary, "entry": Entry, "photo": Photo}
 ENDS_ACCESS: dict[str, Any] = {
     "member": DiaryPermission,
@@ -83,6 +87,7 @@ class Plan:
     night_is_older: bool = False
     newest: datetime | None = None
     recording_since: datetime | None = None
+    small: taken_back.SmallPlan = field(default_factory=taken_back.SmallPlan)
 
     def gone(self, subject: str) -> set[uuid.UUID]:
         return {i for (kind, i), r in self.states.items() if kind == subject and r.gone}
@@ -108,10 +113,11 @@ async def make_plan(
     db: AsyncSession,
     files: list[Snapshot],
     *,
-    keep: Iterable[uuid.UUID] = (),
+    keep: Collection[uuid.UUID | str] = (),
     after_restore: bool,
 ) -> Plan:
-    """Compare the files with the table. Reads only."""
+    """Compare the files with the table. Reads only. *keep* holds ids, and kinds of small
+    things (taken_back.KINDS)."""
     if not files:
         raise ReplayError("no usable list of deletions")
     newest = max(files, key=lambda f: f.made_at)
@@ -141,9 +147,16 @@ async def make_plan(
     plan.states = last_states(missing)
     if not after_restore and "seq" in last:
         plan.changed_since = {r.key for r in table if r.seq > last["seq"]} & set(plan.states)
-    plan.kept = await _kept(db, set(keep), plan.states)
+    plan.kept = await _kept(db, {k for k in keep if isinstance(k, uuid.UUID)}, plan.states)
     for subject in plan.kept | plan.changed_since:
         del plan.states[subject]
+    plan.small = await taken_back.make_plan(
+        db,
+        files,
+        keep=[k for k in keep if isinstance(k, str)],
+        after_restore=after_restore,
+        last_restore=last,
+    )
     return plan
 
 
@@ -166,11 +179,6 @@ async def _kept(
     return {(kind, i) for kind, i in states if i in inside.get(kind, keep)}
 
 
-async def _status(db: AsyncSession, key: str) -> dict | None:
-    row = await db.get(AdminStatus, key, populate_existing=True)
-    return dict(row.value) if row is not None else None
-
-
 # ---------------------------------------------------------------------------
 # Apply
 # ---------------------------------------------------------------------------
@@ -188,6 +196,7 @@ async def apply(db: AsyncSession, plan: Plan, *, night: str | None, now: datetim
         await _photos(db, plan, now)
         await _accounts(db, plan, accounts, held, now)
         await db.flush()
+        await taken_back.apply(db, plan.small, after_restore=plan.after_restore, now=now)
     else:
         held = []
     if plan.after_restore:
@@ -446,6 +455,7 @@ async def _write_status(
             "night": night,
             "at": now.isoformat(),
             "seq": seq,
+            "taken_back_seq": await taken_back.last_seq(db),
             "ignore_before": before.get("ignore_before") if plan.with_list else now.isoformat(),
         }
         await status_store.set_status_async(db, status_store.LAST_RESTORE, value, now)
@@ -536,10 +546,10 @@ async def back_again(db: AsyncSession) -> dict[str, list[uuid.UUID]]:
     }
 
 
-async def still_active(db: AsyncSession) -> dict[str, list[uuid.UUID]]:
+async def still_active(db: AsyncSession) -> dict[str, Collection[uuid.UUID]]:
     """Of `back_again`, what someone could still see: the drill's check."""
     back = await back_again(db)
-    return {
+    big = {
         kind: list(
             await db.scalars(
                 select(model.id).where(model.id.in_(back[kind]), model.deleted_at.is_(None))
@@ -547,9 +557,10 @@ async def still_active(db: AsyncSession) -> dict[str, list[uuid.UUID]]:
         )
         for kind, model in ROWS.items()
     }
+    return {**big, **await taken_back.still_showing(db)}
 
 
-async def finish() -> dict[str, list[uuid.UUID]]:
+async def finish() -> dict[str, Collection[uuid.UUID]]:
     """Erase again now, with the app's own jobs, what the list says is gone. Returns what is
     still left. Safe to repeat."""
     from app.workers.beat_tasks import _run_hard_deletes
@@ -558,15 +569,18 @@ async def finish() -> dict[str, list[uuid.UUID]]:
     from app.workers.utils import db_session
 
     async with db_session() as db:
-        moved = await _diaries_missing_photos(db)
+        moved, entries = await _diaries_missing_photos(db), await _entries_out_of_place(db)
+        moved = sorted({*moved, *await _diaries_without_home(db)})
     async with hard_delete_lock(wait=True):
         await _run_hard_deletes()
     async with db_session() as db:
         back = await back_again(db)
     await erase_named(back["entry"], back["photo"])
-    _refresh_places(moved)
     async with db_session() as db:
-        return await back_again(db)
+        await taken_back.erase(db)
+    _refresh_places(moved, entries)
+    async with db_session() as db:
+        return {**await back_again(db), **await taken_back.back_again(db)}
 
 
 async def _diaries_missing_photos(db: AsyncSession) -> list[uuid.UUID]:
@@ -588,11 +602,52 @@ async def _diaries_missing_photos(db: AsyncSession) -> list[uuid.UUID]:
     )
 
 
-def _refresh_places(diary_ids: list[uuid.UUID]) -> None:
+async def _entries_out_of_place(db: AsyncSession) -> list[uuid.UUID]:
+    """Entries whose place came from a photo that is no longer on them."""
+    has_one = (
+        select(Photo.id)
+        .join(EntryPhoto, EntryPhoto.photo_id == Photo.id)
+        .where(EntryPhoto.entry_id == Entry.id, Photo.deleted_at.is_(None), Photo.lat.is_not(None))
+        .exists()
+    )
+    return list(
+        await db.scalars(
+            select(Entry.id)
+            .join(Diary, Diary.id == Entry.diary_id)
+            .where(
+                Entry.location_source == "photo",
+                Entry.deleted_at.is_(None),
+                Diary.deleted_at.is_(None),
+                ~has_one,
+            )
+        )
+    )
+
+
+async def _diaries_without_home(db: AsyncSession) -> list[uuid.UUID]:
+    """Live diaries whose home place was removed, with an entry still placed there."""
+    return list(
+        await db.scalars(
+            select(Diary.id)
+            .join(Entry, Entry.diary_id == Diary.id)
+            .where(
+                Diary.lat.is_(None),
+                Diary.deleted_at.is_(None),
+                Entry.deleted_at.is_(None),
+                Entry.location_source == "home",
+            )
+            .distinct()
+        )
+    )
+
+
+def _refresh_places(diary_ids: list[uuid.UUID], entry_ids: list[uuid.UUID]) -> None:
     import structlog
 
-    from app.workers.tasks import refresh_diary_locations
+    from app.workers.tasks import queue_location_refresh, refresh_diary_locations
 
+    for entry_id in entry_ids:
+        queue_location_refresh(entry_id)
     for diary_id in diary_ids:
         try:
             refresh_diary_locations.delay(str(diary_id))
@@ -721,6 +776,9 @@ async def preview(db: AsyncSession, plan: Plan, now: datetime) -> Preview:
             "  That night is from before the list was kept. What was deleted between it and "
             f"{plan.recording_since:%Y-%m-%d} can't be known."
         )
+    small_counts, small_lines = await taken_back.preview(db, plan.small)
+    counts |= small_counts
+    lines += small_lines
     return Preview(counts=counts, lines=lines or ["  nothing: that night is up to date"])
 
 
@@ -731,8 +789,9 @@ async def preview(db: AsyncSession, plan: Plan, now: datetime) -> Preview:
 
 async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
     """Most nights have nothing to repeat, so pretend: the oldest account with a diary is
-    gone, its diary went to someone else, and the newest photo was erased. Returns what went
-    wrong. The caller rolls back. Only ever on the drill's throwaway copy."""
+    gone, its diary went to someone else, the newest photo was erased, the newest comment was
+    deleted and the oldest password changed. Returns what went wrong. The caller rolls back.
+    Only ever on the drill's throwaway copy."""
     table = await read_table(db)
     top = max((r.seq for r in table), default=0)
     blank = Record(id=uuid.uuid4(), seq=0, at=now, subject="", subject_id=uuid.uuid4(), gone=True)
@@ -776,9 +835,23 @@ async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
     if photo_id is not None:
         pretend("photo", photo_id)
     pretend("account", old_owner)
+    comment_id = await db.scalar(
+        select(EntryComment.id).order_by(EntryComment.created_at.desc()).limit(1)
+    )
+    has_password = select(User.id, User.password_hash).where(
+        active, User.password_hash.is_not(None)
+    )
+    password = (await db.execute(has_password.order_by(User.created_at).limit(1))).first()
+    small = await taken_back.read_table(db)
+    top = await taken_back.last_seq(db)
+    for kind, i in (("comment", comment_id), ("password", password.id if password else None)):
+        if i is not None:
+            top += 1
+            small.append(TakenBack(uuid.uuid4(), top, now, kind, i, taken_back.GONE))
 
     began = await recording_since(db) or now
-    plan = await make_plan(db, [Snapshot(now, began, table + made)], after_restore=False)
+    files = [Snapshot(now, began, table + made, began, small)]
+    plan = await make_plan(db, files, after_restore=False)
     await apply(db, plan, night=None, now=now)
 
     db.expire_all()
@@ -794,4 +867,10 @@ async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
         select(case((Photo.deleted_at.is_(None), 1), else_=0)).where(Photo.id == photo_id)
     ):
         wrong.append("the photo marked gone still shows")
+    if comment_id is not None and await db.get(EntryComment, comment_id) is not None:
+        wrong.append("the comment marked gone is still there")
+    if password is not None and password.password_hash == await db.scalar(
+        select(User.password_hash).where(User.id == password.id)
+    ):
+        wrong.append("the password that was changed still works")
     return wrong

@@ -19,6 +19,17 @@ def _clamped(year: int, month: int, day: int) -> date:
     return date(year, month, min(day, monthrange(year, month)[1]))
 
 
+def months_after(born: date, months: int) -> date:
+    """The day someone born on *born* is that many months old."""
+    years, month = divmod(born.month - 1 + months, 12)
+    return _clamped(born.year + years, month + 1, born.day)
+
+
+def childs_birth_date(diary: Diary) -> date | None:
+    """The birth date of the child *diary* is about, or None."""
+    return diary.birth_date if diary.subject_relation == "child" else None
+
+
 def _count(n: int, unit: str) -> str:
     return f"{n} {unit}" if n == 1 else f"{n} {unit}s"
 
@@ -66,9 +77,8 @@ def child_age(born: date, start: date, end: date | None = None) -> str | None:
 
 def entry_child_age(diary: Diary, start: date, end: date | None) -> str | None:
     """The same for an entry of *diary*: None unless it is about a child with a birth date."""
-    if diary.birth_date is None or diary.subject_relation != "child":
-        return None
-    return child_age(diary.birth_date, start, end)
+    born = childs_birth_date(diary)
+    return None if born is None else child_age(born, start, end)
 
 
 def birth_date_problem(born: date, today: date) -> str | None:

@@ -385,6 +385,22 @@ async def _delete_expired_sessions() -> None:
     log.info("delete_expired_sessions", count=deleted)
 
 
+@celery_app.task(name="app.workers.beat_tasks.prune_taken_back")
+def prune_taken_back() -> None:
+    run_sync(_prune_taken_back())
+
+
+async def _prune_taken_back() -> None:
+    from datetime import UTC, datetime
+
+    from app.services import taken_back
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        deleted = await taken_back.prune(db, datetime.now(UTC))
+    log.info("prune_taken_back", count=deleted)
+
+
 @celery_app.task(name="app.workers.beat_tasks.delete_old_scan_runs")
 def delete_old_scan_runs() -> None:
     run_sync(_delete_old_scan_runs())

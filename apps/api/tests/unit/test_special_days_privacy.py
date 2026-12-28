@@ -28,7 +28,7 @@ def test_no_ai_email_phone_or_admin_code_touches_them():
 
 def test_the_code_that_handles_them_logs_nothing():
     files = [*APP.rglob("special_day*.py"), APP / "core" / "dev_clock.py"]
-    assert len(files) == 5
+    assert len(files) == 6
     for path in files:
         text = path.read_text()
         assert "import logging" not in text and "structlog" not in text, path

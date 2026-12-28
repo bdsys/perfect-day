@@ -141,6 +141,10 @@ def forget_kept_avatars(db: Session, row_ids: list[uuid.UUID]) -> int:
     """Delete these kept-picture rows; a user whose picture in use was one of them goes
     back to the initial. The operator has looked (`manage.py avatars missing --forget`).
     Commits."""
+    from app.services.deletion_records import GOES_WITH_IT
+
+    # Nobody deleted them: an older backup that still has the file may bring them back.
+    db.execute(GOES_WITH_IT)
     forgotten = 0
     for row_id in row_ids:
         row = db.get(UserAvatar, row_id)

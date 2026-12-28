@@ -65,6 +65,45 @@ async def test_upload_reads_exif_time_and_gps(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("persons", "diarys", "taken_at"),
+    [
+        (None, None, "2025-08-14T06:30:00"),  # nothing known: as UTC
+        ("America/Los_Angeles", None, "2025-08-14T13:30:00"),
+        (None, "America/New_York", "2025-08-14T10:30:00"),
+        ("America/Los_Angeles", "America/New_York", "2025-08-14T10:30:00"),
+    ],
+)
+async def test_a_time_with_no_zone_is_read_where_the_photo_belongs(
+    client, persons, diarys, taken_at
+):
+    headers = await register_and_login(client, "zone@example.com")
+    if persons:
+        r = await client.patch("/v1/auth/me", json={"time_zone": persons}, headers=headers)
+        assert r.status_code == 200, r.text
+    url = "/v1/photos"
+    if diarys:
+        diary = (
+            await client.post(
+                "/v1/diaries", json={"name": "D", "timezone": diarys}, headers=headers
+            )
+        ).json()
+        entry = await client.post(
+            f"/v1/diaries/{diary['id']}/entries", json={"entry_date": "2025-08-14"}, headers=headers
+        )
+        url += f"?entry_id={entry.json()['id']}"
+
+    r = await client.post(
+        url,
+        content=jpeg_with_exif("2025:08:14 06:30:00"),
+        headers={**headers, "Content-Type": "image/jpeg"},
+    )
+
+    assert r.status_code == 201, r.text
+    assert r.json()["taken_at"].startswith(taken_at)
+
+
+@pytest.mark.asyncio
 async def test_taken_at_fallback_used_when_no_exif_time(client, db_session):  # client wires S3
     from datetime import UTC, datetime
 

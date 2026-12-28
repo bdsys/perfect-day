@@ -13,9 +13,12 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => mockSearch,
 }))
 jest.mock('@/lib/auth-context', () => ({ useAuth: () => mockAuth }))
-jest.mock('@/components/PhotoLightbox', () => ({ PhotoLightbox: () => null }))
+const mockLightbox = jest.fn()
+jest.mock('@/components/PhotoLightbox', () => ({ PhotoLightbox: (props: unknown) => { mockLightbox(props); return null } }))
 jest.mock('@/components/PhotoThumbnail', () => ({
-  PhotoThumbnail: ({ photoId }: { photoId: string }) => <span data-testid={`thumb-${photoId}`} />,
+  PhotoThumbnail: ({ photoId, onClick }: { photoId: string; onClick?: () => void }) => (
+    <span data-testid={`thumb-${photoId}`} onClick={onClick} />
+  ),
 }))
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
@@ -99,6 +102,13 @@ describe('photo storage', () => {
     await pick([file('a.jpg')])
     expect(await screen.findByText(/Photo storage is full/)).toBeInTheDocument()
   })
+})
+
+it('an evening photo is saved under its own day, not the next one it already was in UTC', async () => {
+  listForUser.mockResolvedValue([{ ...photo('a'), taken_at: '2026-12-02T03:30:00Z' }]) // 7:30 pm on the 1st here
+  await renderPage()
+  fireEvent.click(await screen.findByTestId('thumb-a'))
+  expect(mockLightbox).toHaveBeenLastCalledWith(expect.objectContaining({ day: '2026-12-01' }))
 })
 
 describe('signed out (row 108)', () => {

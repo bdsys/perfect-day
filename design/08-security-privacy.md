@@ -377,6 +377,7 @@ How it works: [07-notifications.md](07-notifications.md) § Email. What it means
 Design: `docs/superpowers/specs/2026-12-22-child-age-design.md`. Optional, added by the owner in a diary's settings; a diary about a child only.
 
 - **Kept** in `diaries.birth_date`, in our database and its encrypted backups, without extra encryption by the app, like the child's name. Deleted when the owner clears it, when the diary stops being about a child, and with the diary or the account. A hand-over gives it to the new owner.
+- **Birthdays among the special days (row 140).** The owner and editors are offered an entry on the child's birthday, and an editor so learns its day; they are never sent the birth date. The title of such an entry, beside its date, gives the birth date away, so the AI isn't sent it until somebody rewrites it (`entries.title_kept_from_ai`).
 - **Who gets it.** The owner only. Editors, viewers and the Feed get each entry's age as text. That text can give the birthday away ("1st birthday today"): it is meant for family, not a secret kept from them.
 - **Never** sent to the AI (pinned, below), a third party, an email, a log line or telemetry.
 - Announced on `/ai` and in `/privacy` with the release that adds it.
@@ -446,7 +447,9 @@ Celery beat task daily:
 - **Where:** in the database, and copied every hour it changed to encrypted, sealed (HMAC, keyed from `MASTER_SECRET`) files on the server and the NAS. The NAS has no password, so a file that was changed is refused; a deleted one is covered by the others.
 - **At a restore** the app stays off until the last recorded state of each thing is put back, in one transaction. Then everyone is signed out, and what had been erased for good is erased again.
 - **An account restored in time, in the app or by the link in the email, is not deleted by a restore:** its last recorded state is "active".
-- **What is left:** if the server is lost for good, deletions from its last hour or so. Not covered: an entry unpublished or changed to "Just for us" after the night is visible again, an editor made a viewer is an editor again, and an old password works again.
+- **Small things too (row 141):** a second list, `taken_back_records`, holds a comment, reaction, wish, wish list, claim, party, question, guest's answer, guest's photo, profile picture, rule or message to us that was deleted, a photo taken off an entry, a Google connection ended, a calendar, scanning or the weekly email turned off, a birth date or home place removed, a party cancelled, and an invitation's link replaced. The database keeps these records 130 days, longer than any nightly backup lives, except the newest one of a setting; the files on the NAS keep all of them. What is on the list and what isn't, with the reasons: [`2026-12-27-restore-gaps-design.md`](../docs/superpowers/specs/2026-12-27-restore-gaps-design.md).
+- **A password changed after the night:** the list holds only that it changed, never a hash. The restored one is replaced with one nobody knows, so neither the old nor the new password works and the person uses "Forgot password" or Google. That also works for an address that isn't confirmed yet: the reset link confirms it.
+- **What is left:** if the server is lost for good, deletions from its last hour or so. Not covered: an entry unpublished or changed to "Just for us" after the night is visible again, an editor made a viewer is an editor again, and text that was edited is as it was.
 
 Backup destinations and operator-separation specifics are deployment concerns — see [`deploy/nuc.md`](../deploy/nuc.md) and `deploy/cloud.md`. This is irreplaceable family data.
 

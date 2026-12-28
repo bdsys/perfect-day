@@ -47,7 +47,7 @@ finish() {
     "the restore of $(cat "${PD_RESTORING}") was not finished: sudo ${PD_DEPLOY_DIR}/scripts/nuc/restore.sh $(cat "${PD_RESTORING}") --finish" 1
 
 # Read before the export: what is deleted in between is copied again next time.
-MARK="$(pd_compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "select count(*), coalesce(max(seq), 0) from deletion_records"' </dev/null)" \
+MARK="$(pd_compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "select count(*), coalesce(max(seq), 0), (select count(*) from taken_back_records), (select coalesce(max(seq), 0) from taken_back_records) from deletion_records"' </dev/null)" \
     || finish failed "could not read the list from the database" 1
 if [ "${ALWAYS}" = 0 ] && [ "$(jq -r '.mark // ""' <<<"${PREV}")" = "${MARK}" ]; then
     finish ok "" 0

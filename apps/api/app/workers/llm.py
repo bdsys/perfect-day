@@ -233,6 +233,14 @@ def _format_event_line(i: int, event) -> str:
     )
 
 
+def title_for_ai(entry) -> str:
+    """The entry's title as the AI may be sent it: "" for one the app made that gives the
+    child's birth date away ("5 months old", row 140). Rewritten, it is the parent's own words."""
+    if not entry.title or entry.title.strip() == entry.title_kept_from_ai:
+        return ""
+    return entry.title
+
+
 def build_prompt(
     diary,
     entry,
@@ -245,6 +253,7 @@ def build_prompt(
     """Return (diary_context_message, per_entry_message)."""
     voice, pronoun = _derive_voice(diary)
     body_seed = _neutralize_delimiters(body_seed)
+    title = title_for_ai(entry)
 
     # Part 2 — diary context (semi-stable, cacheable)
     # NOTE: This section must remain byte-for-byte identical across all modes
@@ -265,8 +274,8 @@ def build_prompt(
 
     if mode == "polish":
         entry_parts = [date_str]
-        if entry.title:
-            entry_parts += ["", f"CURRENT_TITLE: {entry.title}"]
+        if title:
+            entry_parts += ["", f"CURRENT_TITLE: {title}"]
         entry_parts += [
             "",
             "DRAFT_BODY:",
@@ -288,8 +297,8 @@ def build_prompt(
             )
 
         entry_parts = [date_str]
-        if entry.title:
-            entry_parts += ["", f"CURRENT_TITLE: {entry.title}"]
+        if title:
+            entry_parts += ["", f"CURRENT_TITLE: {title}"]
         entry_parts += [
             "",
             "DRAFT_BODY:",
@@ -736,6 +745,8 @@ async def _generate_draft(
         )
         # The parent's own words count as a source for the word check.
         parents_text = f"{entry.title or ''}\n{body}" if parents_writing else ""
+        # A title the AI isn't sent can't come back in its reply: the entry keeps its own.
+        own_title = entry.title if parents_writing and not title_for_ai(entry) else None
 
         if parents_writing:
             mode = "hybrid" if has_events else "polish"
@@ -835,6 +846,8 @@ async def _generate_draft(
     )
 
     def _check(parsed: dict) -> tuple[bool, str | None, list[str]]:
+        if own_title:
+            parsed["title"] = own_title
         return validate_citation(
             parsed, events, mode=mode, body_seed=parents_text, enrichments=enrichments,
             known_words=diary.subject_name or "", temperature_unit=temperature_unit,
@@ -907,10 +920,7 @@ async def _generate_draft(
                     if isinstance(parsed.get(key), str):
                         parsed[key] = _strip_markdown(parsed[key])
 
-                valid, err, flagged_tokens = validate_citation(
-                    parsed, events, mode=mode, body_seed=parents_text, enrichments=enrichments,
-                    known_words=diary.subject_name or "", temperature_unit=temperature_unit,
-                )
+                valid, err, flagged_tokens = _check(parsed)
                 if not valid:
                     log.warning(
                         "citation_validation_failed",

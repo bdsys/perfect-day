@@ -96,7 +96,8 @@ def _decode(src: _Source) -> tuple[bytes, datetime | None]:
             jpeg, taken_at = reencode_guest_photo(display)
         except (UnsupportedPhoto, ValueError) as exc2:
             raise _Unusable from exc2
-    return jpeg, taken_at or src.taken_at
+    # The source's row first: there the time was read in its diary's or its owner's zone.
+    return jpeg, src.taken_at or taken_at
 
 
 async def _source_of(received_photo_id: uuid.UUID) -> tuple[str | None, _Source | None]:

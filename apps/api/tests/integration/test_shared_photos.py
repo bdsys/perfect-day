@@ -171,6 +171,29 @@ async def test_library_near_date_orders_closest_first(client, db_session):
     assert [p["id"] for p in r.json()] == [str(near.id), str(mid.id), str(far.id), str(undated.id)]
 
 
+@pytest.mark.asyncio
+async def test_library_near_date_counts_days_where_the_person_is(client, db_session):
+    auth = await _register(client, "near-zone@example.com")
+    r = await client.patch(
+        "/v1/auth/me", json={"time_zone": "America/Los_Angeles"}, headers=auth
+    )
+    assert r.status_code == 200, r.text
+    user = (
+        await db_session.execute(select(User).where(User.email == "near-zone@example.com"))
+    ).scalar_one()
+    # 8 pm on the 15th, already the 16th in UTC; then 1 am on the 16th, stored later.
+    evening = await make_photo(
+        db_session, user=user, taken_at=datetime(2026, 6, 16, 3, tzinfo=UTC)
+    )
+    await db_session.commit()
+    next_day = await make_photo(
+        db_session, user=user, taken_at=datetime(2026, 6, 16, 8, tzinfo=UTC)
+    )
+    await db_session.commit()
+    r = await client.get("/v1/photos?near=2026-06-15", headers=auth)
+    assert [p["id"] for p in r.json()] == [str(evening.id), str(next_day.id)]
+
+
 # ---------------------------------------------------------------------------
 # Negative cases: each clause of the _readable_photo predicate is pinned by a
 # photo that must NOT be readable by someone who otherwise could read it.

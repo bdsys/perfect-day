@@ -8,7 +8,8 @@ What a family turns on or off can hint at its religion: no key or name goes into
 a log line, telemetry, the admin panel or an email.
 
 Design: docs/superpowers/specs/2026-12-25-special-days-design.md. The child's own days
-(birthday, half birthday, months of the first year) are its part 2 and not here.
+(birthday, half birthday, months of the first year) follow a diary's birth date and are in
+special_days_child.py.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
+from uuid import UUID
 
 from dateutil.easter import EASTER_ORTHODOX, easter
 
@@ -46,11 +48,22 @@ class Group:
 
 
 @dataclass(frozen=True)
+class ChildsDay:
+    """A day of the child a diary is about. Its dates come from the birth date."""
+
+    key: str
+    name: str  # in the diary's settings
+    starts_on: bool = False
+
+
+@dataclass(frozen=True)
 class Occasion:
     """A special day on one date."""
 
-    day: SpecialDay
+    day: SpecialDay | ChildsDay
     on: date
+    title: str  # on the card, in the bell and as the new entry's title
+    diary_id: UUID | None = None  # whose child's day it is; None for a holiday
 
 
 def _fixed(month: int, day: int) -> Dates:
@@ -182,7 +195,7 @@ def occasions_on(today: date) -> list[Occasion]:
     date in the order of the list. Early January looks back into the year before."""
     first = today - OFFERED_AFTER
     found = [
-        Occasion(day, on)
+        Occasion(day, on, day.name)
         for day in DAYS.values()
         for year in sorted({first.year, today.year})
         for on in day.dates(year)

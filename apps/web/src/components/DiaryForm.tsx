@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { PlaceSearch } from './PlaceSearch'
 import { BIRTH_DATE_MESSAGES, birthDateRange } from '@/lib/birthDate'
 import { nameRuleWord } from '@/lib/nameRule'
@@ -29,6 +29,8 @@ interface DiaryFormProps {
   saving: boolean
   /** Show what the diary's name rule looks for (the parent knows whether it exists). */
   showNameRule: boolean
+  /** Goes under the birth date, while there is one. */
+  underBirthDate?: ReactNode
   onSave: (values: DiaryFormValues) => void
 }
 
@@ -54,7 +56,7 @@ function defaultTimezone() {
   }
 }
 
-export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }: DiaryFormProps) {
+export function DiaryForm({ mode, initialValues, saving, showNameRule, underBirthDate, onSave }: DiaryFormProps) {
   const [name, setName] = useState(initialValues?.name ?? '')
   const [subjectRelation, setSubjectRelation] = useState<string | null>(
     initialValues?.subject_relation ?? null
@@ -223,6 +225,7 @@ export function DiaryForm({ mode, initialValues, saving, showNameRule, onSave }:
           <p id="diary-birth-date-hint" style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.3rem' }}>
             Shows how old they were on each entry, to everyone who can see it. The AI never gets it.
           </p>
+          {birthDate && underBirthDate}
         </div>
       )}
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 import pytest
 from PIL import Image
@@ -188,11 +189,28 @@ async def test_suggested_date_prefers_taken_at_in_diary_tz(client):
     owner, did, token = await _live_request(client, "gr-sugg@example.com", "2026-12-01")
     await _sql(update(Diary).where(Diary.id == uuid.UUID(did)).values(timezone="Pacific/Auckland"))
     # 20:00 UTC on 14 Aug is 08:00 on the 15th in Auckland.
-    gid = await _ready(client, token, did, body=jpeg_with_exif("2025:08:14 20:00:00"))
+    body = jpeg_with_exif("2025:08:14 20:00:00", offset="+00:00")
+    gid = await _ready(client, token, did, body=body)
     photo = (await _queue(client, owner, did))["photos"][0]
     assert photo["id"] == gid
     assert photo["suggested_date"] == "2025-08-15"
     assert photo["taken_at"] is not None
+
+
+@pytest.mark.parametrize("taken", ["2025:08:14 06:30:00", "2025:08:14 20:00:00"])
+async def test_a_time_without_a_zone_is_the_diarys(client, taken):
+    owner, did, token = await _live_request(client, "gr-zone@example.com", "2026-12-01")
+    zone = "America/Los_Angeles"
+    await _sql(update(Diary).where(Diary.id == uuid.UUID(did)).values(timezone=zone))
+    gid = await _ready(client, token, did, body=jpeg_with_exif(taken))
+
+    assert (await _queue(client, owner, did))["photos"][0]["suggested_date"] == "2025-08-14"
+    # The diary's own copy has no EXIF left: it keeps the time.
+    entry_id = await _entry(client, owner, did)
+    pid = (await _add(client, owner, gid, entry_id=entry_id)).json()["photo_id"]
+    hour = int(taken[11:13])
+    expected = datetime(2025, 8, 14, hour, int(taken[14:16]), tzinfo=ZoneInfo(zone))
+    assert (await _get(Photo, pid)).taken_at == expected
 
 
 async def test_suggested_date_falls_back_to_upload_day_in_diary_tz(client):
