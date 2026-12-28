@@ -119,9 +119,9 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
   })
 
   it('says what a tag opens, who can make one and what ends it (row 148)', () => {
-    render(<PrivacyPage />)
-    expect(screen.getByText(/You can tag a friend in an entry\..*with its photos and all its comments.*the diary’s owner is told/)).toBeInTheDocument()
-    expect(screen.getByText(/The entry closes for them when the tag is taken off.*Photos they saved stay with them/)).toBeInTheDocument()
-    expect(screen.getByText(/who is tagged, is never sent to the AI/)).toBeInTheDocument()
+    expect(text()).toContain('they can open it, with its photos and all its comments')
+    expect(text()).toContain('People who can edit a diary can tag their own friends in it, and the diary’s owner is told.')
+    expect(text()).toContain('The entry closes for them when the tag is taken off')
+    expect(text()).toContain('who is tagged, is never sent to the AI')
   })
 })
