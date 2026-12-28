@@ -205,7 +205,8 @@ it('library is asked for photos near the entry date and hides attached ones', as
 it('attaching from the library keeps the panel open', async () => {
   listForUser.mockResolvedValue([photo('b')])
   const { onChanged } = await open()
-  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Add this photo to the entry' })) })
+  await act(async () => { fireEvent.click((await screen.findByTestId('lib-b')).closest('button')!) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add 1 photo' })) })
   await waitFor(() => expect(attach).toHaveBeenCalledWith('e1', 'b'))
   await waitFor(() => expect(onChanged).toHaveBeenCalled())
   expect(screen.getByText(/from this phone/i)).toBeInTheDocument()

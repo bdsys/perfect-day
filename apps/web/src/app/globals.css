@@ -835,6 +835,47 @@ input:focus {
   outline: 2px solid var(--accent);
 }
 
+/* Library photos on an entry, by day (row 146): tick, then add in one go. */
+.photo-day-note { color: var(--text-muted); font-size: 0.9rem; margin: 0.25rem 0 0; }
+.photo-day { margin-top: 1rem; }
+.photo-day .photo-grid { margin-top: 0.4rem; }
+.photo-day-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.photo-day-head h4 { font-size: 0.95rem; font-weight: 600; margin: 0; }
+.photo-day-head button { flex: none; min-height: 44px; }
+.photo-tick { background: none; border: 0; cursor: pointer; display: block; padding: 0; position: relative; width: 100%; }
+.photo-tick:disabled { cursor: default; }
+.photo-tick:disabled:not([aria-pressed='true']) { opacity: 0.45; }
+.photo-tick:focus-visible { border-radius: 6px; outline: 2px solid var(--accent); outline-offset: 2px; }
+.photo-tick[aria-pressed='true'] .thumbnail { border-color: var(--accent); }
+.photo-tick[aria-pressed='true']::after {
+  align-items: center;
+  background: var(--accent-fill);
+  border-radius: 50%;
+  color: var(--on-fill);
+  content: '✓';
+  display: flex;
+  font-size: 14px;
+  height: 24px;
+  justify-content: center;
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 24px;
+}
+.photo-more { margin-top: 1rem; }
+/* In reach however far down the photos go. */
+.photo-add-bar {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  bottom: 0;
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding: 0.75rem 0 calc(0.75rem + env(safe-area-inset-bottom));
+  position: sticky;
+  z-index: 5;
+}
+
 /* Plan limits: badge, note and plans table */
 .plan-badge-wrap {
   display: inline-flex;

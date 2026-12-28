@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, type Entry, type Photo, type PhotoStorageRoom } from "../lib/api";
-import { PhotoThumbnail } from "./PhotoThumbnail";
+import { LibraryPicker } from "./LibraryPicker";
 import LimitNote from "./LimitNote";
-import { PHOTO_LIMIT_NOTE, STORAGE_FULL_NOTE, STORAGE_NEAR_FULL_NOTE, limitMessage } from "../lib/plan";
+import { PHOTO_LIMIT_NOTE, STORAGE_FULL_NOTE, STORAGE_NEAR_FULL_NOTE } from "../lib/plan";
 import { useLatest } from "../lib/useLatest";
 import { usePhotoUploadQueue } from "../lib/usePhotoUploadQueue";
 import { UploadQueueList } from "./UploadQueueList";
@@ -22,8 +22,6 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
   const [open, setOpen] = useState(false);
   const [library, setLibrary] = useState<Photo[] | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(null);
-  const [attachedNow, setAttachedNow] = useState<Set<string>>(new Set());
-  const [attachError, setAttachError] = useState<string | null>(null);
   const [storage, setStorage] = useState<PhotoStorageRoom | null>(null);
 
   useEffect(() => {
@@ -82,20 +80,6 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
     addFiles(files);
   }
 
-  async function attachFromLibrary(photoId: string) {
-    setAttachError(null);
-    try {
-      await api.photos.attachToEntry(entry.id, photoId);
-      setAttachedNow((prev) => new Set(prev).add(photoId));
-      onChanged(await api.entries.get(entry.id));
-    } catch (e) {
-      setAttachError(limitMessage(e) ?? (e instanceof Error ? e.message : "Failed to attach photo"));
-    }
-  }
-
-  const attachedIds = new Set([...entry.photos.map((p) => p.id), ...attachedNow]);
-  const available = (library ?? []).filter((p) => !attachedIds.has(p.id));
-
   return (
     <div className="add-photos" style={{ margin: "0.75rem 0" }}>
       <button
@@ -134,22 +118,16 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
           <div role="group" aria-label="From your library">
             <h3>From your library</h3>
             {libraryError && <p role="alert">{libraryError}</p>}
-            {attachError && <p role="alert">{attachError}</p>}
-            {library !== null && available.length === 0 && <p>No other photos in your library.</p>}
-            <ul className="photo-grid">
-              {available.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    aria-label="Add this photo to the entry"
-                    onClick={() => void attachFromLibrary(p.id)}
-                    style={{ padding: 0, border: 0, background: "none", cursor: "pointer" }}
-                  >
-                    <PhotoThumbnail photoId={p.id} alt="" className="thumbnail" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {/* Another date is another set of days: start afresh. */}
+            {library !== null && (
+              <LibraryPicker
+                key={`${entry.entry_date} ${entry.entry_end_date}`}
+                entry={entry}
+                photos={library}
+                room={room}
+                onChanged={onChanged}
+              />
+            )}
           </div>
 
         </div>
