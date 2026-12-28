@@ -37,7 +37,7 @@ Today every share starts from nothing: type an email address for a diary, or mak
 - **Add someone** makes a link to send by text. It works for one person, for 7 days (Andrew saw this and had no objection).
 - **Opening the link:** sign in or sign up first. Then: your name and picture, "Kate wants to add you on Perfect Day. You each see the other's name and picture, nothing else." and **Accept** or **Not now**.
 - **You're told** in the bell when someone accepts.
-- **Remove:** they aren't told. The question says what stays: "Sam can still read Emma's Diary. Change that on its Sharing page." (call)
+- **Remove:** they aren't told. **Changed by Andrew after release 1 (2026-12-28):** "If you remove a friend it should remove all of their access to read anything you've shared with them by default", with an opt-out. The question says they won't be able to open Emma's Diary any more, and a box lets them keep it.
 
 **Sharing by name.** The first friend you pick is one tap; the old ways stay for everybody else.
 
@@ -51,7 +51,7 @@ Today every share starts from nothing: type an email address for a diary, or mak
 
 - **Plan limits:** a friend with a diary counts toward its people limit, as now. Having friends doesn't count and is on every plan.
 - **Automatic friends:** made when someone accepts a diary invite, and once for everybody who is in a diary at the release. When a diary changes hands, the new owner and its people become friends too (call).
-- **Friends and diaries are separate afterwards** (call): leaving or being removed from a diary doesn't end the friendship, and removing a friend doesn't end diary access. A removed friend isn't added again by itself; only a new diary invite or friend link does that.
+- **Friends and diaries are separate afterwards** (call): leaving or being removed from a diary doesn't end the friendship, and removing a friend doesn't end diary access (**the second half changed on 2026-12-28**, see Remove above). A removed friend isn't added again by itself; only a new diary invite or friend link does that.
 - **Names:** making or accepting a link needs a display name, as sharing does (row 125). A friend's email address is never shown, except where you typed it yourself (the Sharing page's rule).
 - **Pictures:** friends see each other's profile picture. So does somebody who opened your link and signed in.
 - **Too many:** at most 200 friends and 20 open links per person (call).

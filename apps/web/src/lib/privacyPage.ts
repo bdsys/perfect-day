@@ -69,7 +69,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     question: 'Friends',
     answer: [
       'Friends see each other’s name and profile picture, and nothing else until one of you shares it. Somebody who opens your friend link and signs in sees them too.',
-      'You become friends when one of you accepts the other’s link. When you accept an invitation to a diary, you and the person who keeps it become friends. When a diary gets a new owner, the people in it become that person’s friends. You can remove a friend in your profile at any time.',
+      'You become friends when one of you accepts the other’s link. When you accept an invitation to a diary, you and the person who keeps it become friends. When a diary gets a new owner, the people in it become that person’s friends. You can remove a friend in your profile at any time. They then can’t open the diaries you shared with them any more, unless you choose to let them keep those. Photos they saved stay with them.',
       'Nobody can search for people on Perfect Day. Who your friends are is never sent to the AI.',
     ],
   },
