@@ -44,6 +44,7 @@ users ──┬──< social_identities
 - `theme` varchar(6) NOT NULL DEFAULT `'system'`  *(`system | light | dark`, check `ck_users_theme`; migration 0028. The web app copies it into the browser, and it wins over the browser's own choice. Guests' choices are never sent here.)*
 - `deleted_at` timestamptz NULL
 - `hard_delete_after` timestamptz NULL  *(set on account deletion request; 7-day grace)*
+- `deleted_by_admin` boolean NOT NULL DEFAULT false  *(row 142, migration 0075: deleted in the admin panel, so its owner can't undo it)*
 - `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
 - `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed. Both columns say since when the AI may be used: accepting a later change moves them only if that change had stopped the AI)*
 - `agreed_change` integer NULL  *(row 133, migration 0071: the newest change to the terms, the privacy policy or the AI agreement the account accepted, a number from `CHANGES` in `app/core/agreement.py`. NULL until it next agrees; `accepted_version()` then works it out from `ai_agreement_version`)*
@@ -595,6 +596,7 @@ Row 67: what a restore from backup must repeat (`08-security-privacy.md` § Back
 - `subject` (`account`, `diary`, `entry`, `photo`, `member`, `link`, `invitation`) and `subject_id` UUID
 - `gone` BOOLEAN: erased, or for a person, link or invitation, removed
 - `deleted_at`, `hard_delete_after` TIMESTAMPTZ NULL; for a diary also `owner_user_id` and `handover_to_user_id` UUID NULL
+- `by_admin` BOOLEAN NULL: for an account, deleted in the admin panel (migration 0075)
 
 What goes along with something bigger is not listed one by one: the code sets `perfectday.cascading` for that transaction (`services/deletion_records.py`). `admin_status` holds `deletions_recording_since`, `last_restore` and `deletions_held`.
 

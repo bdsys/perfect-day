@@ -27,6 +27,7 @@ def _user(**changes) -> SimpleNamespace:
     values = {
         "id": uuid.uuid4(), "email": "a@example.com", "is_admin": False, "password_hash": "x",
         "email_verified_at": NOW, "deleted_at": None, "hard_delete_after": None,
+        "deleted_by_admin": False,
     }
     return SimpleNamespace(**(values | changes))
 
@@ -90,11 +91,12 @@ def _ask(monkeypatch, user, queued: int = 0) -> tuple[object, list[str], float]:
         (_user(**PENDING, password_hash=None), [RESTORE]),
         (_user(**PENDING, email_verified_at=None), []),
         (_user(**PENDING, is_admin=True), []),
-        (_user(deleted_at=NOW), []),  # deleted by an admin: no deadline
+        (_user(deleted_at=NOW), []),  # by an admin, before there were dates
         (_user(deleted_at=NOW, hard_delete_after=NOW - timedelta(seconds=1)), []),
+        (_user(**PENDING, deleted_by_admin=True), []),  # row 142
     ],
     ids=["nobody", "active", "deleted", "deleted-google", "deleted-unconfirmed",
-         "deleted-admin", "blocked", "past-deadline"],
+         "deleted-admin", "blocked", "past-deadline", "deleted-in-the-panel"],
 )
 def test_one_answer_for_everyone(monkeypatch, user, sent):
     monkeypatch.setattr(email_routes, "FORGOT_TAKES", 0.2)

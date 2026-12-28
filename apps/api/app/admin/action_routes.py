@@ -215,7 +215,10 @@ def user_delete(
     require_fresh_password(admin.session, f"/users/{user.id}/delete")
     now = datetime.now(UTC)
     if mode == "soft":
-        admin_ops.soft_delete_user(db, user, now)
+        try:
+            admin_ops.soft_delete_user(db, user, now)
+        except admin_ops.AdminOpsError as e:
+            return _user_delete_page(request, admin, db, user, str(e), 409)
         audit.record(db, admin.user.id, "admin.user.soft_delete", "user", user.id)
         return redirect("/users")
     if mode != "hard":

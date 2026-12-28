@@ -60,6 +60,7 @@ class Record:
     hard_delete_after: datetime | None = None
     owner_user_id: uuid.UUID | None = None
     handover_to_user_id: uuid.UUID | None = None
+    by_admin: bool | None = None  # None too in a list from before migration 0075
 
     @property
     def key(self) -> Subject:

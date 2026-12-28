@@ -691,3 +691,17 @@ def test_deletions_from_the_list_to_a_finished_restore(
     monkeypatch.setenv("PD_DRILL", "1")
     rehearsed = run("rehearse")
     assert rehearsed.exit_code == 0, rehearsed.output
+
+
+def test_cli_delete_gives_the_account_seven_days(manage, sync_engine) -> None:
+    """Row 142, and a second run is refused."""
+    _make_user(sync_engine, "seven@example.com")
+    args = ["users", "delete", "--email", "seven@example.com"]
+    first = CliRunner().invoke(manage.cli, args, input="yes\n")
+    assert first.exit_code == 0, first.output
+    assert "erased after 7 days" in first.output
+    with Session(sync_engine) as db:
+        user = db.scalars(sa.select(User).where(User.email == "seven@example.com")).one()
+        assert (user.hard_delete_after - user.deleted_at).days == 7 and user.deleted_by_admin
+    second = CliRunner().invoke(manage.cli, args, input="yes\n")
+    assert second.exit_code != 0 and "already deleted" in second.output

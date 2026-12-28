@@ -375,6 +375,46 @@ async def test_waiting_accounts_wait_again_at_least_two_days(client, backup):
     assert (await client.post("/v1/auth/account/restore", headers=again)).status_code == 204
 
 
+async def test_an_account_deleted_in_the_panel(client, backup, sync_engine):
+    """Row 142: its owner can't undo it, before or after a restore, and it is erased."""
+    from sqlalchemy.orm import Session
+
+    from app.services import account_restore, admin_ops
+
+    await person(client, "ana")
+    await person(client, "ben")
+    ana, ben = await user_id("ana@example.com"), await user_id("ben@example.com")
+    async with session() as db:  # deleted in the panel before there were dates
+        await db.execute(update(User).where(User.id == ben).values(deleted_at=datetime.now(UTC)))
+        await db.commit()
+    backup.night()
+    with Session(sync_engine) as db:
+        admin_ops.soft_delete_user(db, db.get(User, ana), datetime.now(UTC))
+        db.commit()
+    asked = (await get(User, ana)).hard_delete_after
+
+    async def shut() -> None:
+        assert deletion_state(await get(User, ana)) == "blocked"
+        r = await client.post(
+            "/v1/auth/login", json={"email": "ana@example.com", "password": "Password1!"}
+        )
+        assert r.status_code in (401, 403)
+        async with session() as db:  # no last-chance email with a link either
+            late = asked - timedelta(hours=1)
+            assert await account_restore.queue_last_chance(db, ana, late) is False
+
+    await shut()
+    await backup.restore()
+    assert (await get(User, ana)).hard_delete_after == asked
+    await shut()
+
+    await hourly()  # not yet
+    assert await emails() == ["ana@example.com", "ben@example.com"]
+    await weeks_later()
+    assert await emails() == ["ben@example.com"]
+    assert (await get(User, ben)).hard_delete_after is None
+
+
 async def test_an_overdue_account_the_list_does_not_mention_gets_two_days(client, backup):
     """Waiting that night, and the outage outlasted its week: they may have meant to keep it."""
     h = await person(client, "ana")

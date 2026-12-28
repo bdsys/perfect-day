@@ -4,7 +4,7 @@
 <h1>Users</h1>
 <p><a href="/users/new">New user</a></p>
 <table>
-  <tr><th>Email</th><th>Plan</th><th>Admin</th><th>Deleted</th><th></th></tr>
+  <tr><th>Email</th><th>Plan</th><th>Admin</th><th>Deleted</th><th>Erased on</th><th></th></tr>
   {% for u in users %}
   <tr>
     <td>{{ u.email }}</td>
@@ -19,6 +19,7 @@
     </td>
     <td>{{ "yes" if u.is_admin else "" }}</td>
     <td>{{ u.deleted_at.strftime("%Y-%m-%d") if u.deleted_at else "" }}</td>
+    <td>{% if u.hard_delete_after %}{{ u.hard_delete_after.strftime("%Y-%m-%d") }}{% elif u.deleted_at %}no date{% endif %}</td>
     <td><a href="/users/{{ u.id }}/diaries">Diaries</a> · <a href="/users/{{ u.id }}/delete">Delete</a></td>
   </tr>
   {% endfor %}

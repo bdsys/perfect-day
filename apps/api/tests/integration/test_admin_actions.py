@@ -267,6 +267,15 @@ async def test_soft_delete_user_cascades(admin_client, sync_engine):
         assert db.get(User, uid).deleted_at is not None
         assert db.get(Diary, did).deleted_at is not None
         assert all(e.deleted_at is not None for e in db.scalars(select(Entry)))
+        erased_on = f"{db.get(User, uid).hard_delete_after:%Y-%m-%d}"
+    assert len(_audit(sync_engine, "admin.user.soft_delete")) == 1
+
+    # Row 142: the panel shows the date, and a second try changes nothing.
+    assert erased_on in (await admin_client.get("/users")).text
+    page = (await admin_client.get(f"/users/{uid}/delete")).text
+    assert f"Erased on {erased_on}." in page and 'value="soft"' not in page
+    again = await admin_client.post(f"/users/{uid}/delete", data={"csrf": csrf, "mode": "soft"})
+    assert again.status_code == 409 and f"It is erased on {erased_on}." in again.text
     assert len(_audit(sync_engine, "admin.user.soft_delete")) == 1
 
 

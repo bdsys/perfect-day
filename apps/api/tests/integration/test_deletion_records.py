@@ -248,7 +248,9 @@ async def test_the_admin_tools(client, sync_engine, listed):
     assert listed("entry", inside_id)[-1].deleted_at == now
     assert listed("diary", soft_id)[-1].hard_delete_after is None
     assert listed("diary", hard_id)[-1].hard_delete_after == now
-    assert [r.hard_delete_after for r in listed("account", user_id)] == [None, now]
+    account = listed("account", user_id)
+    assert [r.hard_delete_after for r in account] == [now + timedelta(days=7), now]
+    assert [r.by_admin for r in account] == [True, True]
 
 
 async def test_smoke_accounts_leave_one_row_each(sync_engine, listed):

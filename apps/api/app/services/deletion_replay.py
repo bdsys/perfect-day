@@ -329,6 +329,8 @@ async def _accounts(
 ) -> None:
     for user in accounts.values():
         record = plan.states.get(("account", user.id))
+        if record is not None:  # or the owner could undo what they can't undo today
+            user.deleted_by_admin = bool(record.by_admin)
         waiting_diaries = [item for item in held if item["account"] == str(user.id)]
         if waiting_diaries:
             # A diary of theirs waits for someone who isn't here, so the account can't be
@@ -426,6 +428,7 @@ async def _record_now(db: AsyncSession, kind: str, subject_id: uuid.UUID) -> Non
             model.hard_delete_after if kind in ("account", "diary") else empty,
             model.owner_user_id if kind == "diary" else empty,
             model.handover_to_user_id if kind == "diary" else empty,
+            model.deleted_by_admin if kind == "account" else empty,
         ).where(model.id == subject_id)
         columns = [
             "subject",
@@ -435,6 +438,7 @@ async def _record_now(db: AsyncSession, kind: str, subject_id: uuid.UUID) -> Non
             "hard_delete_after",
             "owner_user_id",
             "handover_to_user_id",
+            "by_admin",
         ]
     row = (await db.execute(query)).first()
     if row is not None:

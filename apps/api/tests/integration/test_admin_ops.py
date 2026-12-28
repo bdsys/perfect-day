@@ -125,6 +125,30 @@ def test_soft_delete_user_cascades(sync_engine) -> None:
         assert db.scalars(select(Entry.deleted_at)).one() is not None
 
 
+def test_a_second_delete_does_not_move_the_date(sync_engine) -> None:
+    """Row 142. Nor does it give one to an account deleted before there were dates."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.services import admin_ops
+
+    now = datetime.now(UTC)
+    with Session(sync_engine) as db:
+        new, old, own = (_user(db, f"{n}@example.com") for n in ("new", "old", "own"))
+        old.deleted_at = now - timedelta(days=4)
+        own.deleted_at, own.hard_delete_after = now, now + timedelta(days=1)
+        db.commit()
+        admin_ops.soft_delete_user(db, new, now)
+        db.commit()
+        for user, words in ((new, "It is erased on"), (own, "It is erased on"), (old, "no date")):
+            before = (user.deleted_at, user.hard_delete_after, user.deleted_by_admin)
+            with pytest.raises(admin_ops.AdminOpsError, match=words):
+                admin_ops.soft_delete_user(db, user, now + timedelta(days=2))
+            db.rollback()
+            assert (user.deleted_at, user.hard_delete_after, user.deleted_by_admin) == before
+        assert new.hard_delete_after == now + timedelta(days=7) and new.deleted_by_admin
+        assert old.hard_delete_after is None
+
+
 def test_run_hard_delete_serialises() -> None:
     from app.services import admin_ops
 
