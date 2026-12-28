@@ -79,4 +79,18 @@ test('a friend picked by name gets photos, a wish list and an invitation', async
   await kates.waitForURL('**/photo-inbox')
   await expect(kates.getByText(/Sam/).first()).toBeVisible()
   await expect(kates.getByText(/Beach day|Secret Name Diary/)).toHaveCount(0)
+
+  // Removed with new links: the address Kate has stops working.
+  await kates.goto('/diaries')
+  await notice(/^Sam sent you an invitation/)
+  await kates.waitForURL('**/p/*')
+  await expect(kates.getByText('Party at the pool').first()).toBeVisible()
+  await page.goto('/profile/friends')
+  await page.getByRole('button', { name: 'Remove Kate' }).click()
+  await page.getByRole('checkbox', { name: /^Also give .*Party at the pool.* new links$/ }).check()
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Remove Kate' })).toHaveCount(0)
+  await kates.reload()
+  await expect(kates.getByText('Party at the pool')).toHaveCount(0)
+  await expect(kates.getByText(/link/i).first()).toBeVisible()
 })

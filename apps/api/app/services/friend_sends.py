@@ -9,7 +9,8 @@ Functions here do not commit.
 from __future__ import annotations
 
 import uuid
-from collections import Counter
+from collections import defaultdict
+from collections.abc import Sequence
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -21,8 +22,19 @@ from sqlalchemy.orm import aliased
 from app.models import Diary, FriendSend, Party, PublicLink, User, WishList
 from app.services.friends import friends_with, pick_friend
 from app.services.profile import PersonOut, member_out
-from app.services.public_links import LINK_GRACE_DAYS, active_link, link_expired
+from app.services.public_links import (
+    LINK_GRACE_DAYS,
+    LinkKind,
+    active_link,
+    create_link,
+    link_expired,
+)
 from app.services.sharing import may_edit_diary
+
+_PAGES: tuple[tuple[type[WishList] | type[Party], LinkKind], ...] = (
+    (WishList, "wish_list"),
+    (Party, "party"),
+)
 
 
 async def send_page(
@@ -67,7 +79,7 @@ async def sent_to(db: AsyncSession, page: WishList | Party) -> list[PersonOut]:
     return [member_out(p) for p in people]
 
 
-def _open_pages(page: type[WishList] | type[Party], kind: str) -> Select:
+def _open_pages(page: type[WishList] | type[Party], kind: LinkKind) -> Select:
     """The pages people were told about that open now, by somebody who may still send them."""
     column = FriendSend.wish_list_id if page is WishList else FriendSend.party_id
     day = WishList.list_date if page is WishList else Party.party_date
@@ -115,11 +127,36 @@ def parties_for(user: User, since: datetime) -> Select:
     return _for_bell(_open_pages(Party, "party"), user, since)
 
 
-async def count_pages_from(db: AsyncSession, user_id: uuid.UUID) -> Counter[uuid.UUID]:
-    """How many pages that open now each person was sent by *user_id*. They stay open to
+async def pages_from(db: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, list[str]]:
+    """The titles of the pages that open now, by whom *user_id* sent them to. They stay open to
     anyone with the link, also after a friend is removed."""
-    found: Counter[uuid.UUID] = Counter()
-    for stmt in (_open_pages(WishList, "wish_list"), _open_pages(Party, "party")):
-        to = stmt.with_only_columns(FriendSend.to_user_id)
-        found.update(await db.scalars(to.where(FriendSend.from_user_id == user_id)))
+    found: dict[uuid.UUID, list[str]] = defaultdict(list)
+    for page, kind in _PAGES:
+        rows = await db.execute(
+            _open_pages(page, kind)
+            .with_only_columns(FriendSend.to_user_id, page.title)
+            .where(FriendSend.from_user_id == user_id)
+            .order_by(FriendSend.created_at, FriendSend.id)
+        )
+        for to, title in rows:
+            found[to].append(title)
     return found
+
+
+async def renew_links(db: AsyncSession, user_id: uuid.UUID, friend_id: uuid.UUID) -> int:
+    """A new link for each open page *user_id* sent this friend, so the one they have stops
+    working. Before the friendship ends, which takes the sends with it; sending holds the page
+    before the friendship too. How many there were."""
+    renewed = 0
+    for page, kind in _PAGES:
+        sent = (
+            _open_pages(page, kind)
+            .with_only_columns(page.id)
+            .where(FriendSend.from_user_id == user_id, FriendSend.to_user_id == friend_id)
+        )
+        held = select(page).where(page.id.in_(sent)).order_by(page.id).with_for_update()
+        found: Sequence[WishList | Party] = (await db.scalars(held)).all()
+        for one in found:
+            await create_link(db, diary_id=one.diary_id, kind=kind, target_id=one.id)
+            renewed += 1
+    return renewed
