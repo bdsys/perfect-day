@@ -502,13 +502,16 @@ function EntryDetailPageInner() {
           <WeatherBadge enrichments={entry.enrichments ?? []} unit={unit} />
         </div>
         {!editing && <EntryPlace entry={entry} onUpdated={setEntry} readOnly={readOnly} />}
-        {!editing && entry.can_edit && (
-          <AddPhotos
-            entry={entry}
-            onChanged={setEntry}
-            room={readOnly ? 0 : photoRoom}
-            googlePhotos={<GooglePhotosPick entry={entry} inFlight={importInFlight} copying={importCopying} disabled={readOnly || photoRoom === 0} onStarted={() => setNoticeKey((k) => k + 1)} onOpeningChange={setPickerOpening} />}
-          />
+        {/* Hidden while editing, not removed: photos may still be on their way. */}
+        {entry.can_edit && (
+          <div hidden={editing}>
+            <AddPhotos
+              entry={entry}
+              onChanged={setEntry}
+              room={readOnly ? 0 : photoRoom}
+              googlePhotos={<GooglePhotosPick entry={entry} inFlight={importInFlight} copying={importCopying} disabled={readOnly || photoRoom === 0} onStarted={() => setNoticeKey((k) => k + 1)} onOpeningChange={setPickerOpening} />}
+            />
+          </div>
         )}
 
         {/* Hidden while editing, not removed, so it doesn't ask again. */}

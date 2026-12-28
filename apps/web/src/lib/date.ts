@@ -45,9 +45,13 @@ export function formatClockTime(t: string): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
 }
 
+/** `dateInZone` for many instants: making the formatter is the slow part, so it is made once. */
+export function datesInZone(tz?: string): (instant: Date | string) => string {
+  const format = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
+  return (instant) => format.format(new Date(instant))
+}
+
 /** The calendar date ("2026-12-02") an instant falls on in the zone `tz`, or in the browser's. */
 export function dateInZone(instant: Date | string, tz?: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-    new Date(instant),
-  )
+  return datesInZone(tz)(instant)
 }

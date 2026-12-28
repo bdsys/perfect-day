@@ -63,7 +63,7 @@ export default function SpecialDaysPage() {
     setOpen((now) => (now.has(group) ? new Set([...now].filter((g) => g !== group)) : new Set(now).add(group)))
   }
 
-  async function turn(day: string, on: boolean) {
+  async function turn(group: string, day: string, on: boolean) {
     show(day, on)
     setSaving((s) => new Set(s).add(day))
     setFailed(null)
@@ -73,6 +73,7 @@ export default function SpecialDaysPage() {
     } catch {
       show(day, !on)
       setFailed(day)
+      setOpen((now) => new Set(now).add(group)) // it may have been closed since: the line is in it
     } finally {
       setSaving((s) => new Set([...s].filter((d) => d !== day)))
     }
@@ -133,7 +134,7 @@ export default function SpecialDaysPage() {
                       type="checkbox"
                       checked={d.on}
                       disabled={saving.has(d.day)}
-                      onChange={(e) => turn(d.day, e.target.checked)}
+                      onChange={(e) => turn(g.name, d.day, e.target.checked)}
                     />
                   </label>
                   {failed === d.day && <p className="error-message" role="alert">Couldn’t save that. Try again.</p>}

@@ -61,3 +61,10 @@ describe('showMore', () => {
     expect(showMore(of(5, 1, 1), 1)).toBe(3)
   })
 })
+
+it('sorts a library of 3,000 with one date formatter, not one per photo', () => {
+  const made = jest.spyOn(Intl, 'DateTimeFormat')
+  photoDays(Array.from({ length: 3000 }, (_, i) => noon(`p${i}`, '2026-05-16')), '2026-05-16', null)
+  expect(made.mock.calls.length).toBeLessThan(5)
+  made.mockRestore()
+})

@@ -131,3 +131,14 @@ it('signed out: to sign-in, and nothing is asked', async () => {
   expect(mockReplace).toHaveBeenCalledWith('/login')
   expect(list).not.toHaveBeenCalled()
 })
+
+it('a tick that was not saved opens its group again to say so (row 146)', async () => {
+  let fail!: (e: Error) => void
+  turn.mockImplementation(() => new Promise((_, no) => { fail = no }))
+  await showAll()
+  await act(async () => { fireEvent.click(box(/Purim/)) })
+  fireEvent.click(heading(/^Jewish/))
+  await act(async () => { fail(new Error('down')) })
+  expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t save that. Try again.')
+  expect(box(/Purim/)).not.toBeChecked()
+})

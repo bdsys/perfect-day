@@ -1,5 +1,5 @@
 import type { Photo } from './api'
-import { dateInZone } from './date'
+import { datesInZone } from './date'
 
 /** The library photos of one day, or those without a date (`day` is null). */
 export interface PhotoDay {
@@ -25,13 +25,16 @@ function daysAway(day: string, start: string, end: string | null): number {
 export function photoDays(photos: Photo[], start: string, end: string | null): PhotoDay[] {
   const byDay = new Map<string, Photo[]>()
   const undated: Photo[] = []
+  const dayOf = datesInZone()
   for (const p of photos) {
     if (!p.taken_at) {
       undated.push(p)
       continue
     }
-    const day = dateInZone(p.taken_at)
-    byDay.set(day, [...(byDay.get(day) ?? []), p])
+    const day = dayOf(p.taken_at)
+    const same = byDay.get(day)
+    if (same) same.push(p)
+    else byDay.set(day, [p])
   }
   const days: PhotoDay[] = [...byDay]
     .sort(([a], [b]) => daysAway(a, start, end) - daysAway(b, start, end) || a.localeCompare(b))

@@ -400,3 +400,34 @@ describe('row 91: the Google Photos button sits at the top, under "From this pho
     expect(screen.queryByRole('group', { name: 'From Google Photos' })).toBeNull()
   })
 })
+
+describe('closing the panel (row 146)', () => {
+  const toggle = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add photos' })) })
+  const tick = async (id: string) => {
+    const found = (await screen.findByTestId(`lib-${id}`)).closest('button')!
+    await act(async () => { fireEvent.click(found) })
+  }
+
+  it('keeps the ticks', async () => {
+    listForUser.mockResolvedValue([photo('b')])
+    await open()
+    await tick('b')
+    await toggle()
+    expect(screen.queryByRole('group', { name: 'From your library' })).toBeNull()
+    await toggle()
+    expect(screen.getByRole('button', { name: 'Add 1 photo' })).toBeInTheDocument()
+  })
+
+  it('opens again by itself when adding goes wrong', async () => {
+    let fail!: (e: Error) => void
+    attach.mockImplementation(() => new Promise((_, no) => { fail = no }))
+    listForUser.mockResolvedValue([photo('b')])
+    await open()
+    await tick('b')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add 1 photo' })) })
+    await toggle()
+    expect(screen.queryByRole('group', { name: 'From your library' })).toBeNull()
+    await act(async () => { fail(new Error('No connection')) })
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t add them.')
+  })
+})

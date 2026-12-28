@@ -2,10 +2,12 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { LibraryPicker } from '../LibraryPicker'
 import { api, ApiError, type Entry, type Photo } from '../../lib/api'
 import { PHOTO_LIMIT_NOTE } from '../../lib/plan'
+import * as photoDaysModule from '../../lib/photoDays'
 
 jest.mock('../PhotoThumbnail', () => ({
   PhotoThumbnail: ({ photoId }: { photoId: string }) => <span data-testid={`lib-${photoId}`} />,
 }))
+jest.mock('../../lib/photoDays', () => ({ __esModule: true, ...jest.requireActual('../../lib/photoDays') }))
 jest.mock('../../lib/api', () => ({
   ...jest.requireActual('../../lib/api'),
   api: { entries: { get: jest.fn() }, photos: { attachToEntry: jest.fn() } },
@@ -30,6 +32,7 @@ function show(photos: Photo[], { on = entry(), room = null as number | null } = 
 const tick = (id: string) => screen.getByTestId(`lib-${id}`).closest('button')!
 const shown = () => screen.queryAllByTestId(/^lib-/).map((el) => el.dataset.testid!.slice(4))
 const ticked = () => shown().filter((id) => tick(id).getAttribute('aria-pressed') === 'true')
+const settle = () => act(async () => {})
 const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
 
 beforeEach(() => {
@@ -176,5 +179,44 @@ describe('when something goes wrong', () => {
     await press('Add 1 photo')
     expect(shown()).toEqual(['b', 'c'])
     expect(screen.getByRole('alert')).toHaveTextContent('Added. Reload the page to see them on the entry.')
+  })
+})
+
+it('a day with ticks stays in view when a nearer day comes back', async () => {
+  const own = photo('own', '2026-05-16')
+  const { again } = show([own, photo('near', '2026-05-14'), photo('far', '2026-05-01')], { on: entry([own]) })
+  fireEvent.click(tick('near'))
+  again(entry())
+  expect(shown()).toEqual(['own', 'near'])
+  expect(ticked()).toEqual(['near'])
+})
+
+it('a tick does not sort the library again', () => {
+  const sorted = jest.spyOn(photoDaysModule, 'photoDays')
+  show(THAT_DAY)
+  const before = sorted.mock.calls.length
+  fireEvent.click(tick('a'))
+  fireEvent.click(tick('b'))
+  expect(ticked()).toEqual(['a', 'b'])
+  expect(sorted).toHaveBeenCalledTimes(before)
+  sorted.mockRestore()
+})
+
+describe('a request that never answers', () => {
+  beforeEach(() => { jest.useFakeTimers() })
+  afterEach(() => { jest.useRealTimers() })
+
+  it('counts as failed after 20 seconds: what was added shows, the rest can be tried again', async () => {
+    attach.mockResolvedValueOnce({}).mockImplementationOnce(() => new Promise(() => {}))
+    const { onChanged } = show(THAT_DAY)
+    await press(/^Select all/)
+    await press('Add 3 photos')
+    await act(async () => { await jest.advanceTimersByTimeAsync(19_000) })
+    expect(screen.getByRole('button', { name: 'Adding…' })).toBeDisabled()
+    await act(async () => { await jest.advanceTimersByTimeAsync(1_000) })
+    await settle()
+    expect(screen.getByRole('alert')).toHaveTextContent('Added 1 of 3.')
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Add 2 photos' })).toBeEnabled()
   })
 })

@@ -20,6 +20,8 @@ interface Props {
 export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props) {
   const full = room === 0;
   const [open, setOpen] = useState(false);
+  // Once opened it is hidden, not removed: ticks, and photos on their way, outlast closing it.
+  const [opened, setOpened] = useState(false);
   const [library, setLibrary] = useState<Photo[] | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const [storage, setStorage] = useState<PhotoStorageRoom | null>(null);
@@ -88,6 +90,7 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
         onClick={() => {
           setLibraryError(null);
           setOpen((o) => !o);
+          setOpened(true);
         }}
         aria-expanded={open}
         disabled={full}
@@ -96,8 +99,8 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
         Add photos
       </button>
       {full && <LimitNote id="photo-limit-note">{PHOTO_LIMIT_NOTE}</LimitNote>}
-      {open && !full && (
-        <div style={{ marginTop: "0.75rem", display: "grid", gap: "1rem" }}>
+      {opened && (
+        <div style={{ marginTop: "0.75rem", display: open && !full ? "grid" : "none", gap: "1rem" }}>
           {storage?.near_full && <LimitNote>{storage.full ? STORAGE_FULL_NOTE : STORAGE_NEAR_FULL_NOTE}</LimitNote>}
           <div role="group" aria-label="From this phone">
             <h3>From this phone</h3>
@@ -118,14 +121,13 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
           <div role="group" aria-label="From your library">
             <h3>From your library</h3>
             {libraryError && <p role="alert">{libraryError}</p>}
-            {/* Another date is another set of days: start afresh. */}
             {library !== null && (
               <LibraryPicker
-                key={`${entry.entry_date} ${entry.entry_end_date}`}
                 entry={entry}
                 photos={library}
                 room={room}
                 onChanged={onChanged}
+                onProblem={() => setOpen(true)}
               />
             )}
           </div>
