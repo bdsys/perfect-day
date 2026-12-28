@@ -102,6 +102,9 @@ def account_restore(link: str, when: str) -> Rendered:
     )
 
 
+LAST_CHANCE_SUBJECT = "Last chance to restore your Perfect Day account"
+
+
 def account_last_chance(link: str, when: str) -> Rendered:
     """The day before. It names the deadline and never says "tomorrow": it may go late."""
     paras = [
@@ -113,7 +116,7 @@ def account_last_chance(link: str, when: str) -> Rendered:
     ]
     text = f"{paras[0]}\n\n{link}\n\n{paras[1]}\n\n{paras[2]}\n\n{FOOTER}\n"
     return Rendered(
-        "Last chance to restore your Perfect Day account",
+        LAST_CHANCE_SUBJECT,
         text,
         _page(paras, _link(link, "Restore my account")),
     )

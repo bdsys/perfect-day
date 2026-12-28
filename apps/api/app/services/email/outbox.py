@@ -80,9 +80,12 @@ async def enqueue(
     return row
 
 
-async def queued_since(db: AsyncSession, user_id: uuid.UUID, kind: str, since: datetime) -> int:
-    """Emails of *kind* queued for this person after *since*, whatever became of them."""
-    count = await db.scalar(
+async def queued_since(
+    db: AsyncSession, user_id: uuid.UUID, kind: str, since: datetime, *, subject: str | None = None
+) -> int:
+    """Emails of *kind* (and *subject*, if given) queued for this person after *since*,
+    whatever became of them."""
+    query = (
         select(func.count())
         .select_from(EmailOutbox)
         .where(
@@ -91,7 +94,9 @@ async def queued_since(db: AsyncSession, user_id: uuid.UUID, kind: str, since: d
             EmailOutbox.created_at > since,
         )
     )
-    return int(count or 0)
+    if subject is not None:
+        query = query.where(EmailOutbox.subject == subject)
+    return int(await db.scalar(query) or 0)
 
 
 async def skip_waiting(db: AsyncSession, user_id: uuid.UUID, kind: str) -> None:

@@ -135,7 +135,9 @@ async def test_forgot_unknown_enqueues_nothing(client, db_session):
     assert (await db_session.execute(select(EmailToken))).scalars().all() == []
 
 
-async def test_forgot_pending_deletion_enqueues_nothing(client, db_session):
+async def test_forgot_pending_deletion_sends_no_reset(client, db_session):
+    """It gets the restore link instead (test_forgot_while_deleted.py); this address was
+    never confirmed, so not even that."""
     await _register(client, "fdel@example.com")
     now = datetime.now(tz=UTC)
     await db_session.execute(
@@ -149,6 +151,8 @@ async def test_forgot_pending_deletion_enqueues_nothing(client, db_session):
 
     assert r.status_code == 202
     assert await _resets(db_session, "fdel@example.com") == []
+    kinds = (await db_session.execute(select(EmailOutbox.kind))).scalars().all()
+    assert kinds == ["confirm_email"]
 
 
 async def test_forgot_blocked_or_admin_enqueues_nothing(client, db_session):
