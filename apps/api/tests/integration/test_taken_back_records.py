@@ -13,8 +13,11 @@ from sqlalchemy import delete, update
 from app.models import (
     Diary,
     DiaryCalendarFilter,
+    DiaryPermission,
+    Entry,
     EntryPhoto,
     EntryReaction,
+    Invitation,
     Photo,
     TakenBackRecord,
     User,
@@ -60,7 +63,9 @@ async def test_every_kind_is_recorded_once(db_session, listed):
 
     await take_back(db_session, things)
 
-    assert sorted(listed()) == sorted((kind, i, "gone") for kind, i in things.items())
+    states = {"entry_hidden": "just_us", "member_viewer": "viewer"}
+    wanted = [(kind, i, states.get(kind, "gone")) for kind, i in things.items()]
+    assert sorted(listed()) == sorted(wanted)
 
 
 @pytest.mark.parametrize("table", ["diaries", "users", "entries"])
@@ -159,6 +164,58 @@ async def test_made_or_turned_on_again(client, listed):
     ]
 
 
+async def test_who_an_entry_is_for(db_session, listed):
+    """A record when it is hidden, and from then on one for every change."""
+    entry = await make_entry(db_session, await make_diary(db_session, await make_user(db_session)))
+    said = {"just_us": "just_us", "draft": "draft", "published": "back"}
+
+    async def go(*states: str) -> list[str]:
+        for state in states:
+            entry.status = state
+            await db_session.commit()
+        return [s for *_, s in listed()]
+
+    assert await go("just_us", "published") == []  # nobody could see it who can't now
+    hidden = ["just_us", "published", "draft", "just_us", "published"]
+    assert await go(*hidden) == [said[s] for s in hidden]
+    entry.title = "Pool"
+    await db_session.commit()
+    assert {(k, i) for k, i, _ in listed()} == {("entry_hidden", entry.id)}
+    assert len(listed()) == len(hidden)
+
+
+async def test_who_may_only_look(client, db_session, listed):
+    _, _, did, member_id = await _family(client)
+    perm = await db_session.scalar(sa.select(DiaryPermission))
+    sent = await db_session.scalar(sa.select(Invitation))
+
+    async def go(role: str) -> None:
+        perm.role = role
+        await db_session.commit()
+
+    await go("editor")
+    assert listed() == []
+    await go("viewer")
+    await go("editor")
+    member = ("member_viewer", perm.id)
+    assert listed() == [(*member, "viewer"), (*member, "back")]
+    # Invited as an editor: a night from before they said yes has that invitation.
+    await db_session.execute(delete(TakenBackRecord))
+    await db_session.execute(update(Invitation).values(role="editor"))
+    await go("viewer")
+    assert sorted(listed()) == sorted([(*member, "viewer"), ("member_viewer", sent.id, "viewer")])
+
+
+@pytest.mark.parametrize("mark", [REPLAYING, GOES_WITH_IT])
+async def test_hiding_in_a_replay_or_a_cascade_is_not_recorded(db_session, listed, mark):
+    await one_of_everything(db_session)
+    await db_session.execute(mark)
+    await db_session.execute(update(Entry).values(status="draft"))
+    await db_session.execute(update(DiaryPermission).values(role="viewer"))
+    await db_session.commit()
+    assert listed() == []
+
+
 async def test_a_picture_swapped_worn_again_and_lost(db_session, listed):
     user = await make_user(db_session)
     one, two = [UserAvatar(user_id=user.id, s3_key=k, dek_ciphertext=b"d") for k in ("one", "two")]
@@ -232,7 +289,11 @@ async def test_the_clean_up(db_session, listed):
     now = datetime.now(UTC)
     old, recent = now - taken_back.KEEP - timedelta(days=1), now - timedelta(days=1)
     ids = [uuid.uuid4() for _ in range(5)]
+    hidden, viewer = uuid.uuid4(), uuid.uuid4()
     for subject, i, at in [
+        ("entry_hidden", hidden, old),
+        ("entry_hidden", hidden, old),
+        ("member_viewer", viewer, old),
         ("comment", ids[0], old),
         ("comment", ids[1], recent),
         ("password", ids[2], old),
@@ -243,10 +304,12 @@ async def test_the_clean_up(db_session, listed):
         db_session.add(TakenBackRecord(subject=subject, subject_id=i, state="gone", at=at))
         await db_session.commit()
 
-    assert await taken_back.prune(db_session, now) == 2
+    assert await taken_back.prune(db_session, now) == 3
     await db_session.commit()
 
     assert [(s, i) for s, i, _ in listed()] == [
+        ("entry_hidden", hidden),  # still hidden, and shared again it must be able to say so
+        ("member_viewer", viewer),
         ("comment", ids[1]),
         ("password", ids[2]),  # nobody knows how old a night may be; there are few of these
         ("password", ids[3]),

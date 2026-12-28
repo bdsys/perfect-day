@@ -14,6 +14,8 @@ from app.models import (
     DeveloperMessage,
     Diary,
     DiaryCalendarFilter,
+    DiaryPermission,
+    Entry,
     EntryComment,
     EntryPhoto,
     EntryReaction,
@@ -62,7 +64,8 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
     diary = await make_diary(db, ana)
     diary.birth_date, diary.subject_relation = date(2024, 5, 1), "child"
     diary.lat, diary.lon, diary.location_name = 1, 2, "Home"
-    entry, photo = await make_entry(db, diary), await make_photo(db, user=ana)
+    entry = await make_entry(db, diary, status="published")
+    photo = await make_photo(db, user=ana)
     now = datetime.now(UTC)
 
     def wish_list(title: str) -> WishList:
@@ -109,6 +112,7 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         sign_in,
         google,
         invitation,
+        member,
     ) = await add(
         EntryComment(entry_id=entry.id, user_id=ben.id, body="Lovely"),
         EntryReaction(entry_id=entry.id, user_id=ben.id, kind="love"),
@@ -136,6 +140,7 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
             token="old",  # noqa: S106
             expires_at=now + timedelta(days=5),
         ),
+        DiaryPermission(diary_id=diary.id, user_id=ben.id, role="editor"),
     )
     await db.commit()
     return {
@@ -164,6 +169,8 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         "picture_in_use": pictures[1].id,
         "rule": rule.id,
         "message": message.id,
+        "entry_hidden": entry.id,
+        "member_viewer": member.id,
     }
 
 
@@ -193,4 +200,6 @@ async def take_back(db: AsyncSession, things: dict[str, uuid.UUID]) -> None:
     await db.execute(update(DiaryCalendarFilter).values(enabled=False))
     await db.execute(update(Invitation).values(token="new"))  # noqa: S106
     await db.execute(update(Party).values(cancelled_at=func.now()))
+    await db.execute(update(Entry).values(status="just_us"))
+    await db.execute(update(DiaryPermission).values(role="viewer"))
     await db.commit()

@@ -32,7 +32,7 @@ from sqlalchemy import text
 # Run first in a transaction whose deletes are not something a person took away by itself:
 # they go with a diary or an account, which has its own record, live on as another row, or
 # went because their file was lost. Nothing deleted in it is written down but an account and a
-# diary; a setting that changes in it still is.
+# diary; a setting that changes in it still is, but not who may see an entry or edit (0076).
 GOES_WITH_IT = text("SET LOCAL perfectday.cascading = 'on'")
 # Run first in the transaction that puts old states back: it is not a new deletion.
 REPLAYING = text("SET LOCAL perfectday.replaying = 'on'")
