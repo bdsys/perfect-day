@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { api, type EntrySearchResult } from '@/lib/api'
 import { formatDateRange } from '@/lib/date'
 import { STATUS_LABELS } from '@/lib/entryAudience'
+import { foundParts } from '@/lib/foundWords'
 import { useOnReturn } from '@/lib/useOnReturn'
 
 const MIN_CHARS = 2
@@ -22,6 +23,10 @@ export function rememberedSearch(diaryId: string): string {
 
 export function forgetSearch(): void {
   remembered = null
+}
+
+function Marked({ text, words }: { text: string; words: string }) {
+  return foundParts(text, words).map((p, i) => (p.found ? <mark key={i} className="found-word">{p.text}</mark> : p.text))
 }
 
 interface Props {
@@ -66,6 +71,7 @@ export function EntrySearch({ diaryId, query, onQuery, children }: Props) {
   const current = answer?.words === words ? answer : null
   // While the next answer is on its way, the last results stay, so the page doesn't jump.
   const result = answer?.result
+  const foundBy = answer?.words ?? ''
 
   return (
     <>
@@ -105,8 +111,8 @@ export function EntrySearch({ diaryId, query, onQuery, children }: Props) {
             >
               <div className={`entry-card ${e.status}`}>
                 <div className="entry-date">{formatDateRange(e.entry_date, e.entry_end_date)}</div>
-                <div className="entry-title">{e.title || '(no title yet)'}</div>
-                {e.snippet && <div className="entry-preview" style={{ overflowWrap: 'anywhere' }}>{e.snippet}</div>}
+                <div className="entry-title">{e.title ? <Marked text={e.title} words={foundBy} /> : '(no title yet)'}</div>
+                {e.snippet && <div className="entry-preview" style={{ overflowWrap: 'anywhere' }}><Marked text={e.snippet} words={foundBy} /></div>}
                 {e.status === 'draft' && <span className="status-badge status-draft">draft</span>}
                 {e.status === 'just_us' && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
               </div>

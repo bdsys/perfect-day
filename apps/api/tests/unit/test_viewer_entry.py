@@ -39,8 +39,12 @@ NOT_FOR_VIEWERS = {
         # The trash is the owner's.
         "erases_at",
     },
-    # When it was taken, too: the photos come in order, so nothing has to say it.
-    PhotoOut: {"lat", "lon", "taken_at"},
+    # When it was taken, too: the photos come in order, so nothing has to say it. Nor what file
+    # it was, where it came from and when it was uploaded: pages ask for a picture by its id.
+    PhotoOut: {
+        "lat", "lon", "taken_at", "mime_type", "bytes", "source", "finalized_at", "created_at",
+        "deleted_at", "has_thumbnail",
+    },
     LocationOut: {"lat", "lon"},
     EnrichmentOut: set(),
 }  # fmt: skip

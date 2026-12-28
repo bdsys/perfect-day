@@ -1,6 +1,6 @@
 # Data Model
 
-PoC-grade Postgres schema. All tables have `created_at`, `updated_at` (omitted from listings below). UUID primary keys unless noted. Soft delete via `deleted_at` is the default; hard delete is a background job triggered by user-initiated account/diary deletion (see [08-security-privacy.md](08-security-privacy.md)).
+The Postgres schema, as in `apps/api/app/models/__init__.py`; `tests/unit/test_data_model_doc.py` fails when a table or column is missing here. Most tables have `created_at`, and `updated_at` where rows change (left out of the listings below unless they matter). UUID primary keys unless noted. Accounts, diaries, entries and photos are soft deleted via `deleted_at`; hard delete is a background job triggered by user-initiated account/diary deletion (see [08-security-privacy.md](08-security-privacy.md)).
 
 ## Entity diagram
 
@@ -10,10 +10,16 @@ users ──┬──< social_identities
         ├──< user_avatars
         ├──< agreement_acceptances
         ├──< photos ──< diary_photos >── diaries
-        ├──< notification_preferences
+        ├──< received_photos
+        ├──< push_subscriptions
+        ├──< notification_preferences (1:1)
         └──< diaries ──┬──< diary_permissions >── users
                        ├──< invitations
                        ├──< scan_jobs (1:1)
+                       ├──< auto_creation_rules
+                       ├──< wish_lists ──< wish_list_items ──< wish_list_claims
+                       ├──< parties ──< party_rsvps
+                       ├──< photo_requests, photo_shares, guest_photos
                        └──< entries ──┬──< events
                                       ├──< entry_photos >── photos
                                       ├──< enrichments
@@ -34,6 +40,7 @@ users ──┬──< social_identities
 - `subscription_tier` text NOT NULL DEFAULT `'free'`  *(`free | plus | family`)*
 - `stripe_customer_id` text NULL  *(placeholder, not used in PoC)*
 - `is_admin` boolean NOT NULL DEFAULT false
+- `temperature_unit` char(1) NOT NULL DEFAULT `'F'`  *(`F | C`)*
 - `theme` varchar(6) NOT NULL DEFAULT `'system'`  *(`system | light | dark`, check `ck_users_theme`; migration 0028. The web app copies it into the browser, and it wins over the browser's own choice. Guests' choices are never sent here.)*
 - `deleted_at` timestamptz NULL
 - `hard_delete_after` timestamptz NULL  *(set on account deletion request; 7-day grace)*
@@ -87,6 +94,7 @@ encrypted under its own key, like `photos`.
 - `scopes_granted` text[] NOT NULL  *(e.g., `['calendar.readonly', 'photospicker.mediaitems.readonly']`)*
 - `expires_at` timestamptz NULL
 - `revoked_at` timestamptz NULL
+- `google_email` varchar(320) NULL, `google_name` text NULL  *(which Google account is connected, to show on Profile)*
 - UNIQUE (`user_id`, `provider`)
 
 ### `diaries`
@@ -104,7 +112,8 @@ encrypted under its own key, like `photos`.
 - `scan_enabled` boolean NOT NULL DEFAULT true
 - `cover_photo_id` UUID FK → photos NULL
 - `notifications_muted` boolean NOT NULL DEFAULT false
-- `photos_backfill_days_max` int NOT NULL DEFAULT 90  *(per-diary override; effective limit is user-tier config — Phase 2 will move this to tier config)*
+- `photos_backfill_days_max` int NOT NULL DEFAULT 90  *(not read by anything; how far back an owner may go is in `services/tier.py`)*
+- `location_name` text NULL, `lat` / `lon` numeric(9,6) NULL  *(the home place, item 24)*
 - `deleted_at` timestamptz NULL
 - `hard_delete_after` timestamptz NULL  *(set on diary deletion request; 30-day grace)*
 - `owned_since` timestamptz NOT NULL  *(when the current owner got the diary: creation, or the hand-over at an account deletion)*
@@ -124,8 +133,14 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `notifications_muted` boolean NOT NULL DEFAULT false
 - `entries_seen_at` timestamptz NULL  *(row 121, migration 0044: when this person last saw the diary's entries. An entry is new to them when it was published after this and within the last 7 days, and they neither published nor hand-made it. NULL = the last 7 days are new. It only moves forward.)*
 - `last_looked_on` date NULL  *(migration 0066: the latest day, in the diary's time zone, this person looked at the diary, one of its entries, or a Feed page showing it. NULL = not yet; `0001-01-01` = in the diary since before looks were counted, and nothing is said about them until they look again. Only the owner sees it, on Plus and Family, as one of five coarse words.)*
+- `entries_notified_at`, `notify_after` timestamptz NULL  *(phone notices, migration 0059: entries published up to the first were told; no other notice from this diary before the second)*
 - UNIQUE (`diary_id`, `user_id`)
 - INDEX `ix_diary_permissions_user_id` (`user_id`)  *(migration 0057: the diaries shared with a person)*
+
+### `diary_draft_views`
+*(row 100, migration 0033)* When a person last opened a diary's Draft list: a draft the AI finished, or someone else made, after this is new to them.
+- `user_id` UUID FK → users, `diary_id` UUID FK → diaries, both ON DELETE CASCADE; together the PK
+- `seen_at` timestamptz NOT NULL
 
 ### `invitations`
 - `id` UUID PK
@@ -146,8 +161,13 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `title` text
 - `title_kept_from_ai` text NULL  *(row 140, migration 0074: the title the app gave the entry when it gives the child's birth date away, "Emma's birthday" or "5 months old". While `title` is still this one, no prompt holds it: `title_for_ai` in `workers/llm.py`. Never in an API answer.)*
 - `body_markdown` text  *(narrative)*
-- `status` text NOT NULL  *(`draft | published`)*  *(`archived` removed — no endpoint sets it, and fewer states means fewer test paths)*
+- `body_source` varchar(20) NOT NULL DEFAULT `'llm'`  *(`llm | fallback | llm_polished | llm_hybrid | user`: who wrote the text)*
+- `flagged_tokens` text[] NULL  *(words of the AI's that aren't in the source data, to check before publishing)*
+- `suggested_title`, `suggested_body_markdown` text, `suggested_flagged_tokens` text[], `suggested_body_source` varchar(20), `suggested_at` timestamptz, all NULL  *(the AI's pending version of an entry that already has text; the person accepts or dismisses it)*
+- `status` text NOT NULL  *(`draft | published | just_us`. `just_us`, migration 0067: finished, but only for the owner and editors; the rule is in `services/entry_access.py`)*
 - `created_by` text NOT NULL  *(`auto | manual`)*
+- `creation_source` varchar(20) NOT NULL DEFAULT `'manual'`  *(`manual | calendar_pick | rule`)*
+- `created_by_user_id`, `ai_requested_by_user_id` UUID FK → users NULL ON DELETE SET NULL  *(row 100: who made it by hand, and who asked for the AI's latest draft, so it isn't new to them)*
 - `published_at` timestamptz NULL
 - `published_by_user_id` UUID FK → users NULL ON DELETE SET NULL  *(row 121: who published it, so nobody's own entry counts as new to them)*
 - `deleted_at` timestamptz NULL
@@ -158,9 +178,9 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 
 Coordinates in API responses go to the diary owner only; co-parents and viewers get the place name (a photo's GPS can pinpoint a home or a school).
 
-INDEX on (`diary_id`, `published_at` DESC, `id` DESC) for published, live entries (`ix_entries_feed`): the Feed (row 121) is read from the diaries a person can open right now; nothing is copied per person.
+INDEX on (`diary_id`, `published_at` DESC, `id` DESC) for published and `just_us`, live entries (`ix_entries_feed`): the Feed (row 121) is read from the diaries a person can open right now; nothing is copied per person.
 
-INDEX on (`diary_id`, `entry_date` DESC) for timeline. Timeline order: `entry_date` DESC, then `created_at` DESC. Multi-day entries display under their `entry_date` with the range.
+INDEX on (`diary_id`, `entry_date`) for timeline. Timeline order: `entry_date` DESC, then `created_at` DESC. Multi-day entries display under their `entry_date` with the range.
 
 ### `entry_reactions`
 *(row 122, migration 0045)*
@@ -180,10 +200,12 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 ### `events`
 *(raw source data tied to an entry — what the LLM prompt is built from)*
 - `id` UUID PK
-- `entry_id` UUID FK → entries
+- `diary_id` UUID FK → diaries NULL
+- `entry_id` UUID FK → entries NULL  *(NULL until an entry is made from it)*
 - `source` text NOT NULL  *(`google_calendar | google_photos | manual | spotify`)*  *(`weather` removed — weather is an enrichment, not an event)*
 - `external_id` text NULL  *(provider's id; for dedup)*
 - `occurred_at` timestamptz NULL  *(used for ordering events within an entry)*
+- `ends_at` timestamptz NULL, `rules_evaluated_at` timestamptz NULL  *(rules make an entry only once the event is over, and look at each event once)*
 - `payload` jsonb NOT NULL  *(provider-specific normalized data)*
 - `calendar_id` text NOT NULL DEFAULT 'primary'  *(which of the owner's Google calendars this copy came from; `primary` is Google's name for the main one; row 56, migration 0050)*
 - UNIQUE (`diary_id`, `source`, `calendar_id`, `external_id`) WHERE external_id IS NOT NULL  *(one meeting in two calendars is two rows, so the copies never overwrite each other)*
@@ -222,13 +244,13 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `taken_at` timestamptz NULL  *(EXIF. A file that doesn't name its time zone, in an offset or by the GPS time beside its clock, is read in the diary's zone when the photo is for a diary, else in the person's saved zone, else as UTC. Rows from before that (2026-12-27) were read as UTC, and nothing marks them. A photo's `fingerprint` never depends on the zone.)*
 - `lat` numeric(9,6) NULL
 - `lon` numeric(9,6) NULL
-- `source` text NOT NULL  *(`google_photos | upload`)*
+- `source` text NOT NULL  *(`google_photos | upload | guest | shared`: `guest` came through a party or photo-request link, `shared` from another parent)*
 - `external_id` text NULL  *(Google Photos media item id; the Picker item id for imported photos)*
 - `thumbnail_s3_key` text NULL
 - `display_s3_key` text NULL  *(encrypted JPEG display copy of a HEIC/HEIF photo, at most 2560 px; served for `kind=full`, never for saving. NULL for other types.)*
 - `display_attempted_at` timestamptz NULL  *(migration 0016; stamped on every display-copy attempt. The backfill orders by `display_attempted_at NULLS FIRST, created_at`, so never-tried photos go before ones that already failed.)*
 - `ai_description` text NULL  *(reserved for future vision LLM L3; unused in PoC)*
-- `dek_ciphertext` bytea NULL  *(wrapped DEK for AES-GCM photo encryption; see security doc)*
+- `dek_ciphertext` bytea NOT NULL  *(wrapped DEK for AES-GCM photo encryption; see security doc)*
 - `finalized_at` timestamptz NULL  *(set after upload confirmed; orphan sweeper uses this)*
 - `fingerprint` bytea NULL  *(migration 0072: HMAC-SHA256 of the picture and when and where it was taken, with a key made for this account, so the same photo uploaded again is recognised. Only for `source = 'upload'`; NULL for photos from before, and after a photo changes owner. Never leaves the server; see [08-security-privacy.md](08-security-privacy.md) § Photo encryption at rest)*
 - `deleted_at` timestamptz NULL
@@ -259,7 +281,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - INDEX `ix_photo_imports_entry_user` (`entry_id`, `user_id`)  *(entry page lists a user's imports; entry delete cascades)*
 
 ### `diary_photos`
-*(many-to-many — diary-level photo membership before entry attachment)*
+*(many-to-many — diary-level photo membership before entry attachment; not used yet)*
 - `diary_id` UUID FK → diaries
 - `photo_id` UUID FK → photos
 - PK (`diary_id`, `photo_id`)
@@ -269,18 +291,19 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `entry_id` UUID FK → entries
 - `photo_id` UUID FK → photos
 - `position` int  *(display order; worker sets from `taken_at`)*
+- `added_at` timestamptz NULL, `added_by_user_id` UUID FK → users NULL ON DELETE SET NULL  *(migration 0056: photos added after the entry was published are new to the family, except to who added them. NULL for older rows)*
 - PK (`entry_id`, `photo_id`)
 - INDEX `ix_entry_photos_photo_id` (`photo_id`)  *(migration 0016; the PK leads with `entry_id`, so lookups by photo, such as the read-authorization check and photo deletes, need their own index)*
 
 ### `enrichments`
 - `id` UUID PK
 - `entry_id` UUID FK → entries
-- `kind` text NOT NULL  *(`weather | music | location | …`)*
+- `kind` text NOT NULL  *(only `weather` so far; a place is on the entry itself)*
 - `payload` jsonb NOT NULL  *(shape depends on kind)*
-- `source` text  *(`open_meteo | spotify | google_photos_exif`)*  *(`openweather` removed — Open-Meteo is the chosen weather provider)*
+- `source` text  *(`open_meteo`)*
 - `captured_for_at` timestamptz NULL  *(the moment the enrichment describes)*
 - `fetched_at` timestamptz NOT NULL
-- UNIQUE (`entry_id`, `kind`)  *(PoC: one row per kind; relax later for multi-day per-day weather)*
+- UNIQUE (`entry_id`, `kind`, `captured_for_at`)
 
 ### `llm_generations`
 - `id` UUID PK
@@ -292,10 +315,37 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `cost_usd` numeric(10,6) NULL
 - `latency_ms` int
 - `status` text NOT NULL  *(`success | failed`)*
+- `mode` varchar(10) NOT NULL  *(`events | polish | hybrid | none`)*
 - `error` text NULL
+- `reservation_key` text NULL  *(the `ai_draft_spends.key` it spent, if any)*
+
+### `ai_calls`
+*(row 109, migration 0035)* One call to an AI provider and what it cost, retries included. Admin only; no text, no names.
+- `id` UUID PK
+- `diary_id` UUID FK → diaries NULL ON DELETE SET NULL  *(the cost outlives the diary)*
+- `purpose` varchar(20) NOT NULL  *(`draft | rule_suggestions`)*, `mode` varchar(10) NULL
+- `provider` varchar(20), `model` text NOT NULL
+- `outcome` varchar(10) NOT NULL  *(`answered | unusable | error | abandoned`)*
+- `input_tokens`, `output_tokens`, `cache_write_tokens`, `cache_read_tokens`, `latency_ms` int NULL
+- `cost_usd` numeric(12,6) NULL  *(NULL when not known)*
+- `estimated` boolean NOT NULL  *(copied from `llm_generations` when this table was made)*
+
+### `ai_draft_spends`
+One AI draft spent in a calendar month. It outlives its entry, so deleting never refunds.
+- `id` UUID PK
+- `user_id` UUID FK → users ON DELETE CASCADE, `entry_id` UUID FK → entries NULL ON DELETE SET NULL
+- `month` varchar(7) NOT NULL  *(`2026-12`; index with `user_id`)*
+- `key` text UNIQUE NOT NULL  *(one reservation, one spend)*
+- `sweepable` boolean NOT NULL DEFAULT false  *(may be given back when the draft was lost)*
+
+### `ai_draft_jobs`
+An AI draft queued or being written; drives "Writing…".
+- `id` UUID PK
+- `entry_id` UUID FK → entries ON DELETE CASCADE
+- `queued_at`, `run_after` timestamptz NOT NULL, `started_at` timestamptz NULL
 
 ### `entry_edit_diffs`
-*(captures user edits to LLM drafts on publish — future fine-tuning signal; no consumer in PoC)*
+*(for user edits to LLM drafts, as a future fine-tuning signal. Not used yet: nothing writes it)*
 - `id` UUID PK
 - `entry_id` UUID FK → entries
 - `llm_generation_id` UUID FK → llm_generations
@@ -311,7 +361,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `last_scan_completed_at` timestamptz NULL
 - `last_scan_status` text NULL  *(`success | partial | failed`)*
 - `last_calendar_cursor` text NULL  *(the main calendar's Google syncToken; any other's is on its `diary_calendar_filters` row)*
-- `last_photos_cursor` text NULL
+- `last_photos_cursor` text NULL  *(not used)*
 - `consecutive_failures` int NOT NULL DEFAULT 0
 - `next_scan_after` timestamptz NULL  *(backoff control)*
 
@@ -328,6 +378,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `entries_created` int NOT NULL DEFAULT 0
 - `entries_updated` int NOT NULL DEFAULT 0
 - `llm_calls_made` int NOT NULL DEFAULT 0
+- `rules_evaluated`, `rule_matches` int NOT NULL DEFAULT 0
 - `errors` jsonb NULL  *(per-source error details — schema: `[{source, error_class, message, retried_count}]`)*
 - INDEX `ix_scan_runs_diary_started` (`diary_id`, `started_at`)  *(migration 0057: a diary's latest scans)*
 
@@ -385,6 +436,59 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `skipped_on` date NULL  *("Not this year": the date skipped. A date, because Ramadan and the Eids can fall twice in a year. A child's day is forgotten when the diary's birth date changes or goes)*
 - UNIQUE NULLS NOT DISTINCT (`user_id`, `diary_id`, `day`)
 
+### `entry_rule_matches`
+Which rules made an entry.
+- `entry_id` UUID FK → entries, `rule_id` UUID FK → auto_creation_rules, both ON DELETE CASCADE; together the PK
+- `matched_at` timestamptz NOT NULL
+
+### `rule_series_claims`
+For a `per_series` rule: the one entry a repeating event got.
+- `rule_id` UUID FK → auto_creation_rules ON DELETE CASCADE, `recurring_event_id` text; together the PK
+- `entry_id` UUID FK → entries ON DELETE CASCADE
+- `claimed_at` timestamptz NOT NULL
+
+### `public_links`
+*(migration 0022)* A page anyone with the link can open: a wish list, an invitation to a party, a request for photos, or photos sent to another parent.
+- `id` UUID PK
+- `diary_id` UUID FK → diaries ON DELETE CASCADE
+- `kind` varchar(20) NOT NULL  *(`wish_list | party | photo_request | photo_share`)*
+- `target_id` UUID NOT NULL  *(no FK: it points into one of four tables, and deleting the target removes its links)*
+- `token_hash` text UNIQUE NOT NULL, `token_encrypted` bytea NOT NULL  *(looked up by the hash; the encrypted copy lets the owner copy the link again)*
+- `revoked_at` timestamptz NULL
+- UNIQUE (`kind`, `target_id`) WHERE revoked_at IS NULL
+
+### `wish_lists`, `wish_list_items`, `wish_list_claims`
+Lists, their items, and who is bringing what. All ON DELETE CASCADE from the diary down.
+- `wish_lists`: `diary_id`, `title` varchar(120), `list_date` date, `pasted_list_url` text NULL, `status` *(`draft | published`)*, `published_at` NULL, `created_by_user_id` NULL
+- `wish_list_items`: `wish_list_id`, `position`, `name` varchar(200), `url` text NULL, `note` varchar(500) NULL, `many` boolean *(more than one person may bring it)*
+- `wish_list_claims`: `item_id`, then `user_id` NULL for someone signed in, or `name` varchar(60) NULL and `secret_hash` text NULL for a guest  *(the secret lets the guest change it; only its hash is kept)*
+
+### `parties`, `party_rsvps`, `party_questions`, `party_question_choices`, `party_poll_answers`
+A party's invitation page, the answers to it, and the parent's questions to guests. All ON DELETE CASCADE from the diary down.
+- `parties`: `diary_id`, `title` varchar(120), `party_date` date, `start_time` time, `end_time` time NULL, `place` *(the venue's name)* and `address` varchar(300) NULL, `note` varchar(500) NULL, `rsvp_by` date NULL, `wish_list_id` NULL, `no_gifts` boolean *(never with a wish list)*, `status` *(`draft | published`)*, `published_at` NULL, `cancelled_at` NULL, `created_by_user_id` NULL
+- `party_rsvps`: `party_id`, `user_id` NULL or a guest's `name` varchar(60) NULL and `secret_hash` text NULL, `answer` *(`yes | no | maybe`)*, `adults` and `children` smallint *(0 to 20)*, `food_note` varchar(500) NULL *(cleared 30 days after the party)*
+- `party_questions`: `party_id`, `position`, `prompt` varchar(200), `kind` *(`one | many | text`)*
+- `party_question_choices`: `question_id`, `position`, `label` varchar(100)
+- `party_poll_answers`: `rsvp_id`, `question_id`, and either `choice_id` or `text` varchar(500)  *(one row per choice)*
+
+### `photo_requests`
+"Ask for photos": a link through which strangers send photos of one day, for a week.
+- `id` UUID PK
+- `diary_id` UUID FK → diaries ON DELETE CASCADE
+- `day` date NOT NULL, `expires_at` timestamptz NOT NULL
+- `created_by_user_id` UUID FK → users NULL ON DELETE SET NULL
+
+### `guest_photo_senders`, `guest_photos`
+Who sent photos through a party or photo-request link, and the photos, waiting for the parent to add or delete them.
+- `guest_photo_senders`: `diary_id`, `party_id` NULL, `photo_request_id` NULL, `source_kind` *(`party | photo_request`; still says so once the party is deleted)*, `name` text, `secret_hash` text UNIQUE
+- `guest_photos`: `diary_id`, `sender_id`, `status` *(`processing | ready | failed | added`)*, `upload_s3_key`, `s3_key`, `thumbnail_s3_key` text NULL, `dek_ciphertext` bytea *(encrypted like `photos`)*, `bytes` bigint NULL, `taken_at` NULL, `photo_id` NULL and `added_at` NULL *(once added)*, `attempts` int *(decodes started; given up after 3)*
+
+### `photo_shares`, `photo_share_items`, `received_photos`
+Photos sent from an entry to one other parent (row 72). The link works for a week and for one claim; the photos are copied to whoever claims it.
+- `photo_shares`: `diary_id`, `entry_id` NULL, `created_by_user_id` NULL, `expires_at`, `claimed_by_user_id` NULL, `claimed_at` NULL
+- `photo_share_items`: `share_id` and `position`, together the PK; `photo_id` NULL
+- `received_photos`: `user_id` *(the receiver)*, `share_id` NULL, `source_photo_id` NULL, `photo_id` NULL *(their own copy, once made)*, `from_name` text, `status` *(`processing | ready | failed`)*, `attempts` int, `received_at`
+
 ### `notification_preferences`
 *(1:1 with users)*
 - `user_id` UUID PK FK → users
@@ -398,7 +502,7 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `email_digest_only` boolean NOT NULL DEFAULT false  *(batch to daily 09:00 when true)*
 
 ### `notifications`
-*(coalescing, in-app feed, and delivery tracking)*
+*(coalescing, in-app feed, and delivery tracking. Not used yet: nothing writes it. The bell is worked out on each read, phone notices use `push_subscriptions`, emails `email_outbox`)*
 - `id` UUID PK
 - `user_id` UUID FK → users
 - `kind` text NOT NULL  *(`draft_ready | draft_failed | integration_revoked | entry_published | tier_limit | invite_received | deletion_grace`)*
@@ -412,7 +516,15 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 - `read_at` timestamptz NULL
 - `created_at` timestamptz NOT NULL DEFAULT now()
 
+### `push_subscriptions`
+*(migration 0059)* One browser that gets phone notices. Personal data; never logged.
+- `id` UUID PK
+- `user_id` UUID FK → users ON DELETE CASCADE
+- `session_family_id` UUID NOT NULL  *(the sign-in it was made in, `refresh_tokens.family_id`: once that ends, nothing is sent and the row goes)*
+- `endpoint` text UNIQUE NOT NULL, `p256dh`, `auth` text NOT NULL  *(where the browser's maker takes notices, and the public values they are encrypted with)*
+
 ### `magic_link_tokens`
+*(Not used yet: signing in by an emailed link isn't built)*
 - `id` UUID PK
 - `email` citext NOT NULL
 - `token_hash` text NOT NULL UNIQUE  *(token itself is sent in email; only hash stored)*
@@ -496,15 +608,19 @@ Row 141: the same for small things, such as a deleted comment, a calendar turned
 
 Records older than 130 days are deleted daily (`prune-taken-back`), except the newest one of an account's or diary's setting. `admin_status` holds `taken_back`: since when they are recorded and up to when they were deleted.
 
+### `admin_status`
+*(row 62, migration 0031)* Small values, mostly for the admin panel: the offsite copy's date, the model check, the last restore.
+- `key` text PK, `value` jsonb NOT NULL
+
+### `log_rules`
+*(row 117, migration 0041)* Admin only. Seeded with the starting rules; what each action does: `app/services/log_rules.py`.
+- `id` UUID PK
+- `action` text NOT NULL  *(`quiet` = don't count, `drop` = don't keep)*
+- `contains` text NOT NULL  *(3–200 characters, matched case-insensitively as plain text)*
+- `service` text, `severities` text[] NOT NULL  *(empty = any)*
+- `note` text NOT NULL, `created_by` UUID FK → users NULL ON DELETE SET NULL
+
 ---
-
-## Log rules (row 117)
-
-`log_rules` (migration 0041), admin only: `id`, `action` (`quiet` = don't count, `drop` =
-don't keep), `contains` (3–200 characters, matched case-insensitively as plain text),
-`service` and `severities` (empty = any), `note`, `created_at`, `created_by` (users, SET
-NULL). Seeded with the starting rules. What each action does:
-`app/services/log_rules.py`.
 
 ## The logs database (row 115)
 
@@ -524,7 +640,7 @@ privacy: `design/08-security-privacy.md` § Collected logs.
 
 ## Behavior decisions locked
 
-- **Sharing visibility:** Owner sees raw `events` + drafts + published. Editors see drafts + published, and an entry's events without address and attendees. Viewers see published entries + their attached photos only, never the events behind them (Andrew, 2026-12-22). Enforced at API layer: a viewer's entry is built from the allow list in `services/viewer_entry.py`.
+- **Sharing visibility:** Owner sees raw `events` + drafts, published and `just_us`. Editors see drafts, published and `just_us`, and an entry's events without address and attendees. Viewers see published entries + their attached photos only, never the events behind them (Andrew, 2026-12-22). Enforced at API layer: a viewer's entry is built from the allow list in `services/viewer_entry.py`.
 - **Photo ownership on account deletion (2026-11-22):** Photos stay with the diary they are in. When an account is hard-deleted, each diary the owner chose a recipient for moves to that person; then every photo of the departing user that is attached to an entry in someone else's diary moves to the owner of the diary holding its earliest attachment (`entries.created_at`, then id). A move re-wraps the photo's DEK for the new owner and copies the objects server-side to the new owner's prefix; the old copies go with the prefix scrub. A diary with no chosen recipient is deleted with the account, and its photos with it unless another diary still links them. Migration `0021_diary_sharing`.
 - **Photo attribution heuristic (PoC):** Time + location only. Layered roadmap:
   - L1 (PoC): time + location heuristic — narrower entry range wins.
@@ -536,9 +652,9 @@ privacy: `design/08-security-privacy.md` § Collected logs.
   - Diary: soft on request, hard delete after 30-day grace.
   - Single entries: soft on request, recoverable from the UI, erased 30 days after `deleted_at`.
   - Photos: soft on request, not recoverable from the UI, erased 30 days after `deleted_at`.
-- **`entry_edit_diffs` limitation (PoC):** Only the last LLM generation → published diff is captured per publish event. All intermediate regenerations between two publish events are not stored. This is a known PoC limitation — if fine-tuning data quality matters, we would store all generations. Revisit post-launch.
+- **`entry_edit_diffs` limitation (PoC, not built yet):** Only the last LLM generation → published diff is captured per publish event. All intermediate regenerations between two publish events are not stored. This is a known PoC limitation — if fine-tuning data quality matters, we would store all generations. Revisit post-launch.
 - **Slug uniqueness:** UNIQUE per `(owner_user_id, slug)`, not global. Global uniqueness leaks diary existence; per-owner uniqueness is sufficient for URL routing.
-- **Table retention (Celery beat daily job):**
+- **Table retention.** Only `scan_runs` has a job so far; the other lines are the plan:
   - `notifications`: delete rows where `created_at < now() - 90 days AND read_at IS NOT NULL`
   - `audit_log`: retain for 1 year (legal/compliance signal)
   - `scan_runs`: retain for 90 days  *(nightly `delete_old_scan_runs`, 2026-12-24)*

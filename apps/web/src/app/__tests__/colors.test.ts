@@ -50,6 +50,7 @@ const PAIRS: Array<[string, string]> = [
   ['--limit-green', '--bg'], ['--limit-green', '--surface'],
   ['--limit-red', '--bg'], ['--limit-red', '--surface'],
   ['--limit-yellow', '--bg'], ['--limit-yellow', '--limit-yellow-bg'],
+  ['--text', '--limit-yellow-bg'],
   ['--on-fill', '--accent-fill'], ['--on-fill', '--accent-fill-hover'], ['--on-fill', '--danger-fill'],
 ]
 
