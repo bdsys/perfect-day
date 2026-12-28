@@ -22,7 +22,9 @@
 
 ## Tasks
 
-- [ ] **Server:** migration 0080 `entry_comments.gif_slug`; `CommentIn`, `CommentOut`, `TalkOut.gif_key`; `KLIPY_APP_KEY`.
-- [ ] **Web:** `lib/klipy.ts`; `GifPicker`, `GifComment`; `EntryTalk`.
-- [ ] **Pages and docs:** `/ai`, `/privacy`, `design/02`, `08`, the runbook for the key.
-- [ ] Browser test with a stand-in for KLIPY; review; `make test-all`; dev stack check; PR; production key; ask Andrew before the merge and deploy.
+- [x] **Server:** migration 0080 `entry_comments.gif_slug`; `CommentIn`, `CommentOut`, `TalkOut.gif_key`; `KLIPY_APP_KEY`.
+- [x] **Web:** `lib/klipy.ts`; `GifPicker`, `GifComment`; `EntryTalk`.
+- [x] **Pages and docs:** `/ai`, `/privacy`, `design/02`, `08`, the runbook for the key.
+- [x] Browser test with a stand-in for KLIPY; a video with the real KLIPY for its production form (2026-12-28).
+- [ ] On a small screen the results open below the edge: scroll them into view.
+- [ ] Review; `make test-all`; dev stack check; PR; production key; ask Andrew before the merge and deploy.
