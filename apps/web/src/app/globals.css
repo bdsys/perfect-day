@@ -863,6 +863,7 @@ input:focus {
   width: 24px;
 }
 .photo-more { margin-top: 1rem; }
+.photo-add-bar .btn { justify-content: center; min-height: 44px; text-align: center; }
 /* In reach however far down the photos go. */
 .photo-add-bar {
   background: var(--surface);
