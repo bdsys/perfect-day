@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -154,9 +153,8 @@ async def renew_links(db: AsyncSession, user_id: uuid.UUID, friend_id: uuid.UUID
             .with_only_columns(page.id)
             .where(FriendSend.from_user_id == user_id, FriendSend.to_user_id == friend_id)
         )
-        held = select(page).where(page.id.in_(sent)).order_by(page.id).with_for_update()
-        found: Sequence[WishList | Party] = (await db.scalars(held)).all()
-        for one in found:
-            await create_link(db, diary_id=one.diary_id, kind=kind, target_id=one.id)
+        held = select(page.id, page.diary_id).where(page.id.in_(sent)).order_by(page.id)
+        for page_id, diary_id in (await db.execute(held.with_for_update())).all():
+            await create_link(db, diary_id=diary_id, kind=kind, target_id=page_id)
             renewed += 1
     return renewed
