@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from functools import partial
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +24,7 @@ from app.core.photo_crypto import (
     generate_dek,
     wrap_dek,
 )
-from app.models import Photo, User
+from app.models import NotificationPreferences, Photo, User
 from app.services.photos import (
     ALLOWED_MIME,
     delete_object,
@@ -46,6 +48,28 @@ class PhotoAlreadyStored(Exception):  # noqa: N818 — named by the task interfa
     """The owner has this photo: the same fingerprint, or the same source and external id."""
 
 
+def _zone_named(name: str | None) -> ZoneInfo | None:
+    try:
+        return ZoneInfo(name) if name else None
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return None
+
+
+async def photo_zone(
+    db: AsyncSession, user_id: uuid.UUID, diary_timezone: str | None = None
+) -> ZoneInfo | None:
+    """The zone to read a photo's time in when the file doesn't name one: the diary's, for a
+    photo that goes into a diary, else the one saved for the person (their browser's). None
+    if neither is known."""
+    zone = _zone_named(diary_timezone)
+    if zone is not None:
+        return zone
+    saved = select(NotificationPreferences.timezone).where(
+        NotificationPreferences.user_id == user_id
+    )
+    return _zone_named(await db.scalar(saved))
+
+
 async def ingest_photo(
     db: AsyncSession,
     *,
@@ -55,6 +79,7 @@ async def ingest_photo(
     storage_of: User | None,
     external_id: str | None = None,
     taken_at_fallback: datetime | None = None,
+    zone: tzinfo | None = None,
     fingerprint: bytes | None = None,
 ) -> Photo:
     """Validate, thumbnail, encrypt and store *data*; add a finalized Photo.
@@ -63,6 +88,9 @@ async def ingest_photo(
     entry, else the *owner* of the library. None only where the caller has checked already.
     Without room it raises the 403 ``tier_limit`` and nothing stays stored. With room, that
     account's row is locked until the caller commits.
+
+    *zone* (`photo_zone`) is what the photo's own time is read in when the file names no
+    zone. *taken_at_fallback* is for a file with no time at all.
 
     *fingerprint* is for a file the *owner* uploaded themself, and no other source: it is what
     the same photo is recognised by later. Raises PhotoAlreadyStored, with nothing stored, when
@@ -80,7 +108,7 @@ async def ingest_photo(
         await ensure_storage_room(db, storage_of, len(data), lock=False)
 
     loop = asyncio.get_running_loop()
-    exif = parse_exif(data)
+    exif = parse_exif(data, zone)
     try:
         thumb = await loop.run_in_executor(None, lambda: generate_thumbnail(data, mime))
     except ValueError:

@@ -460,6 +460,22 @@ async def test_queue_down_marks_failed_and_returns_503(client, db_session):
 
 
 @pytest.mark.asyncio
+async def test_a_time_with_no_zone_is_the_diarys(client, db_session):
+    auth, _ = await _owner_with_entry(client, db_session, "pi-zone")
+    r = await client.post(
+        "/v1/diaries", json={"name": "NY", "timezone": "America/New_York"}, headers=auth
+    )
+    _, entry = await _entry(client, auth, diary=r.json())
+    fake = FakeGoogle([_photo(1, jpeg_with_exif("2026:05:16 06:30:00"))])
+
+    imp = await _start(client, auth, entry["id"], fake)
+    await _run_worker(imp["id"], fake)
+
+    (photo,) = await _entry_photos(db_session, entry["id"])
+    assert photo.taken_at == datetime(2026, 5, 16, 10, 30, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
 async def test_finished_pick_copies_attaches_and_counts(client, db_session):
     auth, entry = await _owner_with_entry(client, db_session, "pi-copy")
     fake = FakeGoogle(

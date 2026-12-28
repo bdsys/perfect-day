@@ -18,7 +18,7 @@ import asyncio
 import math
 import secrets
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from io import BytesIO
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -190,9 +190,12 @@ def _jpeg_is_lossless(data: bytes | bytearray) -> bool:
     return False
 
 
-def reencode_guest_photo(data: bytes) -> tuple[bytes, datetime | None]:
+def reencode_guest_photo(
+    data: bytes, zone: tzinfo | None = None
+) -> tuple[bytes, datetime | None]:
     """An upright JPEG of *data*, at most GUEST_LONGEST_EDGE on its long side, with no
-    metadata at all, and the time the photo says it was taken.
+    metadata at all, and the time the photo says it was taken (in *zone*, if it names none:
+    photos.parse_exif).
 
     Raises UnsupportedPhoto for anything that is not an allowed picture, a non-JPEG over
     GUEST_MAX_PIXELS_OTHER (refused from its header, before any decode), and any decode
@@ -224,7 +227,7 @@ def reencode_guest_photo(data: bytes) -> tuple[bytes, datetime | None]:
                 raise UnsupportedPhoto(mime)
             # Read the time before anything is stripped. After the check on purpose: a
             # PNG's EXIF can sit after its pixels, and reading it then decodes the image.
-            taken_at = parse_exif(data)["taken_at"]
+            taken_at = parse_exif(data, zone)["taken_at"]
             if img.format in ("JPEG", "MPO"):
                 img.draft("RGB", _draft_box(width, height))
             img.load()  # a GIF or MPO stays on its first frame

@@ -219,7 +219,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `s3_key` text NOT NULL UNIQUE  *(object key in Garage — ciphertext stored at this key)*
 - `mime_type` text
 - `bytes` bigint
-- `taken_at` timestamptz NULL  *(EXIF)*
+- `taken_at` timestamptz NULL  *(EXIF. A file that doesn't name its time zone, in an offset or by the GPS time beside its clock, is read in the diary's zone when the photo is for a diary, else in the person's saved zone, else as UTC. Rows from before that (2026-12-27) were read as UTC, and nothing marks them. A photo's `fingerprint` never depends on the zone.)*
 - `lat` numeric(9,6) NULL
 - `lon` numeric(9,6) NULL
 - `source` text NOT NULL  *(`google_photos | upload`)*

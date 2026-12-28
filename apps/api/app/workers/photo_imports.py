@@ -282,7 +282,7 @@ async def _copy(
     from fastapi import HTTPException
 
     from app.routers.v1.entries import _get_entry_or_404
-    from app.services.photo_ingest import ingest_photo
+    from app.services.photo_ingest import ingest_photo, photo_zone
     from app.workers.tasks import queue_location_refresh
 
     entry_id = imp.entry_id  # None: into the library only, onto no entry (row 110)
@@ -343,6 +343,7 @@ async def _copy(
     full = False  # row 116: the plan's photo limit has filled the entry
     storage_full = False  # a photo did not fit in the plan's storage: download no more
     payer = user if entry_id is None else await _diary_owner(db, entry_id) or user
+    zone = await photo_zone(db, imp.user_id, await _diary_timezone(db, entry_id))
     try:
         for item in items:
             await db.refresh(imp, ["status"])
@@ -387,6 +388,7 @@ async def _copy(
                             storage_of=payer,
                             external_id=item.id,
                             taken_at_fallback=item.create_time,
+                            zone=zone,
                         )
                     except HTTPException:  # only the storage check raises one
                         storage_full = True
@@ -459,6 +461,16 @@ async def _entry_is_full(db: AsyncSession, entry_id: uuid.UUID, *, lock: bool = 
     if owner is None:
         return False
     return await photo_room(db, entry_id, owner, lock=lock) == 0
+
+
+async def _diary_timezone(db: AsyncSession, entry_id: uuid.UUID | None) -> str | None:
+    if entry_id is None:  # into the library only
+        return None
+    return await db.scalar(
+        select(Diary.timezone)
+        .join(Entry, Entry.diary_id == Diary.id)
+        .where(Entry.id == entry_id)
+    )
 
 
 async def _diary_owner(db: AsyncSession, entry_id: uuid.UUID) -> User | None:

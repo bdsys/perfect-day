@@ -69,6 +69,18 @@ async def test_an_iphones_new_note_in_the_file_does_not_make_it_another_photo(
     assert await _photo_count(db_session) == 1
 
 
+async def test_the_zone_it_is_picked_in_does_not_make_it_another_photo(client, db_session):
+    """Its time names no zone, so it is read in the diary's or the person's."""
+    headers = await register_and_login(client, "zones@example.com")
+    first = await _pick(client, headers)
+    await client.patch("/v1/auth/me", json={"time_zone": "Pacific/Auckland"}, headers=headers)
+    in_the_library = await _pick(client, headers)
+    in_a_diary = await _pick(client, headers, entry_id=await _entry(client, headers))  # UTC
+    for again in (in_the_library, in_a_diary):
+        assert again.json() == {**first.json(), "already_in_library": True}
+    assert await _photo_count(db_session) == 1
+
+
 async def test_a_file_one_byte_different_is_another_photo(client, db_session):
     headers = await register_and_login(client, "byte@example.com")
     await _pick(client, headers)

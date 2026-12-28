@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import datetime
+from datetime import datetime, tzinfo
 
 import structlog
 from botocore.exceptions import ClientError
@@ -74,8 +74,9 @@ class _Unusable(Exception):
     """The upload can never become a photo: not a picture, or unreadable."""
 
 
-def _decode(gp) -> tuple[bytes, bytes, datetime | None]:
-    """Fetch, decrypt and re-encode the upload (sync; run under the lock)."""
+def _decode(gp, zone: tzinfo | None = None) -> tuple[bytes, bytes, datetime | None]:
+    """Fetch, decrypt and re-encode the upload (sync; run under the lock). *zone* is the
+    diary's, for a picture that doesn't name its own."""
     try:
         data = load_upload(gp)
     except ClientError as exc:
@@ -85,7 +86,7 @@ def _decode(gp) -> tuple[bytes, bytes, datetime | None]:
     except (LookupError, ValueError, InvalidTag) as exc:  # gone, or does not decrypt
         raise _Unusable from exc
     try:
-        jpeg, taken_at = reencode_guest_photo(data)
+        jpeg, taken_at = reencode_guest_photo(data, zone)
         del data
         thumb = generate_thumbnail(jpeg, "image/jpeg")
     except (UnsupportedPhoto, ValueError) as exc:
@@ -101,6 +102,16 @@ async def _load(guest_photo_id: uuid.UUID):
         return (
             await db.execute(select(GuestPhoto).where(GuestPhoto.id == guest_photo_id))
         ).scalar_one_or_none()
+
+
+async def _zone_of_diary(diary_id: uuid.UUID) -> tzinfo:
+    from app.models import Diary
+    from app.services.last_looked import diary_zone
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        name = await db.scalar(select(Diary.timezone).where(Diary.id == diary_id))
+    return diary_zone(name or "")
 
 
 async def _count_attempt(guest_photo_id: uuid.UUID) -> None:
@@ -183,6 +194,7 @@ async def process_guest_photo_now(guest_photo_id: uuid.UUID) -> None:
     if gp is None or gp.status != "processing":
         return
 
+    zone = await _zone_of_diary(gp.diary_id)
     redis = get_redis()
     token = uuid.uuid4().hex
     if not await redis.set(REENCODE_LOCK_KEY, token, nx=True, px=REENCODE_LOCK_TTL_MS):
@@ -193,7 +205,7 @@ async def process_guest_photo_now(guest_photo_id: uuid.UUID) -> None:
         # the sweep gives up on the photo after MAX_DECODE_ATTEMPTS of them.
         await _count_attempt(guest_photo_id)
         try:
-            jpeg, thumb, taken_at = await loop.run_in_executor(None, _decode, gp)
+            jpeg, thumb, taken_at = await loop.run_in_executor(None, _decode, gp, zone)
         except _Unusable:
             await _mark_failed(guest_photo_id)
             return

@@ -119,6 +119,16 @@ describe('Photo inbox: photos other parents sent', () => {
     await waitFor(() => expect(addReceived).toHaveBeenCalledWith('r1', { diary_id: 'd1', entry_date: '2026-12-01' }))
   })
 
+  it('an evening photo is on its own day, not on the next one it already was in UTC', async () => {
+    waiting([ready('r1', { taken_at: '2026-12-02T03:30:00Z' })]) // 7:30 pm on the 1st in this zone
+    addReceived.mockResolvedValue({ entry_id: 'e9', photo_id: 'x' })
+    render(<PhotoInboxPage />)
+    expect(await screen.findByText('Taken Tue 1 Dec')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to a diary' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New entry on Tue 1 Dec' }))
+    await waitFor(() => expect(addReceived).toHaveBeenCalledWith('r1', { diary_id: 'd1', entry_date: '2026-12-01' }))
+  })
+
   it('no_diary_to_add_to_says_so', async () => {
     listDiaries.mockResolvedValue([])
     waiting([ready('r1')])

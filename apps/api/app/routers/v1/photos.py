@@ -30,7 +30,12 @@ from app.core.photo_crypto import (
 from app.middleware.rate_limit import PHOTO_COPY_LIMIT, PHOTO_UPLOAD_LIMIT, limiter
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
 from app.services.entry_access import seen_by_member
-from app.services.photo_ingest import PhotoAlreadyStored, UnsupportedPhoto, ingest_photo
+from app.services.photo_ingest import (
+    PhotoAlreadyStored,
+    UnsupportedPhoto,
+    ingest_photo,
+    photo_zone,
+)
 from app.services.photo_limits import ensure_photo_room
 from app.services.photos import (
     MAX_BYTES,
@@ -210,7 +215,8 @@ async def upload_photo(
 
     *entry_id* is the entry the photo is about to be attached to: it then needs room in the
     diary owner's storage, not the uploader's. The photo itself goes into the uploader's
-    library either way.
+    library either way. A photo that doesn't name its time zone was taken in that diary's,
+    or with no entry in the uploader's (photo_ingest.photo_zone).
 
     X-Upload-Id is a random id the app makes per picked photo and repeats when it sends
     that photo again, because it can lose the answer to a request that worked. The photo
@@ -226,12 +232,15 @@ async def upload_photo(
     """
     user_id = user.id  # readable after a rollback, when `user` no longer is
     payer = user
+    diary_timezone = None
     if entry_id is not None:
         from app.routers.v1.entries import _get_entry_or_404
 
         _, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)
         await ensure_diary_writable(db, diary)
         payer = await _owner_of(db, diary)
+        diary_timezone = diary.timezone
+    zone = await photo_zone(db, user_id, diary_timezone)
     data = await read_capped_body(request)
     fingerprint = await run_in_threadpool(_fingerprint, user_id, data)
     before = await _stored_before(db, user_id, x_upload_id, fingerprint)
@@ -245,6 +254,7 @@ async def upload_photo(
             source="upload",
             storage_of=payer,
             external_id=str(x_upload_id) if x_upload_id is not None else None,
+            zone=zone,
             fingerprint=fingerprint,
         )
     except UnsupportedPhoto:
@@ -284,8 +294,11 @@ async def list_user_photos(
     if near is None:
         q = q.order_by(Photo.created_at.desc())
     else:
-        # Closest to the entry's date first; photos with no date after those.
-        gap = func.abs(func.date(Photo.taken_at) - near)
+        # Closest to the entry's date first; photos with no date after those. The day is the
+        # one it was where the person is, not in UTC.
+        zone = await photo_zone(db, user.id)
+        local = func.timezone(zone.key if zone is not None else "UTC", Photo.taken_at)
+        gap = func.abs(func.date(local) - near)
         q = q.order_by(Photo.taken_at.is_(None), gap.asc(), Photo.created_at.desc())
     rows = (await db.execute(q)).scalars().all()
     return [_photo_out(p) for p in rows]
