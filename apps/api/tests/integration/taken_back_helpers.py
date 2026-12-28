@@ -52,7 +52,6 @@ ROWS = {
     "profile_picture": UserAvatar,
     "rule": AutoCreationRule,
     "message": DeveloperMessage,
-    "friend": Friendship,
 }
 
 
@@ -183,7 +182,7 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         "message": message.id,
         "entry_hidden": entry.id,
         "member_viewer": member.id,
-        "friend": friend.id,
+        "friend": pair(friend.user_a_id, friend.user_b_id),
         "friend_link": friend_link.id,
     }
 
@@ -195,6 +194,7 @@ async def take_back(db: AsyncSession, things: dict[str, uuid.UUID]) -> None:
         await db.execute(delete(model).where(model.id == things[kind]))
     await db.execute(delete(EntryReaction))
     await db.execute(delete(EntryPhoto))
+    await db.execute(delete(Friendship))
     await db.execute(
         update(User)
         .where(User.id == ana)

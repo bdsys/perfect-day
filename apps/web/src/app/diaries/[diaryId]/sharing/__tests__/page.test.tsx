@@ -56,7 +56,7 @@ function setup(over: { diary?: object; plan?: object; invitations?: object[]; me
   ;(api.sharing.members as jest.Mock).mockResolvedValue(over.members ?? [MEMBER])
 }
 
-const friend = (id: string, name: string) => ({ id, name, avatar: { kind: 'initial' }, diaries: [] })
+const friend = (id: string, name: string) => ({ id, name, has_name: true, avatar: { kind: 'initial' }, diaries: [] })
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -93,8 +93,25 @@ describe('sharing with a friend (row 147)', () => {
     await waitFor(() => expect(api.sharing.addFriend).toHaveBeenCalledWith('diary-1', 'u3', 'editor'))
   })
 
+  it('offers them at the limit while an invite holds a place: it may be theirs', async () => {
+    setup({ diary: { people: { used: 3, limit: 3 } }, invitations: [PENDING] })
+    render(<SharingPage />)
+    expect(await screen.findByRole('button', { name: 'Share with Kate' })).toBeInTheDocument()
+    expect(screen.getByText('Free plan: 3 people per diary.')).toBeInTheDocument()
+  })
+
+  it('does not offer a friend without a name, and says why', async () => {
+    ;(api.friends.list as jest.Mock).mockResolvedValue({
+      friends: [{ ...friend('u3', 'Someone'), has_name: false }, friend('u4', 'Ana')], links: [],
+    })
+    render(<SharingPage />)
+    expect(await screen.findByRole('button', { name: 'Share with Ana' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Share with Someone' })).not.toBeInTheDocument()
+    expect(screen.getByText('A friend who hasn’t filled in their name yet isn’t shown here.')).toBeInTheDocument()
+  })
+
   it('offers nobody at the limit, or when the friends do not load', async () => {
-    setup({ diary: { people: { used: 3, limit: 3 } } })
+    setup({ diary: { people: { used: 3, limit: 3 } }, invitations: [EXPIRED] })
     const { unmount } = render(<SharingPage />)
     await screen.findByText('Free plan: 3 people per diary.')
     expect(screen.queryByRole('button', { name: 'Share with Kate' })).not.toBeInTheDocument()

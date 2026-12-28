@@ -19,7 +19,7 @@ from app.models import Diary, DiaryPermission, Invitation, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.friends import are_friends, make_friends
 from app.services.last_looked import LastLooked, diary_day, last_looked_label
-from app.services.profile import member_name, need_a_name
+from app.services.profile import has_name, member_name, need_a_name
 from app.services.read_only import ensure_diary_writable
 from app.services.sharing import (
     INVITE_TTL,
@@ -75,9 +75,12 @@ class MemberOut(BaseModel):
 
 
 def _invited(diary: Diary) -> ColumnElement[bool]:
-    """For a query on User: they are in *diary* by an invitation to their email address."""
+    """For a query on User: they are in *diary* by an invitation its owner sent to their email
+    address, not one of an owner before."""
     return exists().where(
-        Invitation.diary_id == diary.id, Invitation.accepted_by_user_id == User.id
+        Invitation.diary_id == diary.id,
+        Invitation.accepted_by_user_id == User.id,
+        Invitation.accepted_at >= diary.owned_since,
     )
 
 
@@ -308,12 +311,15 @@ async def add_friend(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> MemberOut:
     """Share the diary with a friend by name (row 147). They are in at once: they agreed to be
-    friends, the bell tells them, and they can leave. Someone who isn't a friend is a 404."""
+    friends, the bell tells them, and they can leave. Someone who isn't a friend is a 404.
+    They have a name, so nothing of the owner's shows their email address instead of one."""
     diary, _ = await _get_diary_or_404(diary_id, user, db, require_owner=True)
     await ensure_diary_writable(db, diary)
     if not await are_friends(db, user.id, body.user_id):
         raise HTTPException(status_code=404, detail="not_found")
     friend = await db.get_one(User, body.user_id)
+    if not has_name(friend):  # the owner couldn't tell who they let in
+        raise HTTPException(status_code=409, detail="friend_has_no_name")
     await lock_diary_sharing(db, diary)
     # An invite still waiting for them is answered by this, and held a place in the limit.
     await db.execute(

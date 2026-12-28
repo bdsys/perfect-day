@@ -171,6 +171,7 @@ export default function FriendsPage() {
                           <PersonAvatar person={f} size={36} />
                           <span className="friend-name">
                             <span>{f.name}</span>
+                            {!f.has_name && <small>Hasn’t filled in their name yet</small>}
                             {mine.length > 0 && <small>In {listNames(mine)}</small>}
                             {theirs.length > 0 && <small>Shares {listNames(theirs)} with you</small>}
                           </span>

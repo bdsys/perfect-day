@@ -53,6 +53,11 @@ async def rows(db) -> int:
     return await db.scalar(select(func.count()).select_from(Friendship))
 
 
+async def remove(client, who: User, friend: User):
+    body = {"user_id": str(friend.id)}
+    return await client.post("/v1/friends/remove", json=body, headers=auth(who))
+
+
 def inactive(r) -> bool:
     return r.status_code == 404 and code(r) == "link_inactive"
 
@@ -242,11 +247,11 @@ async def test_either_can_end_it_and_diaries_stay_as_they_are(client, db_session
     f = await make_family(db_session)
     await friends.make_friends(db_session, f.owner.id, f.mary.id)
     await db_session.commit()
-    r = await client.delete(f"/v1/friends/{f.owner.id}", headers=auth(f.mary))
+    r = await remove(client, f.mary, f.owner)
     assert r.status_code == 204
     assert (await names(client, f.owner), await names(client, f.mary)) == ([], [])
     assert (await client.get(f"/v1/diaries/{f.diary.id}", headers=auth(f.mary))).status_code == 200
-    r = await client.delete(f"/v1/friends/{f.owner.id}", headers=auth(f.mary))
+    r = await remove(client, f.mary, f.owner)
     assert r.status_code == 404
 
 
@@ -319,3 +324,28 @@ async def test_a_diary_that_changes_hands_makes_its_people_the_new_owners_friend
     await give_diary(db_session, f.diary, f.mary.id)
     await db_session.commit()
     assert {u.id for u in await friends.friends_of(db_session, f.mary.id)} == {f.ana.id}
+
+
+async def test_a_removed_friend_comes_back_by_an_invite_never_by_itself(client, db_session):
+    from app.workers.handover import give_diary
+
+    f = await make_family(db_session)
+    await friends.make_friends(db_session, f.mary.id, f.ana.id)
+    await db_session.commit()
+    assert (await remove(client, f.ana, f.mary)).status_code == 204
+    await give_diary(db_session, f.diary, f.mary.id)
+    await db_session.commit()
+    assert await friends.friends_of(db_session, f.mary.id) == []
+    token = (await new_link(client, f.ana))["token"]
+    assert (await accept_link(client, f.mary, token)).status_code == 200
+    assert await names(client, f.mary) == ["Ana"]
+
+
+async def test_the_list_says_who_has_no_name_yet(client, db_session, people):
+    sam, kate, _ = people
+    kate.display_name = None
+    await friends.make_friends(db_session, sam.id, kate.id)
+    await db_session.commit()
+    (friend,) = (await listed(client, sam))["friends"]
+    assert (friend["name"], friend["has_name"]) == ("Someone", False)
+    assert kate.email not in str(friend)

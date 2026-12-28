@@ -22,6 +22,8 @@ function inviteErrorMessage(e: unknown, plan: MyPlan | null): string {
       return 'That person already has an invite. Use New link to send it again.'
     case 'already_member':
       return 'That person already has access.'
+    case 'friend_has_no_name':
+      return 'They haven’t filled in their name yet, so you can’t be sure who it is.'
     case 'cannot_invite_self':
       return "That's your own address."
   }
@@ -198,6 +200,9 @@ export default function SharingPage() {
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
   const editorsOk = plan?.editors ?? false
   const notInIt = friends.filter((f) => !members.some((m) => m.user_id === f.id))
+  const picks = notInIt.filter((f) => f.has_name)
+  // At the limit an invite may be holding a friend's own place; the server knows whose it is.
+  const showFriends = notInIt.length > 0 && (!atLimit || invitations.some((i) => i.status === 'pending'))
 
   return (
     <>
@@ -210,6 +215,35 @@ export default function SharingPage() {
         {people && <p>{peopleCounter(people.used, people.limit)}</p>}
 
         {error && <p className="error-message" role="alert" style={{ marginBottom: '1rem' }}>{error}</p>}
+
+        {!afterName && showFriends && (
+          <section style={{ marginBottom: '1.5rem' }}>
+            <h2>Friends and family</h2>
+            <p>
+              They can open the diary right away, and the bell tells them. They can save your photos, and a saved
+              copy can&apos;t be taken back.
+            </p>
+            {editorsOk && (
+              <label>
+                A friend you pick is a{' '}
+                <select value={friendRole} onChange={(e) => setFriendRole(e.target.value)}>
+                  <option value="viewer">Viewer</option>
+                  <option value="editor">Editor</option>
+                </select>
+              </label>
+            )}
+            <div className="friend-picks">
+              {picks.map((f) => (
+                <button key={f.id} type="button" className="btn btn-secondary" disabled={busy} onClick={() => shareWithFriend(f)}>
+                  Share with {f.name}
+                </button>
+              ))}
+            </div>
+            {picks.length < notInIt.length && (
+              <p className="talk-note">A friend who hasn’t filled in their name yet isn’t shown here.</p>
+            )}
+          </section>
+        )}
 
         {afterName ? (
           <div style={{ marginBottom: '1.5rem' }}>
@@ -232,34 +266,8 @@ export default function SharingPage() {
             <Link href="/plans" className="plan-upgrade">Upgrade now</Link>
           </div>
         ) : (
-          <>
-          {notInIt.length > 0 && (
-            <section style={{ marginBottom: '1.5rem' }}>
-              <h2>Friends and family</h2>
-              <p>
-                They can open the diary right away, and the bell tells them. They can save your photos, and a saved
-                copy can&apos;t be taken back.
-              </p>
-              {editorsOk && (
-                <label>
-                  A friend you pick is a{' '}
-                  <select value={friendRole} onChange={(e) => setFriendRole(e.target.value)}>
-                    <option value="viewer">Viewer</option>
-                    <option value="editor">Editor</option>
-                  </select>
-                </label>
-              )}
-              <div className="friend-picks">
-                {notInIt.map((f) => (
-                  <button key={f.id} type="button" className="btn btn-secondary" disabled={busy} onClick={() => shareWithFriend(f)}>
-                    Share with {f.name}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
           <form onSubmit={makeInvite} style={{ marginBottom: '1.5rem' }}>
-            {notInIt.length > 0 && <h2>Someone else</h2>}
+            {showFriends && <h2>Someone else</h2>}
             <label>
               Email
               <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -278,7 +286,6 @@ export default function SharingPage() {
               Make invite link
             </button>
           </form>
-          </>
         )}
 
         {link && (

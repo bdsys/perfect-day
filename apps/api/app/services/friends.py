@@ -13,15 +13,16 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, exists, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state
 from app.core.security import decrypt_secret, encrypt_secret, hash_token
-from app.models import FriendLink, Friendship, User
+from app.models import FriendLink, Friendship, TakenBackRecord, User
 from app.services.profile import need_a_name
 from app.services.public_links import LINK_INACTIVE
+from app.services.taken_back import GONE, pair_id
 
 # Starts the token in the web address, /s/friend-{token}: everything that keeps the /s/ links
 # out of logs, search engines and browser telemetry covers it. The API's token includes it.
@@ -57,9 +58,27 @@ async def are_friends(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> boo
     return await db.scalar(select(User.id).where(User.id == other, friends_with(one))) is not None
 
 
-async def make_friends(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> None:
-    """No error when they already are, or for somebody with themself."""
-    if one == other:
+async def _was_ended(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> bool:
+    """One of them removed the other, and they haven't agreed again since."""
+    a, b = str(min(one, other)), str(max(one, other))
+    state = await db.scalar(
+        select(TakenBackRecord.state)
+        .where(
+            TakenBackRecord.subject == "friend",
+            TakenBackRecord.subject_id == pair_id(literal(a), literal(b)),
+        )
+        .order_by(TakenBackRecord.seq.desc())
+        .limit(1)
+    )
+    return state == GONE
+
+
+async def make_friends(
+    db: AsyncSession, one: uuid.UUID, other: uuid.UUID, *, by_itself: bool = False
+) -> None:
+    """No error when they already are, or for somebody with themself. *by_itself*: neither of
+    them just said yes, so somebody who was removed stays removed."""
+    if one == other or (by_itself and await _was_ended(db, one, other)):
         return
     await db.execute(
         insert(Friendship)

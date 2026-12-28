@@ -72,7 +72,12 @@ function isOneOf(pathname: string | null, pages: string[], prefixes: string[]): 
   return pathname !== null && (pages.includes(pathname) || prefixes.some((p) => pathname.startsWith(p)))
 }
 
+/** Row 147: a friend link needs an account that has agreed, unlike the other /s/ links. The
+ *  agreement comes first, on the same page, and then the link. */
+const FRIEND_LINK = '/s/friend-'
+
 function needsAgreement(pathname: string | null): boolean {
+  if (pathname?.startsWith(FRIEND_LINK)) return true
   return !isOneOf(pathname, OPEN_WITHOUT_AGREEMENT, OPEN_PREFIXES_WITHOUT_AGREEMENT)
 }
 

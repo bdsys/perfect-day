@@ -27,13 +27,30 @@ depends_on = None
 _UUID = postgresql.UUID(as_uuid=True)
 _TIME = sa.DateTime(timezone=True)
 
-# For a restored backup (row 141): a removed friend and a used or turned-off link stay so.
+# For a restored backup (row 141): a removed friend and a used or turned-off link stay so. A
+# pair is known by its two people, not by its row: this migration, run on a night from before
+# it, gives the same pair another row. The lower id first, as the row has them.
+_PAIR = """
+CREATE FUNCTION taken_back_friend() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE r friendships;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF current_setting('perfectday.cascading', true) = 'on' THEN RETURN NULL; END IF;
+    r := OLD;
+  ELSE
+    r := NEW;
+  END IF;
+  PERFORM record_taken_back(
+    'friend', md5(r.user_a_id::text || r.user_b_id::text)::uuid, TG_OP = 'DELETE');
+  RETURN NULL;
+END $$
+"""
 _TRIGGERS = [
     (
         "trg_friendships_taken_back",
         "friendships",
-        """AFTER DELETE ON friendships FOR EACH ROW WHEN (pg_trigger_depth() = 0)
-        EXECUTE FUNCTION taken_back_row('friend')""",
+        """AFTER INSERT OR DELETE ON friendships FOR EACH ROW WHEN (pg_trigger_depth() = 0)
+        EXECUTE FUNCTION taken_back_friend()""",
     ),
     (
         "trg_friend_links_taken_back",
@@ -86,6 +103,7 @@ def upgrade() -> None:
         WHERE d.owner_user_id <> p.user_id
         """
     )
+    op.execute(_PAIR)
     for name, _, definition in _TRIGGERS:
         op.execute(f"CREATE TRIGGER {name} {definition}")
 
@@ -93,6 +111,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     for name, table, _ in _TRIGGERS:
         op.execute(f"DROP TRIGGER {name} ON {table}")
+    op.execute("DROP FUNCTION taken_back_friend()")
     op.drop_index("ix_diary_permissions_added_by", table_name="diary_permissions")
     op.drop_column("diary_permissions", "added_by_user_id")
     op.drop_table("friend_links")

@@ -27,6 +27,7 @@ from app.models import (
 )
 from app.services import deletion_replay as replay
 from app.services import taken_back
+from tests.fixtures.factories import make_user
 from tests.integration.photo_helpers import jpeg_with_exif, upload_photo
 from tests.integration.sharing_helpers import accept, invite, register
 from tests.integration.taken_back_helpers import one_of_everything, take_back
@@ -552,3 +553,32 @@ async def test_an_error_half_way_leaves_the_old_password(client, backup):  # noq
         with pytest.raises(RuntimeError):
             await backup.apply()
     assert await login(client, "ana", OLD_PASSWORD) == 200
+
+
+async def test_a_removed_friend_stays_removed_when_the_pair_was_made_again(
+    client,
+    backup,  # noqa: F811
+):
+    """A night from before migration 0077 gets its friendships from the migration, with other
+    ids; a hand-over that is done again makes one too."""
+    from app.models import Friendship
+    from app.services import friends
+
+    async with session() as db:
+        ana, ben = await make_user(db), await make_user(db)
+        one, other = ana.id, ben.id
+        await friends.make_friends(db, one, other)
+        await db.commit()
+    backup.night()
+    async with session() as db:
+        await friends.unfriend(db, one, other)
+        await db.commit()
+    await backup.save_list()
+
+    backup.load()
+    async with session() as db:
+        await db.execute(update(Friendship).values(id=uuid.uuid4()))
+        await db.commit()
+    await backup.apply()
+    async with session() as db:
+        assert not await friends.are_friends(db, one, other)

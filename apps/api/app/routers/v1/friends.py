@@ -1,6 +1,7 @@
 """Friends (row 147): your list, the links you made, and opening somebody else's.
 
-A token is only ever in a request or response body: addresses end up in logs.
+A token, and who a friend is, are only ever in a request or response body: addresses end up in
+logs.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from app.core.text import InputModel
 from app.models import Diary, DiaryPermission, FriendLink, User
 from app.routers.v1.profile import _jpeg
 from app.services import friends
-from app.services.profile import PersonOut, member_out
+from app.services.profile import PersonOut, has_name, member_out
 
 router = APIRouter(tags=["friends"])
 
@@ -33,6 +34,7 @@ class SharedDiaryOut(BaseModel):
 
 
 class FriendOut(PersonOut):
+    has_name: bool  # False: `name` is "Someone", and nobody can pick them by it
     diaries: list[SharedDiaryOut]
 
 
@@ -45,6 +47,10 @@ class FriendLinkOut(BaseModel):
 class FriendsOut(BaseModel):
     friends: list[FriendOut]
     links: list[FriendLinkOut]  # still waiting, newest first
+
+
+class FriendIn(BaseModel):
+    user_id: uuid.UUID
 
 
 class TokenIn(InputModel):
@@ -92,18 +98,21 @@ async def list_friends(
             SharedDiaryOut(id=diary.id, name=diary.name, yours=yours)
         )
     return FriendsOut(
-        friends=[FriendOut(**member_out(p).model_dump(), diaries=shared[p.id]) for p in people],
+        friends=[
+            FriendOut(**member_out(p).model_dump(), has_name=has_name(p), diaries=shared[p.id])
+            for p in people
+        ],
         links=[_link_out(link) for link in await friends.open_links(db, user.id)],
     )
 
 
-@router.delete("/friends/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/friends/remove", status_code=status.HTTP_204_NO_CONTENT)
 async def remove_friend(
-    user_id: uuid.UUID,
+    body: FriendIn,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    if not await friends.unfriend(db, user.id, user_id):
+    if not await friends.unfriend(db, user.id, body.user_id):
         raise HTTPException(status_code=404, detail="not_found")
 
 

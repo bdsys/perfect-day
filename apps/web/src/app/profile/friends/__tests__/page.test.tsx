@@ -24,9 +24,9 @@ jest.mock('next/navigation', () => {
 
 const f = api.friends as unknown as Record<string, jest.Mock>
 const initial = { kind: 'initial' as const }
-const KATE = { id: 'k', name: 'Kate', avatar: initial, diaries: [{ id: 'd1', name: 'Emma’s Diary', yours: true }] }
-const SAM = { id: 's', name: 'Sam', avatar: initial, diaries: [{ id: 'd2', name: 'Leo’s Diary', yours: false }] }
-const JOE = { id: 'j', name: 'Joe', avatar: initial, diaries: [] }
+const KATE = { id: 'k', name: 'Kate', avatar: initial, has_name: true, diaries: [{ id: 'd1', name: 'Emma’s Diary', yours: true }] }
+const SAM = { id: 's', name: 'Sam', avatar: initial, has_name: true, diaries: [{ id: 'd2', name: 'Leo’s Diary', yours: false }] }
+const JOE = { id: 'j', name: 'Joe', avatar: initial, has_name: true, diaries: [] }
 const LINK = { id: 'l1', token: 'friend-tok', expires_at: '2027-01-04T12:00:00Z' }
 const fail = (status: number, code: string) => new ApiError(status, code, code)
 
@@ -55,6 +55,12 @@ it('lists your friends and the diaries you share, either way', async () => {
   expect(rows[0]).toContain('In Emma’s Diary')
   expect(rows[1]).toContain('Shares Leo’s Diary with you')
   expect(rows[2]).toMatch(/Joe\s*Remove$/)
+})
+
+it('a friend without a name is told apart', async () => {
+  f.list.mockResolvedValue({ friends: [{ ...KATE, name: 'Someone', has_name: false }], links: [] })
+  await show()
+  expect(screen.getByRole('listitem')).toHaveTextContent('Hasn’t filled in their name yet')
 })
 
 it('says what friends can see', async () => {

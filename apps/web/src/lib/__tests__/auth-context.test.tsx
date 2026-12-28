@@ -344,7 +344,7 @@ describe("row 112: the AI agreement", () => {
     },
   );
 
-  it.each(["/aircraft", "/profile/x", "/contacts", "/p", "/diaries/x", "/confirmed", "/resets", "/restore", "/diaries/restore", "/forgot/x"])("%s is covered", async (path) => {
+  it.each(["/aircraft", "/profile/x", "/contacts", "/p", "/diaries/x", "/confirmed", "/resets", "/restore", "/diaries/restore", "/forgot/x", "/s/friend-abc"])("%s is covered", async (path) => {
     mockPathname = path;
     me.mockResolvedValue(profile({ ai_agreed_at: null }));
     render(page());

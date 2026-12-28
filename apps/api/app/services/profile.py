@@ -94,9 +94,13 @@ def member_name(user: User) -> str:
     return (user.display_name or "").strip() or "Someone"
 
 
+def has_name(user: User) -> bool:
+    return bool((user.display_name or "").strip())
+
+
 def need_a_name(user: User) -> None:
     """409 `display_name_required` unless *user*, the caller, has a name for others to see."""
-    if not (user.display_name or "").strip():
+    if not has_name(user):
         raise HTTPException(
             status_code=409,
             detail={"code": "display_name_required", "details": {"caller_is_owner": True}},

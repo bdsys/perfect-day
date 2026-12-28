@@ -502,6 +502,8 @@ export interface Member {
 
 /** Someone you can pick by name (row 147). */
 export interface Friend extends Person {
+  /** False: `name` is "Someone", so nobody can tell who they would pick. */
+  has_name: boolean
   /** The diaries you share. `yours`: they are in yours; otherwise you are in theirs. */
   diaries: { id: string; name: string; yours: boolean }[]
 }
@@ -1549,7 +1551,7 @@ export const api = {
       return apiFetch('/v1/friends')
     },
     async remove(userId: string): Promise<void> {
-      return apiFetch(`/v1/friends/${userId}`, { method: 'DELETE' })
+      return apiFetch('/v1/friends/remove', { method: 'POST', body: JSON.stringify({ user_id: userId }) })
     },
     async makeLink(): Promise<FriendLink> {
       return apiFetch('/v1/friend-links', { method: 'POST' })
