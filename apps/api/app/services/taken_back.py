@@ -421,8 +421,8 @@ _WITH_FILES: dict[str, Any] = {"guest_photo": GuestPhoto, "profile_picture": Use
 
 @dataclass
 class SmallPlan:
-    """What `apply` will do. `states` holds what to repeat, kinds this release doesn't know
-    left out; their records are kept all the same."""
+    """What `apply` will do. `states` holds what to repeat, without kinds and states this
+    release doesn't know; their records are kept all the same."""
 
     missing: list[TakenBack] = field(default_factory=list)
     states: dict[Subject, TakenBack] = field(default_factory=dict)
@@ -449,6 +449,11 @@ async def _moment(db: AsyncSession, name: str) -> datetime | None:
 
 async def recording_since(db: AsyncSession) -> datetime | None:
     return await _moment(db, "since")
+
+
+def _known(record: TakenBack) -> bool:
+    kind = KINDS.get(record.subject)
+    return kind is not None and (record.state == BACK or record.state in kind.undos)
 
 
 async def make_plan(
@@ -480,7 +485,7 @@ async def make_plan(
         at = datetime.fromisoformat(last_restore["ignore_before"])
         missing = [r for r in missing if r.at >= at]
     plan.missing = missing
-    plan.states = {s: r for s, r in last_states(missing).items() if s[0] in KINDS}
+    plan.states = {s: r for s, r in last_states(missing).items() if _known(r)}
     plan.states |= await _still_open(db, table, but=set(plan.states))
     if not after_restore and last_restore:
         # An older release's restore wrote no counter for these.
