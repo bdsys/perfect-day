@@ -111,6 +111,17 @@ it('tapping a notice for another entry just follows the link, and closes the lis
   stop()
 })
 
+it('a diary a friend shared is named once (row 147)', async () => {
+  list.mockResolvedValue({
+    notices: [notice({ kind: 'diary_shared', entry_id: null, entry_title: null, names: ['Sam'] })], as_of: 'T1',
+  })
+  render(<Bell />)
+  await open()
+  const line = screen.getByRole('link', { name: /Sam shared/ })
+  expect(line.textContent!.match(/Nora’s Diary/g)).toHaveLength(1)
+  expect(line).toHaveAttribute('href', '/diaries/d1')
+})
+
 describe('new drafts (row 128)', () => {
   const drafts = (over: Partial<Notice> = {}) =>
     notice({ kind: 'drafts', entry_id: null, entry_title: null, names: [], drafts: 3, ...over })

@@ -236,10 +236,13 @@ export default function SharingPage() {
           {notInIt.length > 0 && (
             <section style={{ marginBottom: '1.5rem' }}>
               <h2>Friends and family</h2>
-              <p>They can open the diary right away, and the bell tells them.</p>
+              <p>
+                They can open the diary right away, and the bell tells them. They can save your photos, and a saved
+                copy can&apos;t be taken back.
+              </p>
               {editorsOk && (
                 <label>
-                  A friend you pick is a
+                  A friend you pick is a{' '}
                   <select value={friendRole} onChange={(e) => setFriendRole(e.target.value)}>
                     <option value="viewer">Viewer</option>
                     <option value="editor">Editor</option>

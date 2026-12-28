@@ -77,6 +77,7 @@ describe('sharing with a friend (row 147)', () => {
     render(<SharingPage />)
     const button = await screen.findByRole('button', { name: 'Share with Kate' })
     expect(screen.queryByRole('button', { name: 'Share with Mom' })).not.toBeInTheDocument()
+    expect(screen.getByText(/They can save your photos, and a saved copy can't be taken back\./)).toBeInTheDocument()
     ;(api.sharing.members as jest.Mock).mockResolvedValue([MEMBER, { ...MEMBER, user_id: 'u3', name: 'Kate' }])
     fireEvent.click(button)
     await waitFor(() => expect(api.sharing.addFriend).toHaveBeenCalledWith('diary-1', 'u3', 'viewer'))
