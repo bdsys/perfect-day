@@ -47,7 +47,7 @@ from app.services.photo_order import photos_in_order
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.profile import PersonOut, member_out
 from app.services.read_only import ensure_diary_writable
-from app.services.tagged_entry import TaggedEntryOut, diary_of_tagged, tagged_entry
+from app.services.tagged_entry import TaggedEntryOut, diary_of_tagged, guests, tagged_entry
 from app.services.tags import MAX_TAGS, add_tags, remove_tag, taggable, tags_of
 from app.services.talk import TalkCounts, talk_counts
 from app.services.tier import tier_limit_error
@@ -237,6 +237,9 @@ class EntryOut(BaseModel):
     review_version: str | None = None
     # Row 148: the friends tagged in it. GET /entries/{id} only.
     tags: list[PersonOut] | None = None
+    # The names among them that aren't in the diary, for those who can edit it: GET
+    # /entries/{id} and the drafts to review only.
+    guests: list[str] | None = None
 
     model_config = {"from_attributes": True}
 
@@ -706,6 +709,7 @@ async def get_entry(
         return tagged_entry(out, owner)
     if role == "viewer":
         return viewer_entry(out)
+    out.guests = (await guests(db, [entry.id], diary, user))[entry.id]
     out.plan = await owner_plan_out(db, diary)
     out.ai_status = (await ai_statuses(db, [entry.id])).get(entry.id)
     return out

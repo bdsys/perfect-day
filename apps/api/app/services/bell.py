@@ -1,7 +1,7 @@
 """The bell: what others said about entries a person cares about (row 122), and what the
 diary itself has for them (row 128): new drafts to look at, and special days without an
 entry (row 140). Also a friend who accepted your link, a diary a friend put you in
-(row 147), and an entry somebody tagged you in (row 148).
+(row 147), an entry somebody tagged you in, and a tag an editor made in your diary (row 148).
 
 Nothing is stored per notice. Every read works the notices out from the comments, reactions
 and drafts themselves, the person's access right now and when they last looked, so a deleted
@@ -47,7 +47,7 @@ from app.models import (
     FriendLink,
     User,
 )
-from app.services.entry_access import finished_for, tagged_in
+from app.services.entry_access import finished_for, seen_by_member, tagged_in
 from app.services.feed import opened_at
 from app.services.friends import friends_with
 from app.services.new_drafts import new_drafts
@@ -79,6 +79,7 @@ class NoticeOut(BaseModel):
         "friend",  # they accepted your link
         "diary_shared",  # they put you in their diary
         "tagged",  # in an entry
+        "tagged_friend",  # an editor of your diary tagged somebody who isn't in it
     ]
     entry_id: uuid.UUID | None  # None: about the diary, not one entry
     entry_title: str | None
@@ -88,7 +89,8 @@ class NoticeOut(BaseModel):
     diary_name: str | None
     drafts: int = 0  # how many are new, for "drafts"
     special_day: SpecialDayNotice | None = None  # for "special_day"
-    names: list[str]  # newest first, one per person
+    # Newest first, one per person. For "tagged_friend": who tagged, then who was tagged.
+    names: list[str]
     reactions: list[ReactionKind]
     at: datetime
     is_new: bool
@@ -121,6 +123,33 @@ def _tags(user: User, since: datetime) -> Select:
             Entry.deleted_at.is_(None),
             Diary.deleted_at.is_(None),
             at > since,
+        )
+    )
+
+
+def _tags_by_editors(user: User, since: datetime) -> Select:
+    """Tags others made in *user*'s own diaries, of people who aren't in them. At once, also in
+    a draft: until it opens, the tag can still be taken off before anybody saw anything."""
+    tagged = aliased(User)
+    inside = exists().where(
+        DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == EntryTag.user_id
+    )
+    return (
+        select(EntryTag.created_at.label("at"), User, tagged, Entry, Diary)
+        .join(Entry, Entry.id == EntryTag.entry_id)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .join(User, User.id == EntryTag.tagged_by_user_id)
+        .join(tagged, tagged.id == EntryTag.user_id)
+        .where(
+            Diary.owner_user_id == user.id,
+            seen_by_member(user.id),  # their drafts too
+            Entry.deleted_at.is_(None),
+            Diary.deleted_at.is_(None),
+            EntryTag.tagged_by_user_id != user.id,
+            EntryTag.user_id != user.id,
+            EntryTag.created_at > since,
+            EntryTag.created_at > Diary.owned_since,
+            ~inside,
         )
     )
 
@@ -240,6 +269,20 @@ async def notices(
                 is_new=is_new(at),
             )
         )
+    for at, by, tagged, entry, diary in (await db.execute(_tags_by_editors(user, since))).all():
+        lines.append(
+            NoticeOut(
+                kind="tagged_friend",
+                entry_id=entry.id,
+                entry_title=entry.title,
+                diary_id=diary.id,
+                diary_name=diary.name,
+                names=[member_name(by), member_name(tagged)],
+                reactions=[],
+                at=at,
+                is_new=is_new(at),
+            )
+        )
     if user.notify_comments:
         rows = await db.execute(
             select(EntryComment.created_at, User, Entry, Diary, _in_the_diary(user))
@@ -341,7 +384,8 @@ async def new_notices(db: AsyncSession, user: User, now: datetime, days_now: dat
     if user.bell_seen_at is not None:
         since = max(since, user.bell_seen_at)
     total = 0
-    for stmt in (_new_friends(user, since), _shared_by_friends(user, since), _tags(user, since)):
+    always = (_new_friends, _shared_by_friends, _tags, _tags_by_editors)
+    for stmt in (about(user, since) for about in always):
         only_at = stmt.with_only_columns(stmt.selected_columns["at"])
         total += await db.scalar(select(func.count()).select_from(only_at.subquery())) or 0
     if user.notify_comments:

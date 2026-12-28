@@ -67,7 +67,8 @@ export function Bell() {
     // Already on that page: what the notice is about loads again in place. Never a page
     // load, which would throw away an edit or a comment being written.
     if (notice.entry_id !== null) {
-      if (pathname !== `/entries/${notice.entry_id}`) return
+      // A tag is about the entry, not its comments: the link does what it says.
+      if (pathname !== `/entries/${notice.entry_id}` || notice.kind === 'tagged' || notice.kind === 'tagged_friend') return
       e.preventDefault()
       showComments(notice.entry_id)
     } else if (notice.kind === 'drafts' && pathname === noticeHref(notice)) {

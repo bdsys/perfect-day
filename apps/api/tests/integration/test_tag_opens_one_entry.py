@@ -136,7 +136,7 @@ async def test_what_they_read(client, db_session, f):  # noqa: F811
     talk = (await client.get(f"/v1/entries/{HIDDEN}/talk", headers=auth(f.eve))).json()
     assert talk["diary_name"] is None
     assert [c["author"]["name"] for c in talk["comments"]] == ["Mary", "Uma"]  # before the tag
-    assert talk["guests"] == ["Eve"]
+    assert talk["guests"] == []  # nobody but herself
     # Someone in the diary keeps the entry as it was, tagged or not.
     await _tag(db_session, f, f.mary)
     hers = (await client.get(f"/v1/entries/{HIDDEN}", headers=auth(f.mary))).json()

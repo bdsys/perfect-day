@@ -29,8 +29,8 @@ export function reactionSummary(reactions: Reaction[]): string {
     .join(' · ')
 }
 
-export function plural(n: number, one: string): string {
-  return `${n} ${one}${n === 1 ? '' : 's'}`
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`
 }
 
 /** "3 reactions · 2 comments"; empty when there are none. */
@@ -52,7 +52,9 @@ export function noticeText(n: Notice): string {
   if (n.kind === 'friend') return `You and ${n.names[0]} are friends now`
   if (n.kind === 'diary_shared') return `${n.names[0]} shared ${n.diary_name} with you`
   const title = n.entry_title?.trim()
-  const entry = title ? `'${title}'` : `an entry in ${n.diary_name}`
+  const entry = title ? `'${title}'` : `an entry${n.diary_name ? ` in ${n.diary_name}` : ''}`
+  if (n.kind === 'tagged') return `${n.names[0]} tagged you in ${entry}`
+  if (n.kind === 'tagged_friend') return `${n.names[0]} tagged ${n.names[1]} in ${entry}`
   const more = n.names.length - 2
   const who = more > 0 ? `${n.names[0]}, ${n.names[1]} and ${plural(more, 'other')}` : listNames(n.names)
   if (n.kind === 'comment') return `${who} commented on ${entry}`
@@ -63,11 +65,12 @@ export function noticeText(n: Notice): string {
 
 /** Where a line leads: the entry at its comments, the page to review the diary's drafts, or for a
  *  special day the diary with its card, or your diaries when more than one has no entry for it;
- *  your friends, or the diary a friend shared (row 147). */
+ *  your friends, or the diary a friend shared (row 147); the entry for a tag (row 148). */
 export function noticeHref(n: Notice): string {
   if (n.kind === 'friend') return '/profile/friends'
   if (n.kind === 'diary_shared') return `/diaries/${n.diary_id}`
   if (n.kind === 'special_day') return n.diary_id ? `/diaries/${n.diary_id}` : '/diaries'
+  if (n.kind === 'tagged' || n.kind === 'tagged_friend') return `/entries/${n.entry_id}`
   return n.kind === 'drafts' ? `/diaries/${n.diary_id}/review` : `/entries/${n.entry_id}#comments`
 }
 

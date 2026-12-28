@@ -232,3 +232,18 @@ describe('special days (row 140)', () => {
     stop()
   })
 })
+
+it('a tag leads to the entry, also when it is on screen already (row 148)', async () => {
+  summary(1, '/entries/e1')
+  const shown = jest.fn()
+  const stop = onShowComments('e1', shown)
+  list.mockResolvedValue({ notices: [notice({ kind: 'tagged', names: ['Sam'], diary_id: null, diary_name: null })], as_of: 'T1' })
+  render(<Bell />)
+  await open()
+  const link = screen.getByRole('link')
+  expect(link).toHaveTextContent("Sam tagged you in 'Swings'just now")
+  expect(link).toHaveAttribute('href', '/entries/e1')
+  fireEvent.click(link)
+  expect(shown).not.toHaveBeenCalled()
+  stop()
+})

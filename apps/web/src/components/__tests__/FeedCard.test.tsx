@@ -106,3 +106,10 @@ it('marks an entry that only the owner and editors see', () => {
   card({ just_us: true })
   expect(screen.getByText('Just for us')).toHaveClass('status-badge')
 })
+
+it('an entry you are tagged in names its owner and no diary (row 148)', () => {
+  card({ tagged: true, diary_id: null, diary_name: null })
+  expect(screen.getByText('Sam')).toBeInTheDocument()
+  expect(screen.getByText(/^You’re tagged · .*12/)).toBeInTheDocument()
+  expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/entries/e1'])
+})

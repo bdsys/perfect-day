@@ -219,3 +219,23 @@ async def test_a_draft_can_be_tagged(client, db_session, f):
     draft.deleted_at = datetime.now(UTC)
     await db_session.commit()
     assert (await tag(client, f.owner, draft, f.mary)).status_code == 404
+
+
+async def test_the_draft_list_says_which_tagged_friends_will_see_each(client, db_session, f):
+    """Eve isn't in the diary, so she is named; Mary is, and counts already."""
+    tagged_draft = await make_entry(db_session, f.diary, title="Later", status="draft")
+    await make_entry(db_session, f.diary, title="Other", status="draft")
+    await db_session.commit()
+    for who in (f.eve, f.mary):
+        assert (await tag(client, f.owner, tagged_draft, who)).status_code == 200
+    r = await client.get(f"/v1/diaries/{f.diary.id}/drafts", headers=auth(f.owner))
+    assert {e["title"]: e["guests"] for e in r.json()["entries"]} == {"Later": ["Eve"], "Other": []}
+    one = (await client.get(f"/v1/entries/{tagged_draft.id}", headers=auth(f.owner))).json()
+    assert one["guests"] == ["Eve"]
+
+
+async def test_your_friends_say_how_many_entries_removing_them_closes(client, db_session, f):
+    await _everywhere(client, db_session, f)
+    friends_ = (await client.get("/v1/friends", headers=auth(f.owner))).json()["friends"]
+    # Three of the four: Uma's own, in her own diary, stays open.
+    assert {p["name"]: p["tagged_entries"] for p in friends_} == {"Eve": 3, "Mary": 0}

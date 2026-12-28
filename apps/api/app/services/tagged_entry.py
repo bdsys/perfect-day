@@ -7,6 +7,7 @@ them. They get the day, not the diary: not its name or id, nor how old the child
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Literal
 
@@ -68,9 +69,12 @@ async def diary_of_tagged(db: AsyncSession, entry_id: uuid.UUID, user: User) -> 
     )
 
 
-async def guests(db: AsyncSession, entry_id: uuid.UUID, diary: Diary) -> list[str]:
-    """The names of the people tagged in the entry who aren't in its diary."""
+async def guests(
+    db: AsyncSession, entry_ids: Collection[uuid.UUID], diary: Diary, caller: User
+) -> dict[uuid.UUID, list[str]]:
+    """For entries of *diary*: the names of the people tagged who aren't in the diary, the
+    caller left out."""
     inside = select(DiaryPermission.user_id).where(DiaryPermission.diary_id == diary.id)
-    members = {diary.owner_user_id, *await db.scalars(inside)}
-    tagged = (await tags_of(db, [entry_id]))[entry_id]
-    return [member_name(p) for p in tagged if p.id not in members]
+    known = {caller.id, diary.owner_user_id, *await db.scalars(inside)}
+    tagged = await tags_of(db, entry_ids)
+    return {i: [member_name(p) for p in tagged[i] if p.id not in known] for i in entry_ids}

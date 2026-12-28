@@ -36,6 +36,8 @@ NOT_FOR_VIEWERS = {
         "plan",
         # What a draft on screen says, for those who may publish it.
         "review_version",
+        # Who is tagged and not in the diary, for whoever decides who sees it.
+        "guests",
         # The trash is the owner's.
         "erases_at",
     },

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import DisplayNameForm from '@/components/DisplayNameForm'
 import { PersonAvatar } from '@/components/PersonAvatar'
 import { api, ApiError, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
+import { whoIsTagged } from '@/lib/audience'
 import { useAuth } from '@/lib/auth-context'
 import { onShowComments, plural, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
 
@@ -19,6 +20,8 @@ interface Props {
   alwaysOpen?: boolean
   /** Only the diary's owner and editors see this entry. */
   justUs?: boolean
+  /** Who is tagged, as one text: when it changes, so may who sees the comments (row 148). */
+  tagged?: string
 }
 
 const needsName = (e: unknown) => e instanceof ApiError && e.code === 'display_name_required'
@@ -33,11 +36,11 @@ function sendProblem(e: unknown): string {
 }
 
 /** Reactions and comments on one entry (row 122), for everyone who sees it. */
-export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }: Props) {
+export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, tagged }: Props) {
   const { refreshUser } = useAuth()
   const [reactions, setReactions] = useState<Reaction[]>(start?.reactions ?? [])
   const [count, setCount] = useState(start?.comments ?? 0)
-  const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'comments' | 'has_earlier'> | null>(null)
+  const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier'> | null>(null)
   const [open, setOpen] = useState(alwaysOpen)
   const [picking, setPicking] = useState(false)
   const [text, setText] = useState('')
@@ -56,6 +59,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
   const mine = reactions.find((r) => r.mine)?.kind ?? null
   const chosen = REACTIONS.find((r) => r.kind === mine)
   const summary = reactionSummary(reactions)
+  const guests = talk?.guests ?? []
 
   /** One thing at a time: what the server answers then matches what is on screen. */
   async function whileBusy(work: () => Promise<void>) {
@@ -86,7 +90,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
 
   useEffect(() => {
     if (alwaysOpen) void Promise.resolve().then(load)
-  }, [alwaysOpen, load])
+  }, [alwaysOpen, load, tagged])
 
   // Opened from a notice: the comments arrive after the browser has already looked for #comments.
   const ready = alwaysOpen && talk !== null
@@ -330,7 +334,9 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false }
               <p className="talk-note">
                 {justUs
                   ? 'Only people who can edit this diary can see comments here. If the entry is shared with everyone, its comments are too.'
-                  : `Everyone in ${talk.diary_name} can see comments and who wrote them.`}
+                  : `Everyone in ${talk.diary_name ?? 'the diary this is from'} can see comments and who wrote them.`}
+                {!justUs && guests.length > 0 &&
+                  ` ${whoIsTagged(guests)}, ${guests.length === 1 ? 'sees' : 'see'} the comments too.`}
               </p>
             </>
           )}

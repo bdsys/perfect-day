@@ -26,7 +26,8 @@ function startOf(story: string): string | null {
   return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`
 }
 
-/** One entry of a diary shared with you: whose, when, the photos and the whole story. */
+/** One entry of a diary shared with you, or one you are tagged in: whose, when, the photos and
+ *  the whole story. */
 export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; isNew: boolean; newPhotos?: number }) {
   const [expanded, setExpanded] = useState(false)
   const storyText = useRef<HTMLParagraphElement>(null)
@@ -39,8 +40,12 @@ export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; is
       <header className="feed-card-who">
         <PersonAvatar person={entry.owner} size={32} />
         <div className="feed-card-names">
-          <Link href={`/diaries/${entry.diary_id}`} className="feed-card-diary">{entry.diary_name}</Link>
-          <p>{`${entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}${entry.child_age ? ` · ${entry.child_age}` : ''}`}</p>
+          {entry.tagged ? (
+            <span className="feed-card-diary">{entry.owner.name}</span>
+          ) : (
+            <Link href={`/diaries/${entry.diary_id}`} className="feed-card-diary">{entry.diary_name}</Link>
+          )}
+          <p>{`${entry.tagged ? 'You’re tagged' : entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}${entry.child_age ? ` · ${entry.child_age}` : ''}`}</p>
         </div>
         {entry.just_us && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
         {isNew && <span className="new-tag">{newPhotos > 0 ? plural(newPhotos, 'new photo') : 'New'}</span>}

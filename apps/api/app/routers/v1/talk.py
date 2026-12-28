@@ -113,7 +113,7 @@ async def get_talk(
     comments, has_earlier = await comments_page(db, entry_id, before=older_than)
     return TalkOut(
         diary_name=diary.name if inside else None,
-        guests=await guests(db, entry_id, diary),
+        guests=(await guests(db, [entry_id], diary, user))[entry_id],
         reactions=(await reactions_for(db, [entry_id], user)).get(entry_id, []),
         comments=[comment_out(c, author, diary, user) for c, author in comments],
         has_earlier=has_earlier,

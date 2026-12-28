@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Collection, Sequence
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,18 +88,30 @@ async def end_tags_in_diary(db: AsyncSession, diary_id: uuid.UUID, user_id: uuid
     return await _end(db, EntryTag.user_id == user_id, EntryTag.entry_id.in_(inside))
 
 
-async def end_tags_from(db: AsyncSession, user_id: uuid.UUID, friend_id: uuid.UUID) -> bool:
-    """*user_id* removed this friend: whoever tagged them in a diary *user_id* keeps, the ones
-    in the trash too, and the tags *user_id* made anywhere."""
+def _from(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """The tags that are *user_id*'s to end: whoever made them in a diary they keep, one in
+    the trash too, and those they made anywhere."""
     kept = (
         select(Entry.id)
         .join(Diary, Diary.id == Entry.diary_id)
         .where(Diary.owner_user_id == user_id)
     )
-    return await _end(
-        db,
-        and_(
-            EntryTag.user_id == friend_id,
-            or_(EntryTag.tagged_by_user_id == user_id, EntryTag.entry_id.in_(kept)),
-        ),
+    return or_(EntryTag.tagged_by_user_id == user_id, EntryTag.entry_id.in_(kept))
+
+
+async def end_tags_from(db: AsyncSession, user_id: uuid.UUID, friend_id: uuid.UUID) -> bool:
+    """*user_id* removed this friend."""
+    return await _end(db, EntryTag.user_id == friend_id, _from(user_id))
+
+
+async def count_tags_from(db: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, int]:
+    """By person: in how many entries they are tagged that removing them would close. Not
+    what is in the trash."""
+    rows = await db.execute(
+        select(EntryTag.user_id, func.count())
+        .join(Entry, Entry.id == EntryTag.entry_id)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .where(_from(user_id), Entry.deleted_at.is_(None), Diary.deleted_at.is_(None))
+        .group_by(EntryTag.user_id)
     )
+    return {person: n for person, n in rows}

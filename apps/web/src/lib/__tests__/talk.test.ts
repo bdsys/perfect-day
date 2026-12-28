@@ -50,6 +50,11 @@ describe('what a notice says', () => {
 
   it.each<[Partial<Notice>, string]>([
     [{}, "Ana commented on 'Swings at Maple Park'"],
+    [{ kind: 'tagged_friend', names: ['Uma', 'Kate'] }, "Uma tagged Kate in 'Swings at Maple Park'"],
+    [{ kind: 'tagged' }, "Ana tagged you in 'Swings at Maple Park'"],
+    [{ kind: 'tagged', entry_title: null }, "Ana tagged you in an entry in Nora's Diary"],
+    [{ kind: 'tagged', entry_title: null, diary_name: null }, 'Ana tagged you in an entry'],
+    [{ kind: 'also_commented', entry_title: ' ', diary_name: null }, 'Ana also commented on an entry'],
     [{ kind: 'also_commented' }, "Ana also commented on 'Swings at Maple Park'"],
     [{ entry_title: null }, "Ana commented on an entry in Nora's Diary"],
     [{ entry_title: '  ' }, "Ana commented on an entry in Nora's Diary"],

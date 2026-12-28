@@ -136,7 +136,8 @@ export function DraftCard({ item, audience, unit, plan, aiStalled, resting, onCh
 
   const answerSuggestion = (answer: 'acceptSuggestion' | 'dismissSuggestion') =>
     act(
-      async () => settle({ entry: await api.entries[answer](entry.id), note: null }),
+      // What this answers doesn't say who is tagged (row 148).
+      async () => settle({ entry: { ...(await api.entries[answer](entry.id)), guests: entry.guests }, note: null }),
       'Could not update the suggestion. Try again.',
     )
 
