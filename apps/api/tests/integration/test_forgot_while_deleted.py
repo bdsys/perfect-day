@@ -53,8 +53,8 @@ async def test_the_restore_email_goes_again_with_a_new_link(client: AsyncClient,
         await db_session.scalars(select(EmailToken).where(EmailToken.purpose == "restore"))
     ).all()
     assert [(t.used_at, t.expires_at) for t in tokens] == [(None, user.hard_delete_after)] * 2
-    assert await _resets(db_session, email) == []
     assert user.deleted_at is not None  # asking restores nothing
+    assert await _resets(db_session, email) == []
 
 
 @pytest.mark.parametrize("use_first", [True, False])
