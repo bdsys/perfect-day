@@ -3,15 +3,11 @@
 import { useEffect, useState } from 'react'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
 import { api, type Diary, type Entry, type InboxSentPhoto } from '@/lib/api'
-import { formatListDate } from '@/lib/date'
+import { dateInZone, formatListDate } from '@/lib/date'
 import { limitMessage } from '@/lib/plan'
 
 export type DiaryChoice = Pick<Diary, 'id' | 'name'>
 type EntryChoice = Pick<Entry, 'id' | 'title'>
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10)
-}
 
 async function download(photo: InboxSentPhoto) {
   if (!photo.photo_id) return
@@ -19,7 +15,7 @@ async function download(photo: InboxSentPhoto) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `photo-${(photo.taken_at ?? photo.received_at).slice(0, 10)}.jpg`
+  a.download = `photo-${dateInZone(photo.taken_at ?? photo.received_at)}.jpg`
   document.body.appendChild(a)
   a.click()
   a.remove()
@@ -38,7 +34,7 @@ interface Props {
 export default function SentPhotoCard({ photo, diaries, onGone }: Props) {
   const [adding, setAdding] = useState(false)
   const [diaryId, setDiaryId] = useState('')
-  const [day, setDay] = useState((photo.taken_at ?? '').slice(0, 10) || today())
+  const [day, setDay] = useState(dateInZone(photo.taken_at ?? new Date()))
   const [entries, setEntries] = useState<{ key: string; list: EntryChoice[] } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -85,7 +81,7 @@ export default function SentPhotoCard({ photo, diaries, onGone }: Props) {
       )}
       <p style={{ margin: '0.5rem 0 0', fontWeight: 600 }}>{`From ${photo.from_name}`}</p>
       <p style={{ margin: 0 }}>Sent to you</p>
-      {photo.taken_at && <p style={{ margin: 0 }}>{`Taken ${formatListDate(photo.taken_at.slice(0, 10))}`}</p>}
+      {photo.taken_at && <p style={{ margin: 0 }}>{`Taken ${formatListDate(dateInZone(photo.taken_at))}`}</p>}
       {photo.status === 'ready' && (
         <p style={{ margin: 0, color: 'var(--text-muted)' }}>Stays here until you add or delete it</p>
       )}

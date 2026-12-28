@@ -12,6 +12,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { GooglePhotosPick } from "@/components/GooglePhotosPick";
 import { PhotoImportNotice } from "@/components/PhotoImportNotice";
+import { dateInZone } from "@/lib/date";
 import { googleStatusMessage } from "@/lib/googleStatus";
 
 /** Google sends the browser back here after "Connect Google Photos" (row 110): say how it went. */
@@ -114,6 +115,8 @@ export default function UserPhotosPage() {
 
   if (!user) return null;
 
+  const openTaken = openIndex === null ? null : photos[openIndex]?.taken_at;
+
   return (
     <>
       <AppHeader back={{ href: '/diaries', label: '← Diaries' }} />
@@ -203,7 +206,8 @@ export default function UserPhotosPage() {
             index={openIndex}
             onIndexChange={setOpenIndex}
             onClose={() => setOpenIndex(null)}
-            day={photos[openIndex]?.taken_at}
+            // Named after the day it was here, not in UTC.
+            day={openTaken && dateInZone(openTaken)}
           />
         )}
       </main>

@@ -57,6 +57,19 @@ async def test_taken_at_is_kept(client, db_session):
     assert copy.taken_at.replace(tzinfo=None) == datetime(2026, 3, 14, 10, 30)
 
 
+async def test_the_time_is_the_one_the_sender_has(client, db_session):
+    """The file names no zone, so only the sender's row knows which one it was read in."""
+    row, _, source_id = await received_photo(
+        client, db_session, "copy-zone@example.com", jpeg_with_exif(taken="2026:03:14 06:30:00")
+    )
+    taken = datetime(2026, 3, 14, 13, 30, tzinfo=UTC)  # 6:30 in the morning, Pacific
+    await db_session.execute(update(Photo).where(Photo.id == source_id).values(taken_at=taken))
+    await db_session.commit()
+    await copy_now(row.id)
+    row = await _fresh(db_session, ReceivedPhoto, row.id)
+    assert (await db_session.get(Photo, row.photo_id)).taken_at == taken
+
+
 async def test_a_missing_source_marks_failed(client, db_session):
     row, _, source_id = await received_photo(client, db_session, "copy-gone@example.com")
     await db_session.execute(delete(Photo).where(Photo.id == source_id))
