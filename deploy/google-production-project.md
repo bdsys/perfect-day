@@ -210,7 +210,7 @@ Sources: [events.list](https://developers.google.com/workspace/calendar/api/v3/r
 | No ads, no selling, no training general AI models | The privacy policy says so. Read Anthropic's terms again too |
 | People don't read it, except with agreement, for security or by law | **Check before applying:** the admin panel, the logs and support work must not show anyone's events or photos |
 | Encrypted in transit and at rest | Google connections, photos and backups are encrypted. **Check:** event details in the database are not separately encrypted, as the privacy policy says of entry text |
-| Tell people and ask again before using data in a new way | "We tell you first", and row 133 (accept again), which should be live first |
+| Tell people and ask again before using data in a new way | Row 133 (accept again), live since 2026-12-27. **Any new use of Google data needs its own line in `CHANGES` (`apps/api/app/core/agreement.py`) and new privacy policy text, live before the first use.** `/privacy` says that we ask people to agree again when a change matters. The [policy](https://developers.google.com/terms/api-services-user-data-policy) (read 2026-12-27) requires doing this; it doesn't ask for a sentence promising it, so the pages point to GitHub for changes (Andrew, 2026-12-27) |
 | Not directed at children | Accounts are for adults |
 | Photos: for "storing, editing, printing, exporting, and sharing" photos, and not "a general purpose photo gallery app" | Photos go with diary entries. The Photos page can look like a gallery, so the reasons and the video lead with adding a photo to an entry |
 
