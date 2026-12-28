@@ -29,7 +29,7 @@ from app.core.photo_crypto import (
 )
 from app.middleware.rate_limit import PHOTO_COPY_LIMIT, PHOTO_UPLOAD_LIMIT, limiter
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
-from app.services.entry_access import seen_by_member
+from app.services.entry_access import seen_by_member, tagged_in
 from app.services.photo_ingest import (
     PhotoAlreadyStored,
     UnsupportedPhoto,
@@ -313,8 +313,8 @@ def _readable_photo_query() -> Select[tuple[Photo]]:
     """The photo :photo_id if :user_id may read it (design/03 "Photo authorization").
 
     Readable when the user uploaded it, or when it is attached to a live entry
-    in a live diary the user is in and the entry is one they can see
-    (services/entry_access.py).
+    in a live diary the user is in and the entry is one they can see, or to one
+    they are tagged in (services/entry_access.py).
     """
     photo_id = bindparam("photo_id", type_=Uuid)
     user_id = bindparam("user_id", type_=Uuid)
@@ -330,8 +330,13 @@ def _readable_photo_query() -> Select[tuple[Photo]]:
             EntryPhoto.photo_id == Photo.id,
             Entry.deleted_at.is_(None),
             Diary.deleted_at.is_(None),
-            or_(Diary.owner_user_id == user_id, DiaryPermission.user_id.is_not(None)),
-            seen_by_member(user_id),
+            or_(
+                and_(
+                    or_(Diary.owner_user_id == user_id, DiaryPermission.user_id.is_not(None)),
+                    seen_by_member(user_id),
+                ),
+                tagged_in(user_id),
+            ),
         )
     )
     return select(Photo).where(

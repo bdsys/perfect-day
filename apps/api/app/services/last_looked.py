@@ -16,8 +16,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Diary, DiaryPermission, Entry
-from app.services.feed import FEED_PAGE, feed_conditions, last_news_at
+from app.models import Diary, DiaryPermission
+from app.services.feed import FEED_PAGE, feed_places
 
 # Migration 0066 gave this day to everyone already in a diary: looks from before the feature
 # existed don't count, and "not yet" beside someone who reads the diary would be wrong. So
@@ -80,13 +80,11 @@ async def record_look(
 async def record_feed_look(db: AsyncSession, user_id: uuid.UUID, *, up_to: datetime) -> None:
     """The person saw the Feed's first page as it was at *up_to*: the diaries with an entry
     on it, not every diary shared with them."""
-    news_at = last_news_at()  # the Feed's own order
+    places = feed_places(user_id)
     page = (
-        select(Entry.diary_id)
-        .join(Diary, Diary.id == Entry.diary_id)
-        .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
-        .where(*feed_conditions(user_id), news_at <= up_to)
-        .order_by(news_at.desc(), Entry.id.desc())
+        select(places.c.diary_id)
+        .where(places.c.at <= up_to)
+        .order_by(places.c.at.desc(), places.c.id.desc())
         .limit(FEED_PAGE)
         .subquery()
     )

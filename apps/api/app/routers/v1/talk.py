@@ -1,9 +1,10 @@
-"""Reacting to an entry and commenting on it (row 122): for everyone in the diary."""
+"""Reacting to an entry and commenting on it (row 122): for everyone in the diary, and a friend
+tagged in the entry (row 148)."""
 
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import AfterValidator, BaseModel
@@ -19,6 +20,7 @@ from app.models import Diary, Entry, EntryComment, EntryReaction, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.services.entry_access import can_see, is_finished
 from app.services.profile import need_a_name
+from app.services.tagged_entry import diary_of_tagged, guests
 from app.services.talk import (
     COMMENT_MAX_CHARS,
     CommentOut,
@@ -48,11 +50,17 @@ class CommentIn(InputModel):
     body: Annotated[str, AfterValidator(_clean_body)]
 
 
+class Target(NamedTuple):
+    entry_id: uuid.UUID
+    diary: Diary
+    inside: bool  # False: a tagged friend (row 148), who is told nothing of the diary
+
+
 async def _finished_entry(
     entry_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> tuple[uuid.UUID, Diary]:
+) -> Target:
     """The entry and its diary, for anyone who can see it. A draft can't be talked about: for
     that, and an entry they can't see, this is the same 404 as for an outsider."""
     found = (
@@ -64,10 +72,16 @@ async def _finished_entry(
     ).one_or_none()
     if found is None or not is_finished(found.status):
         raise HTTPException(status_code=404, detail="not_found")
-    diary, role = await _get_diary_or_404(found.diary_id, user, db)
+    try:
+        diary, role = await _get_diary_or_404(found.diary_id, user, db)
+    except HTTPException as refused:
+        opened = await diary_of_tagged(db, entry_id, user)
+        if opened is None:
+            raise refused from None
+        return Target(entry_id, opened, inside=False)
     if not can_see(role, found.status):
         raise HTTPException(status_code=404, detail="not_found")
-    return entry_id, diary
+    return Target(entry_id, diary, inside=True)
 
 
 async def _comment_or(
@@ -86,19 +100,20 @@ async def _comment_or(
 @router.get("/talk", response_model=TalkOut)
 async def get_talk(
     before: uuid.UUID | None = None,
-    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
+    target: Target = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TalkOut:
     """Who reacted, and the newest comments. `before` is the oldest comment already shown."""
-    entry_id, diary = target
+    entry_id, diary, inside = target
     older_than = None
     if before is not None:
         gone = HTTPException(status_code=400, detail="invalid_cursor")
         older_than = await _comment_or(db, entry_id, before, gone)
     comments, has_earlier = await comments_page(db, entry_id, before=older_than)
     return TalkOut(
-        diary_name=diary.name,
+        diary_name=diary.name if inside else None,
+        guests=await guests(db, entry_id, diary),
         reactions=(await reactions_for(db, [entry_id], user)).get(entry_id, []),
         comments=[comment_out(c, author, diary, user) for c, author in comments],
         has_earlier=has_earlier,
@@ -108,12 +123,12 @@ async def get_talk(
 @router.put("/reaction", response_model=list[ReactionOut])
 async def put_reaction(
     body: ReactionIn,
-    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
+    target: Target = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ReactionOut]:
     """React, or pick another reaction. Changing keeps the time, so it isn't news again."""
-    entry_id, _ = target
+    entry_id = target.entry_id
     need_a_name(user)
     await db.execute(
         insert(EntryReaction)
@@ -126,11 +141,11 @@ async def put_reaction(
 
 @router.delete("/reaction", response_model=list[ReactionOut])
 async def delete_reaction(
-    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
+    target: Target = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ReactionOut]:
-    entry_id, _ = target
+    entry_id = target.entry_id
     await db.execute(
         delete(EntryReaction).where(
             EntryReaction.entry_id == entry_id, EntryReaction.user_id == user.id
@@ -145,11 +160,11 @@ async def delete_reaction(
 async def post_comment(
     request: Request,
     body: CommentIn,
-    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
+    target: Target = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CommentOut:
-    entry_id, diary = target
+    entry_id, diary, _ = target
     need_a_name(user)
     comment = EntryComment(entry_id=entry_id, user_id=user.id, body=body.body)
     db.add(comment)
@@ -160,12 +175,12 @@ async def post_comment(
 @router.delete("/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_comment(
     comment_id: uuid.UUID,
-    target: tuple[uuid.UUID, Diary] = Depends(_finished_entry),
+    target: Target = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """The writer deletes their own; the diary's owner deletes any."""
-    entry_id, diary = target
+    entry_id, diary, _ = target
     gone = HTTPException(status_code=404, detail="not_found")
     comment = await _comment_or(db, entry_id, comment_id, gone)
     if user.id not in (comment.user_id, diary.owner_user_id):

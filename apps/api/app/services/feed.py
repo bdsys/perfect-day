@@ -1,8 +1,9 @@
 """The Feed (row 121): published entries of the diaries other people share with a person.
-An editor's Feed also has the entries that are just for the owner and editors.
+An editor's Feed also has the entries that are just for the owner and editors. And the
+entries a person is tagged in without being in the diary (row 148).
 
 Nothing is copied per person. Every read joins through the person's own
-`diary_permissions` rows, so removing someone takes effect on their next read.
+`diary_permissions` or `entry_tags` rows, so removing someone takes effect on their next read.
 """
 
 from __future__ import annotations
@@ -11,11 +12,25 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, Select, and_, func, not_, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    Subquery,
+    and_,
+    exists,
+    false,
+    func,
+    not_,
+    or_,
+    select,
+    true,
+    union_all,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo
-from app.services.entry_access import finished_for
+from app.models import Diary, DiaryPermission, Entry, EntryPhoto, EntryTag, Photo
+from app.services.entry_access import finished_for, tagged_in
 from app.services.photo_order import photos_in_order
 
 # Someone new, or back after a while, gets this much as new, never the whole history.
@@ -72,6 +87,85 @@ def last_news_at() -> ColumnElement[datetime]:
         .scalar_subquery()
     )
     return func.coalesce(added, Entry.published_at)
+
+
+def opened_at() -> ColumnElement[datetime]:
+    """When a tag opened the entry: the later of the tag and the publishing. Needs EntryTag."""
+    return func.greatest(EntryTag.created_at, Entry.published_at)
+
+
+def _tagged_outside(stmt: Select, user_id: uuid.UUID) -> Select:
+    """Narrow *stmt* (a select over Entry) to those *user_id* has by a tag alone: not theirs,
+    and not in a diary they are in, where the entry is already."""
+    in_it = exists().where(
+        DiaryPermission.diary_id == Entry.diary_id, DiaryPermission.user_id == user_id
+    )
+    return (
+        stmt.join(Diary, Diary.id == Entry.diary_id)
+        .join(EntryTag, and_(EntryTag.entry_id == Entry.id, EntryTag.user_id == user_id))
+        .where(
+            tagged_in(user_id),
+            Diary.owner_user_id != user_id,
+            Diary.deleted_at.is_(None),
+            Entry.deleted_at.is_(None),
+            Entry.published_at.is_not(None),
+            ~in_it,
+        )
+    )
+
+
+def feed_places(user_id: uuid.UUID) -> Subquery:
+    """Every entry in a person's Feed, once: `id`, `diary_id`, `at` (its place, latest first)
+    and `tagged` (theirs by a tag alone). One they are tagged in is placed by when it was
+    opened to them, or by its news since."""
+    shared = (
+        select(Entry.id, Entry.diary_id, last_news_at().label("at"), false().label("tagged"))
+        .join(Diary, Diary.id == Entry.diary_id)
+        .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
+        .where(*feed_conditions(user_id))
+    )
+    at = func.greatest(EntryTag.created_at, last_news_at()).label("at")
+    tagged = _tagged_outside(select(Entry.id, Entry.diary_id, at, true().label("tagged")), user_id)
+    return union_all(shared, tagged).subquery("feed_places")
+
+
+async def tagged_in_any(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    """A tag opens at least one entry to them, whose diary they aren't in."""
+    found = await db.scalar(_tagged_outside(select(Entry.id), user_id).limit(1))
+    return found is not None
+
+
+def _newly_opened(now: datetime) -> ColumnElement[bool]:
+    return and_(
+        opened_at() > now - NEW_WINDOW,
+        or_(EntryTag.seen_at.is_(None), opened_at() > EntryTag.seen_at),
+    )
+
+
+async def new_by_tag(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> list[uuid.UUID]:
+    """The entries lately opened to the person by a tag alone, that they haven't seen."""
+    stmt = _tagged_outside(select(Entry.id), user_id).where(_newly_opened(now))
+    return list(await db.scalars(stmt.order_by(opened_at().desc(), Entry.id.desc())))
+
+
+async def new_photos_by_tag(
+    db: AsyncSession, user_id: uuid.UUID, now: datetime
+) -> dict[uuid.UUID, int]:
+    """`new_photos` for the entries a person has by a tag alone: how many, by entry."""
+    stmt = (
+        _tagged_outside(select(Entry.id, func.count()), user_id)
+        .join(EntryPhoto, EntryPhoto.entry_id == Entry.id)
+        .join(Photo, Photo.id == EntryPhoto.photo_id)
+        .where(
+            not_(_newly_opened(now)),
+            Photo.deleted_at.is_(None),
+            EntryPhoto.added_at > opened_at(),
+            EntryPhoto.added_at > now - NEW_WINDOW,
+            or_(EntryTag.seen_at.is_(None), EntryPhoto.added_at > EntryTag.seen_at),
+        )
+        .group_by(Entry.id)
+    )
+    return {entry_id: n for entry_id, n in await db.execute(stmt)}
 
 
 def _new_entries(stmt: Select, user_id: uuid.UUID, now: datetime) -> Select:
@@ -152,7 +246,8 @@ async def mark_seen(
     diary_id: uuid.UUID | None = None,
 ) -> None:
     """The person has seen everything published or added up to *up_to*: in one diary, or in all of
-    them. Never moves the time back, so a late request can't make seen entries new."""
+    them and in the entries they are tagged in. Never moves the time back, so a late request
+    can't make seen entries new."""
     stmt = (
         update(DiaryPermission)
         .where(
@@ -167,5 +262,15 @@ async def mark_seen(
     )
     if diary_id is not None:
         stmt = stmt.where(DiaryPermission.diary_id == diary_id)
+    else:
+        await db.execute(
+            update(EntryTag)
+            .where(
+                EntryTag.user_id == user_id,
+                or_(EntryTag.seen_at.is_(None), EntryTag.seen_at < up_to),
+            )
+            .values(seen_at=up_to)
+            .execution_options(synchronize_session=False)
+        )
     await db.execute(stmt)
     await db.commit()

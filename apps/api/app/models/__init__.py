@@ -479,7 +479,7 @@ class EntryTag(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    # When the tagged person last saw it in their Feed or opened it.
+    # When the tagged person last saw it in their Feed.
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (

@@ -1,4 +1,5 @@
-"""The Feed (row 121): entries of the diaries other people share with the caller."""
+"""The Feed (row 121): entries of the diaries other people share with the caller, and entries
+they are tagged in (row 148)."""
 
 from __future__ import annotations
 
@@ -21,13 +22,15 @@ from app.services.child_age import entry_child_age
 from app.services.entry_access import JUST_US
 from app.services.feed import (
     FEED_PAGE,
-    feed_conditions,
-    last_news_at,
+    feed_places,
     mark_seen,
+    new_by_tag,
     new_counts,
     new_entry_ids,
     new_photos,
+    new_photos_by_tag,
     shown_photo_ids,
+    tagged_in_any,
 )
 from app.services.last_looked import record_feed_look, record_look
 from app.services.photo_inbox import waiting_photos
@@ -42,17 +45,18 @@ class FeedEntryOut(BaseModel):
     """What a card shows, and nothing else: no places, events, AI details or drafts."""
 
     id: uuid.UUID
-    diary_id: uuid.UUID
-    diary_name: str
+    diary_id: uuid.UUID | None  # None, like the name, when `tagged`
+    diary_name: str | None
     owner: PersonOut
     entry_date: date
     entry_end_date: date | None
-    child_age: str | None  # as text; never the birth date
+    child_age: str | None  # as text; never the birth date, and not when `tagged`
     title: str | None
     body_markdown: str | None
     photo_ids: list[uuid.UUID]
     published_at: datetime
     just_us: bool  # only ever true for someone who can edit the diary
+    tagged: bool  # the caller has it by a tag alone, and isn't in the diary
     reactions: list[ReactionOut]  # row 122
     comment_count: int
 
@@ -101,7 +105,8 @@ def _read_cursor(raw: str) -> tuple[datetime, uuid.UUID]:
     return news_at, parsed_id
 
 
-async def _has_shared_diaries(db: AsyncSession, user: User) -> bool:
+async def _has_something_shared(db: AsyncSession, user: User) -> bool:
+    """A diary, or an entry they are tagged in."""
     stmt = (
         select(DiaryPermission.id)
         .join(Diary, Diary.id == DiaryPermission.diary_id)
@@ -112,7 +117,7 @@ async def _has_shared_diaries(db: AsyncSession, user: User) -> bool:
         )
         .limit(1)
     )
-    return (await db.scalar(stmt)) is not None
+    return (await db.scalar(stmt)) is not None or await tagged_in_any(db, user.id)
 
 
 @router.get("/feed", response_model=FeedOut)
@@ -125,59 +130,66 @@ async def get_feed(
     """Latest news first (just published, or photos added since), whatever day each entry is
     about."""
     as_of = datetime.now(UTC)
-    news_at = last_news_at()
+    places = feed_places(user.id)
     stmt = (
-        select(Entry, Diary, User, news_at)
+        select(Entry, Diary, User, places.c.at, places.c.tagged)
+        .join(places, places.c.id == Entry.id)
         .join(Diary, Diary.id == Entry.diary_id)
-        .join(DiaryPermission, DiaryPermission.diary_id == Diary.id)
         .join(User, User.id == Diary.owner_user_id)
         .options(selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo))
-        .where(*feed_conditions(user.id))
-        .order_by(news_at.desc(), Entry.id.desc())
+        .order_by(places.c.at.desc(), Entry.id.desc())
         .limit(limit + 1)  # one more says whether there is a next page
     )
     if cursor is not None:
         at, entry_id = _read_cursor(cursor)
         stmt = stmt.where(
             or_(
-                news_at < at,
-                and_(news_at == at, Entry.id < entry_id),
+                places.c.at < at,
+                and_(places.c.at == at, Entry.id < entry_id),
             )
         )
     rows = (await db.execute(stmt)).all()
     page = rows[:limit]
-    shown = [entry.id for entry, _, _, _ in page]
+    shown = [entry.id for entry, *_ in page]
     reactions = await reactions_for(db, shown, user)
     talk = await talk_counts(db, shown)
     new_ids = photo_counts = None
     if cursor is None:
         photo_counts = {n.entry_id: n.count for n in await new_photos(db, user.id, as_of)}
-        new_ids = [*await new_entry_ids(db, user.id, as_of), *photo_counts]
+        photo_counts |= await new_photos_by_tag(db, user.id, as_of)
+        new_ids = [
+            *await new_entry_ids(db, user.id, as_of),
+            *await new_by_tag(db, user.id, as_of),
+            *photo_counts,
+        ]
     return FeedOut(
         entries=[
             FeedEntryOut(
                 id=entry.id,
-                diary_id=entry.diary_id,
-                diary_name=diary.name,
+                diary_id=None if tagged else entry.diary_id,
+                diary_name=None if tagged else diary.name,
                 owner=member_out(owner),
                 entry_date=entry.entry_date,
                 entry_end_date=entry.entry_end_date,
-                child_age=entry_child_age(diary, entry.entry_date, entry.entry_end_date),
+                child_age=None
+                if tagged
+                else entry_child_age(diary, entry.entry_date, entry.entry_end_date),
                 title=entry.title,
                 body_markdown=entry.body_markdown,
                 photo_ids=shown_photo_ids(entry),
                 published_at=entry.published_at,
                 just_us=entry.status == JUST_US,
+                tagged=tagged,
                 reactions=reactions.get(entry.id, []),
                 comment_count=talk[entry.id].comments,
             )
-            for entry, diary, owner, _ in page
+            for entry, diary, owner, _, tagged in page
         ],
         next_cursor=_cursor(page[-1][3], page[-1][0]) if len(rows) > limit else None,
         as_of=as_of,
         new_entry_ids=new_ids,
         new_photo_counts=photo_counts,
-        has_shared_diaries=await _has_shared_diaries(db, user),
+        has_shared_diaries=await _has_something_shared(db, user),
     )
 
 
@@ -240,9 +252,11 @@ async def feed_summary(
     now = datetime.now(UTC)
     counts = await new_counts(db, user.id, now)
     with_photos = len(await new_photos(db, user.id, now))
-    to_feed = not own and await _has_shared_diaries(db, user)
+    with_photos += len(await new_photos_by_tag(db, user.id, now))
+    by_tag = len(await new_by_tag(db, user.id, now))
+    to_feed = not own and await _has_something_shared(db, user)
     return FeedSummaryOut(
-        new_entries=sum(counts.values()) + with_photos,
+        new_entries=sum(counts.values()) + by_tag + with_photos,
         new_photo_entries=with_photos,
         new_notices=await new_notices(db, user, now, days_now),
         waiting_photos=await waiting_photos(db, user.id),

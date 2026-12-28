@@ -47,6 +47,7 @@ from app.services.photo_order import photos_in_order
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.profile import PersonOut, member_out
 from app.services.read_only import ensure_diary_writable
+from app.services.tagged_entry import TaggedEntryOut, diary_of_tagged, tagged_entry
 from app.services.tags import MAX_TAGS, add_tags, remove_tag, taggable, tags_of
 from app.services.talk import TalkCounts, talk_counts
 from app.services.tier import tier_limit_error
@@ -414,6 +415,24 @@ async def _get_entry_or_404(
     return entry, diary, role
 
 
+TAGGED = "tagged"  # in place of a role: not in the diary, and tagged in this entry (row 148)
+
+
+async def _entry_to_read(
+    entry_id: uuid.UUID, user: User, db: AsyncSession
+) -> tuple[Entry, Diary, str | None]:
+    """`_get_entry_or_404`, for a friend tagged in the entry too. Only for reading it."""
+    try:
+        return await _get_entry_or_404(entry_id, user, db)
+    except HTTPException as refused:
+        diary = await diary_of_tagged(db, entry_id, user)
+        if diary is None:
+            raise refused from None
+    entry = await db.scalar(select(Entry).options(*ENTRY_LOADS).where(Entry.id == entry_id))
+    assert entry is not None  # noqa: S101 - its diary was just found through it
+    return entry, diary, TAGGED
+
+
 async def lock_live_entry(db: AsyncSession, entry_id: uuid.UUID) -> None:
     """Hold the entry until commit; 404 if it went to the trash since it was read.
 
@@ -670,17 +689,21 @@ async def new_handmade_entry(
     return out
 
 
-@router.get("/entries/{entry_id}", response_model=EntryOut | ViewerEntryOut)
+@router.get("/entries/{entry_id}", response_model=EntryOut | ViewerEntryOut | TaggedEntryOut)
 async def get_entry(
     entry_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> EntryOut | ViewerEntryOut:
-    entry, diary, role = await _get_entry_or_404(entry_id, user, db)
-    out = _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
-    owner = await db.get(User, diary.owner_user_id)
-    out.temperature_unit = "C" if owner and owner.temperature_unit == "C" else "F"
+) -> EntryOut | ViewerEntryOut | TaggedEntryOut:
+    entry, diary, role = await _entry_to_read(entry_id, user, db)
+    out = _entry_out_from_orm(
+        entry, diary, can_edit=role not in ("viewer", TAGGED), exact_places=role is None
+    )
+    owner = await db.get_one(User, diary.owner_user_id)
+    out.temperature_unit = "C" if owner.temperature_unit == "C" else "F"
     out.tags = [member_out(p) for p in (await tags_of(db, [entry.id]))[entry.id]]
+    if role == TAGGED:
+        return tagged_entry(out, owner)
     if role == "viewer":
         return viewer_entry(out)
     out.plan = await owner_plan_out(db, diary)
