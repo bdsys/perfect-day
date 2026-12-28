@@ -14,6 +14,10 @@ const when = (isoDate: string) =>
     weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
   })
 
+/** The groups that start open (row 146). The others start closed on every visit: what someone
+ * opens can hint at a family's religion, so it isn't kept. Named as in special_day_list.py. */
+const OPEN_AT_FIRST = ['Everybody starts with these', 'Around the year']
+
 /** Row 140: which days we suggest an entry for. Each person's own; nobody else sees them. */
 export default function SpecialDaysPage() {
   const { user, loading: authLoading } = useAuth()
@@ -22,6 +26,7 @@ export default function SpecialDaysPage() {
   const [groups, setGroups] = useState<SpecialDayGroup[] | null>(null)
   const [diaries, setDiaries] = useState<SpecialDayList['diaries']>([])
   const [loadFailed, setLoadFailed] = useState(false)
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set(OPEN_AT_FIRST))
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set())
   const [failed, setFailed] = useState<string | null>(null) // the day that wasn't saved
 
@@ -52,6 +57,10 @@ export default function SpecialDaysPage() {
 
   function show(day: string, on: boolean) {
     setGroups((all) => all && all.map((g) => ({ ...g, days: g.days.map((d) => (d.day === day ? { ...d, on } : d)) })))
+  }
+
+  function openOrClose(group: string) {
+    setOpen((now) => (now.has(group) ? new Set([...now].filter((g) => g !== group)) : new Set(now).add(group)))
   }
 
   async function turn(day: string, on: boolean) {
@@ -100,10 +109,20 @@ export default function SpecialDaysPage() {
         ) : !groups ? (
           <p>Loading…</p>
         ) : (
-          groups.map((g, i) => (
+          groups.map((g, i) => {
+            const isOpen = open.has(g.name)
+            const on = g.days.filter((d) => d.on).length
+            return (
             <section key={g.name} className="card profile-section" aria-labelledby={`group-${i}`}>
-              <h2 id={`group-${i}`}>{g.name}</h2>
-              {g.days.map((d) => (
+              <h2 className="special-days-group">
+                <button type="button" aria-expanded={isOpen} onClick={() => openOrClose(g.name)}>
+                  <span>
+                    <span id={`group-${i}`}>{g.name}</span>
+                    {!isOpen && on > 0 && <span className="special-days-on"> · {on} on</span>}
+                  </span>
+                </button>
+              </h2>
+              {isOpen && g.days.map((d) => (
                 <div key={d.day}>
                   <label className="switch-row">
                     <span>
@@ -121,7 +140,8 @@ export default function SpecialDaysPage() {
                 </div>
               ))}
             </section>
-          ))
+            )
+          })
         )}
         <p className="profile-helper">
           Days that follow the moon can be a day off where you are. You can change the date on the entry.

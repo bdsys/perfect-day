@@ -341,6 +341,48 @@ test.describe("Inline upload from entry", () => {
     await expect(strip.locator("li")).toHaveCount(2, { timeout: 30_000 });
   });
 
+  test("tick several library photos → added in one go, and the entry's card counts them (row 146)", async ({ page }) => {
+    test.setTimeout(60_000);
+    const { diaryId, token } = sharedState;
+    const headers = { Authorization: `Bearer ${token}` };
+    const ctx = await playwrightRequest.newContext();
+    const title = `E2E Library Pick ${Date.now()}`;
+    const entryRes = await ctx.post(`${API}/v1/diaries/${diaryId}/entries`, {
+      headers,
+      data: { entry_date: new Date().toISOString().slice(0, 10), title, body_markdown: "Two from the library." },
+    });
+    const entry = await entryRes.json();
+    // The fixture has no date of its own, so give two photos today's.
+    for (const name of ["pick-one.jpg", "pick-two.jpg"]) {
+      const up = await ctx.post(`${API}/v1/photos`, {
+        headers: { ...headers, "Content-Type": "image/jpeg" },
+        data: freshPhoto(name).buffer,
+      });
+      expect(up.status()).toBe(201);
+      sql(`UPDATE photos SET taken_at = now() WHERE id = '${(await up.json()).id}'`);
+    }
+
+    await loginViaUI(page);
+    await page.goto(`/entries/${entry.id}`);
+    await page.getByRole("button", { name: /add photos/i }).click();
+    const library = page.getByRole("group", { name: "From your library" });
+    const ticks = library.getByRole("button", { name: /^Photo \d+ of \d+/ });
+    await ticks.nth(0).click({ timeout: 10_000 });
+    await ticks.nth(1).click();
+    await expect(library.getByRole("button", { pressed: true })).toHaveCount(2);
+    await library.getByRole("button", { name: "Add 2 photos" }).click();
+
+    const strip = page.locator("section").filter({ hasText: /^photos/i }).locator("ul.photo-grid");
+    await expect(strip.locator("li")).toHaveCount(2, { timeout: 15_000 });
+    await expect(library.getByRole("button", { name: /^Add \d/ })).toHaveCount(0);
+
+    const published = await ctx.post(`${API}/v1/entries/${entry.id}/publish`, { headers });
+    expect(published.ok()).toBe(true);
+    await ctx.dispose();
+    await page.goto(`/diaries/${diaryId}`);
+    await expect(page.getByRole("link", { name: new RegExp(title) })).toContainText("2 photos", { timeout: 10_000 });
+  });
+
   test("remove photo from entry → photo disappears from strip", async ({ page }) => {
     const { diaryId, token } = sharedState;
 
