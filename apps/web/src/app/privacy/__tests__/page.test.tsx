@@ -86,9 +86,7 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
 
   // Andrew, 2026-12-23: the two pages point at each other.
   it('links to What we do with AI', () => {
-    const links = screen.getAllByRole('link', { name: 'What we do with AI' })
-    expect(links).toHaveLength(2)
-    for (const l of links) expect(l).toHaveAttribute('href', '/ai')
+    expect(screen.getByRole('link', { name: 'What we do with AI' })).toHaveAttribute('href', '/ai')
   })
 
   it('says how long data is kept and what deleting really does today', () => {

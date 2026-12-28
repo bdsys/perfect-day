@@ -530,7 +530,7 @@ export interface Diary {
   timezone: string
   subject_name: string | null
   subject_relation: string
-  /** The child's, "2023-03-14". Owner only; null for members. */
+  /** The child's, "2023-03-14". */
   birth_date?: string | null
   voice_override: string | null
   tone_hint: string
@@ -1291,6 +1291,10 @@ export const api = {
         // Row 112: the sign-up form can't be sent without its agreement box ticked.
         body: JSON.stringify({ email, password, display_name: displayName, ai_agreement: true, next }),
       })
+    },
+    /** For the sign-in page: whether a backup was restored in the last two weeks. */
+    async signInNotice(): Promise<{ recently_restored: boolean }> {
+      return apiFetch('/v1/auth/sign-in-notice', {}, false)
     },
     async login(email: string, password: string): Promise<TokenPair> {
       // retryOn401 = false: a 401 here means wrong credentials, not an expired session.

@@ -8,7 +8,7 @@
  * and who else receives data is explained in lib/aiPage.ts; the two pages link to each
  * other. A change here moves PRIVACY_VERSION, the page's "Last changed" date.
  */
-import { AI_PAGE_TITLE, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
+import { AI_PAGE_TITLE, CHANGES_URL, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
 export const PRIVACY_VERSION = '2026-12-28'
 
@@ -107,7 +107,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
   {
     question: 'Changes',
     answer: [
-      `We tell you first: a change appears on this page, with its date, before it takes effect. Changes to what the AI is sent, or to who receives your data, also appear on ${AI_LINK}.`,
+      `To see what’s changing, look at the pull requests on [GitHub](${CHANGES_URL}).`,
       'When a change matters to families, such as a new company receiving your data, we ask you to agree again the next time you use Perfect Day.',
       'The rules for using Perfect Day are in the [Terms of service](/terms).',
     ],

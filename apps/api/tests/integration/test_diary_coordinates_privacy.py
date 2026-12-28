@@ -1,5 +1,5 @@
 """A diary's home coordinates go to the owner only (TR-20), like photo and entry
-coordinates (S-12). Co-parents get the place name; viewers get none of the diary's settings."""
+coordinates (S-12). Nobody else gets the place name either (Andrew, 2026-12-27)."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ async def test_co_parents_never_get_home_coordinates(client, db_session, role):
     for body in (one, listed):
         assert body["role"] == role
         assert body.get("lat") is None and body.get("lon") is None
-        assert body.get("location_name") == ("Seattle" if role == "editor" else None)
+        assert "location_name" not in body
 
     # PATCH is owner-only (require_owner=True), so an editor is refused and no
     # PATCH response can leak coordinates to a co-parent.

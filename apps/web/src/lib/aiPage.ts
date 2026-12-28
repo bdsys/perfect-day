@@ -9,11 +9,13 @@
  * apps/api/app/core/ai_agreement.py (a test checks).
  */
 
-export const AI_TERMS_VERSION = '2026-12-27'
+export const AI_TERMS_VERSION = '2026-12-28'
 
 export const AI_PAGE_TITLE = 'What we do with AI'
 
 export const GITHUB_URL = 'https://github.com/bdsys/perfect-day'
+/** Every pull request, merged ones too: the list of what changes (Andrew, 2026-12-27). */
+export const CHANGES_URL = `${GITHUB_URL}/pulls?q=is%3Apr`
 export const ANTHROPIC_DATA_URL =
   'https://platform.claude.com/docs/en/manage-claude/api-and-data-retention'
 export const ANTHROPIC_RETENTION_URL =
@@ -140,16 +142,9 @@ export const AI_SECTIONS: AiSection[] = [
     ],
   },
   {
-    question: 'Our promise: we tell you first',
-    answer: [
-      'We change partners and add features. Every change to what the AI is sent, or to who receives it, appears on this page before it takes effect, with the date below.',
-      'Anything new that sends your data to another company comes with a way to turn it off.',
-    ],
-  },
-  {
     question: 'Where can I see what’s changing?',
     answer: [
-      `Perfect Day is built in the open: every change is a pull request on [GitHub](${GITHUB_URL}).`,
+      `Look at the pull requests on [GitHub](${CHANGES_URL}). Perfect Day is built in the open, and every change is there.`,
     ],
   },
   {

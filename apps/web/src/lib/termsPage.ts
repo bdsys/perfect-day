@@ -6,9 +6,9 @@
  * Every sentence about the app must stay true of it. A change here moves TERMS_VERSION, the
  * page's "Last changed" date. When paid plans start, "Plans and payment" changes first.
  */
-import { AI_PAGE_TITLE, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
+import { AI_PAGE_TITLE, CHANGES_URL, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
-export const TERMS_VERSION = '2026-12-23'
+export const TERMS_VERSION = '2026-12-28'
 
 export const TERMS_PAGE_TITLE = 'Terms of service'
 
@@ -87,7 +87,7 @@ export const TERMS_SECTIONS: AiSection[] = [
   {
     question: 'Changes and questions',
     answer: [
-      `If we change these terms, the new ones appear on this page, with their date, before they take effect. Questions? Write to [${REPLY_EMAIL}](mailto:${REPLY_EMAIL}).`,
+      `If we change these terms, the new ones appear on this page, with their date. To see what’s changing, look at the pull requests on [GitHub](${CHANGES_URL}). Questions? Write to [${REPLY_EMAIL}](mailto:${REPLY_EMAIL}).`,
     ],
   },
 ]

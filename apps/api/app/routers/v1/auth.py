@@ -50,7 +50,7 @@ from app.services.email.claim import claim_account
 from app.services.email.tokens import invite_next, send_confirm
 from app.services.google_revoke import revoke_and_forget_google
 from app.services.plan_view import MyPlanOut, my_plan_out
-from app.services.profile import UserProfile, build_profile
+from app.services.profile import UserProfile, build_profile, recently_restored
 from app.services.sharing import person_name
 
 log = structlog.get_logger()
@@ -187,6 +187,16 @@ async def register(
 # ---------------------------------------------------------------------------
 # Login
 # ---------------------------------------------------------------------------
+
+
+class SignInNoticeOut(BaseModel):
+    recently_restored: bool
+
+
+@router.get("/sign-in-notice", response_model=SignInNoticeOut)
+async def sign_in_notice(db: AsyncSession = Depends(get_db, scope="function")) -> SignInNoticeOut:
+    """What the sign-in page tells everyone, whoever they are (Andrew, 2026-12-27)."""
+    return SignInNoticeOut(recently_restored=await recently_restored(db))
 
 
 @router.post("/login", response_model=TokenResponse)

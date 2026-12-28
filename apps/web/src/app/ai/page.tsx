@@ -6,7 +6,7 @@ import { AI_PAGE_TITLE, AI_SECTIONS, formatTermsDate } from '@/lib/aiPage'
 /** Row 95: what the AI does with a family's data, public, in plain questions and answers. */
 export const metadata: Metadata = {
   title: `${AI_PAGE_TITLE} · Perfect Day`,
-  description: 'What Perfect Day sends to its AI partners, what it never sends, and our promise to tell you first.',
+  description: 'What Perfect Day sends to its AI partners and what it never sends.',
 }
 
 export default function AiPage() {

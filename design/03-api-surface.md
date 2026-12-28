@@ -9,6 +9,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | POST | `/v1/auth/register` | Email + password registration. Requires `ai_agreement: true` (row 112; missing or anything else is 422) and records the agreement. Returns access + refresh tokens. |
 | POST | `/v1/auth/ai-agreement` | Record the caller's agreement to the terms, the privacy policy and the AI (rows 112 and 133). Body `{version}`: the newest change shown (`agreement_version` in the profile); without one, 1. Accepts nothing newer than that, and changes nothing when it is accepted already. When the AI had to wait for it, queues drafts for the owner's entries skipped meanwhile (draft, events, no text, no draft tried; up to 50, newest first). Also served to an account pending deletion. Returns the profile. |
 | POST | `/v1/auth/login` | Email + password login. |
+| GET | `/v1/auth/sign-in-notice` | Open. `{"recently_restored": bool}`: true for 14 days after a backup was restored; the sign-in page then points to Forgot password (Andrew, 2026-12-27). |
 | POST | `/v1/auth/social/google` | Exchange Google ID token for app JWTs. Auto-creates user on first login. |
 | POST | `/v1/auth/social/facebook` | Same, for Facebook. |
 | POST | `/v1/auth/social/apple` | Same, for Apple (required for iOS App Store). |
@@ -66,7 +67,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 |---|---|---|
 | GET | `/v1/diaries` | Diaries the user owns or has access to. |
 | POST | `/v1/diaries` | Create diary. Tier check (free=1 / plus=2 / family=4). `name_rule_enabled` (default true): false makes the name rule turned off; it does nothing when the name gives no rule. |
-| GET | `/v1/diaries/{id}` | Details + permissions + scan config. The diary's home `lat`/`lon` are returned to the owner only; editors get null, on every diary endpoint (TR-20). Viewers get a shorter form without any settings (see § Diary sharing). |
+| GET | `/v1/diaries/{id}` | Details + permissions + scan config, for the owner. Editors get what viewers get plus `timezone`, `plan` and `guest_photos` (Andrew, 2026-12-27; the allow lists are in `services/viewer_diary.py`). Viewers get a shorter form without any settings (see § Diary sharing). |
 | PATCH | `/v1/diaries/{id}` | Owner only. Patchable fields: `name`, `slug`, `subject_name`, `subject_relation`, `birth_date` (also on POST; the child's, or `null`. 422 `birth_date_in_future`, `birth_date_too_old` over 100 years, `birth_date_needs_child` for a diary not about a child; returned to the owner only), `voice_override`, `tone_hint`, `timezone`, `scan_interval_minutes`, `scan_enabled`, `cover_photo_id` (must be a photo owned by the diary owner), `notifications_muted`. |
 | DELETE | `/v1/diaries/{id}` | Soft delete + 30-day hard-delete schedule. Owner only. |
 | POST | `/v1/diaries/{id}/restore` | Restore within grace window. Makes or updates the name rule (see § Rules, "Name rule"). |
