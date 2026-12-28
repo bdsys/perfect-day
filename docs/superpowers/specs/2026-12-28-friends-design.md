@@ -1,6 +1,6 @@
 # Friends: link Perfect Day users (row 147)
 
-Status: **waiting for Andrew's approval.** "Andrew" marks what he decided on 2026-12-28. "Call" marks what Claude filled in; he can change any of them.
+Status: **approved by Andrew, 2026-12-28.** "Andrew" marks what he decided on 2026-12-28. "Call" marks what Claude filled in; he can change any of them.
 
 ## Why
 
