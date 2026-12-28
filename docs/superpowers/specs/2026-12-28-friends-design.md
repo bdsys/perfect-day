@@ -66,7 +66,7 @@ Today every share starts from nothing: type an email address for a diary, or mak
 ## For the builder
 
 - **`friendships`:** `id`, `user_a_id`, `user_b_id` (both cascade; a check that a < b; unique pair), `created_at`. All reads and writes go through `services/friends.py`: `are_friends`, `friends_of`, `make_friends` (repeatable, no error when they already are), `unfriend`.
-- **`friend_links`:** `id`, `user_id`, `token_hash`, `token_encrypted`, `expires_at`, `accepted_at`, `accepted_by_user_id`, `revoked_at`. Not `public_links`: that table needs a diary. The address is `/f/{token}`: redacted in every log like `/s/`, no indexing, no referrer, and on Cloudflare's no-beacon rule (`design/08-security-privacy.md` § Tokens in logs lists each place).
+- **`friend_links`:** `id`, `user_id`, `token_hash`, `token_encrypted`, `expires_at`, `accepted_at`, `accepted_by_user_id`, `revoked_at`. Not `public_links`: that table needs a diary. The address is `/s/friend-{token}`, so everything that already keeps `/s/` links secret covers it (`design/08-security-privacy.md` § Tokens in logs); the API takes the token in the request body.
 - **Accepting** locks the link's row, so two people can't both use it. Your own link says so and stays open. An unknown, used, expired or turned-off link gives one same answer.
 - **`friend_sends`:** `from`, `to`, `kind` (`wish_list`, `party`), `target_id`, `created_at`, for the bell. The page's link is looked up when the bell is read, so a turned-off page is no longer offered.
 - **Every "pick a friend" endpoint** checks on the server that they are friends now, and answers 404 when they aren't.
