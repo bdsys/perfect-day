@@ -19,7 +19,6 @@ Vision (`design/00-vision.md`): it serves the promise that the diary is safe and
 
 - Telling the members of a shared diary by email. It is in the old design and not built; see Differences.
 - Restore links for deleted diaries or entries.
-- Asking for a new link when the email is lost.
 
 ## Anti-goals
 
@@ -78,7 +77,17 @@ Andrew, 2026-12-23: yes, people get a "last chance" email the day before their d
 - **Both links work (call).** The first link can't be repeated, because only its hash is stored, so this email carries a new one. Replacing the first would make the first email untrue ("this link restores your account until then") and tell someone who opens it on the last day that it has expired, when it matters most. Keeping both adds little risk: same address, same deadline, and using either, or signing in, ends both.
 - **Known limit:** if Resend refuses it for about two and a half hours, it gives up like any account email and shows on the admin panel. Signing in and the first link still restore.
 
+## A new link from Forgot password (follow-up)
+
+Someone who deleted their account and uses Forgot password used to hear nothing, though the page says a link was sent. Now they get the first email again, with a new link. The page still says the same to everyone.
+
+- **Same limit as a reset (call):** at most 3 emails an hour, password resets and restore emails counted together.
+- **Earlier links keep working (call).** Their emails say so, and anyone can type an address: voiding them would let a stranger break the link in someone's inbox.
+- **The last-chance email still goes, once (call).** It is told from the others by its subject.
+- **Every answer takes 0.3 s (call),** so its time doesn't show whether there is an account.
+- **Still nothing** for an unconfirmed address, or an account an administrator deleted (that one has no deadline).
+
 ## Verify
 
-- `tests/integration/test_account_last_chance.py`, `test_account_restore_link.py`, `test_migration_0051.py`; Jest for the page, the headers and the notices; Playwright "a deleted account: the emailed link restores it" in `e2e/email.spec.ts`.
+- `tests/integration/test_account_last_chance.py`, `test_account_restore_link.py`, `test_forgot_while_deleted.py`, `test_migration_0051.py`; Jest for the page, the headers and the notices; Playwright "a deleted account: the emailed link restores it" in `e2e/email.spec.ts`.
 - After deploy: delete a throwaway account with a confirmed address, read the email, open the link (`curl` the page: still deleted), press the button, sign in.
