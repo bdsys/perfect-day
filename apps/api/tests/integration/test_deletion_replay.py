@@ -889,6 +889,10 @@ async def test_the_rehearsal(client, backup):
         eid, ben = uuid.UUID(await _entry(client, h, did)), await user_id("ben@example.com")
         db.add(EntryComment(entry_id=eid, user_id=ben, body="Lovely"))
         await db.commit()
+    assert (await client.post(f"/v1/entries/{eid}/publish", headers=h)).status_code == 200
+    c = await person(client, "cleo")
+    sent = await invite(client, h, did, "cleo@example.com", "editor")
+    assert (await accept(client, c, sent["token"])).status_code == 200
     async with session() as db:
         assert await replay.rehearse(db, now) == []
         await db.rollback()
@@ -898,7 +902,7 @@ async def test_the_rehearsal(client, backup):
         patch.object(taken_back, "apply"),
     ):
         async with session() as db:
-            assert len(await replay.rehearse(db, now)) == 4
+            assert len(await replay.rehearse(db, now)) == 6
             await db.rollback()
     # Nothing of it stays.
     assert deletion_state(await get(User, await user_id("ana@example.com"))) == "active"
