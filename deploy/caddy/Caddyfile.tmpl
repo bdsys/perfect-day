@@ -15,6 +15,8 @@
 				regexp next=%2F(p|s)%2F[^&]* next=%2F${1}%2F[redacted]
 			}
 			request>headers>Referer delete
+			# Next.js: the page the visitor is on, link token and all.
+			request>headers>Next-Url delete
 			request>headers>X-Rsvp-Secret delete
 			request>headers>X-Claim-Secret delete
 			request>headers>X-Photo-Secret delete
@@ -89,6 +91,8 @@
 				regexp next=%2F(p|s)%2F[^&]* next=%2F${1}%2F[redacted]
 			}
 			request>headers>Referer delete
+			# Next.js: the page the visitor is on, link token and all.
+			request>headers>Next-Url delete
 			request>headers>X-Rsvp-Secret delete
 			request>headers>X-Claim-Secret delete
 			request>headers>X-Photo-Secret delete
