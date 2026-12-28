@@ -23,6 +23,7 @@ NO_ACCOUNT = """
 GET /healthz
 GET /readyz
 POST /v1/auth/register
+GET /v1/auth/sign-in-notice
 POST /v1/auth/login
 POST /v1/auth/social/google
 POST /v1/auth/refresh

@@ -166,6 +166,14 @@ async def build_profile(db: AsyncSession, user: User) -> UserProfile:
     return profile
 
 
+async def recently_restored(db: AsyncSession) -> bool:
+    """For the sign-in page: a changed password may be the old one again."""
+    row = await db.get(AdminStatus, status_store.LAST_RESTORE)
+    return row is not None and (
+        datetime.now(UTC) - datetime.fromisoformat(row.value["at"]) < TELL_RESTORED
+    )
+
+
 async def _restored_from(db: AsyncSession, user: User) -> date | None:
     """The night of the last restore, unless it is old or they joined after it."""
     row = await db.get(AdminStatus, status_store.LAST_RESTORE)

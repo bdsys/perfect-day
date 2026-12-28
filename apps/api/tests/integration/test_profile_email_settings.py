@@ -166,3 +166,22 @@ async def test_restored_from_is_told_for_two_weeks_to_those_who_were_here(
     await db_session.commit()
     assert await told_after(now - timedelta(days=13)) == "2026-12-22"
     assert await told_after(now - timedelta(days=15)) is None
+
+
+async def test_the_sign_in_page_tells_everyone_for_two_weeks_after_a_restore(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """Signed out, so it says nothing about anybody: not the night, not who was here."""
+    now = datetime.now(UTC)
+
+    async def answer() -> dict:
+        r = await client.get("/v1/auth/sign-in-notice")
+        assert r.status_code == 200
+        return r.json()
+
+    assert await answer() == {"recently_restored": False}
+    for days, told in ((0, True), (13, True), (15, False)):
+        value = {"night": "2026-12-22", "at": (now - timedelta(days=days)).isoformat(), "seq": 1}
+        await status_store.set_status_async(db_session, status_store.LAST_RESTORE, value, now)
+        await db_session.commit()
+        assert await answer() == {"recently_restored": told}

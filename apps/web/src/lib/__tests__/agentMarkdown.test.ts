@@ -96,7 +96,7 @@ describe('markdownFor', () => {
     expect(page.body).toContain('# What we do with AI')
     for (const s of AI_SECTIONS) expect(page.body).toContain(`## ${s.question}`)
     expect(page.body).toContain(`Last changed ${formatTermsDate()}`)
-    expect(page.body).toContain('](https://github.com/bdsys/perfect-day)')
+    expect(page.body).toContain('](https://github.com/bdsys/perfect-day/pulls?q=is%3Apr)')
     expect(page.body).toContain('](/contact)')
     expect(page.body).not.toMatch(/<[a-z]/i) // no HTML
   })

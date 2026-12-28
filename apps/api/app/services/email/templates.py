@@ -85,16 +85,21 @@ def password_reset(link: str) -> Rendered:
     )
 
 
+# Forgot password sends these two emails as well, while the account is waiting to be deleted.
+FORGOT_TOO = "Forgot your password? Restore first, then use Forgot password on the sign-in page."
+
+
 def account_restore(link: str, when: str) -> Rendered:
     """*when* is the deadline as the person would read it (`moment`)."""
     paras = [
         f"Your Perfect Day account will be deleted on {when}.",
         "Changed your mind? This link restores your account until then. Once it's restored, "
         "sign in as usual.",
+        FORGOT_TOO,
         "If you didn't delete your account, restore it, then use Forgot password on the "
         "sign-in page to choose a new password. If you did, there's nothing more to do.",
     ]
-    text = f"{paras[0]}\n\n{link}\n\n{paras[1]}\n\n{paras[2]}\n\n{FOOTER}\n"
+    text = f"{paras[0]}\n\n{link}\n\n" + "\n\n".join(paras[1:]) + f"\n\n{FOOTER}\n"
     return Rendered(
         "Your Perfect Day account is set to be deleted",
         text,
@@ -111,10 +116,11 @@ def account_last_chance(link: str, when: str) -> Rendered:
         f"Your Perfect Day account will be deleted for good on {when}. After that it "
         "can't be restored.",
         "This link restores your account until then. Once it's restored, sign in as usual.",
+        FORGOT_TOO,
         "If you didn't delete your account, restore it, then use Forgot password on the "
         "sign-in page to choose a new password. If you did, there's nothing more to do.",
     ]
-    text = f"{paras[0]}\n\n{link}\n\n{paras[1]}\n\n{paras[2]}\n\n{FOOTER}\n"
+    text = f"{paras[0]}\n\n{link}\n\n" + "\n\n".join(paras[1:]) + f"\n\n{FOOTER}\n"
     return Rendered(
         LAST_CHANCE_SUBJECT,
         text,
