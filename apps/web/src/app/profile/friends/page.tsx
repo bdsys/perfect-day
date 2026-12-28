@@ -30,6 +30,7 @@ function RemoveFriend({ friend, busy, onRemove, onCancel }: {
   const mine = names(friend, true)
   const theirs = names(friend, false)
   const tagged = friend.tagged_entries ?? 0 // row 148
+  const pages = friend.sent_pages ?? 0
   // "Emma’s Diary and 2 entries they’re tagged in"
   const open = listNames([...mine, ...(tagged > 0 ? [`${plural(tagged, 'entry', 'entries')} they’re tagged in`] : [])])
   const where = listNames([
@@ -52,6 +53,13 @@ function RemoveFriend({ friend, busy, onRemove, onCancel }: {
             Let {friend.name} keep what you’ve shared
           </label>
         </>
+      )}
+      {pages > 0 && (
+        <p>
+          {pages === 1
+            ? 'The wish list or invitation you sent them stays open to anyone who has its link. Turn the link off on its own page.'
+            : `The ${pages} wish lists and invitations you sent them stay open to anyone who has their link. Turn each link off on its own page.`}
+        </p>
       )}
       {theirs.length > 0 && (
         <p>You can still open {listNames(theirs)}, until you leave {theirs.length === 1 ? 'it' : 'them'}.</p>

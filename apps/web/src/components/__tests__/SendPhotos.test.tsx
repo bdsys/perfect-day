@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import SendPhotos from '../SendPhotos'
 import { api, ApiError } from '@/lib/api'
+import { showEntry } from '@/lib/talk'
 
 jest.mock('../PhotoThumbnail', () => ({
   PhotoThumbnail: ({ photoId }: { photoId: string }) => <span>thumb {photoId}</span>,
@@ -159,6 +160,33 @@ describe('to a friend by name (row 147)', () => {
     fireEvent.click(await toKate())
     expect(await screen.findByText('Kate has no room for these photos right now. Nothing was sent.')).toBeInTheDocument()
     expect(screen.getAllByRole('checkbox')[0]).toBeChecked()
+  })
+
+  it('starts with nothing ticked again after a send', async () => {
+    create.mockResolvedValue(sent)
+    render(<SendPhotos entryId="e1" photoIds={ids(3)} readOnly={false} plan={null} />)
+    await pick(2)
+    fireEvent.click(await toKate())
+    await screen.findByText('Sent to Kate on 28 Dec')
+    fireEvent.click(screen.getByRole('button', { name: 'Send photos' }))
+    const boxes = await screen.findAllByRole('checkbox')
+    expect(boxes.filter((b) => (b as HTMLInputElement).checked)).toHaveLength(0)
+  })
+
+  it('says when they have no name any more', async () => {
+    create.mockRejectedValue(new ApiError(409, 'friend_has_no_name', 'friend_has_no_name'))
+    render(<SendPhotos entryId="e1" photoIds={ids(3)} readOnly={false} plan={null} />)
+    await pick(1)
+    fireEvent.click(await toKate())
+    expect(await screen.findByText('They haven’t filled in their name yet.')).toBeInTheDocument()
+  })
+
+  it('looks again when the bell leads to the entry already on screen', async () => {
+    render(<SendPhotos entryId="e1" photoIds={ids(3)} readOnly={false} plan={null} />)
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1))
+    list.mockResolvedValue([sent])
+    act(() => showEntry('e1'))
+    expect(await screen.findByText('Sent to Kate on 28 Dec')).toBeInTheDocument()
   })
 
   it('asks the sender for a name, then sends to the same friend', async () => {

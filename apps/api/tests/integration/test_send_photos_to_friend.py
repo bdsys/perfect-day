@@ -6,9 +6,10 @@ import asyncio
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 
-from app.models import PhotoShare, PublicLink, ReceivedPhoto, User
+from app.core.database import get_session_factory
+from app.models import Entry, PhotoShare, PublicLink, ReceivedPhoto, User
 from app.services.friends import make_friends, unfriend
 from tests.fixtures.factories import make_entry_photo, make_photo, make_user
 from tests.integration.talk_helpers import auth, make_family, share
@@ -38,8 +39,8 @@ async def f(client, db_session):
     return family
 
 
-async def send(client, who, f, friend):
-    body = {"photo_ids": [str(p.id) for p in f.photos], "friend_id": str(friend.id)}
+async def send(client, who, f, friend, photos=None):
+    body = {"photo_ids": [str(p.id) for p in photos or f.photos], "friend_id": str(friend.id)}
     return await client.post(f"/v1/entries/{f.entry.id}/photo-shares", json=body, headers=auth(who))
 
 
@@ -134,11 +135,12 @@ async def test_it_takes_no_place_among_the_open_links(client, db_session, f):
     await db_session.commit()
     for _ in range(4):
         assert (await send(client, f.owner, f, f.eve)).status_code == 201
+        await db_session.execute(delete(ReceivedPhoto))  # Eve kept none: they are sent again
+        await db_session.commit()
+    assert await db_session.scalar(select(func.count()).select_from(PhotoShare)) == 4
 
 
 async def test_a_friend_removed_at_the_same_moment_gets_nothing(client, db_session, f):
-    from app.core.database import get_session_factory
-
     owner, eve, headers = f.owner.id, f.eve.id, auth(f.owner)
     body = {"photo_ids": [str(p.id) for p in f.photos], "friend_id": str(eve)}
     url = f"/v1/entries/{f.entry.id}/photo-shares"
@@ -152,3 +154,58 @@ async def test_a_friend_removed_at_the_same_moment_gets_nothing(client, db_sessi
     r = await sending
     assert (r.status_code, code(r)) == (404, "not_a_friend")
     assert await db_session.scalar(select(func.count()).select_from(ReceivedPhoto)) == 0
+
+
+async def test_sent_again_they_have_them_once(client, db_session, f):
+    """A lost answer, or the other parent: nobody gets a second copy of what is in their inbox."""
+    first = (await send(client, f.owner, f, f.eve, f.photos[:1])).json()
+    again = await send(client, f.owner, f, f.eve, f.photos[:1])
+    assert (again.status_code, again.json()["id"]) == (201, first["id"])
+    assert len(await _bell(client, f.eve)) == 1
+    both = (await send(client, f.owner, f, f.eve)).json()
+    assert both["photo_count"] == 1  # the one that was new
+    assert await db_session.scalar(select(func.count()).select_from(ReceivedPhoto)) == 2
+
+
+async def test_the_owner_hears_also_when_the_entry_or_the_editor_is_gone(client, db_session, f):
+    uma = await make_user(db_session, display_name="Uma")
+    await share(db_session, f.diary, uma, role="editor")
+    await make_friends(db_session, uma.id, f.eve.id)
+    await db_session.commit()
+    assert (await send(client, uma, f, f.eve)).status_code == 201
+    r = await client.delete(f"/v1/entries/{f.entry.id}", headers=auth(uma))
+    assert r.status_code == 204
+    (line,) = await _bell(client, f.owner)
+    assert (line["kind"], line["names"], line["photos"]) == ("photos_sent", ["Uma", "Eve"], 2)
+    assert (line["entry_id"], line["entry_title"]) == (None, None)
+    assert line["diary_id"] == str(f.diary.id)
+    await db_session.execute(update(PhotoShare).values(created_by_user_id=None, entry_id=None))
+    await db_session.commit()  # as when both are deleted for good
+    (line,) = await _bell(client, f.owner)
+    assert line["names"] == ["Someone", "Eve"]
+    assert await _new(client, f.owner) == 1
+
+
+async def test_an_entry_made_just_for_us_at_the_same_moment_is_not_sent(client, db_session, f):
+    headers, eve = auth(f.owner), f.eve.id
+    body = {"photo_ids": [str(p.id) for p in f.photos], "friend_id": str(eve)}
+    url = f"/v1/entries/{f.entry.id}/photo-shares"
+    async with get_session_factory()() as other_parent:
+        await other_parent.execute(
+            update(Entry).where(Entry.id == f.entry.id).values(status="just_us")
+        )
+        sending = asyncio.create_task(client.post(url, json=body, headers=headers))
+        await asyncio.sleep(0.5)
+        await other_parent.commit()
+    r = await sending
+    assert (r.status_code, code(r)) == (409, "just_us")
+    assert await db_session.scalar(select(func.count()).select_from(ReceivedPhoto)) == 0
+
+
+async def test_two_friends_can_send_at_the_same_moment(client, db_session, f):
+    """Eve's own send holds her row the way a foreign key does: Sam's doesn't wait for it."""
+    async with get_session_factory()() as eves:
+        row = select(User.id).where(User.id == f.eve.id)
+        await eves.execute(row.with_for_update(read=True, key_share=True))
+        r = await asyncio.wait_for(send(client, f.owner, f, f.eve), timeout=5)
+    assert r.status_code == 201

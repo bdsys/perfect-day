@@ -3,6 +3,8 @@ opens the page."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy import func, select, update
 
@@ -152,3 +154,55 @@ async def test_a_deleted_page_takes_it_along(client, db_session, f, path, kind):
     r = await client.delete(f"/v1/{path}/{it['id']}", headers=auth(f.owner))
     assert r.status_code == 204
     assert await db_session.scalar(select(func.count()).select_from(FriendSend)) == 0
+
+
+@pytest.mark.parametrize(("path", "kind"), KINDS)
+async def test_who_was_taken_off_the_diary_tells_nobody_about_it(client, db_session, f, path, kind):
+    uma = await make_user(db_session, display_name="Uma")
+    await share(db_session, f.diary, uma, role="editor")
+    await make_friends(db_session, uma.id, f.eve.id)
+    await db_session.commit()
+    it = await page(client, f, path)
+    assert (await send(client, uma, path, it, f.eve)).status_code == 200
+    assert len(await _bell(client, f.eve)) == 1
+    url = f"/v1/diaries/{f.diary.id}/permissions/{uma.id}"
+    r = await client.delete(url, headers=auth(f.owner))
+    assert r.status_code == 204, r.text
+    assert (await _bell(client, f.eve), await _new(client, f.eve)) == ([], 0)
+    # Eve can be told again, by somebody who may.
+    url = f"/v1/{path}/{it['id']}"
+    assert (await client.get(url, headers=auth(f.owner))).json()["sent_to"] == []
+    await send(client, f.owner, path, it, f.eve)
+    (line,) = await _bell(client, f.eve)
+    assert line["names"] == ["Sam"]
+
+
+@pytest.mark.parametrize(("path", "kind"), KINDS)
+async def test_once_the_line_is_gone_it_can_be_sent_again(client, db_session, f, path, kind):
+    it = await page(client, f, path)
+    await send(client, f.owner, path, it, f.eve)
+    await db_session.execute(
+        update(FriendSend).values(created_at=datetime.now(UTC) - timedelta(days=31))
+    )
+    await db_session.commit()
+    assert await _bell(client, f.eve) == []
+    url = f"/v1/{path}/{it['id']}"
+    assert (await client.get(url, headers=auth(f.owner))).json()["sent_to"] == []
+    r = await send(client, f.owner, path, it, f.eve)
+    assert [p["name"] for p in r.json()["sent_to"]] == ["Eve"]
+    assert len(await _bell(client, f.eve)) == 1
+
+
+@pytest.mark.parametrize(("path", "kind"), KINDS)
+async def test_the_friends_page_knows_what_stays_open_by_its_link(
+    client, db_session, f, path, kind
+):
+    async def sent_pages(who) -> int:
+        (friend,) = (await client.get("/v1/friends", headers=auth(who))).json()["friends"]
+        return friend["sent_pages"]
+
+    it = await page(client, f, path)
+    await send(client, f.owner, path, it, f.eve)
+    assert (await sent_pages(f.owner), await sent_pages(f.eve)) == (1, 0)
+    await client.post(f"/v1/{path}/{it['id']}/link/off", headers=auth(f.owner))
+    assert await sent_pages(f.owner) == 0

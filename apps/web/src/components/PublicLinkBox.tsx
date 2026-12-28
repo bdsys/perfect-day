@@ -27,6 +27,8 @@ interface Props {
 export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, onLinkOff, onNewLink, onError, sentTo, onSend, onChangeName }: Props) {
   const [copied, setCopied] = useState(false)
   const [editingName, setEditingName] = useState(false)
+  // Their bell looks the link up each time (row 147).
+  const byName = sentTo.length > 0 ? ' Friends you sent it to by name find the new one in their bell.' : ''
   const url = link ? `${window.location.origin}${link.path}` : ''
 
   async function copy() {
@@ -74,14 +76,14 @@ export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, on
               {copied ? 'Copied' : 'Copy link'}
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => {
-              if (!window.confirm("People with the link won't be able to open it any more. You can make a new link later, which you'll need to send again.")) return
+              if (!window.confirm(`People with the link won't be able to open it any more. You can make a new link later, which you'll need to send again.${byName}`)) return
               setCopied(false)
               onLinkOff()
             }} disabled={busy}>
               Turn link off
             </button>
             <button type="button" className="btn btn-secondary" onClick={() => {
-              if (!window.confirm("The old link stops working. You'll need to send the new link again.")) return
+              if (!window.confirm(`The old link stops working. You'll need to send the new link again.${byName}`)) return
               setCopied(false)
               onNewLink()
             }} disabled={busy || readOnly}>

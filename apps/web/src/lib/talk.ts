@@ -59,7 +59,9 @@ export function noticeText(n: Notice): string {
   const entry = title ? `'${title}'` : `an entry${n.diary_name ? ` in ${n.diary_name}` : ''}`
   if (n.kind === 'tagged') return `${n.names[0]} tagged you in ${entry}`
   if (n.kind === 'tagged_friend') return `${n.names[0]} tagged ${n.names[1]} in ${entry}`
-  if (n.kind === 'photos_sent') return `${n.names[0]} sent ${n.names[1]} ${photos} from ${entry}`
+  if (n.kind === 'photos_sent') {
+    return `${n.names[0]} sent ${n.names[1]} ${photos} from ${n.entry_id ? entry : 'an entry that was deleted'}`
+  }
   const more = n.names.length - 2
   const who = more > 0 ? `${n.names[0]}, ${n.names[1]} and ${plural(more, 'other')}` : listNames(n.names)
   if (n.kind === 'comment') return `${who} commented on ${entry}`
@@ -77,6 +79,7 @@ export function noticeHref(n: Notice): string {
   if (n.kind === 'special_day') return n.diary_id ? `/diaries/${n.diary_id}` : '/diaries'
   if (n.kind === 'photos') return '/photo-inbox'
   if (n.kind === 'wish_list' || n.kind === 'party') return n.page_path!
+  if (n.kind === 'photos_sent' && !n.entry_id) return `/diaries/${n.diary_id}`
   if (n.kind === 'tagged' || n.kind === 'tagged_friend' || n.kind === 'photos_sent') return `/entries/${n.entry_id}`
   return n.kind === 'drafts' ? `/diaries/${n.diary_id}/review` : `/entries/${n.entry_id}#comments`
 }
@@ -95,6 +98,7 @@ export function timeAgo(iso: string, now: Date): string {
 const SHOW_COMMENTS = 'perfect-day:show-comments'
 const SHOW_DRAFTS = 'perfect-day:show-drafts'
 const SHOW_ENTRY = 'perfect-day:show-entry'
+const SHOW_INBOX = 'perfect-day:show-photo-inbox'
 
 /** Calls `show` when `event` is sent for this id; returns how to stop. */
 function on(event: string, id: string, show: () => void): () => void {
@@ -131,4 +135,13 @@ export function showDrafts(diaryId: string): void {
 
 export function onShowDrafts(diaryId: string, show: () => void): () => void {
   return on(SHOW_DRAFTS, diaryId, show)
+}
+
+/** The same for the photo inbox: a friend sent photos (row 147). */
+export function showPhotoInbox(): void {
+  window.dispatchEvent(new CustomEvent(SHOW_INBOX, { detail: '' }))
+}
+
+export function onShowPhotoInbox(show: () => void): () => void {
+  return on(SHOW_INBOX, '', show)
 }

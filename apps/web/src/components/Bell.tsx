@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import Link from 'next/link'
 import { api, type Notice } from '@/lib/api'
 import { useFeedSummary } from '@/lib/feed-summary'
-import { noticeHref, noticeText, showComments, showDrafts, showEntry, timeAgo } from '@/lib/talk'
+import { noticeHref, noticeText, showComments, showDrafts, showEntry, showPhotoInbox, timeAgo } from '@/lib/talk'
 
 function Line({ n }: { n: Notice }) {
   return (
@@ -90,6 +90,8 @@ export function Bell() {
     } else if (notice.kind === 'drafts' && pathname === noticeHref(notice)) {
       e.preventDefault()
       showDrafts(notice.diary_id!)
+    } else if (notice.kind === 'photos' && pathname === '/photo-inbox') {
+      showPhotoInbox() // the link still goes: it may be open for one diary only
     }
   }
 

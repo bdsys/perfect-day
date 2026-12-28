@@ -250,7 +250,8 @@ export default function WishListPage() {
                     onNewLink={() => reloadAfter(() => api.wishLists.newLink(listId))}
                     onError={setError}
                     sentTo={list.sent_to ?? []}
-                    onSend={async (id) => take(await api.wishLists.send(listId, id))}
+                    // Not take(): that would undo what is typed in the details below and not saved.
+                    onSend={async (id) => setList(await api.wishLists.send(listId, id))}
                     onChangeName={diary?.role === 'owner' ? changeName : undefined}
                   />
                 )}

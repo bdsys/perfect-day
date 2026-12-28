@@ -213,7 +213,7 @@ def _drafts(user: User, since: datetime) -> Select:
 
 def _about_a_friend(
     kind: Literal["friend", "diary_shared", "photos", "photos_sent", "wish_list", "party"],
-    friend: User,
+    friend: User | None,
     diary: Diary | None,
     at: datetime,
     is_new: bool,
@@ -267,36 +267,49 @@ def _sent_photos(since: datetime) -> Select:
         .scalar_subquery()
     )
     return (
-        select(PhotoShare.claimed_at.label("at"), User, count.label("photos"))
-        .join(User, User.id == PhotoShare.created_by_user_id)
+        select(PhotoShare.claimed_at.label("at"), count.label("photos"))
+        .select_from(PhotoShare)
         .where(PhotoShare.claimed_at > since, sent_by_name())
     )
 
 
 def _photos_for(user: User, since: datetime) -> Select:
-    return _sent_photos(since).where(PhotoShare.claimed_by_user_id == user.id)
+    return (
+        _sent_photos(since)
+        .add_columns(User)
+        .join(User, User.id == PhotoShare.created_by_user_id)
+        .where(PhotoShare.claimed_by_user_id == user.id)
+    )
 
 
 def _photos_by_editors(user: User, since: datetime) -> Select:
-    """Out of *user*'s own diaries, by others, to people who aren't in them."""
-    to = aliased(User)
+    """Out of *user*'s own diaries, by others, to people who aren't in them. The photos can't be
+    taken back, so the line stays when the entry or either person is gone since."""
+    by, to = aliased(User), aliased(User)
     inside = exists().where(
-        DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == to.id
+        DiaryPermission.diary_id == PhotoShare.diary_id,
+        DiaryPermission.user_id == PhotoShare.claimed_by_user_id,
     )
     return (
         _sent_photos(since)
-        .add_columns(to, Entry, Diary)
-        .join(to, to.id == PhotoShare.claimed_by_user_id)
-        .join(Entry, Entry.id == PhotoShare.entry_id)
-        .join(Diary, Diary.id == Entry.diary_id)
+        .add_columns(by, to, Entry, Diary)
+        .join(Diary, Diary.id == PhotoShare.diary_id)
+        .outerjoin(by, by.id == PhotoShare.created_by_user_id)
+        .outerjoin(to, to.id == PhotoShare.claimed_by_user_id)
+        .outerjoin(
+            Entry,
+            and_(
+                Entry.id == PhotoShare.entry_id,
+                Entry.deleted_at.is_(None),
+                seen_by_member(user.id),
+            ),
+        )
         .where(
             Diary.owner_user_id == user.id,
-            seen_by_member(user.id),
-            Entry.deleted_at.is_(None),
             Diary.deleted_at.is_(None),
             PhotoShare.claimed_at > Diary.owned_since,
-            User.id != user.id,
-            to.id != user.id,
+            PhotoShare.created_by_user_id.is_distinct_from(user.id),
+            PhotoShare.claimed_by_user_id.is_distinct_from(user.id),
             ~inside,
         )
     )
@@ -347,16 +360,18 @@ async def notices(
                 is_new=is_new(at),
             )
         )
-    for at, sender, photos in (await db.execute(_photos_for(user, since))).all():
+    for at, photos, sender in (await db.execute(_photos_for(user, since))).all():
         told = _about_a_friend("photos", sender, None, at, is_new(at))
         told.photos = photos
         lines.append(told)
-    for at, by, photos, to, entry, diary in (
+    for at, photos, by, to, entry, diary in (
         await db.execute(_photos_by_editors(user, since))
     ).all():
         told = _about_a_friend("photos_sent", by, diary, at, is_new(at))
         told.names.append(member_name(to))
-        told.photos, told.entry_id, told.entry_title = photos, entry.id, entry.title
+        told.photos = photos
+        if entry is not None:
+            told.entry_id, told.entry_title = entry.id, entry.title
         lines.append(told)
     for pages in (wish_lists_for, parties_for):
         for at, sender, title, link, kind in (await db.execute(pages(user, since))).all():

@@ -22,6 +22,7 @@ from app.core.text import InputModel
 from app.models import Diary, DiaryPermission, FriendLink, User
 from app.routers.v1.profile import _jpeg
 from app.services import friends
+from app.services.friend_sends import count_pages_from
 from app.services.profile import PersonOut, has_name, member_out
 from app.services.tags import count_tags_from, end_tags_from
 
@@ -38,6 +39,7 @@ class FriendOut(PersonOut):
     has_name: bool  # False: `name` is "Someone", and nobody can pick them by it
     diaries: list[SharedDiaryOut]
     tagged_entries: int  # how many close when the caller removes them (row 148)
+    sent_pages: int  # wish lists and invitations by name: they stay open by their link
 
 
 class FriendLinkOut(BaseModel):
@@ -106,6 +108,7 @@ async def list_friends(
             SharedDiaryOut(id=diary.id, name=diary.name, yours=yours)
         )
     tagged = await count_tags_from(db, user.id)
+    sent = await count_pages_from(db, user.id)
     return FriendsOut(
         friends=[
             FriendOut(
@@ -113,6 +116,7 @@ async def list_friends(
                 has_name=has_name(p),
                 diaries=shared[p.id],
                 tagged_entries=tagged.get(p.id, 0),
+                sent_pages=sent[p.id],
             )
             for p in people
         ],

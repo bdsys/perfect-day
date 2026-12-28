@@ -158,6 +158,14 @@ it('a friend you share nothing with has no box; what they share with you stays',
   expect(f.remove).toHaveBeenCalledWith('s', false)
 })
 
+it.each([
+  [1, 'The wish list or invitation you sent them stays open to anyone who has its link. Turn the link off on its own page.'],
+  [3, 'The 3 wish lists and invitations you sent them stay open to anyone who has their link. Turn each link off on its own page.'],
+])('says that %d sent by name stay open by their link', async (sent_pages, text) => {
+  f.list.mockResolvedValue({ friends: [{ ...JOE, sent_pages }], links: [] })
+  expect((await askToRemove('Joe')).getByText(text)).toBeInTheDocument()
+})
+
 it('Cancel changes nothing', async () => {
   const q = await askToRemove('Kate')
   await press(q, 'Cancel')

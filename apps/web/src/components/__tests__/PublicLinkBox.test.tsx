@@ -94,6 +94,17 @@ describe('PublicLinkBox', () => {
     expect(props.onLinkOff).toHaveBeenCalledTimes(1)
   })
 
+  it('friends told by name find the new link by themselves, and the questions say so', () => {
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+    setup({ sentTo: [{ id: 'k', name: 'Kate', avatar: { kind: 'initial' } }] })
+    for (const name of ['Turn link off', 'Make a new link']) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      expect(confirmSpy).toHaveBeenLastCalledWith(
+        expect.stringMatching(/ Friends you sent it to by name find the new one in their bell\.$/),
+      )
+    }
+  })
+
   it('Make a new link replacing a live link asks first; with the link off it does not', () => {
     const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
     const props = setup()

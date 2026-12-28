@@ -167,7 +167,7 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `accepted_by_user_id` UUID FK → users NULL, ON DELETE SET NULL
 
 ### `friend_sends`
-*(row 147 release 2, migration 0079)* A wish list or an invitation a friend was told about by name, for their bell. It gives no access: the page's link does, looked up when the bell is read. Rows go with the friendship. Only `services/friend_sends.py` reads and adds them.
+*(row 147 release 2, migration 0079)* A wish list or an invitation a friend was told about by name, for their bell. It gives no access: the page's link does, looked up when the bell is read. Rows go with the friendship, also after a restore; one whose sender may no longer edit the diary, or that is over 30 days old, isn't shown, and sending again renews it. Only `services/friend_sends.py` reads and adds them.
 - `id` UUID PK
 - `from_user_id`, `to_user_id` UUID FK → users NOT NULL, both ON DELETE CASCADE
 - `wish_list_id` UUID FK → wish_lists NULL, `party_id` UUID FK → parties NULL, both ON DELETE CASCADE; exactly one is set

@@ -9,6 +9,7 @@ Functions here do not commit.
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -21,41 +22,53 @@ from app.models import Diary, FriendSend, Party, PublicLink, User, WishList
 from app.services.friends import friends_with, pick_friend
 from app.services.profile import PersonOut, member_out
 from app.services.public_links import LINK_GRACE_DAYS, active_link, link_expired
+from app.services.sharing import may_edit_diary
 
 
 async def send_page(
     db: AsyncSession, page: WishList | Party, diary: Diary, by: User, friend_id: uuid.UUID
 ) -> None:
-    """Tell a friend about a published page. No error when they were told already."""
+    """Tell a friend about a published page. No error when their bell still says so."""
     is_list = isinstance(page, WishList)
     day = page.list_date if isinstance(page, WishList) else page.party_date
     link = await active_link(db, kind="wish_list" if is_list else "party", target_id=page.id)
     if page.status != "published" or link is None or link_expired(day, diary.timezone):
         raise HTTPException(status_code=409, detail="page_closed")
     friend = await pick_friend(db, by, friend_id)
-    target = {"wish_list_id": page.id} if is_list else {"party_id": page.id}
+    if any(p.id == friend.id for p in await sent_to(db, page)):
+        return
+    target = "wish_list_id" if is_list else "party_id"
+    row = {"from_user_id": by.id, "created_at": func.now()}
     await db.execute(
         insert(FriendSend)
-        .values(id=uuid.uuid4(), from_user_id=by.id, to_user_id=friend.id, **target)
-        .on_conflict_do_nothing()
+        .values(id=uuid.uuid4(), to_user_id=friend.id, **{target: page.id}, **row)
+        .on_conflict_do_update(index_elements=["to_user_id", target], set_=row)
     )
 
 
 async def sent_to(db: AsyncSession, page: WishList | Party) -> list[PersonOut]:
-    """Who was told about it, for those who manage it."""
+    """Who has it in their bell, for those who manage it. Not somebody whose line is gone, by
+    its age or because its sender left the diary: they can be told again."""
+    from app.services.bell import WINDOW
+
     column = FriendSend.wish_list_id if isinstance(page, WishList) else FriendSend.party_id
     people = await db.scalars(
         select(User)
         .join(FriendSend, FriendSend.to_user_id == User.id)
-        .where(column == page.id, User.deleted_at.is_(None))
+        .join(Diary, Diary.id == page.diary_id)
+        .where(
+            column == page.id,
+            User.deleted_at.is_(None),
+            FriendSend.created_at > func.now() - WINDOW,
+            may_edit_diary(FriendSend.from_user_id),
+        )
         .order_by(FriendSend.created_at, FriendSend.id)
     )
     return [member_out(p) for p in people]
 
 
-def _open_pages(
-    user: User, since: datetime, page: type[WishList] | type[Party], kind: str
-) -> Select:
+def _open_pages(page: type[WishList] | type[Party], kind: str) -> Select:
+    """The pages people were told about that open now, by somebody who may still send them."""
     column = FriendSend.wish_list_id if page is WishList else FriendSend.party_id
     day = WishList.list_date if page is WishList else Party.party_date
     owner = aliased(User)
@@ -68,15 +81,14 @@ def _open_pages(
             PublicLink,
             literal(kind).label("kind"),
         )
+        .select_from(FriendSend)
         .join(User, User.id == FriendSend.from_user_id)
         .join(page, page.id == column)
         .join(Diary, Diary.id == page.diary_id)
         .join(owner, owner.id == Diary.owner_user_id)
         .join(PublicLink, (PublicLink.target_id == page.id) & (PublicLink.kind == kind))
         .where(
-            FriendSend.to_user_id == user.id,
-            FriendSend.created_at > since,
-            friends_with(user.id),
+            may_edit_diary(FriendSend.from_user_id),
             page.status == "published",
             Diary.deleted_at.is_(None),
             owner.deleted_at.is_(None),
@@ -87,11 +99,27 @@ def _open_pages(
     )
 
 
+def _for_bell(stmt: Select, user: User, since: datetime) -> Select:
+    return stmt.where(
+        FriendSend.to_user_id == user.id, FriendSend.created_at > since, friends_with(user.id)
+    )
+
+
 def wish_lists_for(user: User, since: datetime) -> Select:
     """The wish lists friends sent *user* after *since* that still open, for the bell."""
-    return _open_pages(user, since, WishList, "wish_list")
+    return _for_bell(_open_pages(WishList, "wish_list"), user, since)
 
 
 def parties_for(user: User, since: datetime) -> Select:
     """The same for invitations."""
-    return _open_pages(user, since, Party, "party")
+    return _for_bell(_open_pages(Party, "party"), user, since)
+
+
+async def count_pages_from(db: AsyncSession, user_id: uuid.UUID) -> Counter[uuid.UUID]:
+    """How many pages that open now each person was sent by *user_id*. They stay open to
+    anyone with the link, also after a friend is removed."""
+    found: Counter[uuid.UUID] = Counter()
+    for stmt in (_open_pages(WishList, "wish_list"), _open_pages(Party, "party")):
+        to = stmt.with_only_columns(FriendSend.to_user_id)
+        found.update(await db.scalars(to.where(FriendSend.from_user_id == user_id)))
+    return found

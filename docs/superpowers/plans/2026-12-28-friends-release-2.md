@@ -19,7 +19,7 @@
 1. The friend is removed at the same moment as something is sent.
 2. The friend's photo inbox or storage is full: the sender reads why, nothing is half sent.
 3. The page was unpublished, its link turned off, or its date passed: no line in the bell, and the number on the bell agrees.
-4. Sent twice, or by both parents: one line.
+4. Sent twice, or by both parents: one line, and no second copy of a photo that is still in their inbox.
 5. "Just for us": its photos can't be sent.
 
 ## Tasks

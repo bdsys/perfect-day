@@ -509,6 +509,8 @@ export interface Friend extends Person {
   diaries: { id: string; name: string; yours: boolean }[]
   /** How many entries they are tagged in close when you remove them (row 148). */
   tagged_entries?: number
+  /** Wish lists and invitations you sent them by name that open now, by their link. */
+  sent_pages?: number
 }
 
 /** A link that makes you and the one person who accepts it friends. */

@@ -9,7 +9,7 @@ jest.mock('@/lib/api', () => {
     api: {
       diaries: { get: jest.fn() },
       auth: { updateProfile: jest.fn() },
-      friends: { list: () => Promise.resolve({ friends: [], links: [] }) },
+      friends: { list: jest.fn() },
       wishLists: {
         get: jest.fn(),
         update: jest.fn(),
@@ -24,6 +24,7 @@ jest.mock('@/lib/api', () => {
         claim: jest.fn(),
         unclaim: jest.fn(),
         release: jest.fn(),
+        send: jest.fn(),
       },
     },
   }
@@ -63,6 +64,7 @@ function setup(l: WishList, d: object = diary()) {
 
 beforeEach(() => {
   jest.resetAllMocks()
+  ;(api.friends.list as jest.Mock).mockResolvedValue({ friends: [], links: [] })
   mockAuth = mockSignedIn()
 })
 
@@ -89,6 +91,19 @@ describe('WishListPage', () => {
     expect(screen.queryByText('Gran')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Publish' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument()
+  })
+
+  it('sending it to a friend keeps what is typed but not saved', async () => {
+    const live = list({ status: 'published', link: { token: 't', path: '/p/t' }, sent_to: [] })
+    const kate = { id: 'k', name: 'Kate', avatar: { kind: 'initial' as const } }
+    ;(api.friends.list as jest.Mock).mockResolvedValue({ friends: [{ ...kate, has_name: true, diaries: [] }], links: [] })
+    ;(api.wishLists.send as jest.Mock).mockResolvedValue({ ...live, sent_to: [kate] })
+    setup(live)
+    render(<WishListPage />)
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Emma turns 6' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Send to Kate' }))
+    expect(await screen.findByText('Sent to Kate.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Title')).toHaveValue('Emma turns 6')
   })
 
   it('shows the counts copy for items many people can take', async () => {

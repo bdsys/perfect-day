@@ -9,6 +9,7 @@ from typing import Literal
 
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
 
 from app.core.security import hash_token
 from app.models import Diary, DiaryPermission, Invitation, User
@@ -40,10 +41,12 @@ def effective_role(stored_role: str, owner_tier: str) -> Literal["editor", "view
     return "viewer"
 
 
-def may_edit_diary(user_id: uuid.UUID | ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
+def may_edit_diary(
+    user_id: uuid.UUID | ColumnElement[uuid.UUID] | InstrumentedAttribute[uuid.UUID],
+) -> ColumnElement[bool]:
     """`effective_role` as SQL, for a query over many diaries: the person owns the Diary row,
-    or is an editor and the owner's plan allows editors. Only Diary comes from the query
-    around it, so that one may join DiaryPermission or User itself."""
+    or is an editor and the owner's plan allows editors. Diary, and *user_id* when it is a
+    column, come from the query around it, which may join DiaryPermission or User itself."""
     allows_editors = [tier for tier, limits in PLAN_LIMITS.items() if limits.editors]
     return or_(
         Diary.owner_user_id == user_id,
@@ -54,10 +57,10 @@ def may_edit_diary(user_id: uuid.UUID | ColumnElement[uuid.UUID]) -> ColumnEleme
                 DiaryPermission.user_id == user_id,
                 DiaryPermission.role == "editor",
             )
-            .correlate(Diary),
+            .correlate_except(DiaryPermission),
             exists()
             .where(User.id == Diary.owner_user_id, User.subscription_tier.in_(allows_editors))
-            .correlate(Diary),
+            .correlate_except(User),
         ),
     )
 

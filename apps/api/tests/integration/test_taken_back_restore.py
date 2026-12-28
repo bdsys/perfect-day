@@ -5,7 +5,7 @@ The dump, the restore and the list are those of test_deletion_replay.py."""
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -27,7 +27,7 @@ from app.models import (
 )
 from app.services import deletion_replay as replay
 from app.services import taken_back
-from tests.fixtures.factories import make_user
+from tests.fixtures.factories import make_diary, make_user
 from tests.integration.photo_helpers import jpeg_with_exif, upload_photo
 from tests.integration.sharing_helpers import accept, invite, register
 from tests.integration.taken_back_helpers import one_of_everything, take_back
@@ -561,13 +561,18 @@ async def test_a_removed_friend_stays_removed_when_the_pair_was_made_again(
 ):
     """A night from before migration 0077 gets its friendships from the migration, with other
     ids; a hand-over that is done again makes one too."""
-    from app.models import Friendship
+    from app.models import FriendSend, Friendship, WishList
     from app.services import friends
 
     async with session() as db:
         ana, ben = await make_user(db), await make_user(db)
         one, other = ana.id, ben.id
         await friends.make_friends(db, one, other)
+        diary = await make_diary(db, ana)
+        page = WishList(diary_id=diary.id, title="Six", list_date=date(2026, 12, 31))
+        db.add(page)
+        await db.flush()
+        db.add(FriendSend(from_user_id=one, to_user_id=other, wish_list_id=page.id))
         await db.commit()
     backup.night()
     async with session() as db:
@@ -582,3 +587,4 @@ async def test_a_removed_friend_stays_removed_when_the_pair_was_made_again(
     await backup.apply()
     async with session() as db:
         assert not await friends.are_friends(db, one, other)
+        assert await db.scalar(select(func.count()).select_from(FriendSend)) == 0

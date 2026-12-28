@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import PhotoInboxPage from '../page'
 import { api } from '@/lib/api'
+import { showPhotoInbox } from '@/lib/talk'
 
 const mockReplace = jest.fn()
 let mockSearch = new URLSearchParams()
@@ -55,6 +56,15 @@ describe('Photo inbox: photos other parents sent', () => {
     waiting([])
     render(<PhotoInboxPage />)
     expect(await screen.findByRole('heading', { name: 'Photo inbox' })).toBeInTheDocument()
+  })
+
+  it('looks again when the bell leads here while it is on screen', async () => {
+    waiting([])
+    render(<PhotoInboxPage />)
+    await screen.findByText(/No photos are waiting/)
+    waiting([ready('r1')])
+    act(() => showPhotoInbox())
+    expect(await screen.findByText('thumb ph-r1')).toBeInTheDocument()
   })
 
   it('a sent photo is the account\'s, and stays until it is filed', async () => {

@@ -5,6 +5,7 @@ import { api, ApiError, type Friend, type PhotoShare } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { limitMessage } from '@/lib/plan'
 import DisplayNameForm from './DisplayNameForm'
+import { onShowEntry } from '@/lib/talk'
 import { PhotoThumbnail } from './PhotoThumbnail'
 import { useNamedFriends } from './SendToFriends'
 
@@ -50,6 +51,7 @@ function friendProblem(e: unknown, to: Friend | 'link'): string | null {
   if (to === 'link' || !(e instanceof ApiError)) return null
   if (e.code === 'friend_box_full') return `${to.name} has no room for these photos right now. Nothing was sent.`
   if (e.code === 'not_a_friend') return `You and ${to.name} aren’t friends any more.`
+  if (e.code === 'friend_has_no_name') return 'They haven’t filled in their name yet.'
   return null
 }
 
@@ -86,6 +88,9 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
     return () => { cancelled = true }
   }, [entryId])
 
+  // The bell led to this entry while it was on screen: somebody else sent photos from it.
+  useEffect(() => onShowEntry(entryId, () => void load()), [entryId, load])
+
   function toggle(id: string) {
     setTicked((cur) => {
       const next = new Set(cur)
@@ -105,6 +110,7 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
       setCopied(false)
       setShares((cur) => [share, ...cur.filter((s) => s.id !== share.id)])
       setOpen(false)
+      setTicked(new Set()) // each send is its own pick: the next may be for somebody else
       setNeedsName(null)
     } catch (e: unknown) {
       if (e instanceof ApiError && e.code === 'display_name_required') {
@@ -191,7 +197,7 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
                   </button>
                 ))}
               </div>
-              <p className="talk-note">
+              <p className="talk-note" style={{ marginBottom: '0.75rem' }}>
                 A friend gets their own copy at once, which can’t be taken back. For anybody else, make a link.
               </p>
             </>
