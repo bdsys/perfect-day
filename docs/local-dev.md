@@ -11,12 +11,12 @@ Covers: macOS and Linux (x86_64 and ARM). Requires Docker.
 | Tool | Version | Install |
 |---|---|---|
 | Docker + Docker Compose | 24+ | https://docs.docker.com/get-docker/ |
-| uv | any | https://docs.astral.sh/uv/getting-started/installation/. uv fetches Python 3.12 itself, so you do not need to install it. After installing uv you may need a new shell, or run `export PATH="$HOME/.local/bin:$PATH"`. |
+| uv | any | https://docs.astral.sh/uv/getting-started/installation/. uv fetches Python 3.14 itself, so you do not need to install it. After installing uv you may need a new shell, or run `export PATH="$HOME/.local/bin:$PATH"`. |
 | Node.js | 24+ | `brew install node` or `nvm install 24` |
 | pnpm | 9+ | `npm install -g pnpm` |
 | jq | any | `brew install jq` or `apt install jq` |
 
-The API venv (`apps/api/.venv`) is Python 3.12 installed from `requirements-dev.lock`, the same as CI and the production image.
+The API venv (`apps/api/.venv`) is Python 3.14 installed from `requirements-dev.lock`, the same as CI and the production image.
 
 Verify:
 ```bash
@@ -39,7 +39,7 @@ This runs `scripts/bootstrap-local.sh` which:
 2. Starts `postgres`, `redis`, and `garage` (the photo store) via Docker Compose.
 3. Waits for all three to be healthy.
 4. (Garage creates the `photos` bucket itself on first start.)
-5. Builds `apps/api/.venv` with `uv` (Python 3.12) from `requirements-dev.lock`.
+5. Builds `apps/api/.venv` with `uv` (Python 3.14) from `requirements-dev.lock`.
 6. Runs Alembic migrations (`alembic upgrade head`).
 7. Installs Node deps.
 
@@ -61,12 +61,12 @@ See **[Obtaining API Keys](#obtaining-api-keys)** below for step-by-step instruc
 
 Docker images and CI install exact versions, so a rebuild never picks up a new library on its own:
 
-- **API:** `apps/api/requirements.lock` (runtime) and `requirements-dev.lock` (plus test and lint tools), with hashes. They are resolved under Python 3.12, the version the API image and CI use.
+- **API:** `apps/api/requirements.lock` (runtime) and `requirements-dev.lock` (plus test and lint tools), with hashes. They are resolved under Python 3.14, the version the API image and CI use.
 - **Web:** `apps/web/package-lock.json`, installed with `npm ci`.
 
 To change a Python dependency, edit `apps/api/pyproject.toml`, then run `make lock`. It keeps every other version as it is. `make lock-upgrade` moves everything to the newest allowed versions. Either way, run `make test-all` before committing the new lock.
 
-Your local `.venv` from bootstrap is not installed from the lock (finding P-12 in `design/code-review-2026-11.md`).
+Your local `.venv` from bootstrap installs the same `requirements-dev.lock`. After a move to a newer Python, `make bootstrap` replaces a `.venv` made with the old one; until then pytest stops and says so.
 
 ---
 

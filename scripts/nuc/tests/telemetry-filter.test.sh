@@ -13,7 +13,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "${HERE}/../../.." && pwd)"
 FIX="${HERE}/fixtures/telemetry"
 CONFIG="${ROOT}/deploy/telemetry/config.alloy"
-PY_IMAGE="python:3.12-alpine"
+PY_IMAGE="python:3.14-alpine"
 # The image docker-compose.nuc.yml runs; the test fails if they differ.
 IMAGE="$(grep -oE 'grafana/alloy:[^ "]+@sha256:[0-9a-f]{64}' "${ROOT}/docker-compose.nuc.yml" | head -1 || true)"
 WORK="$(mktemp -d)"

@@ -43,7 +43,7 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     return _session_factory
 
 
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
+async def get_db() -> AsyncGenerator[AsyncSession]:
     """One session per request, committed when the endpoint returns.
 
     Always use it as `Depends(get_db, scope="function")`. Without that scope

@@ -44,23 +44,26 @@ for i in $(seq 1 20); do
 done
 
 # ---- 4. Python env + migrations ----
-# Same Python (3.12) and same hashed lock as CI and the production image.
+# Same Python (3.14) and same hashed lock as CI and the production image. Not 3.14.0-3.14.4:
+# see requires-python in apps/api/pyproject.toml.
+PY_WANTED='>=3.14.5,<3.15'
 if ! command -v uv &>/dev/null; then
   echo "uv is required: https://docs.astral.sh/uv/getting-started/installation/"
   exit 1
 fi
 if [ -d "${API_DIR}/.venv" ] && \
-   ! "${API_DIR}/.venv/bin/python" --version 2>/dev/null | grep -q '^Python 3\.12\.'; then
-  echo "→ Removing .venv (not Python 3.12)..."
+   ! "${API_DIR}/.venv/bin/python" -c \
+     'import sys; sys.exit(not (3, 14, 5) <= sys.version_info[:3] < (3, 15))' 2>/dev/null; then
+  echo "→ Removing .venv (not Python ${PY_WANTED})..."
   rm -rf "${API_DIR}/.venv"
 fi
-echo "→ Installing Python 3.12 deps from requirements-dev.lock..."
+echo "→ Installing Python 3.14 deps from requirements-dev.lock..."
 (
   cd "${API_DIR}"
-  # The check above removed any non-3.12 venv, so a .venv still here is a good
+  # The check above removed any venv with another Python, so a .venv still here is a good
   # one: keep it. (`uv venv` refuses an existing venv when no terminal is attached.)
   if [ ! -d .venv ]; then
-    uv venv --python 3.12 .venv
+    uv venv --python "${PY_WANTED}" .venv
   fi
   uv pip sync --python .venv/bin/python requirements-dev.lock
   uv pip install --python .venv/bin/python --no-deps -e .
