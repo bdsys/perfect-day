@@ -80,4 +80,4 @@ The key is in each request's address, so anyone signed in can read it in their b
 
 ## Needs from Andrew
 
-The test key is there (2026-12-28). Before the release: production access, asked for in the Partner Panel.
+The test key is there. Production access was asked for on 2026-12-28; the release waits for it.

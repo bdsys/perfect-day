@@ -1553,6 +1553,7 @@ section.phone-notices { margin-bottom: 1rem; }
   border-radius: 12px;
   margin-bottom: 0.75rem;
   padding: 0.75rem;
+  scroll-margin: 5rem 0 1rem; /* clear of the header bar */
 }
 
 .gif-picker input[type='text'] {

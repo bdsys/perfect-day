@@ -12,6 +12,11 @@ export function GifPicker({ gifKey, onPick, onClose }: { gifKey: string; onPick:
   // Counts what was asked: an older answer, or one after closing, is dropped.
   const asked = useRef(0)
   useEffect(() => () => { asked.current = -1 }, [])
+  const box = useRef<HTMLDivElement>(null)
+  // The results open below the edge of a small screen.
+  useEffect(() => {
+    if (found?.length) box.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [found])
 
   async function ask<T>(work: Promise<T>, then: (answer: T) => void, failed: string) {
     const mine = ++asked.current
@@ -31,6 +36,7 @@ export function GifPicker({ gifKey, onPick, onClose }: { gifKey: string; onPick:
 
   return (
     <div
+      ref={box}
       className="gif-picker"
       role="group"
       aria-label="Add a GIF"

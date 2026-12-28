@@ -109,6 +109,18 @@ describe('adding', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   })
 
+  it('brings the results into view, which open below the edge of a small screen', async () => {
+    const scroll = jest.fn()
+    Element.prototype.scrollIntoView = scroll
+    await show(loaded())
+    await click('GIF')
+    expect(scroll).not.toHaveBeenCalled()
+    search.mockResolvedValue([gif('dance', 'Happy dance')])
+    await find('dance')
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+    expect(scroll.mock.contexts[0]).toBe(screen.getByRole('group', { name: 'Add a GIF' }))
+  })
+
   it('a picked GIF can be taken off', async () => {
     await show(loaded())
     await pickDance()

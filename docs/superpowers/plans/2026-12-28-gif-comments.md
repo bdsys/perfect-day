@@ -26,5 +26,5 @@
 - [x] **Web:** `lib/klipy.ts`; `GifPicker`, `GifComment`; `EntryTalk`.
 - [x] **Pages and docs:** `/ai`, `/privacy`, `design/02`, `08`, the runbook for the key.
 - [x] Browser test with a stand-in for KLIPY; a video with the real KLIPY for its production form (2026-12-28).
-- [ ] On a small screen the results open below the edge: scroll them into view.
+- [x] On a small screen the results open below the edge: scroll them into view.
 - [ ] Review; `make test-all`; dev stack check; PR; production key; ask Andrew before the merge and deploy.
