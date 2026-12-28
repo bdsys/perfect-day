@@ -1,6 +1,6 @@
 # Tagging friends in entries (row 148)
 
-Status: **waiting for Andrew's approval.** Nothing is built.
+Status: approved by Andrew, 2026-12-28.
 
 Andrew, 2026-12-28: "I want to be able to tag PD users in entries. This will automatically expose that entry to the user if they don't have the diary shared to them. It'll show up in the bell and in their feed."
 

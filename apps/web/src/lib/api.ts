@@ -1550,8 +1550,9 @@ export const api = {
     async list(): Promise<{ friends: Friend[]; links: FriendLink[] }> {
       return apiFetch('/v1/friends')
     },
-    async remove(userId: string): Promise<void> {
-      return apiFetch('/v1/friends/remove', { method: 'POST', body: JSON.stringify({ user_id: userId }) })
+    /** They lose the diaries you shared with them, unless `keepAccess`. */
+    async remove(userId: string, keepAccess: boolean): Promise<void> {
+      return apiFetch('/v1/friends/remove', { method: 'POST', body: JSON.stringify({ user_id: userId, keep_access: keepAccess }) })
     },
     async makeLink(): Promise<FriendLink> {
       return apiFetch('/v1/friend-links', { method: 'POST' })

@@ -30,11 +30,9 @@ const JOE = { id: 'j', name: 'Joe', avatar: initial, has_name: true, diaries: []
 const LINK = { id: 'l1', token: 'friend-tok', expires_at: '2027-01-04T12:00:00Z' }
 const fail = (status: number, code: string) => new ApiError(status, code, code)
 
-let confirmed: jest.SpyInstance
 beforeEach(() => {
   jest.clearAllMocks()
   mockUser = { id: 'u1' }
-  confirmed = jest.spyOn(window, 'confirm').mockReturnValue(true)
   f.list.mockResolvedValue({ friends: [KATE, SAM, JOE], links: [] })
   f.remove.mockResolvedValue(undefined)
   f.turnOffLink.mockResolvedValue(undefined)
@@ -125,22 +123,52 @@ it('a link somebody used meanwhile is no error: the list shows them', async () =
   expect(screen.getByText('Kate')).toBeInTheDocument()
 })
 
-it.each([
-  ['Kate', 'Remove Kate from your friends? They aren’t told. Kate can still read Emma’s Diary: change that on its Sharing page.'],
-  ['Sam', 'Remove Sam from your friends? They aren’t told. You can still read Leo’s Diary.'],
-  ['Joe', 'Remove Joe from your friends? They aren’t told.'],
-])('removing %s says what stays', async (name, question) => {
+const askToRemove = async (name: string) => {
   await show()
-  const row = screen.getByText(name).closest('li')!
-  await act(async () => { fireEvent.click(within(row).getByRole('button', { name: /Remove/ })) })
-  expect(confirmed).toHaveBeenCalledWith(question)
-  expect(screen.queryByText(name)).toBeNull()
+  await click(`Remove ${name}`)
+  return within(screen.getByRole('group', { name: `Remove ${name} from your friends?` }))
+}
+const press = async (q: ReturnType<typeof within>, name: string) => {
+  await act(async () => { fireEvent.click(q.getByRole('button', { name })) })
+}
+
+it('removing a friend says they lose your diaries, and does so by default', async () => {
+  const q = await askToRemove('Kate')
+  expect(f.remove).not.toHaveBeenCalled()
+  expect(q.getByText('They won’t be able to open Emma’s Diary any more. Photos they saved stay with them.')).toBeInTheDocument()
+  expect(q.getByRole('checkbox', { name: 'Let Kate keep Emma’s Diary' })).not.toBeChecked()
+  await press(q, 'Remove')
+  expect(f.remove).toHaveBeenCalledWith('k', false)
+  expect(screen.queryByText('Kate')).toBeNull()
+})
+
+it('the box lets them keep the diaries', async () => {
+  const q = await askToRemove('Kate')
+  fireEvent.click(q.getByRole('checkbox'))
+  expect(q.getByText('They can still open Emma’s Diary. You can change that on its Sharing page.')).toBeInTheDocument()
+  await press(q, 'Remove')
+  expect(f.remove).toHaveBeenCalledWith('k', true)
+})
+
+it('a friend you share nothing with has no box; what they share with you stays', async () => {
+  const q = await askToRemove('Sam')
+  expect(q.queryByRole('checkbox')).toBeNull()
+  expect(q.getByText('You can still open Leo’s Diary, until you leave it.')).toBeInTheDocument()
+  await press(q, 'Remove')
+  expect(f.remove).toHaveBeenCalledWith('s', false)
+})
+
+it('Cancel changes nothing', async () => {
+  const q = await askToRemove('Kate')
+  await press(q, 'Cancel')
+  expect(f.remove).not.toHaveBeenCalled()
+  expect(screen.queryByRole('group', { name: /Remove Kate/ })).toBeNull()
+  expect(screen.getByText('Kate')).toBeInTheDocument()
 })
 
 it('a removal that failed keeps the friend and says so', async () => {
   f.remove.mockRejectedValue(fail(503, 'x'))
-  await show()
-  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: /Remove/ })[0]) })
+  await press(await askToRemove('Kate'), 'Remove')
   expect(screen.getByText('Kate')).toBeInTheDocument()
   expect(screen.getByRole('alert')).toBeInTheDocument()
 })
