@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import DisplayNameForm from '@/components/DisplayNameForm'
+import { SendToFriends } from '@/components/SendToFriends'
+import type { Person } from '@/lib/api'
 
 interface Props {
   link: { path: string } | null
@@ -14,12 +16,15 @@ interface Props {
   onLinkOff: () => void
   onNewLink: () => void
   onError: (message: string) => void
+  /** The friends told by name, and telling another (row 147). */
+  sentTo: Person[]
+  onSend: (friendId: string) => Promise<void>
   /** The owner only: saves their name; resolves true when it was saved. */
   onChangeName?: (name: string) => Promise<boolean>
 }
 
 /** The public link of a published wish list or invitation. Turning it off stays possible on a read-only diary. */
-export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, onLinkOff, onNewLink, onError, onChangeName }: Props) {
+export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, onLinkOff, onNewLink, onError, sentTo, onSend, onChangeName }: Props) {
   const [copied, setCopied] = useState(false)
   const [editingName, setEditingName] = useState(false)
   const url = link ? `${window.location.origin}${link.path}` : ''
@@ -83,6 +88,7 @@ export default function PublicLinkBox({ link, sharedBy, noun, busy, readOnly, on
               Make a new link
             </button>
           </div>
+          <SendToFriends sentTo={sentTo} noun={noun} disabled={busy || readOnly} onSend={onSend} />
         </>
       ) : (
         <>

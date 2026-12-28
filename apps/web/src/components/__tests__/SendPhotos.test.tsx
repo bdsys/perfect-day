@@ -12,6 +12,7 @@ jest.mock('@/lib/api', () => {
     api: {
       photoShares: { list: jest.fn(), create: jest.fn(), turnOff: jest.fn() },
       auth: { updateProfile: jest.fn() },
+      friends: { list: jest.fn() },
     },
   }
 })
@@ -20,6 +21,7 @@ jest.mock('@/lib/auth-context', () => ({ useAuth: () => ({ refreshUser: () => Pr
 const list = api.photoShares.list as jest.Mock
 const create = api.photoShares.create as jest.Mock
 const turnOff = api.photoShares.turnOff as jest.Mock
+const friendList = api.friends.list as jest.Mock
 const updateProfile = api.auth.updateProfile as jest.Mock
 
 /** Open the panel and tick the first *n* photos. */
@@ -39,6 +41,7 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => `p${i + 1}`)
 beforeEach(() => {
   jest.clearAllMocks()
   list.mockResolvedValue([])
+  friendList.mockResolvedValue({ friends: [], links: [] })
   jest.spyOn(window, 'confirm').mockReturnValue(true)
 })
 
@@ -125,5 +128,47 @@ describe('SendPhotos', () => {
     expect(await screen.findByText(
       'Your plan keeps 3 unopened photo links at a time. Turn one off, or wait for one to be opened.',
     )).toBeInTheDocument()
+  })
+})
+
+describe('to a friend by name (row 147)', () => {
+  const kate = { id: 'k', name: 'Kate', avatar: null, has_name: true, diaries: [] }
+  const nameless = { id: 'n', name: 'Someone', avatar: null, has_name: false, diaries: [] }
+  const sent = share({ state: 'sent', url_token: null, opened_by_name: 'Kate', opened_at: '2026-12-28T10:00:00Z' })
+  const toKate = () => screen.findByRole('button', { name: 'Send to Kate' })
+
+  beforeEach(() => friendList.mockResolvedValue({ friends: [kate, nameless], links: [] }))
+
+  it('sends the ticked photos, and says to whom', async () => {
+    create.mockResolvedValue(sent)
+    render(<SendPhotos entryId="e1" photoIds={ids(3)} readOnly={false} plan={null} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Send photos' }))
+    expect(await toKate()).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Send to Someone' })).toBeNull()
+    fireEvent.click(screen.getAllByRole('checkbox')[1])
+    fireEvent.click(await toKate())
+    await waitFor(() => expect(create).toHaveBeenCalledWith('e1', ['p2'], 'k'))
+    expect(await screen.findByText('Sent to Kate on 28 Dec')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Copy link|Turn off/ })).toBeNull()
+  })
+
+  it('says when there is no room, and keeps the photos ticked', async () => {
+    create.mockRejectedValue(new ApiError(409, 'friend_box_full', 'friend_box_full'))
+    render(<SendPhotos entryId="e1" photoIds={ids(3)} readOnly={false} plan={null} />)
+    await pick(1)
+    fireEvent.click(await toKate())
+    expect(await screen.findByText('Kate has no room for these photos right now. Nothing was sent.')).toBeInTheDocument()
+    expect(screen.getAllByRole('checkbox')[0]).toBeChecked()
+  })
+
+  it('asks the sender for a name, then sends to the same friend', async () => {
+    create.mockRejectedValueOnce(new ApiError(409, 'display_name_required', 'display_name_required')).mockResolvedValueOnce(sent)
+    updateProfile.mockResolvedValue({})
+    render(<SendPhotos entryId="e1" photoIds={ids(3)} readOnly={false} plan={null} />)
+    await pick(1)
+    fireEvent.click(await toKate())
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Sam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save and send' }))
+    await waitFor(() => expect(create).toHaveBeenLastCalledWith('e1', ['p1'], 'k'))
   })
 })

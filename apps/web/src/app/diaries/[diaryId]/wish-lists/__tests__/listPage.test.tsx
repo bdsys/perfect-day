@@ -9,6 +9,7 @@ jest.mock('@/lib/api', () => {
     api: {
       diaries: { get: jest.fn() },
       auth: { updateProfile: jest.fn() },
+      friends: { list: () => Promise.resolve({ friends: [], links: [] }) },
       wishLists: {
         get: jest.fn(),
         update: jest.fn(),

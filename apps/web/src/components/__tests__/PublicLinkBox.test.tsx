@@ -1,6 +1,11 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import PublicLinkBox from '../PublicLinkBox'
 
+jest.mock('@/lib/api', () => ({
+  ...jest.requireActual('@/lib/api'),
+  api: { friends: { list: () => Promise.resolve({ friends: [], links: [] }) } },
+}))
+
 const LINK = { token: 'tok', path: '/p/tok' }
 
 function setup(over: Partial<React.ComponentProps<typeof PublicLinkBox>> = {}) {
@@ -13,6 +18,8 @@ function setup(over: Partial<React.ComponentProps<typeof PublicLinkBox>> = {}) {
     onLinkOff: jest.fn(),
     onNewLink: jest.fn(),
     onError: jest.fn(),
+    sentTo: [],
+    onSend: jest.fn(),
     ...over,
   }
   render(<PublicLinkBox {...props} />)

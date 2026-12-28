@@ -51,10 +51,15 @@ export function noticeText(n: Notice): string {
   }
   if (n.kind === 'friend') return `You and ${n.names[0]} are friends now`
   if (n.kind === 'diary_shared') return `${n.names[0]} shared ${n.diary_name} with you`
+  const photos = n.photos === 1 ? 'a photo' : `${n.photos} photos`
+  if (n.kind === 'photos') return `${n.names[0]} sent you ${photos}`
+  if (n.kind === 'wish_list') return `${n.names[0]} sent you a wish list: '${n.page_title}'`
+  if (n.kind === 'party') return `${n.names[0]} sent you an invitation: '${n.page_title}'`
   const title = n.entry_title?.trim()
   const entry = title ? `'${title}'` : `an entry${n.diary_name ? ` in ${n.diary_name}` : ''}`
   if (n.kind === 'tagged') return `${n.names[0]} tagged you in ${entry}`
   if (n.kind === 'tagged_friend') return `${n.names[0]} tagged ${n.names[1]} in ${entry}`
+  if (n.kind === 'photos_sent') return `${n.names[0]} sent ${n.names[1]} ${photos} from ${entry}`
   const more = n.names.length - 2
   const who = more > 0 ? `${n.names[0]}, ${n.names[1]} and ${plural(more, 'other')}` : listNames(n.names)
   if (n.kind === 'comment') return `${who} commented on ${entry}`
@@ -70,7 +75,9 @@ export function noticeHref(n: Notice): string {
   if (n.kind === 'friend') return '/profile/friends'
   if (n.kind === 'diary_shared') return `/diaries/${n.diary_id}`
   if (n.kind === 'special_day') return n.diary_id ? `/diaries/${n.diary_id}` : '/diaries'
-  if (n.kind === 'tagged' || n.kind === 'tagged_friend') return `/entries/${n.entry_id}`
+  if (n.kind === 'photos') return '/photo-inbox'
+  if (n.kind === 'wish_list' || n.kind === 'party') return n.page_path!
+  if (n.kind === 'tagged' || n.kind === 'tagged_friend' || n.kind === 'photos_sent') return `/entries/${n.entry_id}`
   return n.kind === 'drafts' ? `/diaries/${n.diary_id}/review` : `/entries/${n.entry_id}#comments`
 }
 

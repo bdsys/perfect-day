@@ -115,6 +115,7 @@ POST /v1/wish-lists/{wish_list_id}/publish
 POST /v1/wish-lists/{wish_list_id}/unpublish
 POST /v1/wish-lists/{wish_list_id}/link/off
 POST /v1/wish-lists/{wish_list_id}/link/new
+POST /v1/wish-lists/{wish_list_id}/send
 POST /v1/wish-list-items/{item_id}/claim
 DELETE /v1/wish-list-items/{item_id}/claim
 DELETE /v1/wish-list-claims/{claim_id}
@@ -130,6 +131,7 @@ POST /v1/parties/{party_id}/cancel
 POST /v1/parties/{party_id}/uncancel
 POST /v1/parties/{party_id}/link/off
 POST /v1/parties/{party_id}/link/new
+POST /v1/parties/{party_id}/send
 POST /v1/parties/{party_id}/rsvp
 DELETE /v1/parties/{party_id}/rsvp
 DELETE /v1/party-rsvps/{rsvp_id}

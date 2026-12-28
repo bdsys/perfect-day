@@ -31,6 +31,7 @@ from app.models import (
     WishList,
 )
 from app.services.ai_drafts import _owner_timezone, usage_period
+from app.services.friend_sends import sent_to
 from app.services.party_polls import (
     PollAnswerIn,
     PollAnswerOut,
@@ -40,7 +41,7 @@ from app.services.party_polls import (
     questions_out,
     save_poll,
 )
-from app.services.profile import member_name
+from app.services.profile import PersonOut, member_name
 from app.services.public_links import active_link, link_expired, link_token
 from app.services.sharing import person_name
 from app.services.tier import limits_for, tier_limit_error
@@ -135,6 +136,8 @@ class PartyOut(BaseModel):
     # Managers only: every answer, and the link.
     rsvps: list[RsvpOut] | None = None
     link: LinkOut | None = None
+    # Managers only: the friends who were told about it (row 147).
+    sent_to: list[PersonOut] | None = None
     # Managers only: guest photos from this invitation still waiting for review.
     guest_photo_count: int | None = None
     # The owner's name as guests see it ("Shared by ..."). Every member gets it, so a
@@ -318,6 +321,7 @@ async def party_out(
             wish_list = WishListRef(id=wl.id, title=wl.title)
     mine = next((r for r in party.rsvps if r.user_id == caller.id), None)
     return PartyOut(
+        sent_to=await sent_to(db, party) if manager else None,
         id=party.id,
         diary_id=party.diary_id,
         title=party.title,

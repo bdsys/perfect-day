@@ -166,6 +166,15 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `expires_at` timestamptz NOT NULL, `accepted_at`, `revoked_at` timestamptz NULL
 - `accepted_by_user_id` UUID FK → users NULL, ON DELETE SET NULL
 
+### `friend_sends`
+*(row 147 release 2, migration 0079)* A wish list or an invitation a friend was told about by name, for their bell. It gives no access: the page's link does, looked up when the bell is read. Rows go with the friendship. Only `services/friend_sends.py` reads and adds them.
+- `id` UUID PK
+- `from_user_id`, `to_user_id` UUID FK → users NOT NULL, both ON DELETE CASCADE
+- `wish_list_id` UUID FK → wish_lists NULL, `party_id` UUID FK → parties NULL, both ON DELETE CASCADE; exactly one is set
+- `created_at` timestamptz NOT NULL
+- UNIQUE (`to_user_id`, `wish_list_id`), UNIQUE (`to_user_id`, `party_id`)
+- INDEX (`from_user_id`, `to_user_id`), INDEX (`wish_list_id`), INDEX (`party_id`)
+
 ### `entry_tags`
 *(row 148, migration 0078)* A friend tagged in an entry. It opens that one entry to them while it is published, never the diary. At most 10 an entry. Only `services/tags.py` writes it.
 - PRIMARY KEY (`entry_id`, `user_id`): UUID FK → entries and users, both ON DELETE CASCADE
@@ -506,7 +515,7 @@ Who sent photos through a party or photo-request link, and the photos, waiting f
 - `guest_photos`: `diary_id`, `sender_id`, `status` *(`processing | ready | failed | added`)*, `upload_s3_key`, `s3_key`, `thumbnail_s3_key` text NULL, `dek_ciphertext` bytea *(encrypted like `photos`)*, `bytes` bigint NULL, `taken_at` NULL, `photo_id` NULL and `added_at` NULL *(once added)*, `attempts` int *(decodes started; given up after 3)*
 
 ### `photo_shares`, `photo_share_items`, `received_photos`
-Photos sent from an entry to one other parent (row 72). The link works for a week and for one claim; the photos are copied to whoever claims it.
+Photos sent from an entry to one other parent (row 72). The link works for a week and for one claim; the photos are copied to whoever claims it. Sent to a friend by name (row 147), a share is claimed from the start and has no `public_links` row.
 - `photo_shares`: `diary_id`, `entry_id` NULL, `created_by_user_id` NULL, `expires_at`, `claimed_by_user_id` NULL, `claimed_at` NULL
 - `photo_share_items`: `share_id` and `position`, together the PK; `photo_id` NULL
 - `received_photos`: `user_id` *(the receiver)*, `share_id` NULL, `source_photo_id` NULL, `photo_id` NULL *(their own copy, once made)*, `from_name` text, `status` *(`processing | ready | failed`)*, `attempts` int, `received_at`

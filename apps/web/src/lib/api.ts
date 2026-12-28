@@ -445,8 +445,9 @@ export interface PhotoShare {
   url_token: string | null
   photo_count: number
   expires_at: string
-  state: 'open' | 'opened' | 'off' | 'expired'
-  /** The display name of whoever opened it; never an email address. */
+  /** "sent": to a friend by name (row 147), so there was never a link. */
+  state: 'open' | 'opened' | 'sent' | 'off' | 'expired'
+  /** The display name of whoever opened it, or the friend it was sent to; never an email address. */
   opened_by_name: string | null
   opened_at: string | null
 }
@@ -710,7 +711,7 @@ export interface SpecialDayGroup {
 
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend'
+  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend' | 'photos' | 'photos_sent' | 'wish_list' | 'party'
   /** Null when the line is about the diary, not one entry. */
   entry_id: string | null
   entry_title: string | null
@@ -722,7 +723,12 @@ export interface Notice {
   drafts: number
   /** For "special_day". `is_today`: the line stays for the days after. */
   special_day?: { name: string; childs: boolean; date: string; is_today: boolean } | null
-  /** Newest first. For "tagged_friend": who tagged, then who was tagged. */
+  /** How many were sent, for "photos" and "photos_sent". */
+  photos?: number
+  /** The page a friend sent you, for "wish_list" and "party". */
+  page_title?: string | null
+  page_path?: string | null
+  /** Newest first. For "tagged_friend" and "photos_sent": who did it, then for whom. */
   names: string[]
   reactions: ReactionKind[]
   at: string
@@ -1230,6 +1236,8 @@ export interface WishList {
   items: WishListItem[]
   /** Managers only, while the list is published and its link is on. */
   link: WishListLink | null
+  /** For those who manage it: the friends who were told by name (row 147). */
+  sent_to?: Person[] | null
   /** Managers only: the owner's name as people with the link see it ("Shared by ..."). */
   shared_by?: string | null
 }
@@ -1314,6 +1322,8 @@ export interface Party {
   rsvps: Rsvp[] | null
   /** Managers only, while the invitation is published and its link is on. */
   link: WishListLink | null
+  /** For those who manage it: the friends who were told by name (row 147). */
+  sent_to?: Person[] | null
   /** The owner's name as people with the link see it. */
   shared_by: string | null
   /** Managers only: photos from guests waiting for review. */
@@ -1548,6 +1558,10 @@ export const api = {
     async newLink(id: string): Promise<WishList> {
       return apiFetch(`/v1/wish-lists/${id}/link/new`, { method: 'POST' })
     },
+    /** Tells a friend: their bell opens the list's page. */
+    async send(id: string, friendId: string): Promise<WishList> {
+      return apiFetch(`/v1/wish-lists/${id}/send`, { method: 'POST', body: JSON.stringify({ user_id: friendId }) })
+    },
     async claim(itemId: string): Promise<WishListItem> {
       return apiFetch(`/v1/wish-list-items/${itemId}/claim`, { method: 'POST' })
     },
@@ -1602,8 +1616,9 @@ export const api = {
     async list(entryId: string): Promise<PhotoShare[]> {
       return apiFetch(`/v1/entries/${entryId}/photo-shares`)
     },
-    async create(entryId: string, photoIds: string[]): Promise<PhotoShare> {
-      return apiFetch(`/v1/entries/${entryId}/photo-shares`, { method: 'POST', body: JSON.stringify({ photo_ids: photoIds }) })
+    /** A link, or with a friend straight into their photo inbox. */
+    async create(entryId: string, photoIds: string[], friendId?: string): Promise<PhotoShare> {
+      return apiFetch(`/v1/entries/${entryId}/photo-shares`, { method: 'POST', body: JSON.stringify({ photo_ids: photoIds, friend_id: friendId }) })
     },
     async turnOff(id: string): Promise<void> {
       return apiFetch(`/v1/photo-shares/${id}`, { method: 'DELETE' })
@@ -1678,6 +1693,10 @@ export const api = {
     },
     async newLink(id: string): Promise<Party> {
       return apiFetch(`/v1/parties/${id}/link/new`, { method: 'POST' })
+    },
+    /** Tells a friend: their bell opens the invitation's page. */
+    async send(id: string, friendId: string): Promise<Party> {
+      return apiFetch(`/v1/parties/${id}/send`, { method: 'POST', body: JSON.stringify({ user_id: friendId }) })
     },
     /** The signed-in member's answer: never send a name. */
     async rsvp(id: string, data: RsvpIn): Promise<Party> {

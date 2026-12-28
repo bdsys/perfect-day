@@ -1,4 +1,5 @@
-"""Send photos to another parent (tracker row 72): the sender's endpoints."""
+"""Send photos to another parent (tracker row 72), by a link or to a friend by name (row 147):
+the sender's endpoints."""
 
 from __future__ import annotations
 
@@ -74,18 +75,27 @@ async def send_photos(
     # The link names who sent it, so the sender (owner or editor) needs a name of their own.
     need_a_name(user)
     await check_photos_on_entry(db, entry, body.photo_ids)
-    await ensure_photo_share_allowed(db, diary, now)
-    share = new_share(entry, user, now)
-    db.add(share)
-    await db.flush()
+    received: list[uuid.UUID] = []
+    if body.friend_id is not None:
+        share, received = await shares.send_to_friend(
+            db, entry, body.photo_ids, user, body.friend_id, now
+        )
+    else:
+        await ensure_photo_share_allowed(db, diary, now)
+        share = new_share(entry, user, now)
+        db.add(share)
+        await db.flush()
     db.add_all(
         PhotoShareItem(share_id=share.id, position=i, photo_id=photo_id)
         for i, photo_id in enumerate(body.photo_ids)
     )
-    await create_link(db, diary_id=diary.id, kind="photo_share", target_id=share.id)
+    if body.friend_id is None:
+        await create_link(db, diary_id=diary.id, kind="photo_share", target_id=share.id)
     await db.flush()
     out = await photo_share_out(db, share, now)
     await db.commit()
+    for rid in received:
+        shares.queue_shared_photo(rid)
     return out
 
 

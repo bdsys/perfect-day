@@ -249,6 +249,8 @@ export default function WishListPage() {
                     onLinkOff={() => reloadAfter(() => api.wishLists.linkOff(listId))}
                     onNewLink={() => reloadAfter(() => api.wishLists.newLink(listId))}
                     onError={setError}
+                    sentTo={list.sent_to ?? []}
+                    onSend={async (id) => take(await api.wishLists.send(listId, id))}
                     onChangeName={diary?.role === 'owner' ? changeName : undefined}
                   />
                 )}

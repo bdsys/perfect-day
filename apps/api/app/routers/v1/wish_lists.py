@@ -15,6 +15,8 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import PublicLink, User, WishList, WishListClaim, WishListItem
 from app.routers.v1.diaries import _get_diary_or_404
+from app.routers.v1.friends import FriendIn
+from app.services.friend_sends import send_page
 from app.services.parties import PartySummaryOut, coming_up_parties
 from app.services.public_links import create_link, ensure_owner_display_name, revoke_links
 from app.services.read_only import ensure_diary_writable
@@ -334,6 +336,21 @@ async def link_new(
     if wl.status != "published":
         raise HTTPException(status_code=409, detail="wish_list_not_published")
     await create_link(db, diary_id=wl.diary_id, kind="wish_list", target_id=wl.id)
+    out = await wish_list_out(db, wl, caller=user, manager=True)
+    await db.commit()
+    return out
+
+
+@router.post("/wish-lists/{wish_list_id}/send", response_model=WishListOut)
+async def send_to_friend(
+    wish_list_id: uuid.UUID,
+    body: FriendIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> WishListOut:
+    """Tell a friend about the published list: their bell opens its page."""
+    wl, diary, _ = await _manage_list(db, wish_list_id, user, lock=True)
+    await send_page(db, wl, diary, user, body.user_id)
     out = await wish_list_out(db, wl, caller=user, manager=True)
     await db.commit()
     return out
