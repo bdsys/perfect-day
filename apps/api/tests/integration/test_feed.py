@@ -137,7 +137,7 @@ async def test_feed_hides_private_fields(client, db_session, family):
     assert set(entry) == {
         "id", "diary_id", "diary_name", "owner", "entry_date", "entry_end_date",
         "title", "body_markdown", "photo_ids", "published_at", "reactions", "comment_count",
-        "child_age", "just_us", "tagged",
+        "child_age", "just_us", "tagged", "tagged_names",
     }  # fmt: skip
     assert entry["child_age"]  # the age is for the family; the birth date below is not
     assert entry["owner"] == {

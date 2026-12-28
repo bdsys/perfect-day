@@ -1547,6 +1547,9 @@ section.phone-notices { margin-bottom: 1rem; }
   padding: 0.5rem 0.65rem;
 }
 
+/* Somebody tagged, where their name is written (row 150). */
+.tagged-name { color: var(--accent); font-weight: 600; }
+
 /* Who an entry is for, under its buttons. */
 .entry-tags { margin-bottom: 1rem; }
 .entry-tags-line {

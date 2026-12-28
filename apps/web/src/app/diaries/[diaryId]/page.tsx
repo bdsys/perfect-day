@@ -57,6 +57,9 @@ function EntryCard({ entry, aiStalled, showStatus }: { entry: Entry; aiStalled: 
           {entry.photos?.length > 0 && (
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>• {entry.photos.length} photo{entry.photos.length !== 1 ? 's' : ''}</span>
           )}
+          {(entry.tags?.length ?? 0) > 0 && (
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>• {entry.tags!.length} tagged</span>
+          )}
           {entry.talk && countsLine(entry.talk) && (
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{countsLine(entry.talk)}</span>
           )}

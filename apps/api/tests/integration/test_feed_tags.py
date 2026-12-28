@@ -55,6 +55,7 @@ async def test_it_is_there_without_the_diary(client, db_session, f):
     assert card["id"] == str(f.entry.id)
     assert (card["diary_id"], card["diary_name"], card["child_age"]) == (None, None, None)
     assert (card["owner"]["name"], card["tagged"], card["comment_count"]) == ("Sam", True, 1)
+    assert card["tagged_names"] == ["Eve"]
     # No diary is: what the Feed says to people in one isn't for her.
     assert page["has_shared_diaries"] is False
     assert (await summary(client, f.eve))["home"] == "/feed"
@@ -64,6 +65,8 @@ async def test_someone_in_the_diary_gets_it_once_and_as_before(client, db_sessio
     before = (await feed(client, f.mary))["entries"]
     await tag(db_session, f.entry, f.mary, f.owner)
     after = (await feed(client, f.mary))["entries"]
+    assert before[0].pop("tagged_names") == []
+    assert after[0].pop("tagged_names") == ["Mary"]
     assert after == before
     assert after[0]["tagged"] is False
     # Nor does the owner find their own entry in their Feed because somebody is tagged.

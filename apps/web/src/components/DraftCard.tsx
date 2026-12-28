@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import Link from 'next/link'
 import { AiStatusBadge } from '@/components/AiStatusBadge'
+import { NamedText } from '@/components/NamedText'
 import { PlaceLine } from '@/components/EntryPlace'
 import LimitNote from '@/components/LimitNote'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
@@ -198,7 +199,7 @@ export function DraftCard({ item, audience, unit, plan, aiStalled, resting, onCh
 
       {story ? (
         <div data-testid="draft-story" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '0.95rem', overflowWrap: 'anywhere', marginBottom: '1rem' }}>
-          {entry.body_markdown}
+          <NamedText text={entry.body_markdown ?? ''} names={(entry.tags ?? []).map((p) => p.name)} />
         </div>
       ) : (
         <p style={{ color: 'var(--text-muted)', marginBottom: '1rem' }}>
