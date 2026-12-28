@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import AiAgreementScreen from '@/components/AiAgreementScreen'
+import OfflineScreen from '@/components/OfflineScreen'
 import RestoreAccountScreen from '@/components/RestoreAccountScreen'
 import {
   api,
@@ -14,6 +15,7 @@ import {
   type UserProfile,
 } from '@/lib/api'
 import { forgetHere, syncPush } from '@/lib/push'
+import { wasSignedIn } from '@/lib/signedInMark'
 import { isTheme, setTheme } from '@/lib/theme'
 import { useLatest } from '@/lib/useLatest'
 
@@ -62,10 +64,34 @@ const OPEN_WITHOUT_AGREEMENT = [
 ]
 const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/', '/confirm/', '/reset/', '/restore/']
 
+/** Row 143: the ones among them that read the same for anyone, so they stay when we can't ask who this is. */
+const SAME_FOR_ANYONE = ['/ai', '/privacy', '/terms', '/plans', '/forgot', '/unsubscribe']
+const SAME_FOR_ANYONE_PREFIXES = ['/p/', '/confirm/', '/reset/', '/restore/']
+
+function isOneOf(pathname: string | null, pages: string[], prefixes: string[]): boolean {
+  return pathname !== null && (pages.includes(pathname) || prefixes.some((p) => pathname.startsWith(p)))
+}
+
 function needsAgreement(pathname: string | null): boolean {
-  if (pathname === null) return true
-  if (OPEN_WITHOUT_AGREEMENT.includes(pathname)) return false
-  return !OPEN_PREFIXES_WITHOUT_AGREEMENT.some((p) => pathname.startsWith(p))
+  return !isOneOf(pathname, OPEN_WITHOUT_AGREEMENT, OPEN_PREFIXES_WITHOUT_AGREEMENT)
+}
+
+function needsToKnowWho(pathname: string | null): boolean {
+  if (pathname === '/') return wasSignedIn()
+  return !isOneOf(pathname, SAME_FOR_ANYONE, SAME_FOR_ANYONE_PREFIXES)
+}
+
+/**
+ * Waits between asking again who is signed in. Short at first: the server takes a sign-in
+ * cookie again for 30 s, so a dropped answer to the first try doesn't end the sign-in.
+ */
+const ASK_AGAIN_MS = [1_000, 2_000, 5_000, 10_000, 30_000]
+
+/** Whether a failed request is still the server's answer, rather than a lost connection or a busy or restarting server. */
+function isAnswer(e: unknown): boolean {
+  const { status, message } = (e ?? {}) as { status?: number; message?: string }
+  if (status === undefined) return message === 'unauthorized'
+  return status < 500 && status !== 408 && status !== 429
 }
 
 /** Row 133: never agreed, or something changed that asks everyone again. */
@@ -89,6 +115,8 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   const [user, setUser] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
+  // Row 143: couldn't ask who is signed in, and still trying. Not the same as signed out.
+  const [unreachable, setUnreachable] = useState(false)
   const [signalled, setSignalled] = useState(false)
   const pathname = usePathname()
   const pathRef = useLatest(pathname)
@@ -196,17 +224,58 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   // Leaving the page gives up what it was waiting for.
   useEffect(() => () => answerWaiting(false), [pathname, answerWaiting])
 
+  const askAgain = useRef<() => void>(() => {})
+  const stopAsking = useRef<() => void>(() => {})
+
+  // Who is signed in? Try to refresh on mount (may have a valid cookie), and keep asking until
+  // the server answers: only its answer may lead to the sign-in page (row 143).
   useEffect(() => {
-    // Try to refresh on mount (may have a valid cookie)
-    refreshAccessToken()
-      .then((ok) => (ok ? api.auth.me() : undefined))
-      .then((me) => {
-        if (!me) return
-        void syncPush(me.id, { newSignIn: false })
-        return applyProfile(me)
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false))
+    let done = false
+    let asking = false
+    let failures = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    function stop() {
+      done = true
+      clearTimeout(timer)
+      window.removeEventListener('online', ask)
+    }
+
+    async function ask() {
+      if (done || asking) return
+      asking = true
+      clearTimeout(timer)
+      let answered = true
+      try {
+        const refreshed = await refreshAccessToken()
+        if (refreshed === 'unreachable') {
+          answered = false
+        } else if (refreshed === 'ok' && !done) {
+          const me = await api.auth.me()
+          if (done) return
+          void syncPush(me.id, { newSignIn: false })
+          await applyProfile(me)
+        }
+      } catch (e) {
+        answered = isAnswer(e)
+      }
+      asking = false
+      if (done) return
+      if (answered) stop()
+      else timer = setTimeout(ask, ASK_AGAIN_MS[Math.min(failures++, ASK_AGAIN_MS.length - 1)])
+      setUnreachable(!answered)
+      setLoading(!answered)
+    }
+
+    askAgain.current = ask
+    stopAsking.current = () => {
+      stop()
+      setUnreachable(false)
+      setLoading(false)
+    }
+    window.addEventListener('online', ask)
+    void ask()
+    return stop
   }, [applyProfile])
 
   const refreshUser = useCallback(async () => {
@@ -214,6 +283,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
   }, [applyProfile])
 
   const afterLogin = useCallback(async () => {
+    stopAsking.current()
     setSignalled(false)
     const me = await api.auth.me()
     void syncPush(me.id, { newSignIn: true })
@@ -281,12 +351,14 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
     : { version: user?.agreement_version ?? 1, changes: user?.agreement_changes ?? [] }
   // A page that was open when the question came stays, out of sight, with what was typed.
   const keptPage = mustAgree && askedHere
+  const offline = unreachable && needsToKnowWho(pathname)
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        loading,
+        // A page that stays while we can't ask shows what it shows anyone.
+        loading: loading && (!unreachable || offline),
         avatarUrl,
         pendingDeletion,
         login,
@@ -300,6 +372,8 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
     >
       {pendingDeletion ? (
         <RestoreAccountScreen />
+      ) : offline ? (
+        <OfflineScreen onRetry={() => askAgain.current()} />
       ) : (
         <>
           {(!mustAgree || keptPage) && (

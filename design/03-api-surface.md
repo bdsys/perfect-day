@@ -94,7 +94,7 @@ Built 2026-11-22 (item 19). People limits count members plus pending, unexpired 
 
 A viewer's diary, from both, has just the fields named in `services/viewer_diary.py` (Andrew, 2026-12-24): `id`, `name`, `role`, `owner_name`, `owner`, `new_entries`, `new_photos` and `deletion_notice`. `GET /v1/diaries/{id}/scan` tells a viewer only `{"can_scan": false}`, nothing about the owner's calendar connection. A new field on `DiaryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_diary.py` fails until someone decides.
 
-Viewers get published entries only, in a shorter form that has just the fields named in `services/viewer_entry.py` (Andrew, 2026-12-22): no `events`, `rule_matches`, `creation_source`, `created_by`, `body_source`, `flagged_tokens`, `last_generation`, `suggestion`, `ai_status` or `plan`, no coordinates, and no `taken_at` on a photo (Andrew, 2026-12-24): the photos are already in the order they were taken. A new field on `EntryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_entry.py` fails until someone decides.
+Viewers get published entries only, in a shorter form that has just the fields named in `services/viewer_entry.py` (Andrew, 2026-12-22): no `events`, `rule_matches`, `creation_source`, `created_by`, `body_source`, `flagged_tokens`, `last_generation`, `suggestion`, `ai_status` or `plan`, no coordinates, and of a photo only its `id`: no `taken_at` (Andrew, 2026-12-24), file type, size, source or upload time. The photos are already in the order they were taken. A new field on `EntryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_entry.py` fails until someone decides.
 
 ## Feed (row 121)
 
@@ -141,7 +141,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | POST | `/v1/entries/{id}/photos` | Attach photos. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
 | POST | `/v1/developer-messages` | Row 111: a message to the developers, `{body, callback_email}` → 201 `{id, created_at}`. Signed-in users; body 1–5,000 characters after trimming (422), a valid email (422); at most 3 per account in any 24 hours, then 429 `{"detail": {"code": "too_many_messages"}}`. Saves the request's IP, country (`CF-IPCountry`) and `User-Agent` with the message (row 123). Read in the admin Mailbox only. |
-| POST | `/v1/geocode` | City search for the place boxes: `{q}` (2–100 chars), up to 5 results. A POST so that what is typed stays out of the access logs, which record addresses. `GET ?q=` still answers for one release, for browser tabs opened before the change. Proxies Open-Meteo; 503 `geocoding_unavailable` when it is down. Signed-in users. |
+| POST | `/v1/geocode` | City search for the place boxes: `{q}` (2–100 chars), up to 5 results. A POST so that what is typed stays out of the access logs, which record addresses. Proxies Open-Meteo; 503 `geocoding_unavailable` when it is down. Signed-in users. |
 
 `EntryOut` carries `location` (`{name, lat, lon, source, far}`; `lat`/`lon` are null unless the caller owns the diary; a `photo` place's `name` is its nearest town from the offline list, null until the list loads, and `far` is true when that town is more than 25 km away, row 89), `tz_override` and `can_edit`. Each of its `events` has empty `location` and `attendees` unless the caller owns the diary (S-13). `PATCH /v1/diaries/{id}` accepts `location_name` with `lat`/`lon` (both or neither) for the home place.
 

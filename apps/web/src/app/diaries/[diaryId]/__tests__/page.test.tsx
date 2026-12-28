@@ -1072,6 +1072,12 @@ describe('Month view link', () => {
 
 describe('Search', () => {
   const hit = { id: 'e9', title: 'Zoo', entry_date: '2026-03-14', entry_end_date: null, status: 'published', snippet: 'At the zoo.' }
+  // The words found are marked, so no single element holds the sentence; the link shows it whole.
+  const result = async () => {
+    const link = await screen.findByRole('link', { name: /At the zoo/ })
+    expect(link).toHaveTextContent('At the zoo.')
+    return link
+  }
   const box = () => screen.findByRole('searchbox', { name: 'Search this diary' })
 
   it.each(['owner', 'editor', 'viewer'])('replaces the list, for a diary\'s %s', async (role) => {
@@ -1079,7 +1085,7 @@ describe('Search', () => {
     ;(api.entries.search as jest.Mock).mockResolvedValue({ entries: [hit], more: false })
     render(<DiaryDetailPage />)
     fireEvent.change(await box(), { target: { value: 'zoo' } })
-    expect(await screen.findByText('At the zoo.')).toBeInTheDocument()
+    expect(await result()).toBeInTheDocument()
     expect(api.entries.search).toHaveBeenCalledWith('diary-1', 'zoo')
     expect(screen.queryByRole('link', { name: 'Month view' })).not.toBeInTheDocument()
   })
@@ -1088,11 +1094,11 @@ describe('Search', () => {
     ;(api.entries.search as jest.Mock).mockResolvedValue({ entries: [hit], more: false })
     const first = render(<DiaryDetailPage />)
     fireEvent.change(await box(), { target: { value: 'zoo' } })
-    fireEvent.click((await screen.findByText('At the zoo.')).closest('a')!)
+    fireEvent.click(await result())
     first.unmount()
     const back = render(<DiaryDetailPage />)
     expect(await box()).toHaveValue('zoo')
-    expect(await screen.findByText('At the zoo.')).toBeInTheDocument()
+    expect(await result()).toBeInTheDocument()
     back.unmount()
     render(<DiaryDetailPage />)
     expect(await box()).toHaveValue('')
@@ -1103,7 +1109,7 @@ describe('Search', () => {
     ;(api.entries.search as jest.Mock).mockResolvedValue({ entries: [hit], more: false })
     render(<DiaryDetailPage />)
     fireEvent.change(await box(), { target: { value: 'zoo' } })
-    await screen.findByText('At the zoo.')
+    await result()
     fireEvent.click(screen.getByRole('button', { name: 'Show drafts' }))
     expect(await screen.findByText('No drafts waiting for review.')).toBeInTheDocument()
     expect(await box()).toHaveValue('')

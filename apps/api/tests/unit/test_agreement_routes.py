@@ -220,7 +220,6 @@ GET /v1/photo-imports/{import_id}
 POST /v1/photo-imports/{import_id}/cancel
 POST /v1/photo-imports/{import_id}/dismiss
 POST /v1/geocode
-GET /v1/geocode
 """
 
 
