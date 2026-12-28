@@ -291,10 +291,12 @@ async def _copy(
         await _set_status(db, imp, "failed")
         await delete_session_quietly(db, imp)
         return None
+    diary_timezone = None
     if entry_id is not None:
         try:
             # The picker may have been open for a while: the parent must still edit the entry.
-            await _get_entry_or_404(entry_id, user, db, require_editor=True)
+            _, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)
+            diary_timezone = diary.timezone
         except HTTPException:
             await _set_status(db, imp, "failed")
             await delete_session_quietly(db, imp)
@@ -343,7 +345,7 @@ async def _copy(
     full = False  # row 116: the plan's photo limit has filled the entry
     storage_full = False  # a photo did not fit in the plan's storage: download no more
     payer = user if entry_id is None else await _diary_owner(db, entry_id) or user
-    zone = await photo_zone(db, imp.user_id, await _diary_timezone(db, entry_id))
+    zone = await photo_zone(db, imp.user_id, diary_timezone)
     try:
         for item in items:
             await db.refresh(imp, ["status"])
@@ -461,16 +463,6 @@ async def _entry_is_full(db: AsyncSession, entry_id: uuid.UUID, *, lock: bool = 
     if owner is None:
         return False
     return await photo_room(db, entry_id, owner, lock=lock) == 0
-
-
-async def _diary_timezone(db: AsyncSession, entry_id: uuid.UUID | None) -> str | None:
-    if entry_id is None:  # into the library only
-        return None
-    return await db.scalar(
-        select(Diary.timezone)
-        .join(Entry, Entry.diary_id == Diary.id)
-        .where(Entry.id == entry_id)
-    )
 
 
 async def _diary_owner(db: AsyncSession, entry_id: uuid.UUID) -> User | None:

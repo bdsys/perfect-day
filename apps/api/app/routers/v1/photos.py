@@ -240,12 +240,12 @@ async def upload_photo(
         await ensure_diary_writable(db, diary)
         payer = await _owner_of(db, diary)
         diary_timezone = diary.timezone
-    zone = await photo_zone(db, user_id, diary_timezone)
     data = await read_capped_body(request)
     fingerprint = await run_in_threadpool(_fingerprint, user_id, data)
     before = await _stored_before(db, user_id, x_upload_id, fingerprint)
     if before is not None:
         return before
+    zone = await photo_zone(db, user_id, diary_timezone)
     try:
         photo = await ingest_photo(
             db,
