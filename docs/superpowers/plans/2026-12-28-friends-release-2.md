@@ -12,6 +12,8 @@
 
 **Changed from the spec:** `friend_sends` has `wish_list_id` and `party_id` with foreign keys instead of `kind` and `target_id`, so a deleted page takes its rows with it.
 
+**Added to the spec:** the diary's owner hears when an editor sends its photos to somebody outside the diary, as with tags (row 148). `/privacy` carries the release day as its date: move `PRIVACY_VERSION` if this ships after 2026-12-28.
+
 ## Review focus
 
 1. The friend is removed at the same moment as something is sent.
@@ -23,7 +25,7 @@
 ## Tasks
 
 - [x] **Photos:** `POST /v1/entries/{id}/photo-shares` takes `friend_id`; the share is handed over at once, without a link, state `sent`. Bell line `photos`, leading to the photo inbox.
-- [x] **Wish lists and invitations:** migration 0079; `services/friend_sends.py`; `POST /v1/wish-lists/{id}/send` and `/v1/parties/{id}/send` `{user_id}` 204; `sent_to` for those who manage the page. Bell lines `wish_list` and `party` with the page's address, looked up when the bell is read.
+- [x] **Wish lists and invitations:** migration 0079; `services/friend_sends.py`; `POST /v1/wish-lists/{id}/send` and `/v1/parties/{id}/send` `{user_id}`, which return the page as its other routes do; `sent_to` for those who manage the page. Bell lines `wish_list` and `party` with the page's address, looked up when the bell is read.
 - [x] **Web:** "Send to Kate" on Send photos and under a page's link; the bell's lines; the friends page's intro.
 - [x] **Pages and docs:** `/privacy` § Friends, `design/02-data-model.md`, `07-notifications.md`, `08-security-privacy.md`.
 - [ ] Browser test, review, `make test-all`, dev stack check, PR; ask Andrew before the merge and deploy.
