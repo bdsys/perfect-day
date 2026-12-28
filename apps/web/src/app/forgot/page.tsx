@@ -30,7 +30,7 @@ export default function ForgotPage() {
       <div className="card">
         <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '1.5rem' }}>Forgot password</h1>
         {sent ? (
-          <p role="status">If there&apos;s an account for that address, we&apos;ve sent a link. It works for an hour.</p>
+          <p role="status">If there&apos;s an account for that address, we&apos;ve sent a link. Read the email for details.</p>
         ) : (
           <form onSubmit={handleSubmit}>
             <div className="form-field">

@@ -333,11 +333,19 @@ async def test_a_viewer_gets_the_diary_without_its_settings(client, db_session, 
     assert (scan.status_code, scan.json()) == (200, {"can_scan": False})
 
 
-async def test_an_editor_keeps_the_diarys_settings(client, db_session):
+async def test_an_editor_gets_no_settings_they_never_see(client, db_session):
+    """Andrew, 2026-12-27. The time zone, the plan and guests' photos are what their work needs."""
     f = await _family(db_session, "editor", "family")
     [listed] = (await client.get("/v1/diaries", headers=auth(f.reader))).json()
-    assert (listed["role"], listed["timezone"]) == ("editor", "Pacific/Chatham")
-    assert listed["tone_hint"] == "like a sea shanty"
+    one = (await client.get(f"/v1/diaries/{f.diary.id}", headers=auth(f.reader))).json()
+    assert listed == {
+        "id": str(f.diary.id), "name": "Nora's Diary", "role": "editor", "owner_name": "Sam",
+        "owner": {"id": str(f.owner.id), "name": "Sam", "avatar": {"kind": "initial"}},
+        "new_entries": 1, "new_photos": 0, "deletion_notice": None,
+        "timezone": "Pacific/Chatham", "plan": None, "guest_photos": listed["guest_photos"],
+    }  # fmt: skip
+    assert one["plan"]["plan_name"] == "Family"
+    assert {**one, "plan": None} == listed
     scan = (await client.get(f"/v1/diaries/{f.diary.id}/scan", headers=auth(f.reader))).json()
     assert (scan["can_scan"], scan["calendar"]) == (False, "none")
 

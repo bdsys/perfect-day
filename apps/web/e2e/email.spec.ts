@@ -160,7 +160,7 @@ test.describe('Email', () => {
     await page.waitForURL('**/forgot')
     await page.fill('#email', email)
     await page.getByRole('button', { name: 'Send the link' }).click()
-    await expect(page.getByText("If there's an account for that address, we've sent a link. It works for an hour.")).toBeVisible({
+    await expect(page.getByText("If there's an account for that address, we've sent a link. Read the email for details.")).toBeVisible({
       timeout: 10_000,
     })
 

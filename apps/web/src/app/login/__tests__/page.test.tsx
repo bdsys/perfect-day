@@ -29,6 +29,35 @@ jest.mock('@/components/GoogleSignInButton', () => ({
   },
 }))
 
+const mockSignInNotice = jest.fn()
+jest.mock('@/lib/api', () => ({
+  ...jest.requireActual('@/lib/api'),
+  api: { auth: { signInNotice: () => mockSignInNotice() } },
+}))
+beforeEach(() => mockSignInNotice.mockResolvedValue({ recently_restored: false }))
+
+describe('LoginPage after a restore (Andrew, 2026-12-27)', () => {
+  const HINT = "If your password doesn't work, choose Forgot password."
+
+  it('says what to do when a changed password is the old one again', async () => {
+    mockSignInNotice.mockResolvedValue({ recently_restored: true })
+    render(<LoginPage />)
+    expect(await screen.findByText(HINT)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot')
+  })
+
+  it.each([
+    ['nothing was restored', () => Promise.resolve({ recently_restored: false })],
+    ['the question fails', () => Promise.reject(new Error('offline'))],
+  ])('says nothing when %s, and signing in works', async (_n, answer) => {
+    mockSignInNotice.mockImplementation(answer)
+    render(<LoginPage />)
+    await waitFor(() => expect(mockSignInNotice).toHaveBeenCalled())
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+  })
+})
+
 describe('LoginPage deletion notice', () => {
   it('shows the deletion notice', () => {
     mockSearch = 'deleted=2026-11-24T17:04:00Z'

@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import AiPage from '../page'
-import { AGREEMENT_TEXT, AI_SECTIONS, AI_TERMS_VERSION, formatTermsDate } from '@/lib/aiPage'
+import { AGREEMENT_TEXT, AI_SECTIONS, AI_TERMS_VERSION, CHANGES_URL, formatTermsDate } from '@/lib/aiPage'
+import { PRIVACY_SECTIONS } from '@/lib/privacyPage'
+import { TERMS_SECTIONS } from '@/lib/termsPage'
 
 jest.mock('@/components/AppHeader', () => ({
   __esModule: true,
@@ -18,7 +20,7 @@ describe('What we do with AI (row 95)', () => {
     expect(screen.getByText(`Last changed ${formatTermsDate()}`)).toBeInTheDocument()
   })
 
-  it('links to Anthropic, the GitHub repo and Contact the developers', () => {
+  it('links to Anthropic, the pull requests on GitHub and Contact the developers', () => {
     render(<AiPage />)
     expect(screen.getByRole('link', { name: 'Anthropic’s data use and retention' })).toHaveAttribute(
       'href',
@@ -30,7 +32,7 @@ describe('What we do with AI (row 95)', () => {
     )
     expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute(
       'href',
-      'https://github.com/bdsys/perfect-day',
+      'https://github.com/bdsys/perfect-day/pulls?q=is%3Apr',
     )
     expect(screen.getByRole('link', { name: 'Contact the developers' })).toHaveAttribute('href', '/contact')
   })
@@ -161,7 +163,16 @@ describe('email, before it ships (row 127)', () => {
   })
 
   it('the terms version is the release date', () => {
-    expect(AI_TERMS_VERSION).toBe('2026-12-27')
+    expect(AI_TERMS_VERSION).toBe('2026-12-28')
+  })
+
+  // Andrew, 2026-12-27: no promise to say it first; the pull requests are where changes are.
+  it('each page says where to see changes, and none promises to tell first', () => {
+    for (const sections of [AI_SECTIONS, PRIVACY_SECTIONS, TERMS_SECTIONS]) {
+      const all = sections.flatMap((s) => [s.question, ...s.answer]).join(' ')
+      expect(all).toContain(`pull requests on [GitHub](${CHANGES_URL})`)
+      expect(all).not.toMatch(/before (it takes|they take) effect|our promise|we tell you first/i)
+    }
   })
 })
 

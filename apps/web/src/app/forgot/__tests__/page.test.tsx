@@ -21,7 +21,7 @@ describe('ForgotPage', () => {
     render(<ForgotPage />)
     submit()
     expect(
-      await screen.findByText("If there's an account for that address, we've sent a link. It works for an hour."),
+      await screen.findByText("If there's an account for that address, we've sent a link. Read the email for details."),
     ).toBeInTheDocument()
     expect(mockForgot).toHaveBeenCalledWith('a@b.com')
   })

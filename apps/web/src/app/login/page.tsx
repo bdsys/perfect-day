@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ApiError } from '@/lib/api'
+import { ApiError, api } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { BrandLink } from '@/components/BrandLink'
 import GoogleSignInButton from '@/components/GoogleSignInButton'
@@ -24,6 +24,25 @@ function DeletionNotice() {
       {`Your account will be deleted on ${formatDeadline(iso)}. Log in before then to restore it${
         params.get('emailed') === '1' ? ", or use the link we're emailing you" : ''
       }.`}
+    </p>
+  )
+}
+
+/** For two weeks after a backup was restored: a changed password may be the old one again. */
+function RestoredNotice() {
+  const [restored, setRestored] = useState(false)
+  useEffect(() => {
+    let gone = false
+    api.auth.signInNotice().then(
+      (n) => { if (!gone) setRestored(n.recently_restored) },
+      () => {}, // Signing in doesn't depend on it.
+    )
+    return () => { gone = true }
+  }, [])
+  if (!restored) return null
+  return (
+    <p role="status" style={{ fontSize: '0.875rem', marginBottom: '1rem' }}>
+      If your password doesn&apos;t work, choose Forgot password.
     </p>
   )
 }
@@ -97,6 +116,7 @@ function LoginForm() {
         <Suspense>
           <DeletionNotice />
         </Suspense>
+        <RestoredNotice />
         <form onSubmit={handleSubmit}>
           <div className="form-field">
             <label className="form-label" htmlFor="email">Email</label>
