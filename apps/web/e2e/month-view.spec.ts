@@ -92,7 +92,11 @@ test('a month of the diary, for its owner and for a viewer', async ({ browser })
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: 'Saturday, March 14, 2026: Swings' })).toBeFocused()
   await page.keyboard.press('Enter')
-  await page.waitForURL(new RegExp(`/entries/${swings}$`))
+  await page.waitForURL(new RegExp(`/entries/${swings}\\?month=2026-03$`))
+  // The page's own way back leads to the same month.
+  await page.getByRole('link', { name: '← March 2026' }).click()
+  await page.waitForURL(/\/calendar\?month=2026-03$/)
+  await expect(page.getByRole('link', { name: 'Saturday, March 14, 2026: Swings' })).toBeVisible()
 
   // 5. The owner opens on May, where his draft is, marked as one.
   const own = await openSignedIn(browser, ownerEmail)

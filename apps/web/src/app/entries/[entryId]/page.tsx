@@ -20,6 +20,7 @@ import { usePolling } from '@/lib/usePolling'
 import { useLatest } from '@/lib/useLatest'
 import { useOnReturn } from '@/lib/useOnReturn'
 import { formatDateRange } from '@/lib/date'
+import { isMonth, monthName } from '@/lib/month'
 import { WeatherBadge } from '@/components/WeatherBadge'
 import { WordsToCheck } from '@/components/WordsToCheck'
 import { SuggestionBox } from '@/components/SuggestionBox'
@@ -70,6 +71,12 @@ function planDetails(plan: OwnerPlan & { ai_drafts_limit: number }) {
 /** This entry's place on the page that shows the diary's waiting drafts. */
 function reviewHref(entry: Entry): string {
   return `/diaries/${entry.diary_id}/review#draft-${entry.id}`
+}
+
+/** Back to the month this was opened from in the month view, else to the diary. */
+function backToDiary(diaryId: string, month: string | null): { href: string; label: string } {
+  if (isMonth(month)) return { href: `/diaries/${diaryId}/calendar?month=${month}`, label: `← ${monthName(month)}` }
+  return { href: `/diaries/${diaryId}`, label: '← Diary' }
 }
 
 export default function EntryDetailPage() {
@@ -445,7 +452,7 @@ function EntryDetailPageInner() {
     setDeleting(true)
     try {
       await api.entries.delete(entry.id)
-      router.push(fromReview ? `/diaries/${entry.diary_id}/review` : `/diaries/${entry.diary_id}`)
+      router.push(fromReview ? `/diaries/${entry.diary_id}/review` : backToDiary(entry.diary_id, searchParams.get('month')).href)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Delete failed')
       setDeleting(false)
@@ -456,7 +463,6 @@ function EntryDetailPageInner() {
   if (!user) return null
   if (!entry) return <div className="container" style={{ paddingTop: '1.5rem' }}><p className="error-message">{error || 'Entry not found.'}</p></div>
 
-  const diaryHref = `/diaries/${entry.diary_id}`
   const readOnly = plan?.read_only ?? false
   const aiStalled = aiFailures >= MAX_POLL_FAILURES
   const aiOut = plan?.ai_drafts_left === 0
@@ -467,7 +473,7 @@ function EntryDetailPageInner() {
 
   return (
     <>
-      <AppHeader back={fromReview ? { href: reviewHref(entry), label: '← Drafts to review' } : { href: diaryHref, label: '← Diary' }} />
+      <AppHeader back={fromReview ? { href: reviewHref(entry), label: '← Drafts to review' } : backToDiary(entry.diary_id, searchParams.get('month'))} />
 
       <div className="container" style={{ paddingTop: '1.5rem', maxWidth: 720 }}>
         {error && <p className="error-message" style={{ marginBottom: '1rem' }}>{error}</p>}

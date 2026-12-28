@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { usePrinting } from "../lib/printing";
 import { usePhotoBlob } from "../lib/usePhotoBlob";
 
 interface PhotoThumbnailProps {
@@ -16,7 +17,8 @@ interface PhotoThumbnailProps {
 export function PhotoThumbnail({ photoId, alt, onClick, className }: PhotoThumbnailProps) {
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
-  const { src, error } = usePhotoBlob(photoId, "thumb", near);
+  const printing = usePrinting();
+  const { src, error } = usePhotoBlob(photoId, "thumb", near || printing);
   const loading = !src && !error;
 
   useEffect(() => {
@@ -31,7 +33,7 @@ export function PhotoThumbnail({ photoId, alt, onClick, className }: PhotoThumbn
   }, [loading, photoId]);
 
   if (error) return <div className={className} aria-label="failed to load" />;
-  if (!src) return <div ref={box} className={className} aria-busy="true" />;
+  if (!src) return <div ref={box} className={className} aria-busy="true" data-picture />;
   // eslint-disable-next-line @next/next/no-img-element -- blob: URL from encrypted storage, next/image cannot optimize
   return <img src={src} alt={alt} onClick={onClick} className={className} />;
 }
