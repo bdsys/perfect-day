@@ -54,7 +54,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
   {
     question: 'How we use it',
     answer: [
-      'To write draft entries, to show your diary to you and the people you invite, and to keep the service working. We don’t sell it, use it for ads, or use it to train AI models.',
+      'To write draft entries, to show your diary to you and the people you invite, and an entry to a friend you tag in it, and to keep the service working. We don’t sell it, use it for ads, or use it to train AI models.',
       `Our use of information from Google follows the [Google API Services User Data Policy](${GOOGLE_USER_DATA_POLICY_URL}), including its Limited Use requirements.`,
     ],
   },
@@ -69,8 +69,10 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     question: 'Friends',
     answer: [
       'Friends see each other’s name and profile picture, and nothing else until one of you shares it. Somebody who opens your friend link and signs in sees them too.',
-      'You become friends when one of you accepts the other’s link. When you accept an invitation to a diary, you and the person who keeps it become friends. When a diary gets a new owner, the people in it become that person’s friends. You can remove a friend in your profile at any time. They then can’t open the diaries you shared with them any more, unless you choose to let them keep those. Photos they saved stay with them.',
-      'Nobody can search for people on Perfect Day. Who your friends are is never sent to the AI.',
+      'You become friends when one of you accepts the other’s link. When you accept an invitation to a diary, you and the person who keeps it become friends. When a diary gets a new owner, the people in it become that person’s friends. You can remove a friend in your profile at any time. They then can’t open the diaries you shared with them any more, unless you choose to let them keep what you’ve shared. Photos they saved stay with them.',
+      'You can tag a friend in an entry. Once the entry is published for everyone in the diary, they can open it, with its photos and all its comments, and react and comment. They see nothing else in the diary: not its name, its other entries or how old your child is. Everyone who can read the entry sees who is tagged. People who can edit a diary can tag their own friends in it, and the diary’s owner is told.',
+      'The entry closes for them when the tag is taken off, which the owner, anyone who can edit, and the tagged person can do. It also closes when you remove them as a friend, unless you choose to let them keep what you’ve shared, and when they are removed from the diary or leave it. Photos they saved stay with them.',
+      'Nobody can search for people on Perfect Day. Who your friends are, and who is tagged, is never sent to the AI. A name you write in an entry’s text is part of that text.',
     ],
   },
   {
@@ -103,7 +105,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- A diary is erased 30 days after you delete it.',
       '- A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.',
       '- Deleted data leaves our backups within about 4 months.',
-      '- When you delete your account, a diary, an entry, a photo, a comment, a reaction, a wish list, a party or a profile picture, remove a friend, stop sharing with someone, make someone view-only, hide an entry again, turn off a link or a calendar, disconnect Google, hand over a diary or change your password, we keep random ID numbers, what kind of thing it was and the dates, and nothing that was in it. If we ever have to restore a backup, that list lets us do it again. If you changed your password after that backup, neither the old nor the new one works then, and you choose another with “Forgot password”. Other changes made after that backup, such as new text, would be as they were in the backup. We keep the list for as long as Perfect Day runs.',
+      '- When you delete your account, a diary, an entry, a photo, a comment, a reaction, a wish list, a party or a profile picture, remove a friend, take a tag off an entry, stop sharing with someone, make someone view-only, hide an entry again, turn off a link or a calendar, disconnect Google, hand over a diary or change your password, we keep random ID numbers, what kind of thing it was and the dates, and nothing that was in it. If we ever have to restore a backup, that list lets us do it again. If you changed your password after that backup, neither the old nor the new one works then, and you choose another with “Forgot password”. Other changes made after that backup, such as new text, would be as they were in the backup. We keep the list for as long as Perfect Day runs.',
       '- Disconnecting Google ends our access. Entries already made from your calendar stay until you delete them.',
       '- People you invite can save photos to their own devices. We can’t delete those copies.',
     ],

@@ -39,7 +39,8 @@ class CommentOut(BaseModel):
 
 
 class TalkOut(BaseModel):
-    diary_name: str
+    diary_name: str | None  # None for a tagged friend, who isn't in the diary
+    guests: list[str]  # tagged and not in the diary: they read the comments too (row 148)
     reactions: list[ReactionOut]
     comments: list[CommentOut]  # oldest first
     has_earlier: bool

@@ -60,3 +60,19 @@ it('opens the entry page for a viewer', async () => {
   expect(screen.queryByText(/Source events/)).toBeNull()
   expect(screen.queryByRole('button', { name: /AI/ })).toBeNull()
 })
+
+it('opens on what a friend tagged in it is sent (row 148): no diary, status or dates of change', async () => {
+  answerWith({
+    id: 'e1', entry_date: '2026-05-16', entry_end_date: null, title: 'A big ball', body_markdown: 'We rolled.',
+    published_at: '2026-05-17T00:00:00Z', photos: [{ id: 'p1' }], enrichments: [], location: null, can_edit: false,
+    temperature_unit: 'F', tagged: true, owner: { id: 'o', name: 'Sam', avatar: { kind: 'initial' } },
+    tags: [{ id: 'u1', name: 'Eve', avatar: { kind: 'initial' } }],
+  })
+  render(<EntryDetailPage />)
+  expect(await screen.findByText('We rolled.')).toBeInTheDocument()
+  expect(screen.getByText('talk')).toBeInTheDocument()
+  expect(screen.getByTestId('thumb')).toBeInTheDocument()
+  // Only the entry was asked for: nothing about a diary they aren't in.
+  const asked = (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url))
+  expect(asked.every((url) => url.endsWith('/v1/entries/e1'))).toBe(true)
+})

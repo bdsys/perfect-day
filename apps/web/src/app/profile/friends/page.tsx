@@ -8,7 +8,7 @@ import { PeoplePictures, PersonAvatar } from '@/components/PersonAvatar'
 import { api, type Friend, type FriendLink } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { formatShortDate } from '@/lib/date'
-import { listNames } from '@/lib/talk'
+import { listNames, plural } from '@/lib/talk'
 
 const code = (e: unknown) => (e as { code?: string } | null)?.code
 
@@ -29,20 +29,27 @@ function RemoveFriend({ friend, busy, onRemove, onCancel }: {
   const [keep, setKeep] = useState(false)
   const mine = names(friend, true)
   const theirs = names(friend, false)
+  const tagged = friend.tagged_entries ?? 0 // row 148
+  // "Emma’s Diary and 2 entries they’re tagged in"
+  const open = listNames([...mine, ...(tagged > 0 ? [`${plural(tagged, 'entry', 'entries')} they’re tagged in`] : [])])
+  const where = listNames([
+    ...(mine.length > 0 ? [`on ${mine.length === 1 ? 'its Sharing page' : 'their Sharing pages'}`] : []),
+    ...(tagged > 0 ? [mine.length === 0 && tagged === 1 ? 'on the entry' : 'on each entry'] : []),
+  ])
   const question = `Remove ${friend.name} from your friends?`
   return (
     <div role="group" aria-label={question} className="friend-remove">
       <p><strong>{question}</strong> They aren’t told.</p>
-      {mine.length > 0 && (
+      {open && (
         <>
           <p>
             {keep
-              ? `They can still open ${listNames(mine)}. You can change that on ${mine.length === 1 ? 'its Sharing page' : 'their Sharing pages'}.`
-              : `They won’t be able to open ${listNames(mine)} any more. Photos they saved stay with them.`}
+              ? `They can still open ${open}. You can change that ${where}.`
+              : `They won’t be able to open ${open} any more. Photos they saved stay with them.`}
           </p>
           <label>
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />{' '}
-            Let {friend.name} keep {listNames(mine)}
+            Let {friend.name} keep what you’ve shared
           </label>
         </>
       )}
@@ -169,7 +176,7 @@ export default function FriendsPage() {
           <h1 className="page-title">Friends and family</h1>
         </div>
         <p style={{ marginBottom: '1.25rem' }}>
-          Pick them by name when you share a diary. They see nothing of yours until you share it.
+          Pick them by name to share a diary or tag them in an entry. They see nothing of yours until you share it.
         </p>
         {error && <p className="error-message" role="alert" style={{ marginBottom: '1rem' }}>{error}</p>}
         {loadFailed ? (

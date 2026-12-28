@@ -166,6 +166,14 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 - `expires_at` timestamptz NOT NULL, `accepted_at`, `revoked_at` timestamptz NULL
 - `accepted_by_user_id` UUID FK → users NULL, ON DELETE SET NULL
 
+### `entry_tags`
+*(row 148, migration 0078)* A friend tagged in an entry. It opens that one entry to them while it is published, never the diary. At most 10 an entry. Only `services/tags.py` writes it.
+- PRIMARY KEY (`entry_id`, `user_id`): UUID FK → entries and users, both ON DELETE CASCADE
+- `tagged_by_user_id` UUID FK → users NULL, ON DELETE SET NULL
+- `created_at` timestamptz NOT NULL
+- `seen_at` timestamptz NULL  *(when the tagged person last saw it, for "new" in their Feed)*
+- INDEX (`user_id`), INDEX (`tagged_by_user_id`)
+
 ### `entries`
 - `id` UUID PK
 - `diary_id` UUID FK → diaries
@@ -618,7 +626,7 @@ What goes along with something bigger is not listed one by one: the code sets `p
 Row 141: the same for small things, such as a deleted comment, a calendar turned off or a changed password, and for who may see an entry or edit. Written only by database triggers (migrations 0073 and 0076). No foreign keys.
 
 - `seq` BIGINT identity; `id` UUID, the same in every copy of the list; `at` TIMESTAMPTZ
-- `subject` TEXT, the kind (`KINDS` in `services/taken_back.py`), and `subject_id` UUID: the row, the account or the diary; for a reaction, a photo on an entry and a removed friend, a hash of the two ids they join; for `member_viewer`, the member or the invitation they came in with
+- `subject` TEXT, the kind (`KINDS` in `services/taken_back.py`), and `subject_id` UUID: the row, the account or the diary; for a reaction, a photo on an entry, a tag and a removed friend, a hash of the two ids they join; for `member_viewer`, the member or the invitation they came in with
 - `state` TEXT: `gone`, or `back` when it was made or turned on again. For `entry_hidden` it is `just_us` or `draft`, for `member_viewer` it is `viewer`; `back` when it was shared, or they were made an editor, again
 
 Records older than 130 days are deleted daily (`prune-taken-back`), except the newest one of a setting of an account, a diary, an entry or a member. `admin_status` holds `taken_back`: since when they are recorded and up to when they were deleted.

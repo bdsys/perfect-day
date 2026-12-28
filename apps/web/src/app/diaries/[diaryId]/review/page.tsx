@@ -168,7 +168,7 @@ export default function ReviewDraftsPage() {
           <DraftCard
             key={item.entry.id}
             item={item}
-            audience={audienceLine(about.audience)}
+            audience={audienceLine(about.audience, item.entry.guests ?? [])}
             unit={about.temperature_unit}
             plan={about.plan}
             aiStalled={aiFailures >= MAX_POLL_FAILURES}

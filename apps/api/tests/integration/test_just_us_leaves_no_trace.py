@@ -78,6 +78,8 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/v1/entries/{entry_id}/photos"): {"photo_id": str(OTHER)},
     ("POST", "/v1/entries/{entry_id}/photo-shares"): {"photo_ids": [str(OTHER)]},
     ("POST", "/v1/entries/{entry_id}/always-rule"): {"title": "Swim lesson"},
+    ("POST", "/v1/entries/{entry_id}/tags"): {"user_id": str(OTHER)},
+    ("POST", "/v1/entries/{entry_id}/tags/remove"): {"user_id": str(OTHER)},
 }
 
 

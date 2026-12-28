@@ -426,3 +426,34 @@ it('a notice tapped while the entry is open brings the new comment in and keeps 
   expect(box()).toHaveValue('Half a thought')
   expect(scroll).toHaveBeenCalledTimes(1)
 })
+
+describe('with somebody tagged from outside the diary (row 148)', () => {
+  it('says that they see the comments too', async () => {
+    talk.get.mockResolvedValue(loaded({ guests: ['Kate'] }))
+    render(<EntryTalk entryId="e1" alwaysOpen />)
+    expect(await screen.findByText('Everyone in Nora’s Diary can see comments and who wrote them. Kate, who is tagged, sees the comments too.')).toBeInTheDocument()
+  })
+
+  it('names nobody while the entry is just for us: they can’t see it', async () => {
+    talk.get.mockResolvedValue(loaded({ guests: ['Kate'] }))
+    render(<EntryTalk entryId="e1" alwaysOpen justUs />)
+    expect(await screen.findByText(/Only people who can edit this diary/)).not.toHaveTextContent('Kate')
+  })
+
+  it('tells the tagged friend who sees comments without naming the diary', async () => {
+    talk.get.mockResolvedValue(loaded({ diary_name: null, guests: ['Kate', 'Leo'] }))
+    render(<EntryTalk entryId="e1" alwaysOpen />)
+    expect(await screen.findByText('Everyone in the diary this is from can see comments and who wrote them. Kate and Leo, who are tagged, see the comments too.')).toBeInTheDocument()
+  })
+
+  it('asks again when the tags change, and keeps what is being written', async () => {
+    talk.get.mockResolvedValue(loaded())
+    const { rerender } = render(<EntryTalk entryId="e1" alwaysOpen tagged="" />)
+    await screen.findByText(/Everyone in/)
+    fireEvent.change(box(), { target: { value: 'Half a' } })
+    talk.get.mockResolvedValue(loaded({ guests: ['Kate'] }))
+    rerender(<EntryTalk entryId="e1" alwaysOpen tagged="k" />)
+    expect(await screen.findByText(/Kate, who is tagged/)).toBeInTheDocument()
+    expect(box()).toHaveValue('Half a')
+  })
+})

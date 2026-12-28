@@ -23,9 +23,11 @@ async def share(db, diary: Diary, user: User, role: str = "viewer") -> None:
     await db.commit()
 
 
-async def published(db, diary: Diary, title: str | None = "Swings at Maple Park") -> Entry:
+async def published(
+    db, diary: Diary, title: str | None = "Swings at Maple Park", at: datetime | None = None
+) -> Entry:
     entry = await make_entry(db, diary, title=title, status="published")
-    entry.published_at = datetime.now(UTC)
+    entry.published_at = at or datetime.now(UTC)
     await db.commit()
     return entry
 

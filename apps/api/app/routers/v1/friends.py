@@ -23,6 +23,7 @@ from app.models import Diary, DiaryPermission, FriendLink, User
 from app.routers.v1.profile import _jpeg
 from app.services import friends
 from app.services.profile import PersonOut, has_name, member_out
+from app.services.tags import count_tags_from, end_tags_from
 
 router = APIRouter(tags=["friends"])
 
@@ -36,6 +37,7 @@ class SharedDiaryOut(BaseModel):
 class FriendOut(PersonOut):
     has_name: bool  # False: `name` is "Someone", and nobody can pick them by it
     diaries: list[SharedDiaryOut]
+    tagged_entries: int  # how many close when the caller removes them (row 148)
 
 
 class FriendLinkOut(BaseModel):
@@ -54,7 +56,7 @@ class FriendIn(BaseModel):
 
 
 class RemoveIn(FriendIn):
-    # Theirs to the caller's diaries. Without it, removing a friend ends that (Andrew,
+    # Theirs to the caller's diaries, and to the entries they are tagged in. Without it, removing a friend ends that (Andrew,
     # 2026-12-28).
     keep_access: bool = False
 
@@ -103,9 +105,15 @@ async def list_friends(
         shared[member_id if yours else diary.owner_user_id].append(
             SharedDiaryOut(id=diary.id, name=diary.name, yours=yours)
         )
+    tagged = await count_tags_from(db, user.id)
     return FriendsOut(
         friends=[
-            FriendOut(**member_out(p).model_dump(), has_name=has_name(p), diaries=shared[p.id])
+            FriendOut(
+                **member_out(p).model_dump(),
+                has_name=has_name(p),
+                diaries=shared[p.id],
+                tagged_entries=tagged.get(p.id, 0),
+            )
             for p in people
         ],
         links=[_link_out(link) for link in await friends.open_links(db, user.id)],
@@ -122,6 +130,7 @@ async def remove_friend(
     # Also when they removed the caller first: the page said they would lose the diaries.
     if not body.keep_access:
         ended = await friends.stop_sharing(db, user.id, body.user_id) or ended
+        ended = await end_tags_from(db, user.id, body.user_id) or ended
     if not ended:
         raise HTTPException(status_code=404, detail="not_found")
 

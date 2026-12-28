@@ -461,6 +461,35 @@ class Friendship(Base):
     )
 
 
+class EntryTag(Base):
+    """A friend tagged in an entry (row 148). It opens that entry to them, while it is
+    published. Only services/tags.py writes it; `entry_access.tagged_in` reads it."""
+
+    __tablename__ = "entry_tags"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    tagged_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    # When the tagged person last saw it in their Feed.
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship(foreign_keys=[user_id], viewonly=True, lazy="joined")
+
+    __table_args__ = (
+        Index("ix_entry_tags_user_id", "user_id"),
+        Index("ix_entry_tags_tagged_by", "tagged_by_user_id"),
+    )
+
+
 class FriendLink(TimestampMixin, Base):
     """A link that makes its owner and the one person who accepts it friends (row 147).
     Works for 7 days. Not a PublicLink: those belong to a diary."""
@@ -1020,6 +1049,8 @@ class Entry(TimestampMixin, SoftDeleteMixin, Base):
     entry_photos: Mapped[list[EntryPhoto]] = relationship(
         back_populates="entry", cascade="all, delete-orphan"
     )
+    # To read who is tagged; services/tags.py writes them.
+    tag_rows: Mapped[list[EntryTag]] = relationship(viewonly=True)
     enrichments: Mapped[list[Enrichment]] = relationship(
         back_populates="entry", cascade="all, delete-orphan"
     )

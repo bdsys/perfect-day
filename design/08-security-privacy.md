@@ -240,6 +240,18 @@ Two people who agreed to pick each other by name. Design: `docs/superpowers/spec
 - **Kept out of** AI prompts, telemetry, email and the admin panel. Who is a friend of whom is never in a request's address, so it isn't in the logs; a person's id is, as before, when their picture is loaded.
 - **Promise to families:** touched only in that a friend sees your name and picture, by your own choice. `/privacy` § Friends says it.
 
+## Tagged friends (row 148, built 2026-12-28)
+
+A tag opens one entry to somebody who isn't in its diary. Design: `docs/superpowers/specs/2026-12-28-tagging-design.md`. Every write of `entry_tags` is in `services/tags.py`; who may read by one is `entry_access.tagged_in`.
+
+- **What it opens:** the entry, its photos and saved copies, its reactions and comments, and the pictures of the people named there. Only while the entry is `published` and nothing around it is in the trash.
+- **What it doesn't:** everything else answers as to a stranger. `tests/integration/test_tag_opens_one_entry.py` asks every address of the API before and after a tag; one that starts to answer fails the test until it is listed.
+- **What they are sent** is an allow list, `services/tagged_entry.py`: no diary name or id, child's age, events, exact places or AI details.
+- **Who tags:** the owner and editors, each from their own friends, at most 10 an entry. The owner hears in the bell when an editor tags somebody from outside.
+- **What ends one:** the owner, an editor or the tagged person takes it off; whoever keeps the diary or made the tag removes the friend (unless they let them keep what was shared); being removed from the diary, or leaving it. A restored backup doesn't bring it back (`taken_back.py`, kind `entry_tag`).
+- **Copies stay:** photos they saved.
+- **Kept out of** AI prompts, telemetry, email, the admin panel and request addresses. A friend's name in the text is part of the text, which is sent when somebody asks the AI for a new version of it.
+
 ## Tokens in logs (built 2026-11-24)
 
 Two kinds of token ride in a URL path. They get opposite rulings because they differ in how long and how widely they work.

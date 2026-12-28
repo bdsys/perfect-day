@@ -136,7 +136,7 @@ it('removing a friend says they lose your diaries, and does so by default', asyn
   const q = await askToRemove('Kate')
   expect(f.remove).not.toHaveBeenCalled()
   expect(q.getByText('They won’t be able to open Emma’s Diary any more. Photos they saved stay with them.')).toBeInTheDocument()
-  expect(q.getByRole('checkbox', { name: 'Let Kate keep Emma’s Diary' })).not.toBeChecked()
+  expect(q.getByRole('checkbox', { name: 'Let Kate keep what you’ve shared' })).not.toBeChecked()
   await press(q, 'Remove')
   expect(f.remove).toHaveBeenCalledWith('k', false)
   expect(screen.queryByText('Kate')).toBeNull()
@@ -178,4 +178,22 @@ it('can be tried again when the list does not load', async () => {
   await show()
   await click('Try again')
   expect(screen.getByText('Kate')).toBeInTheDocument()
+})
+
+it('says that entries they are tagged in close too, and the box keeps those (row 148)', async () => {
+  f.list.mockResolvedValue({ friends: [{ ...KATE, tagged_entries: 2 }, { ...JOE, tagged_entries: 1 }], links: [] })
+  const q = await askToRemove('Kate')
+  expect(q.getByText('They won’t be able to open Emma’s Diary and 2 entries they’re tagged in any more. Photos they saved stay with them.')).toBeInTheDocument()
+  fireEvent.click(q.getByRole('checkbox', { name: 'Let Kate keep what you’ve shared' }))
+  expect(q.getByText('They can still open Emma’s Diary and 2 entries they’re tagged in. You can change that on its Sharing page and on each entry.')).toBeInTheDocument()
+})
+
+it('a friend with a tag and no diary has the box too', async () => {
+  f.list.mockResolvedValue({ friends: [{ ...JOE, tagged_entries: 1 }], links: [] })
+  const q = await askToRemove('Joe')
+  expect(q.getByText('They won’t be able to open 1 entry they’re tagged in any more. Photos they saved stay with them.')).toBeInTheDocument()
+  fireEvent.click(q.getByRole('checkbox'))
+  expect(q.getByText('They can still open 1 entry they’re tagged in. You can change that on the entry.')).toBeInTheDocument()
+  await press(q, 'Remove')
+  expect(f.remove).toHaveBeenCalledWith('j', true)
 })

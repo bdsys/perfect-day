@@ -140,9 +140,24 @@ it('"Not this one" goes to the trash and Undo brings it back', async () => {
   await press('a', 'Not this one')
   expect(card('a').getByText(/^Moved to Deleted entries:/)).toBeInTheDocument()
   e.restore.mockResolvedValue(draft('a'))
+  // Tagged by the other parent since the card was read: Undo never says that nobody sees it.
+  e.get.mockResolvedValue(draft('a', { guests: ['Kate'], review_version: 'v2' }))
   await press('a', 'Undo')
   expect(e.restore).toHaveBeenCalledWith('a')
   expect(screen.getByText('Story a')).toBeInTheDocument()
+  expect(card('a').getByText('Ana will see this, and so will Kate, who is tagged.')).toBeInTheDocument()
+})
+
+it('Undo that can’t read the draft again keeps it, and Publish still asks whether it changed', async () => {
+  await open([draft('a', { guests: ['Kate'] })])
+  await press('a', 'Not this one')
+  e.restore.mockResolvedValue(draft('a', { review_version: 'v2' }))
+  e.get.mockRejectedValue(new ApiError(503, 'unavailable', 'unavailable'))
+  await press('a', 'Undo')
+  expect(card('a').getByText('Ana will see this, and so will Kate, who is tagged.')).toBeInTheDocument()
+  e.publish.mockResolvedValue(draft('a', { status: 'published' }))
+  await press('a', 'Publish')
+  expect(e.publish).toHaveBeenCalledWith('a', 'everyone', 'v-a')
 })
 
 it.each(['published', 'just_us'] as const)('"Not this one" on an entry someone just made %s leaves it', async (status) => {
@@ -257,7 +272,9 @@ it("shows the AI's suggestion, which publishing would discard, and takes it", as
   await open([draft('a', { suggestion } as never)])
   expect(screen.getByText('Suggested words')).toBeInTheDocument()
   e.acceptSuggestion.mockResolvedValue(draft('a', { title: 'T2', body_markdown: 'Suggested words', review_version: 'v2' }))
+  e.get.mockResolvedValue(draft('a', { body_markdown: 'Suggested words', guests: ['Kate'], review_version: 'v2' }))
   await press('a', 'Accept')
+  expect(card('a').getByText('Ana will see this, and so will Kate, who is tagged.')).toBeInTheDocument()
   e.publish.mockResolvedValue(draft('a', { status: 'published' }))
   await press('a', 'Publish')
   expect(e.publish).toHaveBeenCalledWith('a', 'everyone', 'v2')

@@ -506,6 +506,8 @@ export interface Friend extends Person {
   has_name: boolean
   /** The diaries you share. `yours`: they are in yours; otherwise you are in theirs. */
   diaries: { id: string; name: string; yours: boolean }[]
+  /** How many entries they are tagged in close when you remove them (row 148). */
+  tagged_entries?: number
 }
 
 /** A link that makes you and the one person who accepts it friends. */
@@ -614,7 +616,10 @@ export interface TalkComment {
 
 /** An entry's reactions and comments (row 122). */
 export interface Talk {
-  diary_name: string
+  /** Null for a friend tagged in the entry who isn't in its diary (row 148). */
+  diary_name: string | null
+  /** Names of people tagged who aren't in the diary, the caller left out: they see the comments too. */
+  guests?: string[]
   reactions: Reaction[]
   /** Oldest first. */
   comments: TalkComment[]
@@ -629,8 +634,9 @@ export interface TalkCounts {
 /** One card in the Feed. */
 export interface FeedEntry {
   id: string
-  diary_id: string
-  diary_name: string
+  /** Null, like the name, when `tagged`. */
+  diary_id: string | null
+  diary_name: string | null
   owner: Person
   entry_date: string
   entry_end_date: string | null
@@ -642,6 +648,8 @@ export interface FeedEntry {
   published_at: string
   /** Only for its owner and editors; never true for someone who only views the diary. */
   just_us: boolean
+  /** You have it because you are tagged in it, and aren't in the diary (row 148). */
+  tagged?: boolean
   reactions: Reaction[]
   comment_count: number
 }
@@ -702,18 +710,19 @@ export interface SpecialDayGroup {
 
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared'
+  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend'
   /** Null when the line is about the diary, not one entry. */
   entry_id: string | null
   entry_title: string | null
-  /** Null for a special day that more than one of your diaries has no entry for. */
+  /** Null for a special day that more than one of your diaries has no entry for, and for an
+   *  entry whose diary you aren't in. */
   diary_id: string | null
   diary_name: string | null
   /** How many drafts are new to you, for "drafts". */
   drafts: number
   /** For "special_day". `is_today`: the line stays for the days after. */
   special_day?: { name: string; childs: boolean; date: string; is_today: boolean } | null
-  /** Newest first. */
+  /** Newest first. For "tagged_friend": who tagged, then who was tagged. */
   names: string[]
   reactions: ReactionKind[]
   at: string
@@ -945,6 +954,13 @@ export interface Entry {
   talk?: TalkCounts | null
   /** Drafts only: what this copy of the draft says. Publish sends it back (see api.entries.publish). */
   review_version?: string | null
+  /** Row 148: the friends tagged in it. */
+  tags?: Person[] | null
+  /** The names among them that aren't in the diary, for those who can edit. Also on waiting drafts. */
+  guests?: string[] | null
+  /** You have it by your tag alone: `diary_id` is empty, and `owner` says whose it is. */
+  tagged?: boolean
+  owner?: Person
 }
 
 /** Who will see an entry of this diary, apart from the caller. */
@@ -1010,13 +1026,26 @@ const NOT_SENT_TO_VIEWERS = {
 
 type EntryAnswer = Omit<Entry, keyof typeof NOT_SENT_TO_VIEWERS> & Partial<Entry>
 
+/** And what a friend tagged in the entry isn't sent either (services/tagged_entry.py): they
+ *  aren't in the diary, and the entry only opens to them while it is published. */
+const NOT_SENT_TO_TAGGED = {
+  diary_id: '',
+  status: 'published',
+  deleted_at: null,
+  created_at: '',
+  updated_at: '',
+  tz_override: null,
+} satisfies Partial<Entry>
+
 function readEntry(answer: EntryAnswer): Entry {
-  return { ...NOT_SENT_TO_VIEWERS, ...answer }
+  return { ...NOT_SENT_TO_VIEWERS, ...(answer.tagged ? NOT_SENT_TO_TAGGED : {}), ...answer }
 }
 
 /** What PATCH /v1/entries/{id} accepts. location: null = use the automatic place. */
 export type EntryPatch = Partial<Pick<Entry, 'title' | 'body_markdown' | 'entry_date' | 'entry_end_date' | 'tz_override'>> & {
   location?: { name: string; lat: number; lon: number } | null
+  /** Friends picked with @, by id: saved with the rest or not at all (row 148). */
+  add_tags?: string[]
 }
 
 export interface ScanConfig {
@@ -1946,6 +1975,17 @@ export const api = {
     },
     async delete(id: string): Promise<void> {
       return apiFetch(`/v1/entries/${id}`, { method: 'DELETE' })
+    },
+    /** Row 148: your friends, the lately tagged first. */
+    async taggable(id: string): Promise<Person[]> {
+      return apiFetch(`/v1/entries/${id}/taggable`)
+    },
+    /** Everyone tagged in it now. Who goes in the body: addresses are logged. */
+    async tag(id: string, userId: string): Promise<Person[]> {
+      return apiFetch(`/v1/entries/${id}/tags`, { method: 'POST', body: JSON.stringify({ user_id: userId }) })
+    },
+    async untag(id: string, userId: string): Promise<void> {
+      return apiFetch(`/v1/entries/${id}/tags/remove`, { method: 'POST', body: JSON.stringify({ user_id: userId }) })
     },
     async restore(id: string): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}/restore`, { method: 'POST' })

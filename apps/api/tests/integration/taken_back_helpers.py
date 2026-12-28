@@ -19,6 +19,7 @@ from app.models import (
     EntryComment,
     EntryPhoto,
     EntryReaction,
+    EntryTag,
     FriendLink,
     Friendship,
     GuestPhoto,
@@ -117,6 +118,7 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         member,
         friend,
         friend_link,
+        _,
     ) = await add(
         EntryComment(entry_id=entry.id, user_id=ben.id, body="Lovely"),
         EntryReaction(entry_id=entry.id, user_id=ben.id, kind="love"),
@@ -152,6 +154,7 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
             token_encrypted=b"t",
             expires_at=now + timedelta(days=5),
         ),
+        EntryTag(entry_id=entry.id, user_id=ben.id, tagged_by_user_id=ana.id),
     )
     await db.commit()
     return {
@@ -182,6 +185,7 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         "message": message.id,
         "entry_hidden": entry.id,
         "member_viewer": member.id,
+        "entry_tag": pair(entry.id, ben.id),
         "friend": pair(friend.user_a_id, friend.user_b_id),
         "friend_link": friend_link.id,
     }
@@ -194,6 +198,7 @@ async def take_back(db: AsyncSession, things: dict[str, uuid.UUID]) -> None:
         await db.execute(delete(model).where(model.id == things[kind]))
     await db.execute(delete(EntryReaction))
     await db.execute(delete(EntryPhoto))
+    await db.execute(delete(EntryTag))
     await db.execute(delete(Friendship))
     await db.execute(
         update(User)

@@ -5,7 +5,7 @@ import AppHeader from '@/components/AppHeader'
 import { EntryTalk } from '@/components/EntryTalk'
 import { PeoplePictures } from '@/components/PersonAvatar'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { api, ApiError, type Audience, type Entry, type OwnerPlan, type TemperatureUnit } from '@/lib/api'
+import { api, ApiError, type Audience, type Entry, type OwnerPlan, type Person, type TemperatureUnit } from '@/lib/api'
 import { STATUS_LABELS } from '@/lib/entryAudience'
 import { formatEventTime } from '@/lib/eventTime'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
@@ -17,6 +17,8 @@ import { AlwaysAddCard } from '@/components/AlwaysAddCard'
 import { useAuth } from '@/lib/auth-context'
 import { StatusPanel } from '@/components/StatusPanel'
 import { usePolling } from '@/lib/usePolling'
+import { tagProblem } from '@/lib/tags'
+import { listNames, onShowEntry } from '@/lib/talk'
 import { useLatest } from '@/lib/useLatest'
 import { useOnReturn } from '@/lib/useOnReturn'
 import { formatDateRange } from '@/lib/date'
@@ -25,6 +27,8 @@ import { WeatherBadge } from '@/components/WeatherBadge'
 import { WordsToCheck } from '@/components/WordsToCheck'
 import { SuggestionBox } from '@/components/SuggestionBox'
 import { EntryPlace } from '@/components/EntryPlace'
+import { EntryTags } from '@/components/EntryTags'
+import { MentionBox } from '@/components/MentionBox'
 import { GooglePhotosPick } from '@/components/GooglePhotosPick'
 import { PhotoImportNotice } from '@/components/PhotoImportNotice'
 import { googleStatusMessage } from '@/lib/googleStatus'
@@ -104,11 +108,16 @@ function EntryDetailPageInner() {
   // sees a new entry (row 61: state, not a ref written during render).
   const [plan, setPlan] = useState<OwnerPlan | null>(null)
   const [unit, setUnit] = useState<TemperatureUnit>('F')
+  // Row 148. Like the plan, only that GET says which of them aren't in the diary.
+  const [tags, setTags] = useState<Person[]>([])
+  const [guests, setGuests] = useState<string[]>([])
   const [seenEntry, setSeenEntry] = useState<Entry | null>(null)
   if (entry !== seenEntry) {
     setSeenEntry(entry)
     if (entry?.plan) setPlan(entry.plan)
     if (entry?.temperature_unit) setUnit(entry.temperature_unit)
+    if (entry?.tags) setTags(entry.tags)
+    if (entry?.guests) setGuests(entry.guests)
   }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -117,6 +126,8 @@ function EntryDetailPageInner() {
   const [editTitle, setEditTitle] = useState('')
   const [editBody, setEditBody] = useState('')
   const [saving, setSaving] = useState(false)
+  // Picked with @ in this edit: tagged when it is saved.
+  const [picked, setPicked] = useState<Person[]>([])
 
   const [editEntryDate, setEditEntryDate] = useState('')
   const [editEntryEndDate, setEditEntryEndDate] = useState('')
@@ -191,7 +202,8 @@ function EntryDetailPageInner() {
     if (!entry || editing) return
     api.entries.get(entry.id)
       .then((e) => {
-        if (e.status !== entry.status || e.can_edit !== entry.can_edit) setEntry(e)
+        const who = (people: Person[]) => people.map((p) => p.id).join()
+        if (e.status !== entry.status || e.can_edit !== entry.can_edit || who(e.tags ?? []) !== who(tags)) setEntry(e)
       })
       .catch((e: unknown) => {
         if (!(e instanceof ApiError) || e.status !== 404) return
@@ -202,7 +214,7 @@ function EntryDetailPageInner() {
 
   // On screen now: the diary's owner may see roughly when a person last looked. If this
   // fails, only that is out of date.
-  const openedDiaryId = entry?.diary_id
+  const openedDiaryId = entry?.diary_id // empty for a tagged friend: they aren't in it
   useEffect(() => {
     if (openedDiaryId) api.diaries.looked(openedDiaryId).catch(() => {})
   }, [openedDiaryId])
@@ -214,6 +226,7 @@ function EntryDetailPageInner() {
     setEditEntryDate(entry.entry_date)
     setEditEntryEndDate(entry.entry_end_date ?? '')
     setEditDateError('')
+    setPicked([])
     setEditBase({ title: entry.title ?? '', body: entry.body_markdown ?? '' })
     setServerEntry(null)
     setEditing(true)
@@ -251,12 +264,15 @@ function EntryDetailPageInner() {
         body_markdown: editBody || null,
         entry_date: editEntryDate,
         entry_end_date: editEntryEndDate || null,
+        ...(picked.length > 0 ? { add_tags: picked.map((p) => p.id) } : {}),
       })
       setEntry(updated)
       setEditing(false)
+      if (picked.length > 0) refreshAfterImport() // who is tagged now
       if (fromReview) router.push(reviewHref(updated))
     } catch (e: unknown) {
-      setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Save failed'))
+      const aboutTags = picked.length > 0 ? tagProblem(e) : null
+      setError(limitMessage(e, plan) ?? aboutTags ?? (e instanceof Error ? e.message : 'Save failed'))
     } finally {
       setSaving(false)
     }
@@ -266,9 +282,17 @@ function EntryDetailPageInner() {
     if (!entry) return
     setPublishing(true)
     try {
-      const updated = await api.entries.publish(entry.id, justUs ? 'us' : 'everyone')
-      setEntry(updated)
+      // Only what is on screen: a draft the other parent changed meanwhile, or tagged somebody
+      // in, isn't published unseen.
+      setEntry(await api.entries.publish(entry.id, justUs ? 'us' : 'everyone', entry.review_version))
+      setError('')
+      if (tags.length > 0) refreshAfterImport()
     } catch (e: unknown) {
+      if (e instanceof ApiError && e.code === 'draft_changed') {
+        setError('This draft changed while it was open, so it wasn’t published. This is how it is now.')
+        refreshAfterImport()
+        return
+      }
       setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Publish failed'))
     } finally {
       setPublishing(false)
@@ -446,6 +470,19 @@ function EntryDetailPageInner() {
     api.entries.get(entryId).then(setEntry).catch(() => {})
   }, [entryId])
 
+  // Tapped in the bell, about the entry that is open. What someone is typing stays.
+  const showLatest = useEffectEvent(() => { if (!editing) refreshAfterImport() })
+  useEffect(() => onShowEntry(entryId, () => showLatest()), [entryId])
+
+  function handleTags(next: Person[]) {
+    if (entry?.tagged && !next.some((p) => p.id === user?.id)) {
+      router.push('/feed') // they took their own tag off, and the entry closed
+      return
+    }
+    setTags(next)
+    if (entry?.can_edit) refreshAfterImport() // who of them isn't in the diary
+  }
+
   async function handleDelete() {
     if (!entry) return
     if (!confirm('Delete this entry? You can restore it for 30 days, then it’s erased for good.')) return
@@ -473,7 +510,13 @@ function EntryDetailPageInner() {
 
   return (
     <>
-      <AppHeader back={fromReview ? { href: reviewHref(entry), label: '← Drafts to review' } : backToDiary(entry.diary_id, searchParams.get('month'))} />
+      <AppHeader
+        back={
+          entry.tagged ? { href: '/feed', label: '← Feed' }
+            : fromReview ? { href: reviewHref(entry), label: '← Drafts to review' }
+              : backToDiary(entry.diary_id, searchParams.get('month'))
+        }
+      />
 
       <div className="container" style={{ paddingTop: '1.5rem', maxWidth: 720 }}>
         {error && <p className="error-message" style={{ marginBottom: '1rem' }}>{error}</p>}
@@ -553,15 +596,29 @@ function EntryDetailPageInner() {
             </div>
             <div className="form-field">
               <label className="form-label" htmlFor="entry-body">Body</label>
-              <textarea
+              <MentionBox
                 id="entry-body"
+                entryId={entry.id}
                 value={editBody}
-                onChange={(e) => setEditBody(e.target.value)}
+                onChange={setEditBody}
+                onPick={(p) => setPicked((all) => (all.some((x) => x.id === p.id) || tags.some((x) => x.id === p.id) ? all : [...all, p]))}
                 rows={20}
                 style={{ width: '100%', fontFamily: 'inherit', fontSize: '0.9rem', resize: 'vertical' }}
                 placeholder="Entry body (Markdown)"
               />
             </div>
+            {picked.length > 0 && (
+              <div className="entry-tags" style={{ marginBottom: '0.75rem' }}>
+                <p role="status">{listNames(picked.map((p) => p.name))} will be tagged when you save.</p>
+                <div className="friend-picks">
+                  {picked.map((p) => (
+                    <button key={p.id} type="button" className="btn btn-secondary" onClick={() => setPicked((all) => all.filter((x) => x.id !== p.id))}>
+                      Don’t tag {p.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {editDateError && (
               <p className="error-message" style={{ marginBottom: '0.5rem' }}>{editDateError}</p>
             )}
@@ -584,6 +641,17 @@ function EntryDetailPageInner() {
             <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: '0.5rem 0 1rem', overflowWrap: 'anywhere' }}>
               {entry.title ?? <span style={{ color: 'var(--text-muted)', fontStyle: 'italic' }}>(no title yet)</span>}
             </h1>
+            {entry.tagged && entry.owner && <p className="entry-tags-line">From {entry.owner.name}</p>}
+            <EntryTags
+              entryId={entry.id}
+              tags={tags}
+              status={entry.status}
+              canEdit={entry.can_edit}
+              readOnly={readOnly}
+              userId={user.id}
+              outside={entry.tagged}
+              onChange={handleTags}
+            />
 
             {entry.can_edit && entry.rule_matches && entry.rule_matches.length > 0 && (
               <div style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
@@ -757,7 +825,7 @@ function EntryDetailPageInner() {
             {entry.status !== 'draft' && (
               <section id="comments" className="entry-talk">
                 <PeoplePictures>
-                  <EntryTalk key={entry.id} entryId={entry.id} justUs={entry.status === 'just_us'} alwaysOpen />
+                  <EntryTalk key={entry.id} entryId={entry.id} justUs={entry.status === 'just_us'} tagged={tags.map((p) => p.id).join(' ')} alwaysOpen />
                 </PeoplePictures>
               </section>
             )}
@@ -836,6 +904,7 @@ function EntryDetailPageInner() {
                 justUs={justUs}
                 onJustUs={setJustUs}
                 onChange={handleAudience}
+                guests={guests}
                 disabled={publishing || readOnly}
               />
             )}

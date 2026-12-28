@@ -128,15 +128,20 @@ export function DraftCard({ item, audience, unit, plan, aiStalled, resting, onCh
       }
     }, 'Could not remove it. Try again.')
 
+  // Only the GET says who outside the diary is tagged (row 148). Without it, the version that was
+  // on screen stays, so Publish asks whether anything changed.
+  const reread = (saved: Entry) =>
+    api.entries.get(saved.id).catch(() => ({ ...saved, guests: entry.guests, review_version: entry.review_version }))
+
   const undo = () =>
     act(async () => {
-      const back = await api.entries.restore(entry.id)
+      const back = await reread(await api.entries.restore(entry.id))
       settle({ entry: back, state: back.status !== 'draft' ? 'published' : 'waiting', note: null })
     }, 'Could not bring it back. Try again.')
 
   const answerSuggestion = (answer: 'acceptSuggestion' | 'dismissSuggestion') =>
     act(
-      async () => settle({ entry: await api.entries[answer](entry.id), note: null }),
+      async () => settle({ entry: await reread(await api.entries[answer](entry.id)), note: null }),
       'Could not update the suggestion. Try again.',
     )
 

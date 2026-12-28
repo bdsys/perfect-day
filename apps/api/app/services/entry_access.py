@@ -1,7 +1,7 @@
 """Who may know that an entry exists: the one rule for every read.
 
     draft, just_us   the diary's owner, and editors who can edit now
-    published        everyone in the diary
+    published        everyone in the diary, and a friend tagged in it (row 148)
 
 Anyone else must not be able to tell that an entry they can't see exists: not from a list, a
 count, a notice, an email, a photo, or a 403 where a missing entry gives a 404.
@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import ColumnElement, and_, or_, true
+from sqlalchemy import ColumnElement, and_, exists, or_, true
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
-from app.models import Entry
+from app.models import Diary, Entry, EntryTag, User
 from app.services.sharing import may_edit_diary
 
 PUBLISHED = "published"
@@ -52,6 +53,28 @@ def seen_by_member(user_id: uuid.UUID | ColumnElement[uuid.UUID]) -> ColumnEleme
     """`can_see` as SQL, for a query over many diaries joined to Diary. It doesn't check that
     the person is in the diary: the query around it does."""
     return or_(Entry.status == PUBLISHED, may_edit_diary(user_id))
+
+
+def tagged_in(
+    user_id: uuid.UUID | ColumnElement[uuid.UUID] | InstrumentedAttribute[uuid.UUID],
+) -> ColumnElement[bool]:
+    """For a query with Entry: a tag opens it to this person (row 148). Only this entry, only
+    while it is for everyone in the diary, and whether or not they are in the diary. The query
+    around it leaves out an entry or a diary in the trash."""
+    diary, owner = aliased(Diary), aliased(User)
+    return and_(
+        Entry.status == PUBLISHED,
+        # Everything outside belongs to the query around this: *user_id* may be a column of it.
+        exists()
+        .where(EntryTag.entry_id == Entry.id, EntryTag.user_id == user_id)
+        .correlate_except(EntryTag),
+        # Someone deleting their account shows a diary's entries to nobody new meanwhile.
+        exists()
+        .where(
+            diary.id == Entry.diary_id, owner.id == diary.owner_user_id, owner.deleted_at.is_(None)
+        )
+        .correlate_except(diary, owner),
+    )
 
 
 def finished_for(user_id: uuid.UUID) -> ColumnElement[bool]:

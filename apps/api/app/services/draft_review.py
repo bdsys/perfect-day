@@ -17,7 +17,8 @@ def review_version(entry: Entry) -> str:
 
     Publish compares it, so a draft that changed since it was read isn't published. The
     place and the weather are left out: the worker fills them in by itself shortly after a
-    draft is made. `entry_photos` and their photos must be loaded.
+    draft is made. Who is tagged counts: publishing opens the entry to them. `entry_photos`,
+    their photos and `tag_rows` must be loaded.
     """
     photo_ids = sorted(
         str(ep.photo_id)
@@ -33,6 +34,7 @@ def review_version(entry: Entry) -> str:
         entry.suggested_title or "",
         entry.suggested_body_markdown or "",
         photo_ids,
+        sorted(str(t.user_id) for t in entry.tag_rows),
     ]
     return hashlib.sha256(json.dumps(shown).encode()).hexdigest()
 

@@ -24,8 +24,12 @@ THE_RULE = {
     "seen_by",
     "seen_by_member",
     "finished_for",
+    "tagged_in",
     # Built on it:
     "feed_conditions",
+    "feed_places",
+    "_tagged_outside",
+    "_readable_entry",
     "_new_entries",
     "_readable",
     "_comments",
@@ -63,6 +67,7 @@ NO_NEED: dict[str, set[str]] = {
         "routers/v1/talk.py delete_reaction",
         "services/feed.py _newly_published",
         "services/feed.py last_news_at",
+        "services/feed.py opened_at",
         "services/find_entries.py entries_in_month",
         "services/find_entries.py months_with_entries",
         "services/find_entries.py search_entries",
@@ -79,6 +84,11 @@ NO_NEED: dict[str, set[str]] = {
     "a sent-photo link: it stops working while the entry is just for us": {
         "services/photo_shares.py share_live",
         "services/photo_shares.py available_photo_ids",
+    },
+    "it takes tags off, or counts them, for those who made them or keep the diary": {
+        "services/tags.py _from",
+        "services/tags.py count_tags_from",
+        "services/tags.py end_tags_in_diary",
     },
     "the person's own photo": {
         "routers/v1/photos.py delete_photo",
