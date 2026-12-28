@@ -125,7 +125,7 @@ def _may_reset(user: User, now: datetime) -> bool:
     return not user.is_admin and deletion_state(user, now) == "active"
 
 
-async def _same_time_for_everyone() -> AsyncGenerator[None, None]:
+async def _same_time_for_everyone() -> AsyncGenerator[None]:
     """Finding an account and saving an email takes a little longer than finding nothing.
     The rest of FORGOT_TAKES is waited out here, so that doesn't show.
 
