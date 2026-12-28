@@ -38,7 +38,7 @@ class TestGeocodeTimeout:
 
         http.get = _get
         with patch("app.services.geocoding.httpx.AsyncClient", return_value=http) as cls:
-            r = await client.get("/v1/geocode", params={"q": "Muk"}, headers=auth)
+            r = await client.post("/v1/geocode", json={"q": "Muk"}, headers=auth)
 
         assert r.status_code == 200
         assert cls.call_args.kwargs["timeout"] == 5

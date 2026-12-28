@@ -67,7 +67,7 @@ describe('Month view', () => {
     const links = within(table).getAllByRole('link')
     expect(links).toHaveLength(1)
     expect(links[0]).toHaveAccessibleName('Saturday, March 14, 2026: Title a')
-    expect(links[0]).toHaveAttribute('href', '/entries/a')
+    expect(links[0]).toHaveAttribute('href', '/entries/a?month=2026-03')
     expect(within(table).queryAllByRole('button')).toEqual([])
   })
 
@@ -131,7 +131,7 @@ describe('Month view', () => {
     const list = screen.getByRole('region', { name: 'Saturday, March 14, 2026' })
     expect(within(list).getByRole('heading')).toHaveFocus()
     const links = within(list).getAllByRole('link')
-    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/entries/a', '/entries/b'])
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/entries/a?month=2026-03', '/entries/b?month=2026-03'])
     expect(links[0]).not.toHaveTextContent('draft')
     expect(links[1]).toHaveTextContent('draft')
 

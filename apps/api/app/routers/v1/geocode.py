@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StringConstraints
 
 from app.core.auth import get_current_user
@@ -42,22 +42,8 @@ async def geocode(body: GeocodeIn, user: User = Depends(get_current_user)) -> li
 
     A POST that changes nothing: an address, query string included, is written to the
     access logs. Never log the text here either."""
-    return await _search(body.q)
-
-
-@router.get("/geocode", response_model=list[GeocodeResult], deprecated=True)
-async def geocode_by_address(
-    q: Annotated[str, Query(min_length=2, max_length=100)],
-    user: User = Depends(get_current_user),
-) -> list[GeocodeResult]:
-    """Only for browser tabs opened before the POST existed; without it their place box
-    finds nothing and doesn't say why. Remove it in the release after the POST's."""
-    return await _search(q)
-
-
-async def _search(q: str) -> list[GeocodeResult]:
     try:
-        places = await search_places(q, count=_MAX_RESULTS, timeout=_SEARCH_TIMEOUT_SECONDS)
+        places = await search_places(body.q, count=_MAX_RESULTS, timeout=_SEARCH_TIMEOUT_SECONDS)
     except GeocodingUnavailable:
         raise HTTPException(status_code=503, detail="geocoding_unavailable") from None
     return [

@@ -1,5 +1,5 @@
 import React, { useLayoutEffect } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AuthProvider, useAuth } from "../auth-context";
 import { getTheme, setTheme } from "../theme";
 import { forgetHere, syncPush } from "@/lib/push";
@@ -84,7 +84,7 @@ beforeEach(() => {
   mockPathname = "/diaries";
   updateProfile.mockResolvedValue({});
   (forgetHere as jest.Mock).mockResolvedValue(null);
-  (refreshAccessToken as jest.Mock).mockResolvedValue(true);
+  (refreshAccessToken as jest.Mock).mockResolvedValue("ok");
   URL.createObjectURL = jest.fn(() => `blob:${++n}`);
   URL.revokeObjectURL = jest.fn();
 });
@@ -277,7 +277,7 @@ describe("the account's light or dark choice", () => {
   });
 
   it("leaves the browser's alone when nobody is signed in", async () => {
-    (refreshAccessToken as jest.Mock).mockResolvedValue(false);
+    (refreshAccessToken as jest.Mock).mockResolvedValue("refused");
     mount();
     await waitFor(() => expect(ctx.loading).toBe(false));
     expect(getTheme()).toBe("light");
@@ -359,7 +359,7 @@ describe("row 112: the AI agreement", () => {
   });
 
   it("nobody signed in: the page as before", async () => {
-    (refreshAccessToken as jest.Mock).mockResolvedValue(false);
+    (refreshAccessToken as jest.Mock).mockResolvedValue("refused");
     render(page());
     expect(await screen.findByTestId("page")).toBeInTheDocument();
     expect(screen.queryByTestId("agreement-screen")).toBeNull();
@@ -405,7 +405,7 @@ describe("browser time zone (row 127)", () => {
 
 describe("resetPassword", () => {
   it("stores the session like sign-in and loads the user", async () => {
-    (refreshAccessToken as jest.Mock).mockResolvedValue(false);
+    (refreshAccessToken as jest.Mock).mockResolvedValue("refused");
     (api.auth.resetPassword as jest.Mock).mockResolvedValue({ access_token: "tok" });
     me.mockResolvedValue(profile());
     mount();
@@ -433,5 +433,132 @@ describe("phone notices in this browser", () => {
     expect(forgetHere).not.toHaveBeenCalled();
     await act(() => ctx.logout());
     expect(forgetHere).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the connection drops while the app loads (row 143)", () => {
+  const refresh = refreshAccessToken as jest.Mock;
+  const page = () => (
+    <AuthProvider>
+      <Probe />
+      <div data-testid="page" />
+    </AuthProvider>
+  );
+  const settle = (ms = 0) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    localStorage.clear();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it("says so in place of the page, never 'signed out', and carries on by itself", async () => {
+    refresh.mockResolvedValue("unreachable");
+    me.mockResolvedValue(profile());
+    render(page());
+    await settle();
+    expect(screen.getByRole("status")).toHaveTextContent("We can't reach Perfect Day right now.");
+    expect(screen.queryByTestId("page")).toBeNull();
+
+    refresh.mockResolvedValue("ok");
+    await settle(60_000);
+    expect(screen.getByTestId("page")).toBeInTheDocument();
+    expect(ctx.loading).toBe(false);
+    expect(ctx.user?.id).toBe("u1");
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["the connection", new TypeError("Failed to fetch")],
+    ["a restarting server", Object.assign(new Error("HTTP 502"), { status: 502 })],
+    ["too many requests", Object.assign(new Error("HTTP 429"), { status: 429 })],
+  ])("reading the profile fails because of %s: asks again", async (_n, error) => {
+    me.mockRejectedValueOnce(error);
+    me.mockResolvedValue(profile());
+    render(page());
+    await settle();
+    expect(screen.queryByTestId("page")).toBeNull();
+    await settle(60_000);
+    expect(ctx.user?.id).toBe("u1");
+  });
+
+  it.each([
+    ["the session ended", new Error("unauthorized")],
+    ["the account is gone", Object.assign(new Error("account_unavailable"), { status: 401 })],
+  ])("%s: that is an answer, so the page may send them to sign in", async (_n, error) => {
+    me.mockRejectedValue(error);
+    render(page());
+    await settle();
+    expect(ctx.loading).toBe(false);
+    expect(ctx.user).toBeNull();
+    await settle(60_000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("the sign-in ended while the connection was gone: signed out once the server says so", async () => {
+    refresh.mockResolvedValueOnce("unreachable").mockResolvedValue("refused");
+    render(page());
+    await settle(60_000);
+    expect(ctx.loading).toBe(false);
+    expect(ctx.user).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks at once when the connection is back, and on Try again", async () => {
+    refresh.mockResolvedValue("unreachable");
+    me.mockResolvedValue(profile());
+    render(page());
+    await settle();
+    await act(async () => void window.dispatchEvent(new Event("online")));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    refresh.mockResolvedValue("ok");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(ctx.user?.id).toBe("u1");
+  });
+
+  it("asks less and less often, and stops when the page is closed", async () => {
+    refresh.mockResolvedValue("unreachable");
+    const view = render(page());
+    await settle(10 * 60_000);
+    const asked = refresh.mock.calls.length;
+    expect(asked).toBeGreaterThan(10);
+    expect(asked).toBeLessThan(30);
+    view.unmount();
+    await settle(10 * 60_000);
+    expect(refresh).toHaveBeenCalledTimes(asked);
+  });
+
+  it.each(["/", "/privacy", "/p/abc", "/reset/abc", "/confirm/abc"])("%s needs nobody signed in, so it stays", async (path) => {
+    mockPathname = path;
+    refresh.mockResolvedValue("unreachable");
+    render(page());
+    await settle();
+    expect(screen.getByTestId("page")).toBeInTheDocument();
+    expect(ctx.loading).toBe(false);
+  });
+
+  it("/ where someone was signed in is not turned into the public page", async () => {
+    mockPathname = "/";
+    localStorage.setItem("pd-signed-in", "1");
+    refresh.mockResolvedValue("unreachable");
+    render(page());
+    await settle();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByTestId("page")).toBeNull();
+  });
+
+  it("signing in by an emailed link meanwhile ends the asking", async () => {
+    mockPathname = "/reset/abc";
+    refresh.mockResolvedValue("unreachable");
+    (api.auth.resetPassword as jest.Mock).mockResolvedValue({ access_token: "tok" });
+    me.mockResolvedValue(profile());
+    render(page());
+    await settle();
+    await act(() => ctx.resetPassword("raw", "newpassword1"));
+    const asked = refresh.mock.calls.length;
+    await settle(60_000);
+    expect(refresh).toHaveBeenCalledTimes(asked);
+    expect(ctx.user?.id).toBe("u1");
   });
 });

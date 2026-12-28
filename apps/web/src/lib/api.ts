@@ -110,20 +110,16 @@ export function parseRetryAfter(value: string | null): number | undefined {
   return Number.isFinite(seconds) ? Math.max(0, seconds) : undefined
 }
 
-type RefreshResult = 'ok' | 'refused' | 'unreachable'
+/** "refused" is the server saying nobody is signed in; "unreachable" is not having been able to ask. */
+export type RefreshResult = 'ok' | 'refused' | 'unreachable'
 
 let inflightRefresh: Promise<RefreshResult> | null = null
 
 /**
- * Refresh the access token via the refresh cookie. True when a new token was stored.
+ * Refresh the access token via the refresh cookie. "ok" when a new token was stored.
  * Single-flight: refresh tokens rotate, so concurrent callers must share one request.
  */
-export async function refreshAccessToken(): Promise<boolean> {
-  return (await refreshSession()) === 'ok'
-}
-
-/** As refreshAccessToken, telling "you are signed out" from "couldn't ask". */
-function refreshSession(): Promise<RefreshResult> {
+export function refreshAccessToken(): Promise<RefreshResult> {
   if (inflightRefresh) return inflightRefresh
   inflightRefresh = (async () => {
     let result: RefreshResult = 'unreachable'
@@ -158,7 +154,21 @@ function signalIfPendingDeletion(err: ApiError): ApiError {
   return err
 }
 
-async function apiFetchBlob(path: string, retryOn401 = true): Promise<Blob> {
+/** How long a picture may take, sign-in refresh included. A thumbnail that hangs keeps others waiting (thumbTurns). */
+export const PICTURE_LIMIT_MS = { small: 30_000, big: 120_000, original: 600_000 }
+
+function apiFetchBlob(path: string, limitMs = PICTURE_LIMIT_MS.small): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const abort = new AbortController()
+    const timer = setTimeout(() => {
+      abort.abort()
+      reject(new DOMException('The picture took too long.', 'TimeoutError'))
+    }, limitMs)
+    fetchBlob(path, abort.signal).then(resolve, reject).finally(() => clearTimeout(timer))
+  })
+}
+
+async function fetchBlob(path: string, signal: AbortSignal, retryOn401 = true): Promise<Blob> {
   const headers: HeadersInit = {}
   if (_accessToken) {
     (headers as Record<string, string>)['Authorization'] = `Bearer ${_accessToken}`
@@ -166,9 +176,12 @@ async function apiFetchBlob(path: string, retryOn401 = true): Promise<Blob> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers,
     credentials: 'include',
+    signal,
   })
   if (res.status === 401 && retryOn401) {
-    if (await refreshAccessToken()) return apiFetchBlob(path, false)
+    const refreshed = await refreshAccessToken()
+    if (refreshed === 'ok') return fetchBlob(path, signal, false)
+    if (refreshed === 'unreachable') throw new TypeError('Failed to fetch')
     throw new ApiError(401, 'unauthorized')
   }
   if (!res.ok) throw signalIfPendingDeletion(await parseApiError(res))
@@ -203,7 +216,7 @@ async function apiFetch<T>(
       _accessToken = null
       throw err
     }
-    const refreshed = await refreshSession()
+    const refreshed = await refreshAccessToken()
     if (refreshed === 'ok') return apiFetch<T>(path, options, false)
     if (refreshed === 'unreachable') throw new TypeError('Failed to fetch')
     throw new Error('unauthorized')
@@ -276,6 +289,7 @@ export interface UserProfile {
 
 export type PhotoKind = 'full' | 'thumb' | 'screen'
 
+/** On an entry, someone with view-only access is sent only the id (services/viewer_entry.py). */
 export type Photo = {
   id: string
   mime_type: string | null
@@ -654,7 +668,7 @@ export interface PhotoInbox {
   diaries: InboxDiary[]
 }
 
-/** A place from the city search (GET /v1/geocode). */
+/** A place from the city search (POST /v1/geocode). */
 export interface GeocodeResult {
   name: string
   admin1: string | null
@@ -1438,7 +1452,7 @@ export const api = {
   guestPhotos: {
     /** The decrypted picture, fetched with the sign-in header: an <img> can't send it. */
     image: (id: string, kind: 'thumb' | 'full' = 'thumb'): Promise<Blob> =>
-      apiFetchBlob(`/v1/guest-photos/${id}/image?kind=${kind}`),
+      apiFetchBlob(`/v1/guest-photos/${id}/image?kind=${kind}`, PICTURE_LIMIT_MS[kind === 'thumb' ? 'small' : 'big']),
     async add(id: string, target: { entry_id: string } | { entry_date: string }): Promise<{ entry_id: string; photo_id: string }> {
       return apiFetch(`/v1/guest-photos/${id}/add`, { method: 'POST', body: JSON.stringify(target) })
     },
@@ -2024,7 +2038,7 @@ export const api = {
         if (owner && _tokenSubject !== owner) throw new ApiError(401, 'unauthorized', 'unauthorized')
       }
       const freshToken = async () => {
-        const refreshed = await refreshSession()
+        const refreshed = await refreshAccessToken()
         if (refreshed === 'unreachable') throw new Error('upload network error')
         if (refreshed === 'refused') throw new ApiError(401, 'unauthorized', 'unauthorized')
         sameAccount()
@@ -2054,10 +2068,10 @@ export const api = {
 
     /** `screen`: at most 1280 px, for the Feed. */
     get: (photoId: string, kind: PhotoKind = 'full'): Promise<Blob> =>
-      apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`),
+      apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`, PICTURE_LIMIT_MS[kind === 'thumb' ? 'small' : 'big']),
 
     /** Full size, to save: without location or camera data, whoever asks. */
-    copy: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}/copy`),
+    copy: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}/copy`, PICTURE_LIMIT_MS.original),
 
     delete: (photoId: string) =>
       apiFetch<void>(`/v1/photos/${photoId}`, { method: 'DELETE' }),

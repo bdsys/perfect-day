@@ -43,7 +43,7 @@ const mount = () =>
 
 beforeEach(() => {
   jest.resetAllMocks();
-  (refreshAccessToken as jest.Mock).mockResolvedValue(true);
+  (refreshAccessToken as jest.Mock).mockResolvedValue("ok");
 });
 
 describe("restore screen", () => {

@@ -17,3 +17,12 @@ export function markSignedIn(signedIn: boolean): void {
     // storage blocked: the public page may show for a moment
   }
 }
+
+/** Whether someone was signed in here the last time / was opened. */
+export function wasSignedIn(): boolean {
+  try {
+    return localStorage.getItem(SIGNED_IN_KEY) === '1'
+  } catch {
+    return false
+  }
+}

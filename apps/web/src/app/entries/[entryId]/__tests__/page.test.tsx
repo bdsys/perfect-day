@@ -821,3 +821,31 @@ describe('entry page: opened from the drafts to review', () => {
     expect(screen.queryByLabelText('Body')).not.toBeInTheDocument()
   })
 })
+
+describe('opened from the month view (row 143)', () => {
+  const search = useSearchParams() as unknown as URLSearchParams
+  const { push } = jest.requireMock('next/navigation').useRouter()
+  beforeEach(() => {
+    ;(api.integrations.list as jest.Mock).mockResolvedValue([])
+    listForEntry.mockResolvedValue([])
+    get.mockResolvedValue(entry([]))
+    push.mockClear()
+  })
+  afterEach(() => search.delete('month'))
+
+  it('goes back to that month, by the link and after deleting', async () => {
+    search.set('month', '2026-03')
+    ;(api.entries as unknown as Record<string, jest.Mock>).delete = jest.fn().mockResolvedValue(undefined)
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<EntryDetailPage />)
+    expect(await screen.findByRole('link', { name: '← March 2026' })).toHaveAttribute('href', '/diaries/d1/calendar?month=2026-03')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })) })
+    expect(push).toHaveBeenCalledWith('/diaries/d1/calendar?month=2026-03')
+  })
+
+  it.each(['', '2026-13', '//evil.example'])('anything else in the address (%p) goes to the diary', async (month) => {
+    search.set('month', month)
+    render(<EntryDetailPage />)
+    expect(await screen.findByRole('link', { name: '← Diary' })).toHaveAttribute('href', '/diaries/d1')
+  })
+})
