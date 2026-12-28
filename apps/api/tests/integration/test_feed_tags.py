@@ -55,7 +55,8 @@ async def test_it_is_there_without_the_diary(client, db_session, f):
     assert card["id"] == str(f.entry.id)
     assert (card["diary_id"], card["diary_name"], card["child_age"]) == (None, None, None)
     assert (card["owner"]["name"], card["tagged"], card["comment_count"]) == ("Sam", True, 1)
-    assert page["has_shared_diaries"] is True
+    # No diary is: what the Feed says to people in one isn't for her.
+    assert page["has_shared_diaries"] is False
     assert (await summary(client, f.eve))["home"] == "/feed"
 
 

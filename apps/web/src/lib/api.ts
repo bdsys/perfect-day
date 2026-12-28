@@ -954,7 +954,7 @@ export interface Entry {
   talk?: TalkCounts | null
   /** Drafts only: what this copy of the draft says. Publish sends it back (see api.entries.publish). */
   review_version?: string | null
-  /** Row 148: the friends tagged in it. Only on the single-entry GET; null elsewhere. */
+  /** Row 148: the friends tagged in it. */
   tags?: Person[] | null
   /** The names among them that aren't in the diary, for those who can edit. Also on waiting drafts. */
   guests?: string[] | null

@@ -193,7 +193,7 @@ async def create_entry_from_event(
         existing = await db.get(Entry, live_entry_id)
         assert existing is not None
         await db.refresh(
-            existing, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"]
+            existing, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments", "tag_rows"]
         )
         out = _entry_out_from_orm(existing, diary, can_edit=True, exact_places=True)
         await db.commit()
@@ -229,7 +229,7 @@ async def create_entry_from_event(
     await twins.join_copies(db, event, entry.id)
     await db.flush()
     await db.refresh(
-        entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"]
+        entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments", "tag_rows"]
     )
     out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=True)  # owner-only route
     # Commit before queuing so the worker can see the entry and its event.

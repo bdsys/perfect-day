@@ -176,7 +176,7 @@ export default function FriendsPage() {
           <h1 className="page-title">Friends and family</h1>
         </div>
         <p style={{ marginBottom: '1.25rem' }}>
-          Pick them by name when you share a diary. They see nothing of yours until you share it.
+          Pick them by name to share a diary or tag them in an entry. They see nothing of yours until you share it.
         </p>
         {error && <p className="error-message" role="alert" style={{ marginBottom: '1rem' }}>{error}</p>}
         {loadFailed ? (

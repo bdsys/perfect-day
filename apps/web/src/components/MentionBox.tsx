@@ -36,7 +36,11 @@ export function MentionBox({ entryId, value, onChange, onPick, ...rest }: Props)
   function moved(e: SyntheticEvent<HTMLTextAreaElement>) {
     const { value: text, selectionStart } = e.currentTarget
     setCaret(selectionStart)
-    if (asked.current || !mentionAt(text, selectionStart)) return
+    if (!mentionAt(text, selectionStart)) {
+      setClosedAt(null) // the next "@" is a new one, wherever it is
+      return
+    }
+    if (asked.current) return
     asked.current = true
     api.entries.taggable(entryId).then(setFriends, () => { asked.current = false })
   }
@@ -70,6 +74,17 @@ export function MentionBox({ entryId, value, onChange, onPick, ...rest }: Props)
 
   return (
     <div onKeyDown={onKeyDown}>
+      {/* Before the text, so it can stay in view beside it: on a phone, the keyboard covers what is
+          below a long text. */}
+      {found.length > 0 && (
+        <div className="mention-place">
+          <div ref={list} role="group" aria-label="Tag a friend" className="friend-picks mention-picks">
+            {found.map((p) => (
+              <button key={p.id} type="button" className="btn btn-secondary" onClick={() => pick(p)}>{p.name}</button>
+            ))}
+          </div>
+        </div>
+      )}
       <textarea
         {...rest}
         ref={box}
@@ -80,15 +95,8 @@ export function MentionBox({ entryId, value, onChange, onPick, ...rest }: Props)
         }}
         onSelect={moved}
       />
-      {found.length > 0 && (
-        <div ref={list} role="group" aria-label="Tag a friend" className="friend-picks mention-picks">
-          {found.map((p) => (
-            <button key={p.id} type="button" className="btn btn-secondary" onClick={() => pick(p)}>{p.name}</button>
-          ))}
-        </div>
-      )}
       <p role="status" className="visually-hidden">
-        {found.length > 0 && 'Friends you can tag are listed below. Press the down arrow to reach them.'}
+        {found.length > 0 && 'There are friends you can tag. Press the down arrow to reach them.'}
       </p>
     </div>
   )

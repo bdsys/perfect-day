@@ -77,7 +77,8 @@ it('leads to the friends page when there is nobody to pick', async () => {
 
 it.each([
   [refused('too_many_tags'), 'An entry can have up to 10 people tagged.'],
-  [refused('not_found', 404), 'You aren’t friends with them any more.'],
+  [refused('not_a_friend', 404), 'You aren’t friends with them any more.'],
+  [refused('not_found', 404), 'That was not saved. Try again.'], // the entry is gone, not the friend
   [refused('display_name_required'), 'Fill in your name in your profile first, so they know who tagged them.'],
   [new Error('offline'), 'That was not saved. Try again.'],
 ])('says why a tag was refused', async (error, line) => {

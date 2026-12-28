@@ -67,6 +67,16 @@ async def are_friends(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> boo
     return await db.scalar(select(User.id).where(User.id == other, friends_with(one))) is not None
 
 
+async def hold_friendship(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> bool:
+    """`are_friends`, and it stays so until this transaction ends: removing the friend waits,
+    and then finds what was shared meanwhile."""
+    pair = (Friendship.user_a_id == min(one, other), Friendship.user_b_id == max(one, other))
+    held = await db.scalar(
+        select(Friendship.id).where(*pair).with_for_update(read=True, key_share=True)
+    )
+    return held is not None and await are_friends(db, one, other)
+
+
 async def _was_ended(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> bool:
     """One of them removed the other, and they haven't agreed again since."""
     a, b = str(min(one, other)), str(max(one, other))

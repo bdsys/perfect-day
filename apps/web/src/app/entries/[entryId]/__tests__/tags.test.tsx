@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import EntryDetailPage from '../page'
 import { api, ApiError, type Entry, type Person } from '@/lib/api'
+import { showEntry } from '@/lib/talk'
 
 jest.mock('@/components/EntryTalk', () => ({
   EntryTalk: ({ tagged }: { tagged?: string }) => <p>{`talk, tagged: ${tagged}`}</p>,
@@ -20,7 +21,7 @@ jest.mock('@/lib/api', () => {
   return {
     ...actual,
     api: {
-      entries: { get: jest.fn(), patch: jest.fn(), taggable: jest.fn(), tag: jest.fn(), untag: jest.fn() },
+      entries: { get: jest.fn(), patch: jest.fn(), publish: jest.fn(), taggable: jest.fn(), tag: jest.fn(), untag: jest.fn() },
       diaries: { looked: (id: string) => mockLooked(id) },
     },
   }
@@ -171,4 +172,43 @@ it('someone in the diary who takes their tag off stays on the page', async () =>
   await click(button('Remove my tag'))
   expect(mockPush).not.toHaveBeenCalled()
   expect(screen.queryByText('With Eve')).toBeNull()
+})
+
+describe('a tag the other parent made while the page was open', () => {
+  const draft = (over: Partial<Entry> = {}) => entry({ status: 'draft', review_version: 'v1', ...over })
+  const changed = draft({ review_version: 'v2', tags: [kate], guests: ['Kate'] })
+
+  it('stops Publish, and shows who would see it', async () => {
+    await show(draft())
+    entries.publish.mockRejectedValue(new ApiError(409, 'draft_changed', 'draft_changed'))
+    entries.get.mockResolvedValue(changed)
+    await click(button('Publish'))
+    expect(entries.publish).toHaveBeenCalledWith('e1', 'everyone', 'v1')
+    expect(screen.getByText('This draft changed while it was open, so it wasn’t published. This is how it is now.')).toBeInTheDocument()
+    expect(screen.getByText('With Kate')).toBeInTheDocument()
+    entries.publish.mockResolvedValue(entry({ tags: null, guests: null }))
+    await click(button('Publish'))
+    expect(entries.publish).toHaveBeenLastCalledWith('e1', 'everyone', 'v2')
+    expect(screen.queryByText(/changed while it was open/)).toBeNull()
+  })
+
+  it('shows on coming back to the page, and from the notice about it', async () => {
+    await show(draft())
+    entries.get.mockResolvedValue(changed)
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+    expect(screen.getByText('With Kate')).toBeInTheDocument()
+    entries.get.mockResolvedValue(draft({ review_version: 'v3' }))
+    await act(async () => showEntry('e1'))
+    expect(screen.queryByText('With Kate')).toBeNull()
+  })
+
+  it('leaves what is being written alone', async () => {
+    await show(draft())
+    await click(button('Edit'))
+    await type('Half a')
+    entries.get.mockClear()
+    await act(async () => showEntry('e1'))
+    expect(entries.get).not.toHaveBeenCalled()
+    expect(body()).toHaveValue('Half a')
+  })
 })

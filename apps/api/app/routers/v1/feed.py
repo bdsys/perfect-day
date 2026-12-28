@@ -105,8 +105,7 @@ def _read_cursor(raw: str) -> tuple[datetime, uuid.UUID]:
     return news_at, parsed_id
 
 
-async def _has_something_shared(db: AsyncSession, user: User) -> bool:
-    """A diary, or an entry they are tagged in."""
+async def _has_shared_diaries(db: AsyncSession, user: User) -> bool:
     stmt = (
         select(DiaryPermission.id)
         .join(Diary, Diary.id == DiaryPermission.diary_id)
@@ -117,7 +116,7 @@ async def _has_something_shared(db: AsyncSession, user: User) -> bool:
         )
         .limit(1)
     )
-    return (await db.scalar(stmt)) is not None or await tagged_in_any(db, user.id)
+    return (await db.scalar(stmt)) is not None
 
 
 @router.get("/feed", response_model=FeedOut)
@@ -189,7 +188,7 @@ async def get_feed(
         as_of=as_of,
         new_entry_ids=new_ids,
         new_photo_counts=photo_counts,
-        has_shared_diaries=await _has_something_shared(db, user),
+        has_shared_diaries=await _has_shared_diaries(db, user),
     )
 
 
@@ -254,7 +253,9 @@ async def feed_summary(
     with_photos = len(await new_photos(db, user.id, now))
     with_photos += len(await new_photos_by_tag(db, user.id, now))
     by_tag = len(await new_by_tag(db, user.id, now))
-    to_feed = not own and await _has_something_shared(db, user)
+    to_feed = not own and (
+        await _has_shared_diaries(db, user) or await tagged_in_any(db, user.id)
+    )
     return FeedSummaryOut(
         new_entries=sum(counts.values()) + by_tag + with_photos,
         new_photo_entries=with_photos,

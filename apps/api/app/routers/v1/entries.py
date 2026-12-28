@@ -42,13 +42,14 @@ from app.services.entry_access import (
     seen_by,
 )
 from app.services.flagged_words import still_present
+from app.services.friends import MAX_FRIENDS
 from app.services.new_drafts import new_drafts
 from app.services.photo_order import photos_in_order
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.profile import PersonOut, member_out
 from app.services.read_only import ensure_diary_writable
 from app.services.tagged_entry import TaggedEntryOut, diary_of_tagged, guests, tagged_entry
-from app.services.tags import MAX_TAGS, add_tags, remove_tag, taggable, tags_of
+from app.services.tags import add_tags, people_in, remove_tag, taggable
 from app.services.talk import TalkCounts, talk_counts
 from app.services.tier import tier_limit_error
 from app.services.viewer_entry import ViewerEntryOut, viewer_entry
@@ -106,7 +107,8 @@ class EntryPatch(InputModel):
     tz_override: str | None = None
     # Row 148: friends picked with @ while writing, saved with the text or not at all. Taking
     # one off has its own address: nothing in the text does that.
-    add_tags: Annotated[list[uuid.UUID], Field(max_length=MAX_TAGS)] = []
+    # At most 10 an entry (services/tags.py, which says so in words); this is only a bound.
+    add_tags: Annotated[list[uuid.UUID], Field(max_length=MAX_FRIENDS)] = []
 
     @field_validator("tz_override")
     @classmethod
@@ -235,7 +237,7 @@ class EntryOut(BaseModel):
     talk: TalkCounts | None = None
     # Drafts, for those who may publish them: what this copy says (see publish_entry).
     review_version: str | None = None
-    # Row 148: the friends tagged in it. GET /entries/{id} only.
+    # Row 148: the friends tagged in it.
     tags: list[PersonOut] | None = None
     # The names among them that aren't in the diary, for those who can edit it: GET
     # /entries/{id} and the drafts to review only.
@@ -359,6 +361,7 @@ def _entry_out_from_orm(
             else None
         ),
         tz_override=entry.tz_override,
+        tags=[member_out(p) for p in people_in(entry)],
         can_edit=can_edit,
         review_version=review_version(entry) if can_edit and entry.status == "draft" else None,
     )
@@ -388,6 +391,7 @@ ENTRY_LOADS = (
     selectinload(Entry.llm_generations),
     selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo),
     selectinload(Entry.enrichments),
+    selectinload(Entry.tag_rows),
 )
 
 
@@ -503,6 +507,7 @@ async def list_deleted_entries(
             selectinload(Entry.llm_generations),
             selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo),
             selectinload(Entry.enrichments),
+            selectinload(Entry.tag_rows),
         )
         .where(Entry.diary_id == diary_id, Entry.deleted_at.is_not(None))
         .order_by(Entry.deleted_at.desc())
@@ -593,6 +598,7 @@ async def list_entries(
             selectinload(Entry.llm_generations),
             selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo),
             selectinload(Entry.enrichments),
+            selectinload(Entry.tag_rows),
         )
         .where(Entry.diary_id == diary_id, Entry.deleted_at.is_(None))
     )
@@ -681,7 +687,7 @@ async def new_handmade_entry(
     db.add(entry)
     await db.flush()
     await db.refresh(
-        entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments"]
+        entry, ["events", "rule_matches", "llm_generations", "entry_photos", "enrichments", "tag_rows"]
     )
     out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
     # Work out its place (home place, for now) so it gets weather (item 24).
@@ -704,7 +710,6 @@ async def get_entry(
     )
     owner = await db.get_one(User, diary.owner_user_id)
     out.temperature_unit = "C" if owner.temperature_unit == "C" else "F"
-    out.tags = [member_out(p) for p in (await tags_of(db, [entry.id]))[entry.id]]
     if role == TAGGED:
         return tagged_entry(out, owner)
     if role == "viewer":
@@ -815,7 +820,7 @@ async def tag_friend(
     await ensure_diary_writable(db, diary)
     await lock_live_entry(db, entry_id)
     await add_tags(db, entry, user, [body.user_id])
-    return [member_out(p) for p in (await tags_of(db, [entry_id]))[entry_id]]
+    return [member_out(p) for p in people_in(entry)]
 
 
 @router.post("/entries/{entry_id}/tags/remove", status_code=status.HTTP_204_NO_CONTENT)
@@ -989,6 +994,7 @@ async def restore_entry(
             selectinload(Entry.llm_generations),
             selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo),
             selectinload(Entry.enrichments),
+            selectinload(Entry.tag_rows),
         )
         .where(Entry.id == entry_id)
     )

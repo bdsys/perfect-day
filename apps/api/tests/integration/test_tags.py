@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
 
-from app.models import DiaryPermission, EntryTag, TakenBackRecord
+from app.models import DiaryPermission, Entry, EntryTag, TakenBackRecord, User
 from app.services import friends
 from app.services.tags import MAX_TAGS
 from tests.fixtures.factories import make_diary, make_entry, make_user
@@ -78,6 +79,52 @@ async def test_the_friends_to_pick_from_the_lately_tagged_first(client, db_sessi
     assert (await client.get(url, headers=auth(f.eve))).status_code == 404
 
 
+async def test_a_friend_removed_at_the_same_moment_is_not_left_tagged(client, db_session, f):
+    """The tag is on its way, not saved yet, when the friend is removed: removing waits for
+    it, and takes it off."""
+    from app.core.database import get_session_factory
+    from app.services.tags import add_tags
+
+    entry_id, eve = f.entry.id, f.eve.id
+    async with get_session_factory()() as tagging:
+        entry, sam = await tagging.get(Entry, entry_id), await tagging.get(User, f.owner.id)
+        await add_tags(tagging, entry, sam, [eve])
+        body = {"user_id": str(eve)}
+        removing = asyncio.create_task(
+            client.post("/v1/friends/remove", json=body, headers=auth(f.owner))
+        )
+        await asyncio.sleep(0.5)
+        assert not removing.done()
+        await tagging.commit()
+    assert (await removing).status_code == 204
+    assert await tagged(db_session, entry_id) == set()
+
+
+async def test_more_than_ten_in_one_save_says_so(client, db_session, f):
+    many = [str(uuid.uuid4()) for _ in range(MAX_TAGS + 1)]
+    r = await client.patch(
+        f"/v1/entries/{f.entry.id}", json={"add_tags": many}, headers=auth(f.owner)
+    )
+    assert (r.status_code, code(r)) == (409, "too_many_tags")
+
+
+async def test_a_tag_made_since_the_draft_was_read_stops_the_publishing(client, db_session, f):
+    """A parent never publishes to somebody they weren't shown."""
+    draft = await make_entry(db_session, f.diary, title="Later", status="draft")
+    await db_session.commit()
+    url = f"/v1/entries/{draft.id}"
+    read = (await client.get(url, headers=auth(f.owner))).json()["review_version"]
+    await tag(client, f.owner, draft, f.eve)
+    r = await client.post(f"{url}/publish", json={"version": read}, headers=auth(f.owner))
+    assert (r.status_code, code(r)) == (409, "draft_changed")
+    # What a save with a pick answers is the version to publish.
+    body = {"add_tags": [str(f.mary.id)]}
+    saved = (await client.patch(url, json=body, headers=auth(f.owner))).json()["review_version"]
+    assert saved == (await client.get(url, headers=auth(f.owner))).json()["review_version"]
+    r = await client.post(f"{url}/publish", json={"version": saved}, headers=auth(f.owner))
+    assert r.status_code == 200, r.text
+
+
 async def test_who_may_tag_and_whom(client, db_session, f):
     editor = await make_user(db_session, display_name="Uma")
     await share(db_session, f.diary, editor, role="editor")
@@ -85,7 +132,8 @@ async def test_who_may_tag_and_whom(client, db_session, f):
     await friends.make_friends(db_session, f.owner.id, nameless.id)
     await db_session.commit()
     ana, eve = f.ana, f.eve
-    assert (await tag(client, f.owner, f.entry, ana)).status_code == 404  # no friend of Sam's
+    r = await tag(client, f.owner, f.entry, ana)  # no friend of Sam's
+    assert (r.status_code, code(r)) == (404, "not_a_friend")
     assert (await tag(client, editor, f.entry, eve)).status_code == 404  # Sam's friend, not hers
     assert (await tag(client, f.mary, f.entry, eve)).status_code == 403  # a viewer
     assert (await tag(client, eve, f.entry, f.owner)).status_code == 404  # not in the diary
@@ -239,3 +287,17 @@ async def test_your_friends_say_how_many_entries_removing_them_closes(client, db
     friends_ = (await client.get("/v1/friends", headers=auth(f.owner))).json()["friends"]
     # Three of the four: Uma's own, in her own diary, stays open.
     assert {p["name"]: p["tagged_entries"] for p in friends_} == {"Eve": 3, "Mary": 0}
+
+
+async def test_and_not_the_ones_that_are_closed_already_or_stay_open(client, db_session, f):
+    draft = await make_entry(db_session, f.diary, title="Later", status="draft")
+    hers = await make_diary(db_session, f.ana, name="Leo's Diary")
+    await share(db_session, hers, f.owner, role="editor")
+    await share(db_session, hers, f.eve)
+    f.ana.subscription_tier = "family"
+    await db_session.commit()
+    in_hers = await published(db_session, hers, "Park")
+    for entry in (draft, in_hers):  # one she can't open, one she reads in Ana's diary
+        assert (await tag(client, f.owner, entry, f.eve)).status_code == 200
+    friends_ = (await client.get("/v1/friends", headers=auth(f.owner))).json()["friends"]
+    assert {p["name"]: p["tagged_entries"] for p in friends_} == {"Eve": 0, "Mary": 0}

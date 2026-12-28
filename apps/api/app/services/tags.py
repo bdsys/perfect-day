@@ -9,15 +9,23 @@ import uuid
 from collections.abc import Collection, Sequence
 
 from fastapi import HTTPException
-from sqlalchemy import ColumnElement, delete, func, or_, select
+from sqlalchemy import ColumnElement, delete, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from app.models import Diary, Entry, EntryTag, User
-from app.services.friends import are_friends, friends_of
+from app.models import Diary, DiaryPermission, Entry, EntryTag, User
+from app.services.entry_access import PUBLISHED
+from app.services.friends import friends_of, hold_friendship
 from app.services.profile import has_name, need_a_name
 
 MAX_TAGS = 10  # an entry
+
+
+def people_in(entry: Entry) -> list[User]:
+    """`tags_of` for one entry whose `tag_rows` are loaded."""
+    rows = sorted(entry.tag_rows, key=lambda t: (t.created_at, t.user_id))
+    return [t.user for t in rows if t.user.deleted_at is None and t.user.hard_delete_after is None]
 
 
 async def tags_of(
@@ -60,16 +68,17 @@ async def add_tags(
     if not user_ids:
         return
     need_a_name(by)
-    for user_id in user_ids:
-        if not await are_friends(db, by.id, user_id):
-            raise HTTPException(status_code=404, detail="not_found")
-        if not has_name(await db.get_one(User, user_id)):
-            raise HTTPException(status_code=409, detail="friend_has_no_name")
     there = set(await db.scalars(select(EntryTag.user_id).where(EntryTag.entry_id == entry.id)))
     if len(there.union(user_ids)) > MAX_TAGS:
         raise HTTPException(status_code=409, detail="too_many_tags")
+    for user_id in sorted(user_ids):  # one lock order for all requests
+        if not await hold_friendship(db, by.id, user_id):
+            raise HTTPException(status_code=404, detail="not_a_friend")
+        if not has_name(await db.get_one(User, user_id)):
+            raise HTTPException(status_code=409, detail="friend_has_no_name")
     rows = [{"entry_id": entry.id, "user_id": i, "tagged_by_user_id": by.id} for i in user_ids]
     await db.execute(insert(EntryTag).values(rows).on_conflict_do_nothing())
+    await db.refresh(entry, ["tag_rows"])
 
 
 async def _end(db: AsyncSession, *which) -> bool:
@@ -105,13 +114,31 @@ async def end_tags_from(db: AsyncSession, user_id: uuid.UUID, friend_id: uuid.UU
 
 
 async def count_tags_from(db: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, int]:
-    """By person: in how many entries they are tagged that removing them would close. Not
-    what is in the trash."""
+    """By person: how many entries removing them would close. Not those a tag opens to nobody
+    now, nor those they can read anyway, being in somebody else's diary."""
+    diary = aliased(Diary)
+    reads_it_anyway = exists().where(
+        diary.id == Entry.diary_id,
+        diary.owner_user_id != user_id,
+        or_(
+            diary.owner_user_id == EntryTag.user_id,
+            exists().where(
+                DiaryPermission.diary_id == diary.id,
+                DiaryPermission.user_id == EntryTag.user_id,
+            ),
+        ),
+    )
     rows = await db.execute(
         select(EntryTag.user_id, func.count())
         .join(Entry, Entry.id == EntryTag.entry_id)
         .join(Diary, Diary.id == Entry.diary_id)
-        .where(_from(user_id), Entry.deleted_at.is_(None), Diary.deleted_at.is_(None))
+        .where(
+            _from(user_id),
+            Entry.status == PUBLISHED,
+            Entry.deleted_at.is_(None),
+            Diary.deleted_at.is_(None),
+            ~reads_it_anyway,
+        )
         .group_by(EntryTag.user_id)
     )
     return {person: n for person, n in rows}

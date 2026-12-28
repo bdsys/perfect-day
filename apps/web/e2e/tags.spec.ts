@@ -47,18 +47,20 @@ test('a friend picked with @ gets the published entry, and loses it with the tag
   const { sam, kate, diaryId, entryId } = await samAndKate()
   await signIn(page, sam.email)
   await page.goto(`/entries/${entryId}`)
-  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
   const body = page.getByLabel('Body')
   await body.fill('')
   await body.pressSequentially('A castle with @ka')
+  const pick = page.getByRole('button', { name: 'Kate', exact: true })
+  await expect(pick).toBeVisible() // the friends are asked for at the first "@"
   await body.press('ArrowDown')
-  await expect(page.getByRole('button', { name: 'Kate', exact: true })).toBeFocused()
+  await expect(pick).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(body).toHaveValue('A castle with Kate')
   await expect(body).toBeFocused()
   await page.keyboard.type(' and me')
   await expect(page.getByText('Kate will be tagged when you save.')).toBeVisible()
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('With Kate', { exact: true })).toBeVisible()
   await expect(page.getByTestId('entry-body')).toHaveText('A castle with Kate and me')
 
@@ -81,7 +83,7 @@ test('a friend picked with @ gets the published entry, and loses it with the tag
   await expect(kates.getByText('From Sam')).toBeVisible()
   await expect(kates.getByText('Secret Name Diary')).toHaveCount(0)
   await kates.getByLabel('Write a comment').fill('So much sand!')
-  await kates.getByRole('button', { name: 'Send' }).click()
+  await kates.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(kates.getByText('So much sand!', { exact: true })).toBeVisible()
   await kates.goto(`/diaries/${diaryId}`)
   await expect(kates.getByText('Secret Name Diary')).toHaveCount(0)
@@ -111,6 +113,24 @@ test('on a phone: tag from the line, and the friend removes the tag', async ({ b
   await expect(page.getByText('With Kate', { exact: true })).toBeVisible()
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(wide).toBeLessThanOrEqual(0)
+
+  // With the keyboard up there is little page left: the names to pick stay in it, for an "@" at
+  // the top of a long text and at its end.
+  await page.setViewportSize({ width: 375, height: 400 })
+  await page.getByRole('button', { name: 'Edit', exact: true }).tap()
+  const body = page.getByLabel('Body')
+  const pick = page.getByRole('group', { name: 'Tag a friend' }).getByRole('button', { name: 'Kate' })
+  for (const [text, key] of [['', 'Home'], ['A line.\n'.repeat(60), 'Control+End']]) {
+    await body.fill(text)
+    await body.press(key)
+    await body.pressSequentially('@ka')
+    await expect(pick).toBeInViewport({ ratio: 1 })
+    const [name, words] = [await pick.boundingBox(), await body.boundingBox()]
+    if (text === '') expect(name!.y + name!.height).toBeLessThanOrEqual(words!.y + 1) // not over the text
+    await pick.click({ trial: true }) // nothing lies over it
+  }
+  await page.getByRole('button', { name: 'Cancel', exact: true }).tap()
+  await page.setViewportSize(phone.viewport)
 
   const kates = await (await browser.newContext(phone)).newPage()
   await signIn(kates, kate.email)

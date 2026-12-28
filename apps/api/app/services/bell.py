@@ -113,7 +113,13 @@ def _tags(user: User, since: datetime) -> Select:
     """The entries *user* was tagged in that opened after *since*, and who tagged them."""
     at = opened_at()
     return (
-        select(at.label("at"), User, Entry, Diary, _in_the_diary(user).label("inside"))
+        select(
+            at.label("at"),
+            User,
+            Entry,
+            Diary,
+            or_(Diary.owner_user_id == user.id, _in_the_diary(user)).label("inside"),
+        )
         .join(EntryTag, EntryTag.entry_id == Entry.id)
         .join(Diary, Diary.id == Entry.diary_id)
         .join(User, User.id == EntryTag.tagged_by_user_id)

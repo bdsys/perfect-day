@@ -17,9 +17,9 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import ColumnElement, and_, exists, or_, true
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.orm import InstrumentedAttribute, aliased
 
-from app.models import Entry, EntryTag
+from app.models import Diary, Entry, EntryTag, User
 from app.services.sharing import may_edit_diary
 
 PUBLISHED = "published"
@@ -60,10 +60,20 @@ def tagged_in(
 ) -> ColumnElement[bool]:
     """For a query with Entry: a tag opens it to this person (row 148). Only this entry, only
     while it is for everyone in the diary, and whether or not they are in the diary. The query
-    around it leaves out what is in the trash."""
+    around it leaves out an entry or a diary in the trash."""
+    diary, owner = aliased(Diary), aliased(User)
     return and_(
         Entry.status == PUBLISHED,
-        exists().where(EntryTag.entry_id == Entry.id, EntryTag.user_id == user_id).correlate(Entry),
+        # Everything outside belongs to the query around this: *user_id* may be a column of it.
+        exists()
+        .where(EntryTag.entry_id == Entry.id, EntryTag.user_id == user_id)
+        .correlate_except(EntryTag),
+        # Someone deleting their account shows a diary's entries to nobody new meanwhile.
+        exists()
+        .where(
+            diary.id == Entry.diary_id, owner.id == diary.owner_user_id, owner.deleted_at.is_(None)
+        )
+        .correlate_except(diary, owner),
     )
 
 

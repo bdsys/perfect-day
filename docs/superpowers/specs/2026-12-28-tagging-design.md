@@ -29,6 +29,7 @@ Andrew, 2026-12-28: "I want to be able to tag PD users in entries. This will aut
 
 - **Tag someone** opens your friends as buttons, the ones you tagged lately first. A tap adds one, another tap takes one off.
 - It is there on drafts as well. **A draft opens nothing**; the tag starts to work when the entry is published for everyone. "Just for us" opens nothing either.
+- **Nobody publishes to somebody they weren't shown:** a tag the other parent adds meanwhile stops Publish, and the page shows the draft as it is now.
 - The line that says who will see an entry names them: "Grandma and Mom will see this, and so will Kate, who is tagged."
 
 **Typing @ in the text**, while editing an entry:
@@ -38,7 +39,7 @@ Andrew, 2026-12-28: "I want to be able to tag PD users in entries. This will aut
                            | Kate   |
                            +--------+
 
-- After "@" and a letter, friends whose names match show under the text box. Picking one writes "Kate" in the text, without the @, and puts Kate on the "With" line. The tag is saved with the text; Cancel drops both.
+- After "@" and a letter, friends whose names match show just above the text, and stay in view however long it is (under it, a phone's keyboard hid them). Picking one writes "Kate" in the text, without the @, and puts Kate on the "With" line. The tag is saved with the text; Cancel drops both.
 - **Only the "With" line opens the entry.** Changing or deleting the name in the text never opens or closes anything. (call: it takes away the one danger of typing tags)
 - An @ that isn't picked from the list stays plain text.
 

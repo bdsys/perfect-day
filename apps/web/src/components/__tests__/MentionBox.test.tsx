@@ -78,3 +78,13 @@ it('is an ordinary text box when friends cannot be loaded', async () => {
   expect(screen.queryByRole('button')).toBeNull()
   expect(box()).toHaveValue('With @ka')
 })
+
+it('offers friends again for a new @ in the same place after Escape', async () => {
+  render(<Page />)
+  await type('@ka')
+  fireEvent.keyDown(box(), { key: 'Escape' })
+  expect(screen.queryByRole('button')).toBeNull()
+  await type('')
+  await type('@sa')
+  expect(screen.getByRole('button', { name: 'Sam' })).toBeInTheDocument()
+})

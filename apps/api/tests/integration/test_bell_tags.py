@@ -113,3 +113,10 @@ async def test_not_about_the_owners_own_tags_nor_from_before_it_was_theirs(clien
     await db_session.execute(delete(DiaryPermission).where(DiaryPermission.user_id == f.ana.id))
     await db_session.commit()
     assert (await _bell(client, f.owner), await _new(client, f.owner)) == ([], 0)
+
+
+async def test_the_owner_tagged_in_their_own_diary_reads_which(client, db_session, f):
+    uma = await make_user(db_session, display_name="Uma")
+    await tag(db_session, f.entry, f.owner, uma)
+    (line,) = await _bell(client, f.owner)
+    assert (line["kind"], line["diary_name"]) == ("tagged", f.diary.name)

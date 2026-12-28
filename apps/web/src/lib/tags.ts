@@ -2,7 +2,7 @@ import { ApiError } from './api'
 
 const PROBLEMS: Record<string, string> = {
   too_many_tags: 'An entry can have up to 10 people tagged.',
-  not_found: 'You aren’t friends with them any more.',
+  not_a_friend: 'You aren’t friends with them any more.',
   friend_has_no_name: 'They haven’t filled in their name yet.',
   display_name_required: 'Fill in your name in your profile first, so they know who tagged them.',
 }

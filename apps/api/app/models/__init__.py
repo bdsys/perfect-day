@@ -482,6 +482,8 @@ class EntryTag(Base):
     # When the tagged person last saw it in their Feed.
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    user: Mapped[User] = relationship(foreign_keys=[user_id], viewonly=True, lazy="joined")
+
     __table_args__ = (
         Index("ix_entry_tags_user_id", "user_id"),
         Index("ix_entry_tags_tagged_by", "tagged_by_user_id"),
@@ -1047,6 +1049,8 @@ class Entry(TimestampMixin, SoftDeleteMixin, Base):
     entry_photos: Mapped[list[EntryPhoto]] = relationship(
         back_populates="entry", cascade="all, delete-orphan"
     )
+    # To read who is tagged; services/tags.py writes them.
+    tag_rows: Mapped[list[EntryTag]] = relationship(viewonly=True)
     enrichments: Mapped[list[Enrichment]] = relationship(
         back_populates="entry", cascade="all, delete-orphan"
     )

@@ -1329,6 +1329,21 @@ section.phone-notices { margin-bottom: 1rem; }
 .friend-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .friend-name small { color: var(--text-muted); display: block; font-size: 0.82rem; }
 .friend-picks { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+/* Row 148: just above the text, without moving it; further down a long text, under the header. */
+.mention-place { height: 0; position: sticky; top: 7rem; z-index: 5; }
+.mention-picks {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  bottom: 0;
+  flex-wrap: nowrap;
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 0.35rem;
+  position: absolute;
+}
+.mention-picks .btn { flex: none; }
 
 .profile-section .special-days-group { margin-bottom: 0; }
 .special-days-group button {

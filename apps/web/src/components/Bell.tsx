@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import Link from 'next/link'
 import { api, type Notice } from '@/lib/api'
 import { useFeedSummary } from '@/lib/feed-summary'
-import { noticeHref, noticeText, showComments, showDrafts, timeAgo } from '@/lib/talk'
+import { noticeHref, noticeText, showComments, showDrafts, showEntry, timeAgo } from '@/lib/talk'
 
 /**
  * Row 122: what others said on your entries, and after your own comments. Row 128: drafts
@@ -67,10 +67,11 @@ export function Bell() {
     // Already on that page: what the notice is about loads again in place. Never a page
     // load, which would throw away an edit or a comment being written.
     if (notice.entry_id !== null) {
-      // A tag is about the entry, not its comments: the link does what it says.
-      if (pathname !== `/entries/${notice.entry_id}` || notice.kind === 'tagged' || notice.kind === 'tagged_friend') return
+      if (pathname !== `/entries/${notice.entry_id}`) return
       e.preventDefault()
-      showComments(notice.entry_id)
+      // A tag is about the entry, not its comments.
+      if (notice.kind === 'tagged' || notice.kind === 'tagged_friend') showEntry(notice.entry_id)
+      else showComments(notice.entry_id)
     } else if (notice.kind === 'drafts' && pathname === noticeHref(notice)) {
       e.preventDefault()
       showDrafts(notice.diary_id!)
@@ -107,7 +108,7 @@ export function Bell() {
           ) : (
             <ul>
               {notices.map((n) => (
-                <li key={`${n.kind} ${n.special_day?.name} ${n.entry_id ?? n.diary_id} ${n.at}`}>
+                <li key={`${n.kind} ${n.special_day?.name} ${n.entry_id ?? n.diary_id} ${n.at} ${n.names.join()}`}>
                   <Link href={noticeHref(n)} onClick={(e) => follow(e, n)}>
                     <span className="bell-line">
                       {noticeText(n)}

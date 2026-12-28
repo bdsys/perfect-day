@@ -87,6 +87,7 @@ export function timeAgo(iso: string, now: Date): string {
 
 const SHOW_COMMENTS = 'perfect-day:show-comments'
 const SHOW_DRAFTS = 'perfect-day:show-drafts'
+const SHOW_ENTRY = 'perfect-day:show-entry'
 
 /** Calls `show` when `event` is sent for this id; returns how to stop. */
 function on(event: string, id: string, show: () => void): () => void {
@@ -105,6 +106,15 @@ export function showComments(entryId: string): void {
 /** Calls `show` when that happens for this entry; returns how to stop. */
 export function onShowComments(entryId: string, show: () => void): () => void {
   return on(SHOW_COMMENTS, entryId, show)
+}
+
+/** The same for the entry itself: who is tagged in it changed (row 148). */
+export function showEntry(entryId: string): void {
+  window.dispatchEvent(new CustomEvent(SHOW_ENTRY, { detail: entryId }))
+}
+
+export function onShowEntry(entryId: string, show: () => void): () => void {
+  return on(SHOW_ENTRY, entryId, show)
 }
 
 /** The same for a diary's drafts, already on screen to review (row 128). */

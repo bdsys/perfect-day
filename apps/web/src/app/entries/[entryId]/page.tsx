@@ -18,7 +18,7 @@ import { useAuth } from '@/lib/auth-context'
 import { StatusPanel } from '@/components/StatusPanel'
 import { usePolling } from '@/lib/usePolling'
 import { tagProblem } from '@/lib/tags'
-import { listNames } from '@/lib/talk'
+import { listNames, onShowEntry } from '@/lib/talk'
 import { useLatest } from '@/lib/useLatest'
 import { useOnReturn } from '@/lib/useOnReturn'
 import { formatDateRange } from '@/lib/date'
@@ -108,7 +108,7 @@ function EntryDetailPageInner() {
   // sees a new entry (row 61: state, not a ref written during render).
   const [plan, setPlan] = useState<OwnerPlan | null>(null)
   const [unit, setUnit] = useState<TemperatureUnit>('F')
-  // Row 148: like the plan, only that GET says who is tagged.
+  // Row 148. Like the plan, only that GET says which of them aren't in the diary.
   const [tags, setTags] = useState<Person[]>([])
   const [guests, setGuests] = useState<string[]>([])
   const [seenEntry, setSeenEntry] = useState<Entry | null>(null)
@@ -202,7 +202,8 @@ function EntryDetailPageInner() {
     if (!entry || editing) return
     api.entries.get(entry.id)
       .then((e) => {
-        if (e.status !== entry.status || e.can_edit !== entry.can_edit) setEntry(e)
+        const who = (people: Person[]) => people.map((p) => p.id).join()
+        if (e.status !== entry.status || e.can_edit !== entry.can_edit || who(e.tags ?? []) !== who(tags)) setEntry(e)
       })
       .catch((e: unknown) => {
         if (!(e instanceof ApiError) || e.status !== 404) return
@@ -281,9 +282,17 @@ function EntryDetailPageInner() {
     if (!entry) return
     setPublishing(true)
     try {
-      const updated = await api.entries.publish(entry.id, justUs ? 'us' : 'everyone')
-      setEntry(updated)
+      // Only what is on screen: a draft the other parent changed meanwhile, or tagged somebody
+      // in, isn't published unseen.
+      setEntry(await api.entries.publish(entry.id, justUs ? 'us' : 'everyone', entry.review_version))
+      setError('')
+      if (tags.length > 0) refreshAfterImport()
     } catch (e: unknown) {
+      if (e instanceof ApiError && e.code === 'draft_changed') {
+        setError('This draft changed while it was open, so it wasn’t published. This is how it is now.')
+        refreshAfterImport()
+        return
+      }
       setError(limitMessage(e, plan) ?? (e instanceof Error ? e.message : 'Publish failed'))
     } finally {
       setPublishing(false)
@@ -460,6 +469,10 @@ function EntryDetailPageInner() {
   const refreshAfterImport = useCallback(() => {
     api.entries.get(entryId).then(setEntry).catch(() => {})
   }, [entryId])
+
+  // Tapped in the bell, about the entry that is open. What someone is typing stays.
+  const showLatest = useEffectEvent(() => { if (!editing) refreshAfterImport() })
+  useEffect(() => onShowEntry(entryId, () => showLatest()), [entryId])
 
   function handleTags(next: Person[]) {
     if (entry?.tagged && !next.some((p) => p.id === user?.id)) {

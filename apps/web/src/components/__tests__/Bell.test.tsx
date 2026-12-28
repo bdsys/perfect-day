@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Bell } from '@/components/Bell'
 import { api, type Notice } from '@/lib/api'
-import { onShowComments, onShowDrafts } from '@/lib/talk'
+import { onShowComments, onShowDrafts, onShowEntry } from '@/lib/talk'
 
 jest.mock('@/lib/api', () => ({ api: { bell: { list: jest.fn(), seen: jest.fn() } } }))
 let mockFeed: Record<string, unknown>
@@ -236,7 +236,8 @@ describe('special days (row 140)', () => {
 it('a tag leads to the entry, also when it is on screen already (row 148)', async () => {
   summary(1, '/entries/e1')
   const shown = jest.fn()
-  const stop = onShowComments('e1', shown)
+  const refreshed = jest.fn()
+  const stops = [onShowComments('e1', shown), onShowEntry('e1', refreshed)]
   list.mockResolvedValue({ notices: [notice({ kind: 'tagged', names: ['Sam'], diary_id: null, diary_name: null })], as_of: 'T1' })
   render(<Bell />)
   await open()
@@ -245,5 +246,18 @@ it('a tag leads to the entry, also when it is on screen already (row 148)', asyn
   expect(link).toHaveAttribute('href', '/entries/e1')
   fireEvent.click(link)
   expect(shown).not.toHaveBeenCalled()
-  stop()
+  expect(refreshed).toHaveBeenCalledTimes(1) // the open page shows the tag now
+  stops.forEach((stop) => stop())
+})
+
+it('two friends tagged in one save are two lines', async () => {
+  const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+  const at = new Date().toISOString()
+  const line = (who: string) => notice({ kind: 'tagged_friend', names: ['Uma', who], at })
+  list.mockResolvedValue({ notices: [line('Kate'), line('Leo')], as_of: 'T1' })
+  render(<Bell />)
+  await open()
+  expect(screen.getAllByRole('link')).toHaveLength(2)
+  expect(errors).not.toHaveBeenCalled() // React's warning about two lines with one key
+  errors.mockRestore()
 })
