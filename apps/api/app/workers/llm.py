@@ -14,6 +14,7 @@ from typing import Literal
 
 import structlog
 
+from app.core.agreement import ai_allowed
 from app.core.config import get_settings
 from app.core.redact import safe_error_text, scrubbing_on
 from app.services.ai_meter import AiMeter
@@ -680,8 +681,9 @@ async def _generate_draft(
         if owner is None or deletion_state(owner) != "active":
             log.info("generate_draft_skipped_owner_not_active", entry_id=str(entry_id))
             return
-        # Row 112: nothing of a diary goes to the AI until its owner has agreed.
-        if owner.ai_agreed_at is None:
+        # Row 112: nothing of a diary goes to the AI until its owner has agreed, nor (row
+        # 133) while a change to what the AI is sent waits for them.
+        if not ai_allowed(owner):
             log.info("generate_draft_skipped_no_ai_agreement", entry_id=str(entry_id))
             return
 

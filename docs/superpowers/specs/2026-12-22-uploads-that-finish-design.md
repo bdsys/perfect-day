@@ -88,7 +88,7 @@ Interrupted uploads are the most repeated complaint about apps like this one. A 
 
 ## Deferred
 
-- The same picture picked again after closing the tab is stored again.
+- The same picture picked again after closing the tab is stored again. (Done: `2026-12-27-skip-photos-you-have-design.md`.)
 - After moving to another screen in the app, a photo that is refused or runs out of tries is not reported anywhere.
 - A refresh whose answer is lost can sign a person out: the server has retired the old cookie, and beyond 30 seconds it treats its return as theft (`auth.py`, `GRACE_SECONDS`); within them it answers without a new cookie, so the next refresh fails the same way. This was there before and is about sign-in as a whole.
 

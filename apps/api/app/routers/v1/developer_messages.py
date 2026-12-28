@@ -20,7 +20,7 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user_before_agreeing
 from app.core.database import get_db
 from app.core.text import InputModel
 from app.models import DeveloperMessage, User
@@ -70,7 +70,7 @@ def sender_facts(request: Request) -> tuple[str | None, str | None, str | None]:
 async def send_developer_message(
     payload: DeveloperMessageIn,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> DeveloperMessageOut:
     # One message at a time per account, so messages sent at once can't all pass the count.

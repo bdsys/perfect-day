@@ -113,6 +113,9 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     # Row 112: when the account agreed to the AI, and to which version of the terms.
     ai_agreed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ai_agreement_version: Mapped[str | None] = mapped_column(Text)
+    # Row 133: the newest change it accepted. Read it through app/core/agreement.py: empty
+    # doesn't mean "nothing accepted".
+    agreed_change: Mapped[int | None] = mapped_column(Integer)
     # Row 122: the two notice settings, and when this person last opened the bell.
     notify_comments: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     notify_reactions: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
@@ -187,6 +190,26 @@ class UserAvatar(Base):
     missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (Index("ix_user_avatars_user_created", "user_id", "created_at"),)
+
+
+class AgreementAcceptance(Base):
+    """Every time an account accepted the terms, the privacy policy and the AI agreement
+    (row 133). `users` says what is accepted now; this keeps the earlier ones too."""
+
+    __tablename__ = "agreement_acceptances"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # The newest of CHANGES (app/core/agreement.py) accepted; 0: only the AI part.
+    change_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    # AI_TERMS_VERSION at the time: which text of the pages.
+    terms_version: Mapped[str | None] = mapped_column(Text)
+    accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class SocialIdentity(TimestampMixin, Base):
@@ -1059,6 +1082,9 @@ class Photo(TimestampMixin, SoftDeleteMixin, Base):
     ai_description: Mapped[str | None] = mapped_column(Text)
     dek_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)  # type: ignore[valid-type]
     finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Of a file its owner uploaded themself; made for their account only (photo_crypto.
+    # photo_fingerprint). Never leaves the server: no answer, log line or admin page has it.
+    fingerprint: Mapped[bytes | None] = mapped_column(LargeBinary)  # type: ignore[valid-type]
 
     user: Mapped[User] = relationship(back_populates="photos")
     entry_photos: Mapped[list[EntryPhoto]] = relationship(back_populates="photo")
@@ -1071,6 +1097,13 @@ class Photo(TimestampMixin, SoftDeleteMixin, Base):
             "external_id",
             unique=True,
             postgresql_where=text("external_id IS NOT NULL AND deleted_at IS NULL"),
+        ),
+        Index(
+            "ux_photos_user_fingerprint",
+            "user_id",
+            "fingerprint",
+            unique=True,
+            postgresql_where=text("fingerprint IS NOT NULL AND deleted_at IS NULL"),
         ),
         Index("ix_photos_user_created", "user_id", "created_at"),
         CheckConstraint(
@@ -1720,6 +1753,45 @@ class PushSubscription(Base):
     auth: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class SpecialDayChoice(Base):
+    """Row 140: what one person changed about one special day. Only differences from the list
+    in code (services/special_day_list.py) are stored, so most people have no rows.
+
+    Private: which days a family keeps can hint at its religion. Only the person themselves
+    is ever sent it, and no key goes into a log, telemetry, the admin panel or an email.
+    """
+
+    __tablename__ = "special_day_choices"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    # NULL for a holiday. For the child's own days, which are chosen per diary (part 2).
+    diary_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), index=True
+    )
+    day: Mapped[str] = mapped_column(Text, nullable=False)  # SpecialDay.key
+    is_on: Mapped[bool | None] = mapped_column(Boolean)  # NULL: as the list has it
+    # "Not this year": the date that was skipped. A date and not a year, because Ramadan and
+    # the Eids can fall twice in one year.
+    skipped_on: Mapped[date | None] = mapped_column(Date)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "diary_id",
+            "day",
+            name="uq_special_day_choices_user_diary_day",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "is_on IS NOT NULL OR skipped_on IS NOT NULL",
+            name="ck_special_day_choices_says_something",
+        ),
     )
 
 

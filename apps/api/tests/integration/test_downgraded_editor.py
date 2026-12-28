@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.models import DiaryPermission, User
-from tests.integration.photo_helpers import read_fixture, upload_photo
+from tests.integration.photo_helpers import another, read_fixture, upload_photo
 
 PASSWORD = "Password1!"  # noqa: S105
 
@@ -52,7 +52,7 @@ async def _setup(client, db_session, prefix, tier="plus"):
             f"/v1/diaries/{diary['id']}/entries", json={"entry_date": "2026-05-17"}, headers=owner
         )
     ).json()
-    pub_pid = await upload_photo(client, owner, read_fixture("sample.jpg"))
+    pub_pid = await upload_photo(client, owner, another(read_fixture("sample.jpg")))
     r = await client.post(
         f"/v1/entries/{published['id']}/photos", json={"photo_id": pub_pid}, headers=owner
     )

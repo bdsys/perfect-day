@@ -17,7 +17,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user_before_agreeing
 from app.core.database import get_db
 from app.core.security import hash_token
 from app.core.text import InputModel
@@ -89,7 +89,7 @@ async def _session(db: AsyncSession, user: User, refresh_token: str | None) -> u
 
 @router.get("", response_model=PushOut)
 async def push_state(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PushOut:
     return await _state(db, user)
@@ -101,7 +101,7 @@ async def turn_on(
     request: Request,
     body: SubscriptionIn,
     refresh_token: str | None = Cookie(default=None),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     if not (await _state(db, user)).available:
@@ -141,7 +141,7 @@ async def turn_on(
 async def check(
     body: EndpointIn,
     refresh_token: str | None = Cookie(default=None),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> OnOut:
     """Whether this browser gets this person's notices. If so they now belong to the sign-in
@@ -163,7 +163,7 @@ async def check(
 @router.post("/off", status_code=204)
 async def turn_off(
     body: EndpointIn,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     # POST, not DELETE: a proxy can drop a DELETE's body.

@@ -33,7 +33,9 @@ def api(monkeypatch):
     app = create_app()
     app.dependency_overrides[get_current_user] = account
     app.dependency_overrides[get_db] = lambda: None
-    monkeypatch.setattr(photos, "ingest_photo", stop)
+    # What an upload does first once its body is read, and it needs the database.
+    monkeypatch.setattr(photos, "photo_fingerprint", lambda *args: b"")
+    monkeypatch.setattr(photos, "_stored_before", stop)
     monkeypatch.setattr(photos, "_readable_photo", stop)
     monkeypatch.setattr(entries, "_get_entry_or_404", stop)
     rate_limit.limiter.reset()

@@ -1,4 +1,4 @@
-import { api, setAccessToken, refreshAccessToken, parseRetryAfter, UPLOAD_TIMEOUT_MS, UPLOAD_STALL_MS, PICTURE_LIMIT_MS, type Photo } from "../api";
+import { api, setAccessToken, setAgreementHandler, refreshAccessToken, parseRetryAfter, UPLOAD_TIMEOUT_MS, UPLOAD_STALL_MS, PICTURE_LIMIT_MS, type Photo } from "../api";
 import { MAX_PARALLEL_THUMBS, takeTurn } from "../thumbTurns";
 
 const MOCK_TOKEN = "test-token";
@@ -541,6 +541,27 @@ describe("pictures have a time limit", () => {
     const failed = expect(api.photos.get("p1", "thumb")).rejects.toMatchObject({ name: "TimeoutError" });
     await jest.advanceTimersByTimeAsync(PICTURE_LIMIT_MS.small);
     await failed;
+  });
+
+  it("the time someone takes to read the terms doesn't count (row 133)", async () => {
+    let agree: (agreed: boolean) => void = () => {};
+    setAgreementHandler(() => new Promise((r) => { agree = r; }));
+    let agreed = false;
+    global.fetch = jest.fn(async () =>
+      agreed
+        ? { ok: true, status: 200, blob: async () => "picture" }
+        : { ok: false, status: 403, statusText: "", headers: new Headers(), json: async () => ({ detail: { code: "agreement_required", version: 2, changes: [] } }) },
+    ) as unknown as typeof fetch;
+    let result: unknown = "waiting";
+    const got = api.photos.get("p1", "thumb").then((b) => { result = b; }, (e) => { result = e; });
+    await jest.advanceTimersByTimeAsync(PICTURE_LIMIT_MS.small * 3);
+    expect(result).toBe("waiting");
+    agreed = true;
+    agree(true);
+    await jest.advanceTimersByTimeAsync(0);
+    await got;
+    expect(result).toBe("picture");
+    setAgreementHandler(null);
   });
 
   it("a big picture on a slow connection gets longer", async () => {

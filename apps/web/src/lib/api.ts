@@ -154,10 +154,57 @@ function signalIfPendingDeletion(err: ApiError): ApiError {
   return err
 }
 
+/** Row 133: what accepting now covers, and a sentence for each change since they last did. */
+export type AgreementAsked = { version: number; changes: string[] }
+
+let _agreementHandler: ((asked: AgreementAsked) => Promise<boolean>) | null = null
+
+/** Register who asks the person to agree when the API refuses until they do (403). Its
+ * answer is true once they have, or false when they were not asked or left instead. */
+export function setAgreementHandler(fn: ((asked: AgreementAsked) => Promise<boolean>) | null): void {
+  _agreementHandler = fn
+}
+
+const mustAgreeFirst = (err: ApiError) => err.status === 403 && err.code === 'agreement_required'
+
+// A page that polls keeps asking while the agreement is on screen: one waiting read per
+// address, so agreeing hours later doesn't send them all at once.
+const _heldReads = new Map<string, Promise<unknown>>()
+
+/**
+ * The API refused, before doing anything, because the terms changed. The request waits while
+ * the person is asked, then goes again: a save started before the question still saves, and
+ * the page never learns of it. *read*: the address, for a read.
+ */
+function afterAgreeing<T>(err: ApiError, read: string | null, again: () => Promise<T>): Promise<T> {
+  const version = typeof err.details?.version === 'number' ? err.details.version : 1
+  const changes = Array.isArray(err.details?.changes) ? err.details.changes.map(String) : []
+  const asked = _agreementHandler ? _agreementHandler({ version, changes }) : Promise.resolve(false)
+  const later = asked.then((agreed) => {
+    if (read !== null) _heldReads.delete(read)
+    if (!agreed) throw err
+    return again()
+  })
+  if (read !== null) _heldReads.set(read, later)
+  return later
+}
+
 /** How long a picture may take, sign-in refresh included. A thumbnail that hangs keeps others waiting (thumbTurns). */
 export const PICTURE_LIMIT_MS = { small: 30_000, big: 120_000, original: 600_000 }
 
-function apiFetchBlob(path: string, limitMs = PICTURE_LIMIT_MS.small): Promise<Blob> {
+async function apiFetchBlob(path: string, limitMs = PICTURE_LIMIT_MS.small): Promise<Blob> {
+  const held = _heldReads.get(path)
+  if (held) return held as Promise<Blob>
+  try {
+    return await fetchBlobInTime(path, limitMs)
+  } catch (err) {
+    // Out here, so the time limit doesn't run while the person reads what they agree to.
+    if (err instanceof ApiError && mustAgreeFirst(err)) return afterAgreeing(err, path, () => apiFetchBlob(path, limitMs))
+    throw err
+  }
+}
+
+function fetchBlobInTime(path: string, limitMs: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const abort = new AbortController()
     const timer = setTimeout(() => {
@@ -193,6 +240,10 @@ async function apiFetch<T>(
   options: RequestInit = {},
   retryOn401 = true,
 ): Promise<T> {
+  const read = (options.method ?? 'GET') === 'GET' ? path : null
+  const held = read !== null && _heldReads.get(read)
+  if (held) return held as Promise<T>
+
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...options.headers,
@@ -222,7 +273,11 @@ async function apiFetch<T>(
     throw new Error('unauthorized')
   }
 
-  if (!res.ok) throw signalIfPendingDeletion(await parseApiError(res))
+  if (!res.ok) {
+    const err = signalIfPendingDeletion(await parseApiError(res))
+    if (mustAgreeFirst(err)) return afterAgreeing(err, read, () => apiFetch<T>(path, options))
+    throw err
+  }
 
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
@@ -272,6 +327,11 @@ export interface UserProfile {
   deletion_scheduled_for: string | null
   // Row 112: when the account agreed to the AI; null until it has.
   ai_agreed_at: string | null
+  // Row 133: whether they must agree (again) before going on, what agreeing now accepts,
+  // and what changed since they last did. Missing only from a server older than this page.
+  agreement_needed?: boolean
+  agreement_version?: number
+  agreement_changes?: string[]
   // Row 122: whether the bell and the Diaries page tell you about each.
   notify_comments: boolean
   notify_reactions: boolean
@@ -302,6 +362,18 @@ export type Photo = {
   created_at: string
   deleted_at: string | null
   has_thumbnail: boolean
+}
+
+/** POST /v1/photos. The field is missing from an API of before 2026-12-27. */
+export type UploadedPhoto = Photo & {
+  /** The person had this very photo, so this is the photo they have; nothing was stored. */
+  already_in_library?: boolean
+}
+
+/** POST /v1/entries/{id}/photos. The field is missing from an API of before 2026-12-27. */
+export type AttachedPhoto = Photo & {
+  /** It was on the entry before this request. */
+  already_on_entry?: boolean
 }
 
 /** The diary owner's plan, on GET /v1/diaries/{id} and GET /v1/entries/{id}. null = unlimited. */
@@ -582,16 +654,32 @@ export interface OnThisDay {
   memories: Memory[]
 }
 
+/** A special day a diary has no entry for (row 140), on the card on its page. */
+export interface SpecialDay {
+  day: string
+  name: string
+  date: string
+}
+
+/** Profile → Special days: the whole list, with your own choices. */
+export interface SpecialDayGroup {
+  name: string
+  days: { day: string; name: string; next_date: string | null; on: boolean }[]
+}
+
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts'
+  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts' | 'special_day'
   /** Null when the line is about the diary, not one entry. */
   entry_id: string | null
   entry_title: string | null
-  diary_id: string
-  diary_name: string
+  /** Null for a special day that more than one of your diaries has no entry for. */
+  diary_id: string | null
+  diary_name: string | null
   /** How many drafts are new to you, for "drafts". */
   drafts: number
+  /** For "special_day". `is_today`: the line stays for the days after. */
+  special_day?: { name: string; date: string; is_today: boolean } | null
   /** Newest first. */
   names: string[]
   reactions: ReactionKind[]
@@ -1276,9 +1364,9 @@ export const api = {
     async restoreByLink(token: string): Promise<void> {
       await apiFetch('/v1/auth/account/restore-link', { method: 'POST', body: JSON.stringify({ token }) }, false)
     },
-    /** Row 112: record the account's agreement to the AI (kept from the first time). */
-    async agreeToAi(): Promise<UserProfile> {
-      return apiFetch('/v1/auth/ai-agreement', { method: 'POST' })
+    /** Rows 112 and 133: record that the account agreed. *version*: the newest change shown. */
+    async agreeToAi(version: number): Promise<UserProfile> {
+      return apiFetch('/v1/auth/ai-agreement', { method: 'POST', body: JSON.stringify({ version }) })
     },
     async myPlan(): Promise<MyPlan> {
       return apiFetch('/v1/auth/me/plan')
@@ -1561,6 +1649,28 @@ export const api = {
     },
     async diary(diaryId: string): Promise<OnThisDay> {
       return apiFetch(`/v1/diaries/${diaryId}/on-this-day`)
+    },
+  },
+
+  // A day can hint at a family's religion, so it goes in the body, never in the address.
+  specialDays: {
+    async suggested(diaryId: string): Promise<{ days: SpecialDay[] }> {
+      return apiFetch(`/v1/diaries/${diaryId}/special-days`)
+    },
+    /** Makes the draft, or finds the entry that already covers the day. */
+    async addEntry(diaryId: string, day: string): Promise<{ entry_id: string }> {
+      return apiFetch(`/v1/diaries/${diaryId}/special-days/entry`, { method: 'POST', body: JSON.stringify({ day }) })
+    },
+    async list(): Promise<{ groups: SpecialDayGroup[] }> {
+      return apiFetch('/v1/special-days')
+    },
+    /** Suggest it from now on, or never again. */
+    async turn(day: string, on: boolean): Promise<void> {
+      return apiFetch('/v1/special-days/choice', { method: 'PUT', body: JSON.stringify({ day, on }) })
+    },
+    /** "Not this year"; `skipped` false undoes it. */
+    async skip(day: string, date: string, skipped: boolean): Promise<void> {
+      return apiFetch('/v1/special-days/skip', { method: 'PUT', body: JSON.stringify({ day, date, skipped }) })
     },
   },
 
@@ -1972,10 +2082,10 @@ export const api = {
       file: Blob,
       onProgress?: (p: number) => void,
       { uploadId, owner, entryId }: { uploadId?: string; owner?: string | null; entryId?: string } = {},
-    ): Promise<Photo> => {
+    ): Promise<UploadedPhoto> => {
       const query = entryId ? `?entry_id=${encodeURIComponent(entryId)}` : ''
-      const attempt = (retryOn401: boolean): Promise<Photo> =>
-        new Promise<Photo>((resolve, reject) => {
+      const attempt = (retryOn401: boolean): Promise<UploadedPhoto> =>
+        new Promise<UploadedPhoto>((resolve, reject) => {
           const xhr = new XMLHttpRequest()
           xhr.open('POST', `${API_BASE}/v1/photos${query}`)
           xhr.withCredentials = true
@@ -2012,7 +2122,7 @@ export const api = {
             clearStall()
             if (xhr.status >= 200 && xhr.status < 300) {
               try {
-                resolve(JSON.parse(xhr.responseText) as Photo)
+                resolve(JSON.parse(xhr.responseText) as UploadedPhoto)
               } catch {
                 reject(new Error('upload failed: bad response'))
               }
@@ -2028,7 +2138,8 @@ export const api = {
               json: async () => JSON.parse(xhr.responseText),
             }).then((err) => {
               err.retryAfter = retryAfter
-              reject(err)
+              if (mustAgreeFirst(err)) afterAgreeing(err, null, () => attempt(true)).then(resolve, reject)
+              else reject(err)
             })
           }
           armStall()
@@ -2080,7 +2191,7 @@ export const api = {
       apiFetch<Photo[]>(near ? `/v1/photos?near=${encodeURIComponent(near)}` : '/v1/photos'),
 
     attachToEntry: (entryId: string, photoId: string, position?: number) =>
-      apiFetch<Photo>(`/v1/entries/${entryId}/photos`, {
+      apiFetch<AttachedPhoto>(`/v1/entries/${entryId}/photos`, {
         method: 'POST',
         body: JSON.stringify({ photo_id: photoId, position }),
       }),

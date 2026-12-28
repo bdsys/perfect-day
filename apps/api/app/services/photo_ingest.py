@@ -12,6 +12,7 @@ from functools import partial
 from typing import Literal
 
 import structlog
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.photo_crypto import (
@@ -41,6 +42,10 @@ class UnsupportedPhoto(Exception):  # noqa: N818 — named by the task interface
     """The bytes are not an allowed image type."""
 
 
+class PhotoAlreadyStored(Exception):  # noqa: N818 — named by the task interface
+    """The owner has this photo: the same fingerprint, or the same source and external id."""
+
+
 async def ingest_photo(
     db: AsyncSession,
     *,
@@ -50,13 +55,18 @@ async def ingest_photo(
     storage_of: User | None,
     external_id: str | None = None,
     taken_at_fallback: datetime | None = None,
+    fingerprint: bytes | None = None,
 ) -> Photo:
-    """Validate, thumbnail, encrypt and store *data*; add a finalized Photo and flush.
+    """Validate, thumbnail, encrypt and store *data*; add a finalized Photo.
 
     *storage_of* is whose plan must have room: the diary's owner for a photo going onto an
     entry, else the *owner* of the library. None only where the caller has checked already.
     Without room it raises the 403 ``tier_limit`` and nothing stays stored. With room, that
     account's row is locked until the caller commits.
+
+    *fingerprint* is for a file the *owner* uploaded themself, and no other source: it is what
+    the same photo is recognised by later. Raises PhotoAlreadyStored, with nothing stored, when
+    the owner already has the photo; one being added at this moment is waited for.
     """
     mime = detect_mime(data[:32])
     if mime not in ALLOWED_MIME:
@@ -114,24 +124,34 @@ async def ingest_photo(
             stored.append(display_key)
         if storage_of is not None:
             await ensure_storage_room(db, storage_of, len(data))
-        photo = Photo(
-            id=photo_id,
-            user_id=owner.id,
-            s3_key=full_key,
-            mime_type=mime,
-            bytes=len(data),
-            taken_at=exif.get("taken_at") or taken_at_fallback,
-            lat=exif.get("lat"),
-            lon=exif.get("lon"),
-            source=source,
-            external_id=external_id,
-            thumbnail_s3_key=thumb_key if enc_thumb else None,
-            display_s3_key=display_key if enc_display else None,
-            dek_ciphertext=wrapped,
-            finalized_at=datetime.now(tz=UTC),
-        )
-        db.add(photo)
-        await db.flush()
+        # ON CONFLICT, not an error to catch: PostgreSQL writes the values of a refused
+        # duplicate into its own log, and the fingerprint must never be in a log.
+        photo = (
+            await db.execute(
+                insert(Photo)
+                .values(
+                    id=photo_id,
+                    user_id=owner.id,
+                    s3_key=full_key,
+                    mime_type=mime,
+                    bytes=len(data),
+                    taken_at=exif.get("taken_at") or taken_at_fallback,
+                    lat=exif.get("lat"),
+                    lon=exif.get("lon"),
+                    source=source,
+                    external_id=external_id,
+                    thumbnail_s3_key=thumb_key if enc_thumb else None,
+                    display_s3_key=display_key if enc_display else None,
+                    dek_ciphertext=wrapped,
+                    finalized_at=datetime.now(tz=UTC),
+                    fingerprint=fingerprint,
+                )
+                .on_conflict_do_nothing()
+                .returning(Photo)
+            )
+        ).scalar_one_or_none()
+        if photo is None:
+            raise PhotoAlreadyStored
     except Exception:
         for key in stored:  # don't leave orphans behind a failed row
             try:

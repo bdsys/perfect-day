@@ -8,6 +8,7 @@ The Postgres schema, as in `apps/api/app/models/__init__.py`; `tests/unit/test_d
 users ──┬──< social_identities
         ├──< oauth_tokens
         ├──< user_avatars
+        ├──< agreement_acceptances
         ├──< photos ──< diary_photos >── diaries
         ├──< received_photos
         ├──< push_subscriptions
@@ -43,8 +44,9 @@ users ──┬──< social_identities
 - `theme` varchar(6) NOT NULL DEFAULT `'system'`  *(`system | light | dark`, check `ck_users_theme`; migration 0028. The web app copies it into the browser, and it wins over the browser's own choice. Guests' choices are never sent here.)*
 - `deleted_at` timestamptz NULL
 - `hard_delete_after` timestamptz NULL  *(set on account deletion request; 7-day grace)*
-- `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`, never overwritten. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
-- `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed)*
+- `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
+- `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed. Both columns say since when the AI may be used: accepting a later change moves them only if that change had stopped the AI)*
+- `agreed_change` integer NULL  *(row 133, migration 0071: the newest change to the terms, the privacy policy or the AI agreement the account accepted, a number from `CHANGES` in `app/core/agreement.py`. NULL until it next agrees; `accepted_version()` then works it out from `ai_agreement_version`)*
 - `notify_comments`, `notify_reactions` boolean NOT NULL DEFAULT true  *(row 122, migration 0045: whether the bell and the Diaries page tell this person about comments, and about reactions)*
 - `notify_diary` boolean NOT NULL DEFAULT true  *(row 128, migration 0052: "Diary notifications", whether the bell tells this person about new drafts)*
 - `bell_seen_at` timestamptz NULL  *(row 122: when they last opened the bell. It only moves forward.)*
@@ -53,6 +55,15 @@ users ──┬──< social_identities
 - `session_version` integer NOT NULL DEFAULT 0  *(PR #221, migration 0048: stamped into access tokens as `sv` and checked on every request; a password reset, a Google takeover of an unconfirmed account and logout-all raise it, ending every access token at once)*
 - `avatar_icon` text NULL  *(a preset icon name, check `ck_users_avatar_icon`)*
 - `avatar_s3_key` text NULL, `avatar_dek_ciphertext` bytea NULL  *(the picture in use; never with an icon, `ck_users_avatar_exclusive`. Since row 94 a pointer to a `user_avatars` row; kept as columns so the release before row 94 runs on the same schema)*
+
+### `agreement_acceptances`
+Row 133, migration 0071: every time an account accepted the terms. An account that agreed
+before the table existed gets its earlier acceptance copied in when it next agrees.
+- `id` UUID PK
+- `user_id` UUID FK → users ON DELETE CASCADE, indexed
+- `change_version` integer NOT NULL  *(as `users.agreed_change`; 0: only the AI part, before 2026-12-23)*
+- `terms_version` text NULL  *(`AI_TERMS_VERSION` at the time)*
+- `accepted_at` timestamptz NOT NULL
 
 ### `user_avatars`
 Row 94, migration 0043: every profile picture a person uploaded and keeps, up to 5
@@ -240,8 +251,10 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `ai_description` text NULL  *(reserved for future vision LLM L3; unused in PoC)*
 - `dek_ciphertext` bytea NOT NULL  *(wrapped DEK for AES-GCM photo encryption; see security doc)*
 - `finalized_at` timestamptz NULL  *(set after upload confirmed; orphan sweeper uses this)*
+- `fingerprint` bytea NULL  *(migration 0072: HMAC-SHA256 of the picture and when and where it was taken, with a key made for this account, so the same photo uploaded again is recognised. Only for `source = 'upload'`; NULL for photos from before, and after a photo changes owner. Never leaves the server; see [08-security-privacy.md](08-security-privacy.md) § Photo encryption at rest)*
 - `deleted_at` timestamptz NULL
 - UNIQUE (`user_id`, `source`, `external_id`) WHERE external_id IS NOT NULL AND deleted_at IS NULL  *(`ux_photos_user_source_external_id`; per user, because two people may pick the same Google item)*
+- UNIQUE (`user_id`, `fingerprint`) WHERE fingerprint IS NOT NULL AND deleted_at IS NULL  *(`ux_photos_user_fingerprint`, migration 0072)*
 - INDEX `ix_photos_user_created` (`user_id`, `created_at`)  *(migration 0057: the photo library, newest first)*
 
 ### `erased_happenings`
@@ -411,6 +424,16 @@ An AI draft queued or being written; drives "Writing…".
 Migration `0027_name_rule` added `source`, `conditions_edited_at`, `diaries.name_rule_made_at`, the check and the index, and made the name rule for every live diary that has a usable name and no rules. The release before it keeps working on this schema: `source` has a default, the other two columns are nullable, and it never matches `contains_word`, so a name rule does nothing there. An event that ends while the previous release is running (after a rollback) is checked by that release and marked done, so the next scan does not give it to the name rule. It stays in the event picker. "Apply to past days" on the name rule recovers it; so does a backfill over its dates, or a name change within 30 days. Downgrade deletes the name rules and drops `name_rule_made_at`, so the database forgets that an owner deleted a name rule: upgrading again can make it again.
 
 Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A name rule whose diary was scanned before (it has a calendar cursor or any event) starts with `past_until` in 1970 and no picks, so nothing changes for it. The release before it ignores both columns and has no limit on past events. After a rollback, a name changed there keeps its old choice.
+
+### `special_day_choices`
+*(row 140: what one person changed about one special day. The days and their dates are code, `services/special_day_list.py`; only differences from it are stored. Private: it can hint at a family's religion, so nobody else is sent it and no key goes into a log, telemetry, the admin panel or an email.)*
+- `id` UUID PK
+- `user_id` UUID NOT NULL FK → users, CASCADE
+- `diary_id` UUID NULL FK → diaries, CASCADE  *(NULL for a holiday; for the child's own days, not built yet)*
+- `day` text NOT NULL  *(the day's key in the code)*
+- `is_on` boolean NULL  *(NULL: as the list has it)*
+- `skipped_on` date NULL  *("Not this year": the date skipped. A date, because Ramadan and the Eids can fall twice in a year)*
+- UNIQUE NULLS NOT DISTINCT (`user_id`, `diary_id`, `day`)
 
 ### `entry_rule_matches`
 Which rules made an entry.

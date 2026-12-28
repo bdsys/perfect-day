@@ -1024,7 +1024,7 @@ ssh-nuc 'sudo cat /etc/perfect-day/real-visitor.password' | python3 scripts/graf
 python3 scripts/grafana/apply.py checks rules dashboards
 ```
 
-Seeding again changes nothing. The account's sessions are deleted a week after they expire, like everyone's (the nightly `delete_expired_sessions`).
+Seeding again changes nothing, except that it agrees to the terms when they ask again: run the seed line in the release that adds a line to `CHANGES` in `apps/api/app/core/agreement.py` (row 133), or the check stops at the agreement. The account's sessions are deleted a week after they expire, like everyone's (the nightly `delete_expired_sessions`).
 
 ### What it does not collect
 

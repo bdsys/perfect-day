@@ -123,7 +123,8 @@ test('the Feed: family lands on it, the count clears, removal empties it', async
   for (let i = 0; i < 2; i++) {
     const more = await ctx.post(`${API}/v1/photos`, {
       headers: { ...owner, 'Content-Type': 'image/jpeg' },
-      data: fs.readFileSync(path.join(__dirname, 'fixtures/sample.jpg')),
+      // Another file each time: the same one again would be the photo already there.
+      data: Buffer.concat([fs.readFileSync(path.join(__dirname, 'fixtures/sample.jpg')), Buffer.from(`${i}`)]),
     })
     if (!more.ok()) throw new Error(`Upload: ${more.status()} ${await more.text()}`)
     const { id } = (await more.json()) as { id: string }

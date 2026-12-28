@@ -27,14 +27,17 @@ BEFORE_COUNTING = date.min
 LastLooked = Literal["today", "this_week", "this_month", "before_this_month", "not_yet"]
 
 
+def diary_zone(timezone: str) -> tzinfo:
+    """The diary's time zone; UTC if its name isn't known here."""
+    try:
+        return ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return UTC
+
+
 def diary_day(timezone: str, now: datetime) -> date:
     """The day it is at *now* in the diary's time zone."""
-    zone: tzinfo
-    try:
-        zone = ZoneInfo(timezone)
-    except (ZoneInfoNotFoundError, ValueError, OSError):
-        zone = UTC
-    return now.astimezone(zone).date()
+    return now.astimezone(diary_zone(timezone)).date()
 
 
 def last_looked_label(looked_on: date | None, today: date) -> LastLooked | None:

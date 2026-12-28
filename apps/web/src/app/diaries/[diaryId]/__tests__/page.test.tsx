@@ -25,6 +25,7 @@ jest.mock('@/lib/api', () => {
       integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
       wishLists: { comingUp: jest.fn() },
       onThisDay: { diary: jest.fn() },
+      specialDays: { suggested: jest.fn() },
     },
   }
 })
@@ -96,6 +97,44 @@ beforeEach(() => {
   ;(api.integrations.list as jest.Mock).mockResolvedValue([])
   ;(api.wishLists.comingUp as jest.Mock).mockResolvedValue({ wish_lists: [] })
   ;(api.onThisDay.diary as jest.Mock).mockResolvedValue({ kind: 'years', memories: [] })
+  ;(api.specialDays.suggested as jest.Mock).mockResolvedValue({ days: [] })
+})
+
+describe('DiaryDetailPage special days (row 140)', () => {
+  const suggested = api.specialDays.suggested as jest.Mock
+  const card = () => screen.queryByRole('region', { name: 'Special days' })
+  const asRole = (role: string, plan: unknown = null) =>
+    (api.diaries.get as jest.Mock).mockResolvedValue({ id: 'diary-1', name: 'Emma diary', role, owner_name: 'Sam', plan })
+
+  it.each(['owner', 'editor'])('offers the %s an entry', async (role) => {
+    asRole(role)
+    suggested.mockResolvedValue({ days: [{ day: 'christmas_eve', name: 'Christmas Eve', date: '2027-12-24' }] })
+    render(<DiaryDetailPage />)
+    await waitFor(() => expect(card()).toBeInTheDocument())
+    expect(suggested.mock.calls).toEqual([['diary-1']])
+  })
+
+  it('asks nothing for a viewer, or on a read-only diary', async () => {
+    asRole('viewer')
+    const { unmount } = render(<DiaryDetailPage />)
+    await screen.findByText('Shared by Sam')
+    await act(async () => {})
+    unmount()
+    asRole('owner', { plan_name: 'Free', read_only: true })
+    render(<DiaryDetailPage />)
+    await screen.findByRole('link', { name: 'Upgrade now' })
+    await act(async () => {})
+    expect(suggested).not.toHaveBeenCalled()
+  })
+
+  it('a fault there leaves the page as it was', async () => {
+    suggested.mockRejectedValue(new Error('down'))
+    render(<DiaryDetailPage />)
+    expect(await screen.findByRole('heading', { name: 'Emma diary' })).toBeInTheDocument()
+    await act(async () => {})
+    expect(card()).toBeNull()
+    expect(screen.queryByText('down')).toBeNull()
+  })
 })
 
 describe('DiaryDetailPage on this day', () => {

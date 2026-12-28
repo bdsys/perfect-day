@@ -3,6 +3,7 @@
  * size is changed in the database to the limit that the API itself reports.
  */
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, request as playwrightRequest } from '@playwright/test'
 
@@ -46,7 +47,14 @@ test('a full plan keeps every photo, says so, and takes no more until one is del
   sql(`UPDATE photos SET bytes = ${storage.limit_bytes} FROM users WHERE users.id = photos.user_id AND users.email = '${email}'`)
   await page.reload()
   await expect(page.getByText(/Photo storage is full\. Everything already here stays/)).toBeVisible()
+  // The photo that is there needs no room. Another one does.
   await choose.setInputFiles(FIXTURE)
+  await expect(page.getByText('Already in your library', { exact: true })).toBeVisible()
+  await choose.setInputFiles({
+    name: 'another.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.concat([fs.readFileSync(FIXTURE), Buffer.from('another')]),
+  })
   await expect(page.getByRole('alert').filter({ hasText: 'Photo storage is full' })).toBeVisible()
   await expect(page.locator('li[data-photo-id]')).toHaveCount(1)
 

@@ -7,6 +7,13 @@ const WAITING_TEXT = {
   busy: "Lots of photos at once, so this one waits its turn. Keep this page open.",
 };
 
+/** Photos the person had already: they are not stored a second time. */
+const ALREADY_TEXT = {
+  library: "Already in your library",
+  added: "Already in your library. Added to this entry.",
+  entry: "Already on this entry",
+};
+
 /** A row per picked photo: waiting, its own progress, Added, or the error with Try again (row
  * 104). An interrupted photo says it goes again by itself; Try now is there for the impatient. */
 export function UploadQueueList({ items, onRetry }: { items: UploadItem[]; onRetry: (id: number) => void }) {
@@ -30,7 +37,7 @@ export function UploadQueueList({ items, onRetry }: { items: UploadItem[]; onRet
               )}
             </>
           )}
-          {it.status === "done" && <span>Added</span>}
+          {it.status === "done" && <span>{it.already ? ALREADY_TEXT[it.already] : "Added"}</span>}
           {it.status === "error" && (
             <>
               <span role="alert" style={{ color: "var(--danger)" }}>{it.error}</span>

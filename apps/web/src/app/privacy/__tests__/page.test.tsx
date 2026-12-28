@@ -34,9 +34,20 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(mail).not.toHaveAttribute('target')
   })
 
+  // apps/api/app/core/photo_crypto.py, photo_fingerprint.
+  it('says that a fingerprint of each photo is kept, and why', () => {
+    expect(text()).toContain('A fingerprint of each photo you upload: a code made from the picture and when and where it was taken, so that we can skip a photo you already have.')
+    expect(text()).toContain('different for every account, so it can’t show who else has the same photo. It is erased with the photo.')
+  })
+
   it('says who sees a child’s birth date', () => {
     expect(text()).toContain('Your child’s birth date, if you choose to add it.')
     expect(text()).toContain('only you see the date')
+  })
+
+  // Row 140: which days a family keeps can hint at its religion.
+  it('says special-day choices are kept, and who sees them', () => {
+    expect(text()).toContain('Which special days you turn on or off, so we suggest the right ones. Only you see this.')
   })
 
   // What Google expects a policy to cover: accessed, used, shared, protected, kept, deleted.
@@ -66,6 +77,11 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('the address your browser gives us for sending them')
     expect(text()).toContain('It goes when you turn them off, sign out or delete your account.')
     expect(text()).toContain('Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on.')
+  })
+
+  it('says that agreeing is recorded, and when we ask again (row 133)', () => {
+    expect(text()).toContain('When you agreed to our terms, this policy and the AI, and which version.')
+    expect(text()).toContain('we ask you to agree again the next time you use Perfect Day')
   })
 
   // Andrew, 2026-12-23: the two pages point at each other.

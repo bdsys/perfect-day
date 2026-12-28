@@ -58,6 +58,8 @@ describe('what a notice says', () => {
     [{ kind: 'reactions', names: ['Joe', 'Leo', 'Ana'], reactions: ['yay'] }, "Joe, Leo and 1 other reacted 🎉 to 'Swings at Maple Park'"],
     [{ kind: 'reactions', names: ['Joe', 'Leo', 'Ana', 'Mary'], reactions: ['yay'] }, "Joe, Leo and 2 others reacted 🎉 to 'Swings at Maple Park'"],
     [{ kind: 'drafts', drafts: 1, names: [], entry_id: null, entry_title: null }, "1 new draft to look at in Nora's Diary"],
+    [{ kind: 'special_day', special_day: { name: 'Christmas Eve', date: '2027-12-24', is_today: true } }, 'It’s Christmas Eve. Add an entry?'],
+    [{ kind: 'special_day', special_day: { name: 'Christmas Eve', date: '2027-12-24', is_today: false } }, 'Add an entry for Christmas Eve?'],
     [{ kind: 'drafts', drafts: 3, names: [], entry_id: null, entry_title: null }, "3 new drafts to look at in Nora's Diary"],
   ])('%j', (over, words) => {
     expect(noticeText(notice(over))).toBe(words)

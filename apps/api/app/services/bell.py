@@ -1,5 +1,6 @@
 """The bell: what others said about entries a person cares about (row 122), and what the
-diary itself has for them (row 128): so far, new drafts to look at.
+diary itself has for them (row 128): new drafts to look at, and special days without an
+entry (row 140).
 
 Nothing is stored per notice. Every read works the notices out from the comments, reactions
 and drafts themselves, the person's access right now and when they last looked, so a deleted
@@ -7,13 +8,14 @@ comment, a published draft or a lost membership disappears by itself.
 
 Who hears what: a diary's owner about every comment and reaction on its entries since they
 own it; someone who commented about later comments on that entry; owners and editors about
-drafts new to them, one line per diary, never a viewer; nobody about themselves.
+drafts new to them, one line per diary, and about a special day, one line for all their
+diaries, never a viewer; nobody about themselves.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Literal, cast
 
 from pydantic import BaseModel
@@ -45,21 +47,29 @@ from app.services.entry_access import finished_for
 from app.services.new_drafts import new_drafts
 from app.services.profile import member_name
 from app.services.sharing import may_edit_diary
+from app.services.special_days import for_bell
 from app.services.talk import ReactionKind
 
 WINDOW = timedelta(days=30)
 MAX_LINES = 50
 
 
+class SpecialDayNotice(BaseModel):
+    name: str
+    date: date
+    is_today: bool  # in the diary's time zone; the line stays for the days after
+
+
 class NoticeOut(BaseModel):
     """One line. Never what a comment or a draft says."""
 
-    kind: Literal["comment", "also_commented", "reactions", "drafts"]
+    kind: Literal["comment", "also_commented", "reactions", "drafts", "special_day"]
     entry_id: uuid.UUID | None  # None: about the diary, not one entry
     entry_title: str | None
-    diary_id: uuid.UUID
-    diary_name: str
+    diary_id: uuid.UUID | None  # None: a special day more than one diary has no entry for
+    diary_name: str | None
     drafts: int = 0  # how many are new, for "drafts"
+    special_day: SpecialDayNotice | None = None  # for "special_day"
     names: list[str]  # newest first, one per person
     reactions: list[ReactionKind]
     at: datetime
@@ -114,9 +124,12 @@ def _drafts(user: User, since: datetime) -> Select:
     return stmt.having(stmt.selected_columns["at"] > since)
 
 
-async def notices(db: AsyncSession, user: User, now: datetime) -> list[NoticeOut]:
+async def notices(
+    db: AsyncSession, user: User, now: datetime, days_now: datetime
+) -> list[NoticeOut]:
     """The person's notices, newest first. Reactions to one entry are one line, and so are
-    the new drafts of one diary."""
+    the new drafts of one diary. *days_now*: the time for special days
+    (special_days.special_days_now)."""
     since = now - WINDOW
     seen = user.bell_seen_at
 
@@ -194,10 +207,30 @@ async def notices(db: AsyncSession, user: User, now: datetime) -> list[NoticeOut
                     is_new=is_new(row.at),
                 )
             )
+        for special in await for_bell(db, user.id, days_now):
+            only = special.diaries[0] if len(special.diaries) == 1 else None
+            lines.append(
+                NoticeOut(
+                    kind="special_day",
+                    entry_id=None,
+                    entry_title=None,
+                    diary_id=only.id if only else None,
+                    diary_name=only.name if only else None,
+                    special_day=SpecialDayNotice(
+                        name=special.occasion.day.name,
+                        date=special.occasion.on,
+                        is_today=special.is_today,
+                    ),
+                    names=[],
+                    reactions=[],
+                    at=special.since,
+                    is_new=is_new(special.since),
+                )
+            )
     return sorted(lines, key=lambda n: n.at, reverse=True)[:MAX_LINES]
 
 
-async def new_notices(db: AsyncSession, user: User, now: datetime) -> int:
+async def new_notices(db: AsyncSession, user: User, now: datetime, days_now: datetime) -> int:
     """How many of the person's notices are new: the number on the bell."""
     since = now - WINDOW
     if user.bell_seen_at is not None:
@@ -223,6 +256,7 @@ async def new_notices(db: AsyncSession, user: User, now: datetime) -> int:
     if user.notify_diary:
         stmt = select(func.count()).select_from(_drafts(user, since).subquery())
         total += await db.scalar(stmt) or 0
+        total += sum(day.since > since for day in await for_bell(db, user.id, days_now))
     return total
 
 
