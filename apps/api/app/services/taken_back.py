@@ -5,9 +5,12 @@ Database triggers write them to `taken_back_records` (migration 0073); the list 
 them (services/deletion_records.py) and services/deletion_replay.py calls `make_plan` and
 `apply` here, after its own list of accounts, diaries, entries, photos, people and links.
 
-A new kind needs a trigger that writes it and an entry in KINDS. `state` is text so that a
-later kind can hold more than "gone" and "back". The design, with what is left out and why:
-docs/superpowers/specs/2026-12-27-restore-gaps-design.md.
+Two kinds say who may see something (migration 0076): an entry that was hidden and an editor
+made view-only. Their `state` is what it became. A restore only ever makes them narrower: what
+the night had hidden stays as it was, whatever came later.
+
+A new kind needs a trigger that writes it and an entry in KINDS. The design, with what is left
+out and why: docs/superpowers/specs/2026-12-27-restore-gaps-design.md.
 """
 
 from __future__ import annotations
@@ -46,6 +49,8 @@ from app.models import (
     DeveloperMessage,
     Diary,
     DiaryCalendarFilter,
+    DiaryPermission,
+    Entry,
     EntryComment,
     EntryPhoto,
     EntryReaction,
@@ -74,16 +79,19 @@ from app.services.deletion_records import (
     last_states,
     missing_records,
 )
+from app.services.entry_access import JUST_US, PUBLISHED
 
 log = structlog.get_logger()
 
 STATUS_KEY = "taken_back"  # admin_status, {"since", "pruned"}; "since" by migration 0073
 GONE, BACK = "gone", "back"
+DRAFT, VIEWER, EDITOR = "draft", "viewer", "editor"
 # Longer than any nightly backup lives (PD_KEEP_MONTHS=3 in scripts/nuc/lib/backup.sh). An
 # older night, from the external drive, is put right with the NAS's older list files.
 KEEP = timedelta(days=130)
 
 Ids = set[uuid.UUID]
+Undo = Callable[[AsyncSession, Ids, datetime], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -91,12 +99,21 @@ class Kind:
     label: str  # in the plan
     # Which of these the database has as they were before somebody took them back.
     there: Callable[[AsyncSession, Ids], Awaitable[Ids]]
-    # Take them back again.
-    undo: Callable[[AsyncSession, Ids, datetime], Awaitable[None]]
-    # A setting of an account or a diary: its newest record is never pruned.
+    # Take them back again. By state, for a kind that says who may see something.
+    undo: Undo | dict[str, Undo]
+    # The state of something that stays: its newest record is never pruned.
     setting: bool = False
     # Its rows are deleted for good, so one that is still there is a mistake.
     erased: bool = False
+
+    @property
+    def hides(self) -> bool:
+        """It says who may see something, so one that is still open is a mistake."""
+        return isinstance(self.undo, dict)
+
+    @property
+    def undos(self) -> dict[str, Undo]:
+        return self.undo if isinstance(self.undo, dict) else {GONE: self.undo}
 
 
 def _among(column: Any, ids: Iterable[uuid.UUID]) -> ColumnElement[bool]:
@@ -263,7 +280,61 @@ async def _hide_pictures(db: AsyncSession, ids: Ids, now: datetime) -> None:
     )
 
 
+async def _open_entries(db: AsyncSession, ids: Ids) -> Ids:
+    return await _ids(db, Entry.id, ids, Entry.status == PUBLISHED)
+
+
+def _hide_entries(**to: Any) -> Undo:
+    """Only what everyone could see that night. A draft stays a draft and "Just for us" stays
+    that, whichever came last: the same people see both."""
+
+    async def undo(db: AsyncSession, ids: Ids, now: datetime) -> None:
+        await db.execute(
+            update(Entry)
+            .where(_among(Entry.id, ids), Entry.status == PUBLISHED)
+            .values(**to)
+            .execution_options(synchronize_session=False)
+        )
+
+    return undo
+
+
+# A member, or the invitation they came in with: they may not have accepted it by that night.
+_EDITORS: list[tuple[Any, tuple[ColumnElement[bool], ...]]] = [
+    (DiaryPermission, (DiaryPermission.role == EDITOR,)),
+    (Invitation, (Invitation.role == EDITOR, Invitation.accepted_at.is_(None))),
+]
+
+
+async def _editors(db: AsyncSession, ids: Ids) -> Ids:
+    found: Ids = set()
+    for model, where in _EDITORS:
+        found |= await _ids(db, model.id, ids, *where)
+    return found
+
+
+async def _only_look(db: AsyncSession, ids: Ids, now: datetime) -> None:
+    for model, where in _EDITORS:
+        await db.execute(
+            update(model)
+            .where(_among(model.id, ids), *where)
+            .values(role=VIEWER)
+            .execution_options(synchronize_session=False)
+        )
+
+
 KINDS: dict[str, Kind] = {
+    # Who may see something.
+    "entry_hidden": Kind(
+        "entries hidden again",
+        _open_entries,
+        {
+            JUST_US: _hide_entries(status=JUST_US),
+            DRAFT: _hide_entries(status=DRAFT, published_at=None),  # as unpublishing does
+        },
+        setting=True,
+    ),
+    "member_viewer": Kind("made view-only again", _editors, {VIEWER: _only_look}, setting=True),
     # What lets someone in, or gives the app something to read.
     "password": Kind(
         "passwords ended",
@@ -350,8 +421,8 @@ _WITH_FILES: dict[str, Any] = {"guest_photo": GuestPhoto, "profile_picture": Use
 
 @dataclass
 class SmallPlan:
-    """What `apply` will do. `states` holds what to repeat, kinds this release doesn't know
-    left out; their records are kept all the same."""
+    """What `apply` will do. `states` holds what to repeat, without kinds and states this
+    release doesn't know; their records are kept all the same."""
 
     missing: list[TakenBack] = field(default_factory=list)
     states: dict[Subject, TakenBack] = field(default_factory=dict)
@@ -361,8 +432,8 @@ class SmallPlan:
     night_is_older: bool = False
     since: datetime | None = None
 
-    def gone(self, kind: str) -> Ids:
-        return {i for (k, i), r in self.states.items() if k == kind and r.state == GONE}
+    def ids(self, kind: str, *states: str) -> Ids:
+        return {i for (k, i), r in self.states.items() if k == kind and r.state in states}
 
 
 async def read_table(db: AsyncSession) -> list[TakenBack]:
@@ -378,6 +449,11 @@ async def _moment(db: AsyncSession, name: str) -> datetime | None:
 
 async def recording_since(db: AsyncSession) -> datetime | None:
     return await _moment(db, "since")
+
+
+def _known(record: TakenBack) -> bool:
+    kind = KINDS.get(record.subject)
+    return kind is not None and (record.state == BACK or record.state in kind.undos)
 
 
 async def make_plan(
@@ -409,7 +485,8 @@ async def make_plan(
         at = datetime.fromisoformat(last_restore["ignore_before"])
         missing = [r for r in missing if r.at >= at]
     plan.missing = missing
-    plan.states = {s: r for s, r in last_states(missing).items() if s[0] in KINDS}
+    plan.states = {s: r for s, r in last_states(missing).items() if _known(r)}
+    plan.states |= await _still_open(db, table, but=set(plan.states))
     if not after_restore and last_restore:
         # An older release's restore wrote no counter for these.
         seq = last_restore.get("taken_back_seq")
@@ -423,12 +500,27 @@ async def make_plan(
     return plan
 
 
+async def _still_open(
+    db: AsyncSession, table: Sequence[TakenBack], *, but: set[Subject]
+) -> dict[Subject, TakenBack]:
+    """What the table itself says is hidden and everyone can see: a release from before
+    migration 0076 did the restore, which keeps these records and does nothing with them."""
+    newest = last_states(table)
+    found: dict[Subject, TakenBack] = {}
+    for name, kind in KINDS.items():
+        if kind.hides:
+            ids = {i for (k, i), r in newest.items() if k == name and r.state in kind.undos}
+            found |= {(name, i): newest[name, i] for i in await kind.there(db, ids)}
+    return {s: r for s, r in found.items() if s not in but}
+
+
 async def apply(db: AsyncSession, plan: SmallPlan, *, after_restore: bool, now: datetime) -> None:
     """Carry the plan out in the caller's transaction, which has set REPLAYING. Doing it
     twice changes nothing the second time."""
     for name, kind in KINDS.items():
-        if ids := plan.gone(name):
-            await kind.undo(db, ids, now)
+        for state, undo in kind.undos.items():
+            if ids := plan.ids(name, state):
+                await undo(db, ids, now)
     await _add_records(db, plan, after_restore=after_restore, now=now)
 
 
@@ -470,8 +562,12 @@ async def _states_here(db: AsyncSession, subjects: set[Subject]) -> dict[Subject
     found: dict[Subject, str] = {}
     for name in {kind for kind, _ in subjects}:
         ids = {i for kind, i in subjects if kind == name}
-        there = await KINDS[name].there(db, ids)
-        found |= {(name, i): BACK if i in there else GONE for i in ids}
+        kind = KINDS[name]
+        there = await kind.there(db, ids)
+        found |= {(name, i): BACK if i in there else next(iter(kind.undos)) for i in ids}
+        if name == "entry_hidden":
+            drafts = await _ids(db, Entry.id, ids, Entry.status == DRAFT)
+            found |= {(name, i): DRAFT for i in drafts}
     return found
 
 
@@ -490,29 +586,33 @@ async def _set_status(db: AsyncSession, now: datetime, **moments: datetime) -> N
 # ---------------------------------------------------------------------------
 
 
-async def back_again(db: AsyncSession) -> dict[str, Ids]:
-    """What the list says was deleted and is here all the same, by kind."""
+async def _against_the_list(db: AsyncSession, kinds: dict[str, Kind]) -> dict[str, Ids]:
+    """Of these kinds, what the list says was taken back and is as it was all the same."""
     newest = (
         select(TakenBackRecord.subject, TakenBackRecord.subject_id, TakenBackRecord.state)
         .distinct(TakenBackRecord.subject, TakenBackRecord.subject_id)
         .order_by(TakenBackRecord.subject, TakenBackRecord.subject_id, TakenBackRecord.seq.desc())
         .subquery()
     )
-    gone: dict[str, Ids] = {}
-    for subject, i in await db.execute(
-        select(newest.c.subject, newest.c.subject_id).where(newest.c.state == GONE)
-    ):
-        gone.setdefault(subject, set()).add(i)
+    listed: dict[str, Ids] = {}
+    for subject, i, state in await db.execute(select(newest).where(newest.c.state != BACK)):
+        if subject in kinds and state in kinds[subject].undos:
+            listed.setdefault(subject, set()).add(i)
     return {
-        name: await kind.there(db, gone[name]) if name in gone else set()
-        for name, kind in KINDS.items()
-        if kind.erased
+        name: await kind.there(db, listed[name]) if name in listed else set()
+        for name, kind in kinds.items()
     }
 
 
+async def back_again(db: AsyncSession) -> dict[str, Ids]:
+    """What the list says was deleted and is here all the same, by kind."""
+    return await _against_the_list(db, {n: k for n, k in KINDS.items() if k.erased})
+
+
 async def still_showing(db: AsyncSession) -> dict[str, Ids]:
-    """Of `back_again`, what someone could still see: the drill's check, before `erase`."""
-    back = await back_again(db)
+    """Of `back_again`, what someone could still see, and what should be hidden and isn't:
+    the drill's check, before `erase`."""
+    back = await _against_the_list(db, {n: k for n, k in KINDS.items() if k.erased or k.hides})
     back["guest_photo"] = await _ids(
         db, GuestPhoto.id, back["guest_photo"], GuestPhoto.status.in_(("processing", "ready"))
     )
@@ -554,7 +654,7 @@ async def preview(db: AsyncSession, plan: SmallPlan) -> tuple[dict[str, int], li
     counts: dict[str, int] = {}
     lines: list[str] = []
     for name, kind in KINDS.items():
-        there = await kind.there(db, ids) if (ids := plan.gone(name)) else set()
+        there = await kind.there(db, ids) if (ids := plan.ids(name, *kind.undos)) else set()
         if not there:
             continue
         counts[kind.label] = len(there)
@@ -584,9 +684,13 @@ async def preview(db: AsyncSession, plan: SmallPlan) -> tuple[dict[str, int], li
 
 
 async def prune(db: AsyncSession, now: datetime) -> int:
-    """Delete records no nightly backup is old enough to need. The newest one of an account's
-    or diary's setting stays, and so does a kind this release doesn't know. Returns how many
-    went. Does not commit."""
+    """Delete records no nightly backup is old enough to need. The newest one of a setting
+    stays, and so does a kind this release doesn't know. Returns how many went. Does not
+    commit.
+
+    Who may see an entry and what a member may do are settings: unlike a deleted comment, the
+    entry is still here and can be shared again years later. The trigger only writes that
+    where it finds the older record, and without it an old list would hide the entry again."""
     newer = aliased(TakenBackRecord)
     small = [name for name, kind in KINDS.items() if not kind.setting]
     replaced = exists().where(

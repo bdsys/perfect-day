@@ -378,7 +378,8 @@ What it does, in order (row 67):
 3. **Stops the app**, and saves the live list of deletions if the database still works.
 4. Replaces the database, migrates it, and puts the night's photos back.
 5. Shows, **by name**, what people deleted, handed over or took back since that night. Small
-   things (comments, wishes, calendars turned off; row 141) are counted by kind. Read it, then
+   things (comments, wishes, calendars turned off, entries hidden again, editors made
+   view-only; row 141) are counted by kind. Read it, then
    type `apply`. Names go to the screen only, not to the logs.
 6. Repeats all of it in one step, signs everyone out, starts the app and runs the smoke test.
 7. Erases again what had been erased for good, with its photos.
@@ -403,13 +404,15 @@ nightly backup and the hourly copy of the list refuse, and the Backups card says
 | a diary is "held" | It was handed to someone whose account came after that night. Nobody can open it and it isn't deleted. `sudo ./scripts/admin.sh deletions held` lists them; once they have signed up again, `sudo ./scripts/admin.sh deletions give <diary id> <email>` |
 | there is no usable list | Bring the NAS back first. If there really is none, `--without-deletion-list`: everything deleted since that night **comes back**, and accounts waiting to be deleted get two more days so their owners can cancel. |
 
-What a restore still brings back, because the list doesn't hold it: an entry changed to "Just
-for us" or unpublished after that night is visible to the others again; an editor made a
-viewer is an editor again; text that was edited is as it was. The whole list of what is and
-isn't covered: `docs/superpowers/specs/2026-12-27-restore-gaps-design.md`.
+What a restore still brings back, because the list doesn't hold it: text that was edited is as
+it was. An entry shared, or a viewer made an editor, after that night is as that night had it:
+the list only ever makes something narrower. The whole list of what is and isn't covered:
+`docs/superpowers/specs/2026-12-27-restore-gaps-design.md`.
 
 **A restore done by a release from before row 141** (after a rollback) repeats accounts,
-diaries, entries, photos, people and links, but not the small things. Once the newer release
+diaries, entries, photos, people and links, but not the small things. One from before
+migration 0076 leaves entries that were hidden and editors made view-only as that night had
+them. Once the newer release
 runs again, repeat them from the same lists:
 
 ```bash

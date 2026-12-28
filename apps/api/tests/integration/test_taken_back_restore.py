@@ -526,15 +526,20 @@ async def test_an_old_list_does_not_bring_pruned_records_back(client, backup):  
 
 async def test_a_kind_from_a_later_release_is_kept_and_not_touched(client, backup):  # noqa: F811
     """After a rollback this release may meet records it doesn't know."""
-    await person(client, "ana")
+    a = await person(client, "ana")
+    eid = uuid.UUID(await _entry(client, a, await _new_diary(client, a)))
+    await client.post(f"/v1/entries/{eid}/publish", headers=a)
     backup.night()
-    i = uuid.uuid4()
     async with session() as db:
-        db.add(TakenBackRecord(subject="entry_hidden", subject_id=i, state="just_us"))
+        db.add(TakenBackRecord(subject="from_later", subject_id=eid, state="gone"))
+        # A state it doesn't know, of a kind it does.
+        db.add(TakenBackRecord(subject="entry_hidden", subject_id=eid, state="from_later"))
         await db.commit()
     plan = await backup.restore()
     assert plan.small.states == {}
-    assert await small("entry_hidden") == ["just_us"]
+    assert await small("from_later") == ["gone"]
+    assert await small("entry_hidden") == ["from_later"]
+    assert (await get(Entry, eid)).status == "published"
 
 
 async def test_an_error_half_way_leaves_the_old_password(client, backup):  # noqa: F811

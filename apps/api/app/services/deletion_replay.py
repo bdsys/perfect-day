@@ -52,6 +52,7 @@ from app.services.deletion_records import (
     last_states,
     missing_records,
 )
+from app.services.entry_access import JUST_US, PUBLISHED
 
 # Nothing still waiting or in the trash goes for good sooner than this after a restore: an
 # outage must not use up someone's week, and what they took back in the lost hour can be
@@ -794,7 +795,8 @@ async def preview(db: AsyncSession, plan: Plan, now: datetime) -> Preview:
 async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
     """Most nights have nothing to repeat, so pretend: the oldest account with a diary is
     gone, its diary went to someone else, the newest photo was erased, the newest comment was
-    deleted and the oldest password changed. Returns what went wrong. The caller rolls back.
+    deleted, the oldest password changed, the newest entry everyone sees was made "Just for
+    us" and an editor made view-only. Returns what went wrong. The caller rolls back.
     Only ever on the drill's throwaway copy."""
     table = await read_table(db)
     top = max((r.seq for r in table), default=0)
@@ -848,10 +850,31 @@ async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
     password = (await db.execute(has_password.order_by(User.created_at).limit(1))).first()
     small = await taken_back.read_table(db)
     top = await taken_back.last_seq(db)
-    for kind, i in (("comment", comment_id), ("password", password.id if password else None)):
+    entry_id = await db.scalar(
+        select(Entry.id)
+        .where(Entry.status == PUBLISHED, Entry.deleted_at.is_(None))
+        .order_by(Entry.created_at.desc())
+        .limit(1)
+    )
+    # Not the one who gets the diary above: they stop being a member of it.
+    editor_id = await db.scalar(
+        select(DiaryPermission.id)
+        .where(
+            DiaryPermission.role == taken_back.EDITOR,
+            DiaryPermission.user_id.is_distinct_from(heir),
+        )
+        .order_by(DiaryPermission.created_at.desc())
+        .limit(1)
+    )
+    for kind, i, state in (
+        ("comment", comment_id, taken_back.GONE),
+        ("password", password.id if password else None, taken_back.GONE),
+        ("entry_hidden", entry_id, JUST_US),
+        ("member_viewer", editor_id, taken_back.VIEWER),
+    ):
         if i is not None:
             top += 1
-            small.append(TakenBack(uuid.uuid4(), top, now, kind, i, taken_back.GONE))
+            small.append(TakenBack(uuid.uuid4(), top, now, kind, i, state))
 
     began = await recording_since(db) or now
     files = [Snapshot(now, began, table + made, began, small)]
@@ -877,4 +900,12 @@ async def rehearse(db: AsyncSession, now: datetime) -> list[str]:
         select(User.password_hash).where(User.id == password.id)
     ):
         wrong.append("the password that was changed still works")
+    if entry_id is not None and JUST_US != await db.scalar(
+        select(Entry.status).where(Entry.id == entry_id)
+    ):
+        wrong.append("the entry that was hidden still shows")
+    if editor_id is not None and taken_back.VIEWER != await db.scalar(
+        select(DiaryPermission.role).where(DiaryPermission.id == editor_id)
+    ):
+        wrong.append("the editor made view-only is still an editor")
     return wrong

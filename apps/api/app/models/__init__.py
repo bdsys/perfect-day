@@ -1914,13 +1914,14 @@ class TakenBackRecord(Base):
     """A small thing somebody deleted, turned off or replaced: a comment, a wish, a calendar,
     a password (row 141). `DeletionRecord`'s little sister, for the same restores.
 
-    Written by database triggers only (migration 0073). `subject` is a kind in
+    Written by database triggers only (migrations 0073 and 0076). `subject` is a kind in
     services/taken_back.py; no CHECK on it, so a release keeps kinds it doesn't know. `state`
-    is "gone", or "back" when it was made or turned on again; the newest `seq` counts. Ids,
+    is "gone", or "back" when it was made or turned on again; for an entry that was hidden
+    and an editor made view-only, what it became. The newest `seq` counts. Ids,
     dates and kinds only: of a password, that it changed, never its hash.
 
     No foreign keys on purpose. Pruned after taken_back.KEEP, but for the newest record of
-    each account and diary setting.
+    each setting.
     """
 
     __tablename__ = "taken_back_records"
