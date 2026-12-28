@@ -1547,6 +1547,58 @@ section.phone-notices { margin-bottom: 1rem; }
   padding: 0.5rem 0.65rem;
 }
 
+/* GIFs in comments (row 149). */
+.gif-picker {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+}
+
+.gif-picker input[type='text'] {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+
+.gif-grid {
+  display: grid;
+  gap: 0.4rem;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  margin-top: 0.5rem;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.gif-grid button {
+  background: var(--bg);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.gif-grid img {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  display: block;
+  height: auto;
+  object-fit: cover;
+  width: 100%;
+}
+
+.gif-comment {
+  margin: 0.35rem 0;
+}
+
+.gif-comment img {
+  border-radius: 8px;
+  display: block;
+  height: auto;
+  margin-bottom: 0.35rem;
+  max-width: 100%;
+}
+
 /* Who an entry is for, under its buttons. */
 .entry-tags { margin-bottom: 1rem; }
 .entry-tags-line {

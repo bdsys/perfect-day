@@ -3,16 +3,18 @@ tagged in the entry (row 148)."""
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import AfterValidator, BaseModel
+from pydantic import AfterValidator, BaseModel, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.text import InputModel
 from app.middleware.rate_limit import COMMENT_LIMIT, limiter
@@ -37,9 +39,21 @@ router = APIRouter(prefix="/entries/{entry_id}", tags=["talk"])
 
 def _clean_body(body: str) -> str:
     body = body.strip()
-    if not 1 <= len(body) <= COMMENT_MAX_CHARS:
-        raise ValueError(f"a comment must be 1 to {COMMENT_MAX_CHARS} characters")
+    if len(body) > COMMENT_MAX_CHARS:
+        raise ValueError(f"a comment can have up to {COMMENT_MAX_CHARS} characters")
     return body
+
+
+def _clean_slug(slug: str | None) -> str | None:
+    if slug is None:
+        return None
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,200}", slug):
+        raise ValueError("not a GIF's short name")
+    # In search results the name has an ending that stands for what was searched for. Kept, it
+    # would tell KLIPY that search each time somebody opens the GIF.
+    if re.search(r"--k[A-Za-z0-9]{8}$", slug):
+        raise ValueError("send the plain name, without the ending from search")
+    return slug
 
 
 class ReactionIn(BaseModel):
@@ -47,7 +61,14 @@ class ReactionIn(BaseModel):
 
 
 class CommentIn(InputModel):
-    body: Annotated[str, AfterValidator(_clean_body)]
+    body: Annotated[str, AfterValidator(_clean_body)] = ""
+    gif_slug: Annotated[str | None, AfterValidator(_clean_slug)] = None
+
+    @model_validator(mode="after")
+    def _says_something(self) -> CommentIn:
+        if not self.body and self.gif_slug is None:
+            raise ValueError("a comment needs words or a GIF")
+        return self
 
 
 class Target(NamedTuple):
@@ -117,6 +138,7 @@ async def get_talk(
         reactions=(await reactions_for(db, [entry_id], user)).get(entry_id, []),
         comments=[comment_out(c, author, diary, user) for c, author in comments],
         has_earlier=has_earlier,
+        gif_key=get_settings().klipy_app_key or None,
     )
 
 
@@ -166,7 +188,7 @@ async def post_comment(
 ) -> CommentOut:
     entry_id, diary, _ = target
     need_a_name(user)
-    comment = EntryComment(entry_id=entry_id, user_id=user.id, body=body.body)
+    comment = EntryComment(entry_id=entry_id, user_id=user.id, body=body.body, gif_slug=body.gif_slug)
     db.add(comment)
     await db.commit()
     return comment_out(comment, user, diary, user)

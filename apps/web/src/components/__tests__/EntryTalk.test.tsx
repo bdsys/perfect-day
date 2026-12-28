@@ -22,6 +22,7 @@ const said = (id: string, name: string, body: string, can_delete = false): TalkC
   id,
   author: { id: `p-${name}`, name, avatar: { kind: 'initial' } },
   body,
+  gif_slug: null,
   created_at: new Date().toISOString(),
   can_delete,
 })
@@ -30,6 +31,7 @@ const loaded = (over: Partial<Talk> = {}): Talk => ({
   reactions: [],
   comments: [],
   has_earlier: false,
+  gif_key: null,
   ...over,
 })
 const start = (reactions: Reaction[] = [], comments = 0) => ({ reactions, comments })

@@ -2,10 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import DisplayNameForm from '@/components/DisplayNameForm'
+import { GifComment } from '@/components/GifComment'
+import { GifPicker } from '@/components/GifPicker'
 import { PersonAvatar } from '@/components/PersonAvatar'
 import { api, ApiError, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
 import { whoIsTagged } from '@/lib/audience'
 import { useAuth } from '@/lib/auth-context'
+import type { Gif } from '@/lib/klipy'
 import { onShowComments, plural, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
 
 const MAX_CHARS = 2000
@@ -40,10 +43,14 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const { refreshUser } = useAuth()
   const [reactions, setReactions] = useState<Reaction[]>(start?.reactions ?? [])
   const [count, setCount] = useState(start?.comments ?? 0)
-  const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier'> | null>(null)
+  const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier' | 'gif_key'> | null>(null)
   const [open, setOpen] = useState(alwaysOpen)
   const [picking, setPicking] = useState(false)
   const [text, setText] = useState('')
+  const [gif, setGif] = useState<Gif | null>(null)
+  const [findingGif, setFindingGif] = useState(false)
+  // Sent from here, by comment: this browser has them already, so they show at once.
+  const [sentGifs, setSentGifs] = useState<Record<string, Gif>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // About a reaction or the name: shown by the buttons, not below every comment.
@@ -55,6 +62,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const working = useRef(false)
   const reactButton = useRef<HTMLButtonElement>(null)
   const picker = useRef<HTMLDivElement>(null)
+  const gifButton = useRef<HTMLButtonElement>(null)
 
   const mine = reactions.find((r) => r.mine)?.kind ?? null
   const chosen = REACTIONS.find((r) => r.kind === mine)
@@ -150,16 +158,23 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
 
   async function sendComment() {
     try {
-      const comment = await api.talk.comment(entryId, text.trim())
+      const comment = await (gif ? api.talk.comment(entryId, text.trim(), gif.slug) : api.talk.comment(entryId, text.trim()))
+      if (gif) setSentGifs((sent) => ({ ...sent, [comment.id]: gif }))
       setTalk((t) => t && { ...t, comments: [...t.comments, comment] })
       setCount((n) => n + 1)
-      // Whatever was typed while it was on its way stays.
+      // Whatever was typed or picked while it was on its way stays.
+      setGif((now) => (now === gif ? null : now))
       setText((now) => (now.startsWith(text) ? now.slice(text.length).trimStart() : now))
       setAfterName(null)
     } catch (e) {
       if (needsName(e)) setAfterName('send')
       else setError(sendProblem(e))
     }
+  }
+
+  function closeGifs() {
+    setFindingGif(false)
+    gifButton.current?.focus()
   }
 
   function saveName(name: string) {
@@ -300,7 +315,8 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                       <div>
                         <div className="talk-bubble">
                           <strong>{c.author.name}</strong>
-                          <p className="talk-body">{c.body}</p>
+                          {c.body && <p className="talk-body">{c.body}</p>}
+                          {c.gif_slug && <GifComment gifKey={talk.gif_key} slug={c.gif_slug} start={sentGifs[c.id]} />}
                         </div>
                         <small>
                           {timeAgo(c.created_at, new Date())}
@@ -315,10 +331,30 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                   ))}
                 </ul>
               )}
+              {talk.gif_key && talk.comments.some((c) => c.gif_slug) && (
+                <p className="talk-note">GIFs come from KLIPY, which sees your internet address when you tap Show GIF.</p>
+              )}
+              {findingGif && talk.gif_key && (
+                <GifPicker
+                  gifKey={talk.gif_key}
+                  onPick={(picked) => {
+                    setGif(picked)
+                    closeGifs()
+                  }}
+                  onClose={closeGifs}
+                />
+              )}
+              {gif && (
+                <div className="gif-comment">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- KLIPY's rules: straight from it, never through us */}
+                  <img src={gif.url} alt={gif.title} width={gif.width} height={gif.height} referrerPolicy="no-referrer" />
+                  <button type="button" className="talk-action" disabled={busy} onClick={() => setGif(null)}>Remove GIF</button>
+                </div>
+              )}
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (text.trim()) void whileBusy(sendComment)
+                  if (text.trim() || gif) void whileBusy(sendComment)
                 }}
               >
                 <textarea
@@ -329,7 +365,18 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                 />
-                <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>Send</button>
+                {talk.gif_key && (
+                  <button
+                    ref={gifButton}
+                    type="button"
+                    className="btn btn-secondary"
+                    aria-expanded={findingGif}
+                    onClick={() => setFindingGif(!findingGif)}
+                  >
+                    GIF
+                  </button>
+                )}
+                <button type="submit" className="btn btn-primary" disabled={busy || (!text.trim() && !gif)}>Send</button>
               </form>
               <p className="talk-note">
                 {justUs

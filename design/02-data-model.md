@@ -223,7 +223,8 @@ INDEX on (`diary_id`, `entry_date`) for timeline. Timeline order: `entry_date` D
 *(row 122, migration 0045)*
 - `id` UUID PK
 - `entry_id` UUID FK → entries ON DELETE CASCADE, `user_id` UUID FK → users ON DELETE CASCADE
-- `body` text NOT NULL  *(plain text, up to 2,000 characters; not encrypted by the app, like entry text. Never in an AI prompt or a log line)*
+- `body` text NOT NULL  *(plain text, up to 2,000 characters; empty when there is only a GIF; not encrypted by the app, like entry text. Never in an AI prompt or a log line)*
+- `gif_slug` text NULL  *(row 149, migration 0080: a GIF's short name at KLIPY, without the ending search adds. Never an address or a file: the browser asks KLIPY for it on a tap)*
 - `created_at` timestamptz NOT NULL
 
 Notices are never stored: the bell and the counts are worked out on each read from these two tables, the reader's current access and the seen times. See [07-notifications.md](07-notifications.md) § The bell.

@@ -611,7 +611,10 @@ export interface Reaction {
 export interface TalkComment {
   id: string
   author: Person
+  /** Empty when there is only a GIF. */
   body: string
+  /** A GIF's short name at KLIPY (row 149). */
+  gif_slug: string | null
   created_at: string
   /** Your own, or you own the diary. */
   can_delete: boolean
@@ -627,6 +630,8 @@ export interface Talk {
   /** Oldest first. */
   comments: TalkComment[]
   has_earlier: boolean
+  /** What the browser shows KLIPY; null: no GIFs (row 149). */
+  gif_key: string | null
 }
 
 export interface TalkCounts {
@@ -1816,8 +1821,8 @@ export const api = {
     async unreact(entryId: string): Promise<Reaction[]> {
       return apiFetch(`/v1/entries/${entryId}/reaction`, { method: 'DELETE' })
     },
-    async comment(entryId: string, body: string): Promise<TalkComment> {
-      return apiFetch(`/v1/entries/${entryId}/comments`, { method: 'POST', body: JSON.stringify({ body }) })
+    async comment(entryId: string, body: string, gifSlug?: string): Promise<TalkComment> {
+      return apiFetch(`/v1/entries/${entryId}/comments`, { method: 'POST', body: JSON.stringify({ body, gif_slug: gifSlug }) })
     },
     async deleteComment(entryId: string, commentId: string): Promise<void> {
       return apiFetch(`/v1/entries/${entryId}/comments/${commentId}`, { method: 'DELETE' })
