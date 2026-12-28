@@ -734,7 +734,7 @@ async def test_worker_is_idempotent(client, objects, monkeypatch):
     gid = (await _upload(client, token, await _sender(client, token))).json()["id"]
     calls = []
     real = worker.reencode_guest_photo
-    monkeypatch.setattr(worker, "reencode_guest_photo", lambda d: calls.append(1) or real(d))
+    monkeypatch.setattr(worker, "reencode_guest_photo", lambda *a: calls.append(1) or real(*a))
     await _process(gid)
     await _process(gid)
     assert calls == [1]
@@ -757,10 +757,10 @@ async def test_delete_while_processing_leaves_no_objects(client, objects, monkey
     started, go = threading.Event(), threading.Event()
     real = worker.reencode_guest_photo
 
-    def slow(data):
+    def slow(*args):
         started.set()
         assert go.wait(20)
-        return real(data)
+        return real(*args)
 
     monkeypatch.setattr(worker, "reencode_guest_photo", slow)
     task = asyncio.create_task(_process(gid))
@@ -859,7 +859,7 @@ async def test_reencode_lock_single_flight(client, objects, monkeypatch):
     gid = (await _upload(client, token, await _sender(client, token))).json()["id"]
     calls = []
     real = worker.reencode_guest_photo
-    monkeypatch.setattr(worker, "reencode_guest_photo", lambda d: calls.append(1) or real(d))
+    monkeypatch.setattr(worker, "reencode_guest_photo", lambda *a: calls.append(1) or real(*a))
     r = get_redis()
     assert await r.set(REENCODE_LOCK, "another-worker", nx=True, px=120_000)
     try:
@@ -888,9 +888,9 @@ async def test_lock_has_a_ttl(client, monkeypatch):
     real = worker.reencode_guest_photo
     loop, redis = asyncio.get_running_loop(), get_redis()
 
-    def spy(data):  # runs in the executor while the loop waits for it
+    def spy(*args):  # runs in the executor while the loop waits for it
         seen["ttl"] = asyncio.run_coroutine_threadsafe(redis.pttl(REENCODE_LOCK), loop).result(5)
-        return real(data)
+        return real(*args)
 
     monkeypatch.setattr(worker, "reencode_guest_photo", spy)
     await _process(gid)
