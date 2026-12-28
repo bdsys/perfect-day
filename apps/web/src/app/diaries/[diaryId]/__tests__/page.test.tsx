@@ -100,6 +100,19 @@ beforeEach(() => {
   ;(api.specialDays.suggested as jest.Mock).mockResolvedValue({ days: [] })
 })
 
+describe('DiaryDetailPage photo counts (row 146)', () => {
+  it.each([[5, '• 5 photos'], [1, '• 1 photo'], [0, null]])('an entry with %i photos', async (n, says) => {
+    ;(api.entries.list as jest.Mock).mockResolvedValue([{
+      id: 'e1', entry_date: '2026-05-16', entry_end_date: null, title: 'At the beach', status: 'published',
+      body_markdown: 'Sand.', events: [], photos: Array.from({ length: n }, (_, i) => ({ id: `p${i}` })),
+    }])
+    render(<DiaryDetailPage />)
+    const card = await screen.findByRole('link', { name: /At the beach/ })
+    if (says) expect(within(card).getByText(says)).toBeInTheDocument()
+    else expect(within(card).queryByText(/photo/)).toBeNull()
+  })
+})
+
 describe('DiaryDetailPage special days (row 140)', () => {
   const suggested = api.specialDays.suggested as jest.Mock
   const card = () => screen.queryByRole('region', { name: 'Special days' })

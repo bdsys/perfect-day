@@ -1,0 +1,60 @@
+import type { Photo } from './api'
+import { datesInZone } from './date'
+
+/** The library photos of one day, or those without a date (`day` is null). */
+export interface PhotoDay {
+  day: string | null
+  photos: Photo[]
+}
+
+const MORE_PHOTOS = 24
+
+/** Whole days between a day and an entry's; 0 on any of its days. */
+function daysAway(day: string, start: string, end: string | null): number {
+  const last = end ?? start
+  if (day >= start && day <= last) return 0
+  const nearest = day < start ? start : last
+  return Math.abs(Date.parse(day) - Date.parse(nearest)) / 86_400_000
+}
+
+/**
+ * The library by day, nearest to the entry first (row 146): the entry's own days, then the
+ * days around it, the earlier one on a tie, and photos without a date last. A photo belongs
+ * to the day it was here, not in UTC. Within a day, in the order they were taken.
+ */
+export function photoDays(photos: Photo[], start: string, end: string | null): PhotoDay[] {
+  const byDay = new Map<string, Photo[]>()
+  const undated: Photo[] = []
+  const dayOf = datesInZone()
+  for (const p of photos) {
+    if (!p.taken_at) {
+      undated.push(p)
+      continue
+    }
+    const day = dayOf(p.taken_at)
+    const same = byDay.get(day)
+    if (same) same.push(p)
+    else byDay.set(day, [p])
+  }
+  const days: PhotoDay[] = [...byDay]
+    .sort(([a], [b]) => daysAway(a, start, end) - daysAway(b, start, end) || a.localeCompare(b))
+    .map(([day, of]) => ({ day, photos: of.sort((a, b) => Date.parse(a.taken_at!) - Date.parse(b.taken_at!)) }))
+  return undated.length > 0 ? [...days, { day: null, photos: undated }] : days
+}
+
+export function isEntryDay(day: string | null, start: string, end: string | null): boolean {
+  return day !== null && daysAway(day, start, end) === 0
+}
+
+/** How many days to show at first: the entry's own, or the nearest one when it has none. */
+export function daysAtFirst(days: PhotoDay[], start: string, end: string | null): number {
+  return days.filter((d) => isEntryDay(d.day, start, end)).length || 1
+}
+
+/** How many days to show after "Show more": enough for 24 more photos, or all of them. */
+export function showMore(days: PhotoDay[], shown: number): number {
+  let added = 0
+  let count = shown
+  while (count < days.length && added < MORE_PHOTOS) added += days[count++].photos.length
+  return count
+}

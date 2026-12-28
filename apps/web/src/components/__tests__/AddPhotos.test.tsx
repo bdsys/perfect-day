@@ -205,7 +205,8 @@ it('library is asked for photos near the entry date and hides attached ones', as
 it('attaching from the library keeps the panel open', async () => {
   listForUser.mockResolvedValue([photo('b')])
   const { onChanged } = await open()
-  await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Add this photo to the entry' })) })
+  await act(async () => { fireEvent.click((await screen.findByTestId('lib-b')).closest('button')!) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add 1 photo' })) })
   await waitFor(() => expect(attach).toHaveBeenCalledWith('e1', 'b'))
   await waitFor(() => expect(onChanged).toHaveBeenCalled())
   expect(screen.getByText(/from this phone/i)).toBeInTheDocument()
@@ -397,5 +398,36 @@ describe('row 91: the Google Photos button sits at the top, under "From this pho
     fireEvent.click(screen.getByRole('button', { name: 'Add photos' }))
     await screen.findByRole('group', { name: 'From your library' })
     expect(screen.queryByRole('group', { name: 'From Google Photos' })).toBeNull()
+  })
+})
+
+describe('closing the panel (row 146)', () => {
+  const toggle = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add photos' })) })
+  const tick = async (id: string) => {
+    const found = (await screen.findByTestId(`lib-${id}`)).closest('button')!
+    await act(async () => { fireEvent.click(found) })
+  }
+
+  it('keeps the ticks', async () => {
+    listForUser.mockResolvedValue([photo('b')])
+    await open()
+    await tick('b')
+    await toggle()
+    expect(screen.queryByRole('group', { name: 'From your library' })).toBeNull()
+    await toggle()
+    expect(screen.getByRole('button', { name: 'Add 1 photo' })).toBeInTheDocument()
+  })
+
+  it('opens again by itself when adding goes wrong', async () => {
+    let fail!: (e: Error) => void
+    attach.mockImplementation(() => new Promise((_, no) => { fail = no }))
+    listForUser.mockResolvedValue([photo('b')])
+    await open()
+    await tick('b')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add 1 photo' })) })
+    await toggle()
+    expect(screen.queryByRole('group', { name: 'From your library' })).toBeNull()
+    await act(async () => { fail(new Error('No connection')) })
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t add them.')
   })
 })

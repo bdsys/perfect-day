@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, type Entry, type Photo, type PhotoStorageRoom } from "../lib/api";
-import { PhotoThumbnail } from "./PhotoThumbnail";
+import { LibraryPicker } from "./LibraryPicker";
 import LimitNote from "./LimitNote";
-import { PHOTO_LIMIT_NOTE, STORAGE_FULL_NOTE, STORAGE_NEAR_FULL_NOTE, limitMessage } from "../lib/plan";
+import { PHOTO_LIMIT_NOTE, STORAGE_FULL_NOTE, STORAGE_NEAR_FULL_NOTE } from "../lib/plan";
 import { useLatest } from "../lib/useLatest";
 import { usePhotoUploadQueue } from "../lib/usePhotoUploadQueue";
 import { UploadQueueList } from "./UploadQueueList";
@@ -20,10 +20,10 @@ interface Props {
 export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props) {
   const full = room === 0;
   const [open, setOpen] = useState(false);
+  // Once opened it is hidden, not removed: ticks, and photos on their way, outlast closing it.
+  const [opened, setOpened] = useState(false);
   const [library, setLibrary] = useState<Photo[] | null>(null);
   const [libraryError, setLibraryError] = useState<string | null>(null);
-  const [attachedNow, setAttachedNow] = useState<Set<string>>(new Set());
-  const [attachError, setAttachError] = useState<string | null>(null);
   const [storage, setStorage] = useState<PhotoStorageRoom | null>(null);
 
   useEffect(() => {
@@ -82,20 +82,6 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
     addFiles(files);
   }
 
-  async function attachFromLibrary(photoId: string) {
-    setAttachError(null);
-    try {
-      await api.photos.attachToEntry(entry.id, photoId);
-      setAttachedNow((prev) => new Set(prev).add(photoId));
-      onChanged(await api.entries.get(entry.id));
-    } catch (e) {
-      setAttachError(limitMessage(e) ?? (e instanceof Error ? e.message : "Failed to attach photo"));
-    }
-  }
-
-  const attachedIds = new Set([...entry.photos.map((p) => p.id), ...attachedNow]);
-  const available = (library ?? []).filter((p) => !attachedIds.has(p.id));
-
   return (
     <div className="add-photos" style={{ margin: "0.75rem 0" }}>
       <button
@@ -104,6 +90,7 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
         onClick={() => {
           setLibraryError(null);
           setOpen((o) => !o);
+          setOpened(true);
         }}
         aria-expanded={open}
         disabled={full}
@@ -112,8 +99,8 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
         Add photos
       </button>
       {full && <LimitNote id="photo-limit-note">{PHOTO_LIMIT_NOTE}</LimitNote>}
-      {open && !full && (
-        <div style={{ marginTop: "0.75rem", display: "grid", gap: "1rem" }}>
+      {opened && (
+        <div style={{ marginTop: "0.75rem", display: open && !full ? "grid" : "none", gap: "1rem" }}>
           {storage?.near_full && <LimitNote>{storage.full ? STORAGE_FULL_NOTE : STORAGE_NEAR_FULL_NOTE}</LimitNote>}
           <div role="group" aria-label="From this phone">
             <h3>From this phone</h3>
@@ -134,22 +121,15 @@ export function AddPhotos({ entry, onChanged, googlePhotos, room = null }: Props
           <div role="group" aria-label="From your library">
             <h3>From your library</h3>
             {libraryError && <p role="alert">{libraryError}</p>}
-            {attachError && <p role="alert">{attachError}</p>}
-            {library !== null && available.length === 0 && <p>No other photos in your library.</p>}
-            <ul className="photo-grid">
-              {available.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    aria-label="Add this photo to the entry"
-                    onClick={() => void attachFromLibrary(p.id)}
-                    style={{ padding: 0, border: 0, background: "none", cursor: "pointer" }}
-                  >
-                    <PhotoThumbnail photoId={p.id} alt="" className="thumbnail" />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {library !== null && (
+              <LibraryPicker
+                entry={entry}
+                photos={library}
+                room={room}
+                onChanged={onChanged}
+                onProblem={() => setOpen(true)}
+              />
+            )}
           </div>
 
         </div>
