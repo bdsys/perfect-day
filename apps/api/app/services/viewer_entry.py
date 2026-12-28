@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator
 
+from app.services.profile import PersonOut
 from app.services.talk import TalkCounts
 
 if TYPE_CHECKING:
@@ -82,6 +83,7 @@ class ViewerEntryOut(BaseModel):
     can_edit: Literal[False]
     temperature_unit: Literal["F", "C"] | None
     talk: TalkCounts | None
+    tags: list[PersonOut] | None
 
 
 def viewer_entry(entry: EntryOut) -> ViewerEntryOut:

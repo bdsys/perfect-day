@@ -23,6 +23,7 @@ from app.models import Diary, DiaryPermission, FriendLink, User
 from app.routers.v1.profile import _jpeg
 from app.services import friends
 from app.services.profile import PersonOut, has_name, member_out
+from app.services.tags import end_tags_from
 
 router = APIRouter(tags=["friends"])
 
@@ -54,7 +55,7 @@ class FriendIn(BaseModel):
 
 
 class RemoveIn(FriendIn):
-    # Theirs to the caller's diaries. Without it, removing a friend ends that (Andrew,
+    # Theirs to the caller's diaries, and to the entries they are tagged in. Without it, removing a friend ends that (Andrew,
     # 2026-12-28).
     keep_access: bool = False
 
@@ -122,6 +123,7 @@ async def remove_friend(
     # Also when they removed the caller first: the page said they would lose the diaries.
     if not body.keep_access:
         ended = await friends.stop_sharing(db, user.id, body.user_id) or ended
+        ended = await end_tags_from(db, user.id, body.user_id) or ended
     if not ended:
         raise HTTPException(status_code=404, detail="not_found")
 

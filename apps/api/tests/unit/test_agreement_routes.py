@@ -184,6 +184,9 @@ PUT /v1/special-days/choice
 PUT /v1/special-days/skip
 GET /v1/people/{user_id}/avatar
 GET /v1/entries/{entry_id}/talk
+GET /v1/entries/{entry_id}/taggable
+POST /v1/entries/{entry_id}/tags
+POST /v1/entries/{entry_id}/tags/remove
 PUT /v1/entries/{entry_id}/reaction
 DELETE /v1/entries/{entry_id}/reaction
 POST /v1/entries/{entry_id}/comments

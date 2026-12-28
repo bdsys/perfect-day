@@ -45,7 +45,9 @@ from app.services.flagged_words import still_present
 from app.services.new_drafts import new_drafts
 from app.services.photo_order import photos_in_order
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
+from app.services.profile import PersonOut, member_out
 from app.services.read_only import ensure_diary_writable
+from app.services.tags import MAX_TAGS, add_tags, remove_tag, taggable, tags_of
 from app.services.talk import TalkCounts, talk_counts
 from app.services.tier import tier_limit_error
 from app.services.viewer_entry import ViewerEntryOut, viewer_entry
@@ -101,6 +103,9 @@ class EntryPatch(InputModel):
     location: LocationIn | None = None
     # null = the diary's time zone
     tz_override: str | None = None
+    # Row 148: friends picked with @ while writing, saved with the text or not at all. Taking
+    # one off has its own address: nothing in the text does that.
+    add_tags: Annotated[list[uuid.UUID], Field(max_length=MAX_TAGS)] = []
 
     @field_validator("tz_override")
     @classmethod
@@ -229,6 +234,8 @@ class EntryOut(BaseModel):
     talk: TalkCounts | None = None
     # Drafts, for those who may publish them: what this copy says (see publish_entry).
     review_version: str | None = None
+    # Row 148: the friends tagged in it. GET /entries/{id} only.
+    tags: list[PersonOut] | None = None
 
     model_config = {"from_attributes": True}
 
@@ -673,6 +680,7 @@ async def get_entry(
     out = _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
     owner = await db.get(User, diary.owner_user_id)
     out.temperature_unit = "C" if owner and owner.temperature_unit == "C" else "F"
+    out.tags = [member_out(p) for p in (await tags_of(db, [entry.id]))[entry.id]]
     if role == "viewer":
         return viewer_entry(out)
     out.plan = await owner_plan_out(db, diary)
@@ -692,6 +700,7 @@ async def patch_entry(
     await lock_live_entry(db, entry_id)
 
     updates = body.model_dump(exclude_unset=True)
+    await add_tags(db, entry, user, updates.pop("add_tags", []))
     location_set = "location" in updates
     tz_set = "tz_override" in updates
     updates.pop("location", None)
@@ -750,6 +759,51 @@ async def patch_entry(
 
         queue_location_refresh(entry.id, refetch_weather=True)
     return out
+
+
+class TagIn(BaseModel):
+    user_id: uuid.UUID  # in the body: addresses end up in logs
+
+
+@router.get("/entries/{entry_id}/taggable", response_model=list[PersonOut])
+async def list_taggable(
+    entry_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[PersonOut]:
+    """The caller's own friends, to pick from (row 148)."""
+    await _get_entry_or_404(entry_id, user, db, require_editor=True)
+    return [member_out(p) for p in await taggable(db, user)]
+
+
+@router.post("/entries/{entry_id}/tags", response_model=list[PersonOut])
+async def tag_friend(
+    entry_id: uuid.UUID,
+    body: TagIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[PersonOut]:
+    """Tag a friend of the caller's: the entry opens to them while it is published."""
+    entry, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)
+    await ensure_diary_writable(db, diary)
+    await lock_live_entry(db, entry_id)
+    await add_tags(db, entry, user, [body.user_id])
+    return [member_out(p) for p in (await tags_of(db, [entry_id]))[entry_id]]
+
+
+@router.post("/entries/{entry_id}/tags/remove", status_code=status.HTTP_204_NO_CONTENT)
+async def untag(
+    entry_id: uuid.UUID,
+    body: TagIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """Anyone who can edit the entry takes any tag off; a tagged person, their own. Also in a
+    diary that is read-only now: closing an entry always works."""
+    if body.user_id != user.id:
+        await _get_entry_or_404(entry_id, user, db, require_editor=True)
+    if not await remove_tag(db, entry_id, body.user_id):
+        raise HTTPException(status_code=404, detail="not_found")
 
 
 @router.post("/entries/{entry_id}/publish", response_model=EntryOut)

@@ -32,6 +32,7 @@ from app.services.sharing import (
     normalize_email,
     person_name,
 )
+from app.services.tags import end_tags_in_diary
 from app.services.tier import limits_for
 
 router = APIRouter(prefix="/diaries", tags=["sharing"])
@@ -417,6 +418,7 @@ async def remove_member(
     )
     perm = await _get_permission(db, diary, user_id)
     await db.delete(perm)
+    await end_tags_in_diary(db, diary.id, user_id)
     if diary.handover_to_user_id == user_id:
         diary.handover_to_user_id = None
     await db.flush()

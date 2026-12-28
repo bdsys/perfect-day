@@ -80,6 +80,10 @@ NO_NEED: dict[str, set[str]] = {
         "services/photo_shares.py share_live",
         "services/photo_shares.py available_photo_ids",
     },
+    "it takes tags off and answers only whether there were any, to those who may": {
+        "services/tags.py end_tags_from",
+        "services/tags.py end_tags_in_diary",
+    },
     "the person's own photo": {
         "routers/v1/photos.py delete_photo",
     },
