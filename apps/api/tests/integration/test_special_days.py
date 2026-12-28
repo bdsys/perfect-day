@@ -359,6 +359,9 @@ async def test_the_bells_line(client, f, at):
         "diary_id": str(f.diary.id),
         "diary_name": "Nora's Diary",
         "drafts": 0,
+        "photos": 0,
+        "page_title": None,
+        "page_path": None,
         "special_day": {
             "name": "Christmas Eve",
             "childs": False,
