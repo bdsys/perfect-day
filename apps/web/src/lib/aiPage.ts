@@ -69,7 +69,7 @@ export const AI_SECTIONS: AiSection[] = [
     answer: [
       'Starting in December 2026, everyone in a diary can react to its entries and comment on them. Everyone in that diary sees who did, by name, and a comment shows your profile picture too. A friend who is tagged in an entry sees all of that entry’s reactions and comments, also those from before the tag, and can add their own. The entry says who is tagged. Nobody else outside the diary sees any of it. On an entry that is just for the owner and the people who can edit the diary, only they see them; if the entry is later shared with everyone in the diary, its reactions and comments are too.',
       'You can delete your own comments, and the diary’s owner can delete any. They are deleted with the entry, the diary or your account.',
-      'Reactions and comments are never sent to the AI or to any other company. Cloudflare carries them like the rest of the site’s traffic (see below), and the weekly round-up email may say how many new comments there are, never what they say.',
+      'Reactions and comments are never sent to the AI or to any other company. A GIF in a comment comes from KLIPY, which can tell that somebody opened it (see Who else gets anything?). Cloudflare carries them like the rest of the site’s traffic (see below), and the weekly round-up email may say how many new comments there are, never what they say.',
     ],
   },
   {
@@ -88,6 +88,7 @@ export const AI_SECTIONS: AiSection[] = [
       '- Google: we read your main calendar, any other calendar you tick in a diary’s settings, and the photos you pick, from your Google account. A calendar you don’t tick is never read. An event marked private in Google never becomes an entry by itself, and isn’t sent to the AI unless you pick it or ask for a new version of its entry.',
       '- Resend, which sends our email (see Who sends our email?).',
       '- Apple, Google or Mozilla, only if you turn on phone notices (see Who delivers phone notices?).',
+      '- KLIPY, which GIFs in comments come from: what you search for when you add a GIF, and the internet address and browser of anyone who searches for a GIF or taps Show GIF. Nothing from your diary. It can tell which GIF was opened, not who you are here or what the comment says. Nothing goes to it unless you search or tap.',
       '- Cloudflare carries the site’s traffic (see below).',
       '- Grafana, a monitoring service: how long our server took to answer each page and finish each job, and whether it worked. Never your diary, your name, your email, your address or where you are.',
       '- Cloudflare also measures how fast pages load in your browser, without cookies, and never records the secret part of a private link.',

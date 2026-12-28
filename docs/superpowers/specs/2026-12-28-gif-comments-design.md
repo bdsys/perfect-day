@@ -43,7 +43,7 @@ The key is in each request's address, so anyone signed in can read it in their b
 
 - **Adding (Andrew: a comment can be a GIF):** a **GIF** button beside Send opens a search box, "Search KLIPY". Nothing is asked of KLIPY until something is searched. A tap on a picture picks it; it goes with the comment, with or without words (call).
 - **Reading:** the comment shows a **Show GIF** button. A tap loads that one GIF from KLIPY. It says "from KLIPY" beside it (call).
-- **The first time** somebody opens the search or taps Show GIF in a browser, one line says: "GIFs come from KLIPY, which sees your internet address and what you search for." Not a question, no box (call).
+- **What KLIPY sees is always said**, not only the first time: one line in the search and one under comments that hold a GIF. Not a question, no box (call; simpler than remembering who has read it).
 - **Off switch:** none (Andrew). The tap does that for each reader: nobody connects to KLIPY without choosing it.
 - **A GIF is a comment:** the same people see it, the writer or the owner deletes it, the bell says "Kate commented", the limit on how many is the same.
 - **Filter:** the strictest, `content_filter=high`, on every search (call).
@@ -57,7 +57,7 @@ The key is in each request's address, so anyone signed in can read it in their b
 
 - Migration: `entry_comments.gif_slug` text NULL. `body` may be empty only with a slug. Additive: the release before shows an empty comment.
 - `POST …/comments` takes `gif_slug`: letters, digits, `-` and `_`, at most 200 characters, refused with search's `--` ending; `CommentOut` returns it. The server never calls KLIPY.
-- The key comes from the server (`KLIPY_APP_KEY` in `app.env`, added by `envfile.py ensure`) to signed-in people only, so it can be changed without a build.
+- The key comes from the server (`KLIPY_APP_KEY` in `app.env`, set by hand: `deploy/nuc-ops.md` § B-Gifs) with the comments to signed-in people only, so it can be changed without a build.
 - `apps/web/src/lib/klipy.ts` is the only file that knows KLIPY: search and one by slug, `referrerPolicy: 'no-referrer'`, no cookies, no `customer_id`, no share call. When a GIF is picked, one Items call gives its plain slug to send with the comment. `xs` webp (about 30 KB) in the results, `sm` webp or mp4 (60 to 100 KB) in a comment; a `gif` file is 5 to 20 times larger. Addresses used as they come and never kept.
 - The browser measurements (Grafana) must not record KLIPY requests: their addresses hold the search words and the key.
 - Whether it is one entry or many, the search closes on Escape and works from the keyboard.

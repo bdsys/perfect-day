@@ -1106,6 +1106,19 @@ In the worker's logs, `push_send_failed` names the service and the status code, 
 
 **Turn it off for everyone:** set `VAPID_PRIVATE_KEY` to an empty value with `sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env VAPID_PRIVATE_KEY ""` after noting the old value in the password manager, then restart the app containers. `ensure` leaves an existing line alone, so a deploy doesn't bring it back.
 
+## B-Gifs — GIFs in comments
+
+GIFs come from KLIPY, straight to each person's browser; the NUC never calls it. The key is `KLIPY_APP_KEY` in `app.env`. Signed-in people's browsers use it, so it isn't a secret from them, but keep it out of logs and chats. Without a key there is no GIF button, and GIFs in old comments say they can't be shown.
+
+Set or change it (paste the key, Enter; nothing shows while you paste), then restart the app containers:
+
+```bash
+read -rsp 'KLIPY key: ' k && printf 'KLIPY_APP_KEY=%s\n' "$k" | sudo python3 /opt/perfect-day/scripts/nuc/lib/envfile.py set-from-stdin /etc/perfect-day/app.env; unset k
+sudo grep -c '^KLIPY_APP_KEY=.' /etc/perfect-day/app.env   # 1
+```
+
+**Turn it off for everyone:** set it to an empty value the same way (just press Enter), then restart the app containers.
+
 ## B-Watchdog — the NUC restarts itself after a hang
 
 Added 2026-12-05 (Andrew's OK) after the NUC froze at 13:17 UTC with nothing in its logs
