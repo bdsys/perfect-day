@@ -63,6 +63,7 @@ test('a friend picked with @ gets the published entry, and loses it with the tag
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('With Kate', { exact: true })).toBeVisible()
   await expect(page.getByTestId('entry-body')).toHaveText('A castle with Kate and me')
+  await expect(page.getByTestId('entry-body').locator('.tagged-name')).toHaveText('Kate')
 
   // A draft opens nothing.
   const kates = await (await browser.newContext()).newPage()
@@ -74,7 +75,12 @@ test('a friend picked with @ gets the published entry, and loses it with the tag
   await expect(page.getByText('Everyone in this diary can see this entry, and so can Kate, who is tagged.')).toBeVisible()
   await expect(page.getByText(/Kate, who is tagged, sees the comments too\./)).toBeVisible()
 
+  await page.goto(`/diaries/${diaryId}`)
+  await expect(page.getByRole('link', { name: /Beach day/ }).getByText('• 1 tagged')).toBeVisible()
+  await page.goto(`/entries/${entryId}`)
+
   await kates.goto('/feed')
+  await expect(kates.getByRole('article').locator('.tagged-name')).toHaveText('Kate')
   await expect(kates.getByText(/You’re tagged/)).toBeVisible()
   await kates.getByRole('button', { name: /^Notices/ }).click()
   await kates.getByRole('link', { name: /Sam tagged you in 'Beach day'/ }).click()

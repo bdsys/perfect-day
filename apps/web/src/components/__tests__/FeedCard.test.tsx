@@ -50,6 +50,12 @@ it('says how many are tagged, and marks their names in the story', () => {
   expect(screen.getByText('Kate')).toHaveClass('tagged-name')
 })
 
+it('doesn’t count to one for somebody told they are tagged', () => {
+  card({ tagged: true, tagged_names: ['Kate'] })
+  expect(screen.getByText(/^You’re tagged · /)).toBeInTheDocument()
+  expect(screen.queryByText(/1 tagged/)).toBeNull()
+})
+
 it('says nothing about tags when nobody is', () => {
   card({ tagged_names: [] })
   expect(screen.queryByText(/tagged/)).toBeNull()

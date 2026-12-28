@@ -47,7 +47,7 @@ export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; is
           ) : (
             <Link href={`/diaries/${entry.diary_id}`} className="feed-card-diary">{entry.diary_name}</Link>
           )}
-          <p>{`${entry.tagged ? 'You’re tagged' : entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}${entry.child_age ? ` · ${entry.child_age}` : ''}${names.length > 0 ? ` · ${names.length} tagged` : ''}`}</p>
+          <p>{`${entry.tagged ? 'You’re tagged' : entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}${entry.child_age ? ` · ${entry.child_age}` : ''}${names.length > (entry.tagged ? 1 : 0) ? ` · ${names.length} tagged` : ''}`}</p>
         </div>
         {entry.just_us && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
         {isNew && <span className="new-tag">{newPhotos > 0 ? plural(newPhotos, 'new photo') : 'New'}</span>}
