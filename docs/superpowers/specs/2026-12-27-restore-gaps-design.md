@@ -114,7 +114,7 @@ Why not more kinds in `deletion_records`: its CHECK refuses unknown kinds, so an
 
 ## Who may see something (migration 0076)
 
-Andrew said yes on 2026-12-27: an entry that was hidden stays hidden, and an editor made a viewer stays a viewer. The rest here is a call.
+Decided by the owner on 2026-12-27: an entry that was hidden stays hidden, and an editor made a viewer stays a viewer. The rest here is a call.
 
 Two more kinds, `entry_hidden` (`just_us` or `draft`) and `member_viewer` (`viewer`), with `back` once it is as wide as it was. Same table, file and restore steps.
 
