@@ -225,6 +225,18 @@ Cross-diary photo check: the `photos` row and its stored objects are deleted onl
 - **Reactions and comments (row 122, 2026-12-18).** Everyone in a diary sees who reacted and commented, by display name; a comment also shows the writer's picture. No member is ever sent another member's email address this way: someone without a name is asked for one first, and a missing name shows as "Someone". Access is checked on each read, with the same rules as opening the diary. Comment text is stored like entry text, without encryption by the app; it never reaches an AI prompt, a log line or a third party. They are deleted with their entry, their diary and their writer's account; they stay when someone leaves, until the owner deletes them; a hand-over keeps them. Announced on the `/ai` page before it shipped (PR #210, deployed before #211).
 - **Limits and downgrade.** Enforced in the API, per diary, members plus pending invites: Free 3, Plus 10, Family unlimited; editors Family only. On a downgrade nobody loses access; an editor whose owner is not on Family acts as a viewer.
 
+## Friends (row 147, built 2026-12-28)
+
+Two people who agreed to pick each other by name. Design: `docs/superpowers/specs/2026-12-28-friends-design.md`; the one place that reads and writes them is `apps/api/app/services/friends.py`.
+
+- **What it opens:** the other's name and profile picture. Never a diary, an entry or a photo: `services/entry_access.py` doesn't know about friends, and a test asks for a friend's diary and entries and gets 404.
+- **How it starts:** a link that one person accepts, or accepting a diary invite (with the diary's owner, not its other members), or a diary that changes hands (its new owner and its people). There is no search for people. An unknown, used, expired or turned-off link gives one same 404, and the page says whose link it is only to somebody signed in.
+- **The link** is `/s/friend-{token}`: 7 days, one person, hash for lookup and ciphertext to copy it again. It starts with `/s/` so that every rule below for sent photos (logs, `Referer`, search engines, Cloudflare's beacon) covers it. The API takes the token in a request body, never in a path.
+- **Email addresses:** the Sharing page shows the owner the address of somebody invited by email, whose address they typed. A friend picked by name is in the diary without one, so the API sends `null` for it.
+- **Removing:** either side, at any time, and the other isn't told. Diaries they share stay shared, and the question before removing says so. A restored backup doesn't bring a removed friend or an ended link back (`services/taken_back.py`).
+- **Kept out of** AI prompts, log lines, telemetry, email and the admin panel.
+- **Promise to families:** touched only in that a friend sees your name and picture, by your own choice. `/privacy` § Friends says it.
+
 ## Tokens in logs (built 2026-11-24)
 
 Two kinds of token ride in a URL path. They get opposite rulings because they differ in how long and how widely they work.
@@ -237,7 +249,7 @@ Two kinds of token ride in a URL path. They get opposite rulings because they di
 
 A link-only token left in a log would be a working key for months, so none of the five places that record paths keeps it:
 
-- Caddy's access log rewrites `/p/{token}`, `/s/{token}` (a link that sends photos, row 72) and `/v1/public/{token}` to `.../[redacted]` (query string included), and the token in the `/s/` page's sign-in links (`/login?next=%2Fs%2F{token}`, `/register?…`) to `next=%2Fs%2F[redacted]`, and drops the `Referer`, `X-Rsvp-Secret`, `X-Claim-Secret` and `X-Photo-Secret` headers (Caddy's access log would otherwise record request headers). The first is in case a browser ignores `no-referrer`; the other three carry a guest's secret. Both of Caddy's loggers, the access log and its own error logger, use this filter. (`/s/` and `next=` were added on 2026-12-05, after a review of row 74 found the sent-photos link logged in full; before that date the live logs hold those tokens, each good until its photos are opened or for 7 days.) Cookies and `Authorization` are left out by Caddy itself (`log_credentials` is off by default).
+- Caddy's access log rewrites `/p/{token}`, `/s/{token}` (a link that sends photos, row 72, or adds a friend, row 147) and `/v1/public/{token}` to `.../[redacted]` (query string included), and the token in the `/s/` page's sign-in links (`/login?next=%2Fs%2F{token}`, `/register?…`) to `next=%2Fs%2F[redacted]`, and drops the `Referer`, `X-Rsvp-Secret`, `X-Claim-Secret` and `X-Photo-Secret` headers (Caddy's access log would otherwise record request headers). The first is in case a browser ignores `no-referrer`; the other three carry a guest's secret. Both of Caddy's loggers, the access log and its own error logger, use this filter. (`/s/` and `next=` were added on 2026-12-05, after a review of row 74 found the sent-photos link logged in full; before that date the live logs hold those tokens, each good until its photos are opened or for 7 days.) Cookies and `Authorization` are left out by Caddy itself (`log_credentials` is off by default).
 - uvicorn's access log goes through `PublicTokenAccessFilter` (`apps/api/app/core/redact.py`).
 - `RequestIDMiddleware` binds the redacted path into every structlog line.
 - The unhandled-exception handler logs the redacted path.

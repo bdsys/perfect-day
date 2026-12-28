@@ -63,6 +63,8 @@ describe('what a notice says', () => {
     [{ kind: 'special_day', special_day: { name: 'Emma’s birthday', childs: true, date: '2027-03-14', is_today: true } }, 'Emma’s birthday today. Add an entry?'],
     [{ kind: 'special_day', special_day: { name: '5 months old', childs: true, date: '2027-03-14', is_today: true } }, '5 months old today. Add an entry?'],
     [{ kind: 'special_day', special_day: { name: '5 months old', childs: true, date: '2027-03-14', is_today: false } }, '5 months old: add an entry?'],
+    [{ kind: 'friend', names: ['Kate'], entry_id: null, entry_title: null, diary_id: null, diary_name: null }, 'You and Kate are friends now'],
+    [{ kind: 'diary_shared', names: ['Sam'], entry_id: null, entry_title: null }, "Sam shared Nora's Diary with you"],
     [{ kind: 'drafts', drafts: 3, names: [], entry_id: null, entry_title: null }, "3 new drafts to look at in Nora's Diary"],
   ])('%j', (over, words) => {
     expect(noticeText(notice(over))).toBe(words)
@@ -71,5 +73,7 @@ describe('what a notice says', () => {
   it('leads to the entry at its comments, or to the diary at its drafts (row 128)', () => {
     expect(noticeHref(notice({}))).toBe('/entries/e1#comments')
     expect(noticeHref(notice({ kind: 'drafts', entry_id: null }))).toBe('/diaries/d1/review')
+    expect(noticeHref(notice({ kind: 'friend', entry_id: null, diary_id: null }))).toBe('/profile/friends')
+    expect(noticeHref(notice({ kind: 'diary_shared', entry_id: null }))).toBe('/diaries/d1')
   })
 })

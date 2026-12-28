@@ -10,7 +10,7 @@ export const REACTIONS: { kind: ReactionKind; emoji: string; label: string }[] =
 ]
 
 /** "Ana", "Ana and Leo", "You, Ana and Leo". */
-function listNames(names: string[]): string {
+export function listNames(names: string[]): string {
   if (names.length < 2) return names.join('')
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
@@ -49,6 +49,8 @@ export function noticeText(n: Notice): string {
     if (childs) return is_today ? `${name} today. Add an entry?` : `${name}: add an entry?`
     return is_today ? `It’s ${name}. Add an entry?` : `Add an entry for ${name}?`
   }
+  if (n.kind === 'friend') return `You and ${n.names[0]} are friends now`
+  if (n.kind === 'diary_shared') return `${n.names[0]} shared ${n.diary_name} with you`
   const title = n.entry_title?.trim()
   const entry = title ? `'${title}'` : `an entry in ${n.diary_name}`
   const more = n.names.length - 2
@@ -60,8 +62,11 @@ export function noticeText(n: Notice): string {
 }
 
 /** Where a line leads: the entry at its comments, the page to review the diary's drafts, or for a
- *  special day the diary with its card, or your diaries when more than one has no entry for it. */
+ *  special day the diary with its card, or your diaries when more than one has no entry for it;
+ *  your friends, or the diary a friend shared (row 147). */
 export function noticeHref(n: Notice): string {
+  if (n.kind === 'friend') return '/profile/friends'
+  if (n.kind === 'diary_shared') return `/diaries/${n.diary_id}`
   if (n.kind === 'special_day') return n.diary_id ? `/diaries/${n.diary_id}` : '/diaries'
   return n.kind === 'drafts' ? `/diaries/${n.diary_id}/review` : `/entries/${n.entry_id}#comments`
 }

@@ -232,13 +232,13 @@ async def test_downgrade_keeps_people_and_blocks_new_invites(client, db_session)
         await register(client, f"v12-{i}@example.com")
         await _add_member(db_session, did, f"v12-{i}@example.com")
     await register(client, "ed12@example.com")
-    await _add_member(db_session, did, "ed12@example.com", role="editor")
+    ed = await _add_member(db_session, did, "ed12@example.com", role="editor")
     await set_tier("so12@example.com", "free")
     r = await client.get(f"/v1/diaries/{did}/permissions", headers=owner)
     assert r.status_code == 200, r.text
     members = r.json()
     assert len(members) == 5
-    editor = next(m for m in members if m["email"] == "ed12@example.com")
+    editor = next(m for m in members if m["user_id"] == str(ed.id))
     assert editor["role"] == "editor"
     assert editor["effective_role"] == "viewer"
     r = await client.post(

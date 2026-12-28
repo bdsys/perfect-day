@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, EmailStr
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import deletion_state, get_current_user
@@ -67,18 +67,27 @@ class InvitationOut(BaseModel):
 class MemberOut(BaseModel):
     user_id: uuid.UUID
     name: str
-    email: str
+    email: str | None  # only of somebody invited by email: a friend's isn't the owner's to see
     role: str
     effective_role: str
     # null: the owner's plan doesn't show it, or nothing was counted for them yet
     last_looked: LastLooked | None
 
 
-def _member_out(perm: DiaryPermission, member: User, owner_tier: str, today: date) -> MemberOut:
+def _invited(diary: Diary) -> ColumnElement[bool]:
+    """For a query on User: they are in *diary* by an invitation to their email address."""
+    return exists().where(
+        Invitation.diary_id == diary.id, Invitation.accepted_by_user_id == User.id
+    )
+
+
+def _member_out(
+    perm: DiaryPermission, member: User, owner_tier: str, today: date, *, invited: bool
+) -> MemberOut:
     return MemberOut(
         user_id=member.id,
-        name=person_name(member),
-        email=member.email,
+        name=person_name(member) if invited else member_name(member),
+        email=member.email if invited else None,
         role=perm.role,
         effective_role=effective_role(perm.role, owner_tier),
         last_looked=last_looked_label(perm.last_looked_on, today)
@@ -281,13 +290,13 @@ async def _members(db: AsyncSession, diary: Diary) -> list[MemberOut]:
     owner_tier = await _owner_tier(db, diary)
     rows = (
         await db.execute(
-            select(DiaryPermission, User)
+            select(DiaryPermission, User, _invited(diary))
             .join(User, User.id == DiaryPermission.user_id)
             .where(DiaryPermission.diary_id == diary.id)
         )
     ).all()
     today = diary_day(diary.timezone, datetime.now(UTC))
-    out = [_member_out(p, u, owner_tier, today) for p, u in rows]
+    out = [_member_out(p, u, owner_tier, today, invited=i) for p, u, i in rows]
     return sorted(out, key=lambda m: m.name.lower())
 
 
@@ -325,7 +334,9 @@ async def add_friend(
     )
     db.add(perm)
     await db.flush()
-    return _member_out(perm, friend, owner_tier, diary_day(diary.timezone, datetime.now(UTC)))
+    invited = bool(await db.scalar(select(_invited(diary)).where(User.id == friend.id)))
+    today = diary_day(diary.timezone, datetime.now(UTC))
+    return _member_out(perm, friend, owner_tier, today, invited=invited)
 
 
 @router.get("/{diary_id}/permissions", response_model=list[MemberOut])
@@ -369,8 +380,11 @@ async def change_member_role(
             perm.entries_notified_at = datetime.now(tz=UTC)
     perm.role = body.role
     await db.flush()
-    member = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
-    return _member_out(perm, member, owner_tier, diary_day(diary.timezone, datetime.now(UTC)))
+    member, invited = (
+        await db.execute(select(User, _invited(diary)).where(User.id == user_id))
+    ).one()
+    today = diary_day(diary.timezone, datetime.now(UTC))
+    return _member_out(perm, member, owner_tier, today, invited=invited)
 
 
 @router.delete("/{diary_id}/permissions/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

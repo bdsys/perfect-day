@@ -1,0 +1,147 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import FriendsPage from '../page'
+import { api, ApiError } from '@/lib/api'
+
+jest.mock('@/lib/api', () => ({
+  ...jest.requireActual('@/lib/api'),
+  api: {
+    auth: { updateProfile: jest.fn() },
+    friends: { list: jest.fn(), remove: jest.fn(), makeLink: jest.fn(), turnOffLink: jest.fn() },
+    people: { avatar: jest.fn().mockResolvedValue(new Blob()) },
+  },
+}))
+jest.mock('@/components/AppHeader', () => ({ __esModule: true, default: () => <header /> }))
+const mockRefreshUser = jest.fn().mockResolvedValue(undefined)
+let mockUser: { id: string } | null
+jest.mock('@/lib/auth-context', () => ({
+  useAuth: () => ({ user: mockUser, loading: false, refreshUser: mockRefreshUser }),
+}))
+const mockReplace = jest.fn()
+jest.mock('next/navigation', () => {
+  const router = { replace: (to: string) => mockReplace(to) }
+  return { useRouter: () => router }
+})
+
+const f = api.friends as unknown as Record<string, jest.Mock>
+const initial = { kind: 'initial' as const }
+const KATE = { id: 'k', name: 'Kate', avatar: initial, diaries: [{ id: 'd1', name: 'Emma’s Diary', yours: true }] }
+const SAM = { id: 's', name: 'Sam', avatar: initial, diaries: [{ id: 'd2', name: 'Leo’s Diary', yours: false }] }
+const JOE = { id: 'j', name: 'Joe', avatar: initial, diaries: [] }
+const LINK = { id: 'l1', token: 'friend-tok', expires_at: '2027-01-04T12:00:00Z' }
+const fail = (status: number, code: string) => new ApiError(status, code, code)
+
+let confirmed: jest.SpyInstance
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockUser = { id: 'u1' }
+  confirmed = jest.spyOn(window, 'confirm').mockReturnValue(true)
+  f.list.mockResolvedValue({ friends: [KATE, SAM, JOE], links: [] })
+  f.remove.mockResolvedValue(undefined)
+  f.turnOffLink.mockResolvedValue(undefined)
+  f.makeLink.mockResolvedValue(LINK)
+})
+
+const show = async () => {
+  render(<FriendsPage />)
+  await act(async () => {})
+}
+const click = async (name: string | RegExp) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+}
+
+it('lists your friends and the diaries you share, either way', async () => {
+  await show()
+  const rows = screen.getAllByRole('listitem').map((li) => li.textContent)
+  expect(rows[0]).toContain('In Emma’s Diary')
+  expect(rows[1]).toContain('Shares Leo’s Diary with you')
+  expect(rows[2]).toMatch(/Joe\s*Remove$/)
+})
+
+it('says what friends can see', async () => {
+  await show()
+  expect(screen.getByText(/They see nothing of yours until you share it\./)).toBeInTheDocument()
+})
+
+it('nobody yet: says how it starts', async () => {
+  f.list.mockResolvedValue({ friends: [], links: [] })
+  await show()
+  expect(screen.getByText(/Nobody yet\./)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add someone' })).toBeInTheDocument()
+})
+
+it('Add someone makes a link to copy and says how it works', async () => {
+  const writeText = jest.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  await show()
+  await click('Add someone')
+  expect(screen.getByLabelText('Friend link')).toHaveValue('http://localhost/s/friend-tok')
+  expect(screen.getByText(/It works for one person, until Jan 4/)).toBeInTheDocument()
+  await click('Copy link')
+  expect(writeText).toHaveBeenCalledWith('http://localhost/s/friend-tok')
+  expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument()
+})
+
+it('asks for a name first when you have none, then makes the link', async () => {
+  f.makeLink.mockRejectedValueOnce(fail(409, 'display_name_required'))
+  ;(api.auth.updateProfile as jest.Mock).mockResolvedValue({})
+  await show()
+  await click('Add someone')
+  fireEvent.change(screen.getByLabelText('Your name, as your friends will see it'), { target: { value: 'Andrew' } })
+  await click('Save and make link')
+  expect(api.auth.updateProfile).toHaveBeenCalledWith({ display_name: 'Andrew' })
+  expect(screen.getByLabelText('Friend link')).toBeInTheDocument()
+})
+
+it.each([
+  ['too_many_friend_links', 'You have 20 links waiting. Turn one off first.'],
+  ['too_many_friends', 'You have 200 friends, which is the most there can be.'],
+])('%s is said in words', async (code, words) => {
+  f.makeLink.mockRejectedValue(fail(409, code))
+  await show()
+  await click('Add someone')
+  expect(screen.getByRole('alert')).toHaveTextContent(words)
+})
+
+it('a waiting link can be turned off', async () => {
+  f.list.mockResolvedValue({ friends: [], links: [LINK] })
+  await show()
+  await click('Turn off')
+  expect(f.turnOffLink).toHaveBeenCalledWith('l1')
+  expect(screen.queryByLabelText('Friend link')).toBeNull()
+})
+
+it('a link somebody used meanwhile is no error: the list shows them', async () => {
+  f.list.mockResolvedValueOnce({ friends: [], links: [LINK] })
+  f.turnOffLink.mockRejectedValue(fail(404, 'not_found'))
+  await show()
+  await click('Turn off')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByText('Kate')).toBeInTheDocument()
+})
+
+it.each([
+  ['Kate', 'Remove Kate from your friends? They aren’t told. Kate can still read Emma’s Diary: change that on its Sharing page.'],
+  ['Sam', 'Remove Sam from your friends? They aren’t told. You can still read Leo’s Diary.'],
+  ['Joe', 'Remove Joe from your friends? They aren’t told.'],
+])('removing %s says what stays', async (name, question) => {
+  await show()
+  const row = screen.getByText(name).closest('li')!
+  await act(async () => { fireEvent.click(within(row).getByRole('button', { name: /Remove/ })) })
+  expect(confirmed).toHaveBeenCalledWith(question)
+  expect(screen.queryByText(name)).toBeNull()
+})
+
+it('a removal that failed keeps the friend and says so', async () => {
+  f.remove.mockRejectedValue(fail(503, 'x'))
+  await show()
+  await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: /Remove/ })[0]) })
+  expect(screen.getByText('Kate')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+})
+
+it('can be tried again when the list does not load', async () => {
+  f.list.mockRejectedValueOnce(new Error('offline'))
+  await show()
+  await click('Try again')
+  expect(screen.getByText('Kate')).toBeInTheDocument()
+})

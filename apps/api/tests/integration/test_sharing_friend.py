@@ -141,3 +141,29 @@ async def test_the_bell_tells_whose_link_it_was(client, db_session, f):
     await client.delete(f"/v1/friends/{f.mary.id}", headers=auth(f.owner))
     assert (await bell(client, f.owner), await new_count(client, f.owner)) == ([], 0)
     assert await db_session.scalar(select(func.count()).select_from(FriendLink)) == 1
+
+
+async def test_the_owner_never_learns_a_friends_email(client, db_session, f):
+    """Only somebody the owner invited by email is shown with one, also after they lose
+    their name."""
+    f.eve.display_name = None
+    db_session.add(
+        Invitation(
+            diary_id=f.diary.id, invited_email=f.mary.email, role="viewer", token=hash_token("m"),
+            expires_at=datetime.now(UTC), accepted_at=datetime.now(UTC),
+            accepted_by_user_id=f.mary.id,
+        )  # fmt: skip
+    )
+    await db_session.commit()
+    added = await add(client, f, f.eve)
+    assert (added.json()["name"], added.json()["email"]) == ("Someone", None)
+    changed = await client.patch(
+        f"/v1/diaries/{f.diary.id}/permissions/{f.eve.id}",
+        json={"role": "editor"},
+        headers=auth(f.owner),
+    )
+    listed = await client.get(f"/v1/diaries/{f.diary.id}/permissions", headers=auth(f.owner))
+    for r in (added, changed, listed):
+        assert r.status_code in (200, 201) and f.eve.email not in r.text
+    emails = {m["user_id"]: m["email"] for m in listed.json()}
+    assert (emails[str(f.mary.id)], emails[str(f.eve.id)]) == (f.mary.email, None)

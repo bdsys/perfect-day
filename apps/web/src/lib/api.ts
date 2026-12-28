@@ -492,11 +492,32 @@ export type LastLooked = 'today' | 'this_week' | 'this_month' | 'before_this_mon
 export interface Member {
   user_id: string
   name: string
-  email: string
+  /** Null for a friend you picked by name: their address isn't yours to see. */
+  email: string | null
   role: string
   effective_role: string
   /** null: not on the owner's plan, or in the diary since before looks were counted */
   last_looked: LastLooked | null
+}
+
+/** Someone you can pick by name (row 147). */
+export interface Friend extends Person {
+  /** The diaries you share. `yours`: they are in yours; otherwise you are in theirs. */
+  diaries: { id: string; name: string; yours: boolean }[]
+}
+
+/** A link that makes you and the one person who accepts it friends. */
+export interface FriendLink {
+  id: string
+  token: string
+  expires_at: string
+}
+
+export interface FriendLinkLook {
+  person: Person
+  state: 'open' | 'own' | 'friends'
+  /** Their profile picture as a data: address, when they have one. */
+  picture: string | null
 }
 
 export interface InvitePreview {
@@ -679,7 +700,7 @@ export interface SpecialDayGroup {
 
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts' | 'special_day'
+  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared'
   /** Null when the line is about the diary, not one entry. */
   entry_id: string | null
   entry_title: string | null
@@ -1432,6 +1453,13 @@ export const api = {
     async members(diaryId: string): Promise<Member[]> {
       return apiFetch(`/v1/diaries/${diaryId}/permissions`)
     },
+    /** Share with a friend: they are in at once. */
+    async addFriend(diaryId: string, userId: string, role: string): Promise<Member> {
+      return apiFetch(`/v1/diaries/${diaryId}/members`, {
+        method: 'POST',
+        body: JSON.stringify({ user_id: userId, role }),
+      })
+    },
     async setRole(diaryId: string, userId: string, role: string): Promise<Member> {
       return apiFetch(`/v1/diaries/${diaryId}/permissions/${userId}`, {
         method: 'PATCH',
@@ -1513,6 +1541,28 @@ export const api = {
     },
     async remove(id: string): Promise<void> {
       return apiFetch(`/v1/photo-requests/${id}`, { method: 'DELETE' })
+    },
+  },
+
+  friends: {
+    async list(): Promise<{ friends: Friend[]; links: FriendLink[] }> {
+      return apiFetch('/v1/friends')
+    },
+    async remove(userId: string): Promise<void> {
+      return apiFetch(`/v1/friends/${userId}`, { method: 'DELETE' })
+    },
+    async makeLink(): Promise<FriendLink> {
+      return apiFetch('/v1/friend-links', { method: 'POST' })
+    },
+    async turnOffLink(id: string): Promise<void> {
+      return apiFetch(`/v1/friend-links/${id}`, { method: 'DELETE' })
+    },
+    /** Who a link is from. The token goes in the body, never the path. */
+    async look(token: string): Promise<FriendLinkLook> {
+      return apiFetch('/v1/friend-links/look', { method: 'POST', body: JSON.stringify({ token }) })
+    },
+    async accept(token: string): Promise<{ person: Person }> {
+      return apiFetch('/v1/friend-links/accept', { method: 'POST', body: JSON.stringify({ token }) })
     },
   },
 

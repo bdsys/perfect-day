@@ -36,8 +36,8 @@
 - `DELETE /v1/friends/{user_id}` 204 or 404. `POST /v1/friend-links` 201. `DELETE /v1/friend-links/{id}` 204.
 - `POST /v1/friend-links/look` `{token}` -> `{person, state: "open" | "own" | "friends"}`; `POST /v1/friend-links/accept` `{token}` -> `{person}`.
 
-- [ ] Failing tests for each endpoint, each limit, the review focus, the automatic friends (invite accepted, diary handed over, migration), pictures, and restores.
-- [ ] Implement, run, commit.
+- [x] Failing tests for each endpoint, each limit, the review focus, the automatic friends (invite accepted, diary handed over, migration), pictures, and restores.
+- [x] Implement, run, commit.
 
 ## Task 2: Share a diary with a friend
 
@@ -46,13 +46,13 @@
 - `POST /v1/diaries/{id}/members` `{user_id, role}` -> 201 `MemberOut`. Owner only; 404 when not friends; the checks an invite makes (writable, name, already a member, editors, people limit).
 - Bell kinds `friend` (somebody accepted your link) and `diary_shared` (somebody put you in their diary).
 
-- [ ] Failing tests, implement, run, commit.
+- [x] Failing tests, implement, run, commit.
 
 ## Task 3: Web
 
 **Files:** create `app/profile/friends/page.tsx`, `app/s/[token]/FriendLanding.tsx`; modify `app/s/[token]/page.tsx`, `app/profile/page.tsx`, the Sharing page, `lib/api.ts`, `lib/talk.ts`, `lib/privacyPage.ts`; unit tests beside each; `e2e/friends.spec.ts`.
 
-- [ ] Failing tests, implement, run, commit. The words are the spec's.
+- [x] Failing tests, implement, run, commit. The words are the spec's.
 
 ## Verify
 

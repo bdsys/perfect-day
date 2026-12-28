@@ -17,7 +17,9 @@ jest.mock('@/lib/api', () => {
         members: jest.fn(),
         setRole: jest.fn(),
         remove: jest.fn(),
+        addFriend: jest.fn(),
       },
+      friends: { list: jest.fn() },
     },
   }
 })
@@ -54,9 +56,54 @@ function setup(over: { diary?: object; plan?: object; invitations?: object[]; me
   ;(api.sharing.members as jest.Mock).mockResolvedValue(over.members ?? [MEMBER])
 }
 
+const friend = (id: string, name: string) => ({ id, name, avatar: { kind: 'initial' }, diaries: [] })
+
 beforeEach(() => {
   jest.clearAllMocks()
+  ;(api.friends.list as jest.Mock).mockResolvedValue({ friends: [], links: [] })
   setup()
+})
+
+describe('sharing with a friend (row 147)', () => {
+  const FAMILY = { plan: { plan_name: 'Family', people_per_diary: null, editors: true } }
+  beforeEach(() => {
+    ;(api.friends.list as jest.Mock).mockResolvedValue({
+      friends: [friend('u2', 'Mom'), friend('u3', 'Kate')], links: [],
+    })
+    ;(api.sharing.addFriend as jest.Mock).mockResolvedValue({ ...MEMBER, user_id: 'u3', name: 'Kate' })
+  })
+
+  it('offers the friends who are not in the diary yet, and one tap shares it', async () => {
+    render(<SharingPage />)
+    const button = await screen.findByRole('button', { name: 'Share with Kate' })
+    expect(screen.queryByRole('button', { name: 'Share with Mom' })).not.toBeInTheDocument()
+    ;(api.sharing.members as jest.Mock).mockResolvedValue([MEMBER, { ...MEMBER, user_id: 'u3', name: 'Kate' }])
+    fireEvent.click(button)
+    await waitFor(() => expect(api.sharing.addFriend).toHaveBeenCalledWith('diary-1', 'u3', 'viewer'))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Share with Kate' })).not.toBeInTheDocument())
+    expect(screen.getByText('Kate · Viewer')).toBeInTheDocument()
+  })
+
+  it('on Family the friend can be made an editor', async () => {
+    setup(FAMILY)
+    render(<SharingPage />)
+    fireEvent.change(await screen.findByLabelText('A friend you pick is a'), { target: { value: 'editor' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Share with Kate' }))
+    await waitFor(() => expect(api.sharing.addFriend).toHaveBeenCalledWith('diary-1', 'u3', 'editor'))
+  })
+
+  it('offers nobody at the limit, or when the friends do not load', async () => {
+    setup({ diary: { people: { used: 3, limit: 3 } } })
+    const { unmount } = render(<SharingPage />)
+    await screen.findByText('Free plan: 3 people per diary.')
+    expect(screen.queryByRole('button', { name: 'Share with Kate' })).not.toBeInTheDocument()
+    unmount()
+    setup()
+    ;(api.friends.list as jest.Mock).mockRejectedValue(new Error('offline'))
+    render(<SharingPage />)
+    expect(await screen.findByRole('button', { name: 'Make invite link' })).toBeInTheDocument()
+    expect(screen.queryByText(/Share with/)).not.toBeInTheDocument()
+  })
 })
 
 describe('SharingPage', () => {

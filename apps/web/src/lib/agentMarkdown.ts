@@ -262,6 +262,7 @@ const ROUTES: Route[] = [
   { pattern: '/photos', kind: 'signed-in', title: 'Photos' },
   { pattern: '/profile', kind: 'signed-in', title: 'Profile' },
   { pattern: '/profile/special-days', kind: 'signed-in', title: 'Special days' },
+  { pattern: '/profile/friends', kind: 'signed-in', title: 'Friends and family' },
   { pattern: '/rules/:id', kind: 'signed-in', title: 'Edit rule' },
 ]
 
