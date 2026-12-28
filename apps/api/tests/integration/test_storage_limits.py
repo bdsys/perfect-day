@@ -62,10 +62,10 @@ def _auth(user: User) -> dict[str, str]:
 
 
 def _jpeg(size: int) -> bytes:
-    """A JPEG of exactly *size* bytes."""
+    """A JPEG of exactly *size* bytes, a different file each time."""
     data = jpeg_with_exif()
     assert len(data) <= size
-    return data + b"\0" * (size - len(data))
+    return (data + uuid.uuid4().bytes + b"\0" * size)[:size]
 
 
 async def _upload(client, headers, size: int, entry_id=None):

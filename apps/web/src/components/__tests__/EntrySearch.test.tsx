@@ -148,3 +148,19 @@ it('back on the page, a result that is gone is taken away, and a failure changes
   await back()
   expect(screen.getByRole('link')).toHaveTextContent('Title b')
 })
+
+it('marks the words found in the title and the text, and what is written stays text (row 143)', async () => {
+  search.mockResolvedValue(found([hit('a', { title: 'Zoo day', snippet: '…<img src=x onerror=alert(1)> at the zoo…' })]))
+  render(<Harness />)
+  type('zoo')
+  await settle()
+  const link = screen.getByRole('link')
+  expect([...link.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['Zoo', 'zoo'])
+  expect(link.querySelector('img')).toBeNull()
+  expect(link).toHaveTextContent('…<img src=x onerror=alert(1)> at the zoo…')
+  // The old results stay until the next answer: still marked with the words they were found by.
+  search.mockReturnValue(new Promise(() => {}))
+  type('zoo day')
+  await settle()
+  expect([...link.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['Zoo', 'zoo'])
+})

@@ -1,6 +1,6 @@
 # Special days: suggest an entry (row 140)
 
-Status: **designed, not built.** Andrew answered both open questions on 2026-12-25: the 12 starting days, and how long a day is offered.
+Status: **part 1 (the holidays) and part 2 (the child's own days) built on 2026-12-27, not released; phone notices are not built.** What the build changed is under "Changed while building". Andrew answered both open questions on 2026-12-25: the 12 starting days, and how long a day is offered.
 
 "Andrew" marks what he decided on 2026-12-25. "Call" marks what Claude filled in; he can change any of them.
 
@@ -130,6 +130,30 @@ Approaches weighed:
 - `/privacy` says so before it ships, for Andrew to approve: "Which special days you turn on or off, so we suggest the right ones. Only you see this."
 - `/ai` needs no change while birthday titles stay out of the prompt.
 
+## Changed while building (2026-12-27)
+
+- **Dates checked against published US calendars.** Five of the 2027 dates in the tables above moved a day earlier: Eid al-Fitr Mar 9, Eid al-Adha May 16, Holi Mar 22, Raksha Bandhan Aug 16, Diwali Oct 28. The table in the code (`services/special_day_table.py`) is the one that counts; it names its sources.
+- **"Not this year" remembers the date, not the year.** Ramadan falls twice in 2030 and Eid al-Fitr twice in 2033, and New Year's Eve is still offered in January.
+- **The bell says "It's Christmas Eve. Add an entry?" on the day only.** On the three days after: "Add an entry for Christmas Eve?"
+- **An entry in the trash doesn't count as covering its day,** so the suggestion comes back when its draft is thrown away. "Not this year" is one tap.
+- **A missing suggestion gives no secret away.** Owners and acting editors see every entry of the diary, "Just for us" included; everybody else gets the same "not found" with or without one. An editor whose owner left Family counts as a viewer.
+- **"Add entry" opens the entry that already covers the day** when there is one by then: a second tap, a repeat after a lost answer, or a scan that was faster.
+
+**Part 2, the child's own days** (calls, unless marked):
+
+- **Each person chooses for each diary.** Only holidays were settled as "each person's own"; the same goes for a birthday, so "Only you see this" stays true on `/privacy`. If one parent taps "Don't suggest again", the other still sees the birthday.
+- **An editor chooses in the diary's settings too.** They see only these boxes there, never the birth date. Profile → Special days links to each diary's settings.
+- **The boxes are saved as they are ticked,** like Auto-scan on the same page, not with the form. The months' box goes away once the first year is over.
+- **"Not this month"** on a month, instead of "Not this year": the next month is offered again.
+- **At six months with both on, one row:** "6 months old", not "half birthday" as well.
+- **Nothing on the day of birth.** The months are 1 to 11; the twelfth is the first birthday.
+- **Born on a day the month doesn't have:** the month's last day, the same day the age beside an entry changes.
+- **A birthday on a holiday** has a row each, the child's first. One entry covers both.
+- **The bell reads "Emma's birthday today. Add an entry?"** and on the days after "Emma's birthday: add an entry?", because "It's 5 months old" is not English. Twins with a diary each get a line each.
+- **A new or removed birth date forgets every skipped birthday** in that diary, for everybody: a skip holds the day and month. What is on or off stays.
+- **"Not this year" is accepted only for the day on the card.** Any other answer would let an editor find the birth date by guessing.
+- **The title the AI isn't sent is stored** (`entries.title_kept_from_ai`, migration 0074), not recognised by its words. So it stays out after the child's name or the birth date changes, and a title somebody typed by hand, "Emma's birthday" included, is theirs and sent like any other. When the AI, told of no title, makes one up for the parent's text, the entry keeps its own.
+
 ## Non-goals
 
 - Reminders ahead of the day; wish lists (row 69) and invitations (row 34) cover that.
@@ -145,7 +169,7 @@ Approaches weighed:
 ## Order of work
 
 1. **Holidays:** the list, the card, the bell line, the Special days page. Depends on nothing; easier after #309.
-2. **The child's days**, once #295 is live.
+2. **The child's days**: built on part 1, after #295.
 3. **Phone notices, later** (Andrew). They needn't wait for the mobile app: phone notices for new entries are already built for the browser. Before adding this, `/ai` has to change first, because it says a notice tells you about a new entry "and nothing else". The notice should not name the day.
 
 ## How we'll know it works

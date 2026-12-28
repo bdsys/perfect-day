@@ -4,9 +4,9 @@
 then when each photo was taken, then when it was uploaded. Photos with no time come after
 those with one. The id settles what is left, so the order never changes between two reads.
 
-A camera that saves no time zone has its local time stored as if it were UTC (see
-`parse_exif`), so photos from two such cameras sort right among themselves, but can sort
-hours off against a phone that does save its zone.
+A camera that saves no time zone has its time read in the diary's zone, or the person's (see
+`parse_exif`). Until 2026-12-27 it was stored as if it were UTC, and nothing marks which rows
+were: those sort right among themselves, but can sort hours off against other photos.
 """
 
 from __future__ import annotations

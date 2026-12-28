@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import get_current_user
+from app.core.auth import get_current_user_before_agreeing
 from app.core.database import get_db
 from app.core.text import InputModel
 from app.middleware.rate_limit import AVATAR_UPLOAD_LIMIT, limiter
@@ -36,6 +36,7 @@ from app.services.avatar import (
     make_avatar_jpeg,
     store_avatar,
 )
+from app.services.deletion_records import GOES_WITH_IT
 from app.services.photo_ingest import UnsupportedPhoto
 from app.services.photos import delete_object
 from app.services.profile import Theme, UserProfile, build_profile
@@ -180,10 +181,13 @@ async def _mark_gone(db: AsyncSession, user: User, row: UserAvatar, now: datetim
         return
     if now - row.missing_since < AVATAR_MISSING_FORGET:
         return
+    # They didn't delete it: an older backup that still has the file may bring it back.
+    await db.execute(GOES_WITH_IT)
     if user.avatar_s3_key == row.s3_key:
         user.avatar_s3_key = None
         user.avatar_dek_ciphertext = None
     await db.delete(row)
+    await db.flush()
 
 
 async def _reconcile(db: AsyncSession, user: User) -> None:
@@ -247,7 +251,7 @@ async def _hide_after_404(db: AsyncSession, user: User, s3_key: str) -> None:
 @router.patch("/me", response_model=UserProfile)
 async def patch_me(
     body: ProfilePatch,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserProfile:
     fields = body.model_fields_set
@@ -295,7 +299,7 @@ def _limit_reached() -> HTTPException:
 @limiter.limit(AVATAR_UPLOAD_LIMIT)
 async def put_avatar(
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserProfile:
     """Upload a picture (same types and cap as photos), keep it, and use it. Refused with
@@ -357,7 +361,7 @@ def _image(jpeg: bytes) -> Response:
 
 @router.get("/me/avatar")
 async def get_avatar(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """The owner's picture in use. Only ever their own: the key comes from their row."""
@@ -373,7 +377,7 @@ async def get_avatar(
 
 @router.delete("/me/avatar", response_model=UserProfile)
 async def delete_avatar(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserProfile:
     """Use my initial: stop using a picture or icon. Kept pictures stay (row 94)."""
@@ -388,7 +392,7 @@ async def delete_avatar(
 
 @router.get("/me/avatars", response_model=list[KeptAvatarOut])
 async def list_avatars(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[KeptAvatarOut]:
     """The owner's kept pictures, newest first. No storage keys in the answer."""
@@ -403,7 +407,7 @@ async def list_avatars(
 @router.get("/me/avatars/{avatar_id}")
 async def get_kept_avatar(
     avatar_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
     """One kept picture, owner only (another person's id is 404)."""
@@ -420,7 +424,7 @@ async def get_kept_avatar(
 @router.put("/me/avatars/{avatar_id}/use", response_model=UserProfile)
 async def use_avatar(
     avatar_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserProfile:
     """Use a kept picture again, with no upload and no storage call: a picture whose file
@@ -441,7 +445,7 @@ async def use_avatar(
 @router.delete("/me/avatars/{avatar_id}", response_model=UserProfile)
 async def delete_kept_avatar(
     avatar_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserProfile:
     """✕: delete a kept picture for good. The file goes first, then the row, so a storage

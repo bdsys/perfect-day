@@ -1,14 +1,17 @@
 """The list of deletions, as a file, and what a restore has to repeat from it (row 67).
 
-Database triggers write the list (migration 0069). This module copies the whole of it to a
-sealed file and reads such files back; services/deletion_replay.py applies them to a
-restored database.
+Database triggers write the list (migration 0069), and a second one of small things people
+took back, such as a comment or a password (migration 0073, row 141). This module copies the
+whole of both to a sealed file and reads such files back; services/deletion_replay.py applies
+them to a restored database.
 
 The file: a header line, one JSON line per record, and a last line with their number and a
-seal over everything before it. The NAS share has no password, so a file could be cut off or
-forged, and a forged list could order a deletion. The seal is an HMAC keyed from
-MASTER_SECRET: a file that doesn't match it is refused. Several files may follow one another
-on stdin, each after a line `#file <name>`.
+seal over everything before it. The small things are in the header, under `taken_back`: a
+release from before them doesn't look there, and can still use the file.
+
+The NAS share has no password, so a file could be cut off or forged, and a forged list could
+order a deletion. The seal is an HMAC keyed from MASTER_SECRET: a file that doesn't match it
+is refused. Several files may follow one another on stdin, each after a line `#file <name>`.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import hmac
 import json
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import Any, BinaryIO
 
@@ -27,8 +30,9 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from sqlalchemy import text
 
 # Run first in a transaction whose deletes are not something a person took away by itself:
-# they go with a diary or an account, which has its own record, or live on as another row.
-# Entries, photos, members, links and invitations deleted in it are left off the list.
+# they go with a diary or an account, which has its own record, live on as another row, or
+# went because their file was lost. Nothing deleted in it is written down but an account and a
+# diary; a setting that changes in it still is.
 GOES_WITH_IT = text("SET LOCAL perfectday.cascading = 'on'")
 # Run first in the transaction that puts old states back: it is not a new deletion.
 REPLAYING = text("SET LOCAL perfectday.replaying = 'on'")
@@ -62,7 +66,24 @@ class Record:
         return self.subject, self.subject_id
 
 
+@dataclass(frozen=True)
+class TakenBack:
+    """One row of `taken_back_records`: a small thing somebody deleted, turned off or replaced."""
+
+    id: uuid.UUID
+    seq: int
+    at: datetime
+    subject: str
+    subject_id: uuid.UUID
+    state: str
+
+    @property
+    def key(self) -> Subject:
+        return self.subject, self.subject_id
+
+
 RECORD_FIELDS = tuple(f.name for f in fields(Record))
+TAKEN_BACK_FIELDS = tuple(f.name for f in fields(TakenBack))
 _UUIDS = {"id", "subject_id", "owner_user_id", "handover_to_user_id"}
 _TIMES = {"at", "deleted_at", "hard_delete_after"}
 
@@ -74,6 +95,9 @@ class Snapshot:
     made_at: datetime
     recording_since: datetime
     records: list[Record]
+    # None: a file from before small things were recorded.
+    taken_back_since: datetime | None = None
+    taken_back: list[TakenBack] = field(default_factory=list)
 
 
 class BadSnapshot(ValueError):
@@ -103,9 +127,15 @@ def _iso(moment: datetime) -> str:
 
 
 def write_snapshot(
-    records: Iterable[Record], *, recording_since: datetime, made_at: datetime, out: BinaryIO
+    records: Iterable[Record],
+    *,
+    recording_since: datetime,
+    made_at: datetime,
+    out: BinaryIO,
+    taken_back: Iterable[TakenBack] = (),
+    taken_back_since: datetime | None = None,
 ) -> int:
-    """Write one sealed file to *out*. Returns the number of records."""
+    """Write one sealed file to *out*. Returns the number of records, small things included."""
     seal = _seal()
 
     def put(value: dict) -> None:
@@ -113,12 +143,19 @@ def write_snapshot(
         seal.update(line)
         out.write(line)
 
+    small = [
+        [str(t.id), t.seq, _iso(t.at), t.subject, str(t.subject_id), t.state] for t in taken_back
+    ]
     put(
         {
             "kind": KIND,
             "v": VERSION,
             "made_at": _iso(made_at),
             "recording_since": _iso(recording_since),
+            "taken_back": {
+                "since": _iso(taken_back_since) if taken_back_since else None,
+                "records": small,
+            },
         }
     )
     count = 0
@@ -133,7 +170,7 @@ def write_snapshot(
         )
         count += 1
     out.write(_line({"end": True, "records": count, "hmac": seal.hexdigest()}))
-    return count
+    return count + len(small)
 
 
 def _record(row: dict) -> Record:
@@ -145,6 +182,14 @@ def _record(row: dict) -> Record:
         if values[name] is not None:
             values[name] = datetime.fromisoformat(values[name])
     return Record(**values)
+
+
+def _taken_back(row: list) -> TakenBack:
+    # Anything a later release adds comes after these.
+    id_, seq, at, subject, subject_id, state = row[: len(TAKEN_BACK_FIELDS)]
+    return TakenBack(
+        uuid.UUID(id_), seq, datetime.fromisoformat(at), subject, uuid.UUID(subject_id), state
+    )
 
 
 def _read_one(lines: list[bytes]) -> Snapshot:
@@ -168,10 +213,14 @@ def _read_one(lines: list[bytes]) -> Snapshot:
     records = [_record(json.loads(line)) for line in lines[1:-1]]
     if end.get("records") != len(records):
         raise BadSnapshot("the number of records is wrong")
+    small = header.get("taken_back") or {}
+    since = small.get("since")
     return Snapshot(
         made_at=datetime.fromisoformat(header["made_at"]),
         recording_since=datetime.fromisoformat(header["recording_since"]),
         records=records,
+        taken_back_since=datetime.fromisoformat(since) if since else None,
+        taken_back=[_taken_back(row) for row in small.get("records", [])],
     )
 
 
@@ -206,17 +255,21 @@ def read_snapshots(inp: BinaryIO) -> tuple[list[Snapshot], dict[str, str]]:
 # ---------------------------------------------------------------------------
 
 
-def missing_records(records: Iterable[Record], table_ids: set[uuid.UUID]) -> list[Record]:
+def missing_records[AnyRecord: (Record, TakenBack)](
+    records: Iterable[AnyRecord], table_ids: set[uuid.UUID]
+) -> list[AnyRecord]:
     """Each record the restored table doesn't have, once, oldest first. By id: a night and
     the files overlap almost wholly, and no clock is trusted for this."""
     found = {r.id: r for r in records if r.id not in table_ids}
     return sorted(found.values(), key=lambda r: r.seq)
 
 
-def last_states(missing: Iterable[Record]) -> dict[Subject, Record]:
+def last_states[AnyRecord: (Record, TakenBack)](
+    missing: Iterable[AnyRecord],
+) -> dict[Subject, AnyRecord]:
     """The newest record of each subject. `seq` is taken while the subject's row is locked,
     so it is the order things happened in, whatever the clock said."""
-    newest: dict[Subject, Record] = {}
+    newest: dict[Subject, AnyRecord] = {}
     for record in missing:
         have = newest.get(record.key)
         if have is None or record.seq > have.seq:

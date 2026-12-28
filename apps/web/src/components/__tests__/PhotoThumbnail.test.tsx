@@ -1,5 +1,6 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PhotoThumbnail } from "../PhotoThumbnail";
+import { PRINT_WAIT_MS } from "../../lib/printing";
 import { api } from "../../lib/api";
 
 jest.mock("../../lib/api");
@@ -60,4 +61,89 @@ it("row 61: switching photos shows the loading box, never the previous photo's r
   rerender(<PhotoThumbnail photoId="b" alt="b" />);
   expect(screen.queryByRole("img")).toBeNull();
   expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+});
+
+describe("printing (row 143)", () => {
+  const print = jest.fn();
+  const pressP = (more: KeyboardEventInit = { ctrlKey: true }) =>
+    act(async () => fireEvent.keyDown(window, { key: "p", cancelable: true, ...more }));
+  const page = () => render(<>{["a", "b", "c"].map((id) => <PhotoThumbnail key={id} photoId={id} alt={id} />)}</>);
+
+  // One that hangs keeps its turn (thumbTurns): let go of it after the test.
+  let stuck: ((b: Blob) => void)[] = [];
+  const never = () => new Promise<Blob>((r) => stuck.push(r));
+
+  beforeEach(() => {
+    print.mockReset();
+    window.print = print;
+    // jsdom draws nothing, so it never says a picture is drawn.
+    jest.spyOn(HTMLImageElement.prototype, "complete", "get").mockReturnValue(true);
+    jest.useFakeTimers();
+  });
+  afterEach(async () => {
+    await act(async () => stuck.forEach((r) => r(new Blob())));
+    stuck = [];
+    jest.useRealTimers();
+  });
+
+  it("Ctrl+P first loads the pictures further down, then prints", async () => {
+    let last!: (b: Blob) => void;
+    get.mockImplementation((id: string) => (id === "c" ? new Promise((r) => { last = r; }) : Promise.resolve(new Blob([id]))));
+    page();
+    expect(get).not.toHaveBeenCalled();
+    expect(await pressP()).toBe(false); // the browser's own print, too early, is stopped
+    expect(get).toHaveBeenCalledTimes(3);
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    expect(print).not.toHaveBeenCalled();
+    expect(await pressP()).toBe(false); // pressed again while waiting: still one print
+    await act(async () => last(new Blob(["c"])));
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByRole("img")).toHaveLength(3);
+  });
+
+  it("a picture that never comes doesn't stop the print", async () => {
+    get.mockImplementation(never);
+    const { unmount } = page();
+    await pressP({ metaKey: true });
+    await act(() => jest.advanceTimersByTimeAsync(PRINT_WAIT_MS + 500));
+    expect(print).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it("gone to another page before the pictures came: that one isn't printed", async () => {
+    get.mockImplementation(never);
+    const { unmount } = page();
+    await pressP();
+    unmount();
+    await act(() => jest.advanceTimersByTimeAsync(PRINT_WAIT_MS + 500));
+    expect(print).not.toHaveBeenCalled();
+
+    page();
+    await pressP();
+    window.history.pushState(null, "", "/entries/e1");
+    await act(() => jest.advanceTimersByTimeAsync(PRINT_WAIT_MS + 500));
+    expect(print).not.toHaveBeenCalled();
+    window.history.pushState(null, "", "/");
+  });
+
+  it("leaves the browser's own print alone when every picture is here, and other keys always", async () => {
+    get.mockResolvedValue(new Blob(["a"]));
+    page();
+    expect(await pressP({})).toBe(true);
+    expect(await pressP({ ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(get).not.toHaveBeenCalled();
+    await pressP();
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(await pressP()).toBe(true);
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it("printing from the browser's menu can't be held up, but it starts loading the rest", async () => {
+    get.mockResolvedValue(new Blob(["a"]));
+    page();
+    await act(async () => void window.dispatchEvent(new Event("beforeprint")));
+    expect(get).toHaveBeenCalledTimes(3);
+  });
 });

@@ -165,3 +165,59 @@ it('closes with Escape, a tap outside, or moving focus out, and loads afresh eac
   expect(bell()).toHaveAttribute('aria-expanded', 'false')
   expect(list).toHaveBeenCalledTimes(4)
 })
+
+describe('special days (row 140)', () => {
+  const special = (name: string, over: Partial<Notice> = {}) =>
+    notice({
+      kind: 'special_day', entry_id: null, entry_title: null, names: [],
+      special_day: { name, childs: false, date: '2027-12-24', is_today: true }, ...over,
+    })
+
+  it('a line per day: it opens the diary, or your diaries when several have no entry', async () => {
+    const at = new Date().toISOString() // two days on one date begin at the same moment
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+    list.mockResolvedValue({
+      notices: [special('Christmas Eve', { at }), special('First night of Hanukkah', { at }), special('Holi', { diary_id: null, diary_name: null })],
+      as_of: 'T1',
+    })
+    render(<Bell />)
+    await open()
+    const links = screen.getAllByRole('link')
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/diaries/d1', '/diaries/d1', '/diaries'])
+    expect(links[0].textContent).toBe('It’s Christmas Eve. Add an entry?Nora’s Diary · just nowNew')
+    expect(links[2].textContent).toBe('It’s Holi. Add an entry?just nowNew')
+    expect(error).not.toHaveBeenCalled() // no two lines share a key
+    error.mockRestore()
+  })
+
+  it('twins with a diary each have a line each, and each names its diary', async () => {
+    const at = new Date().toISOString()
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const birthday = { special_day: { name: 'Birthday', childs: true, date: '2027-03-14', is_today: true }, at }
+    list.mockResolvedValue({
+      notices: [special('', birthday), special('', { ...birthday, diary_id: 'd2', diary_name: 'Leo’s Diary' })],
+      as_of: 'T1',
+    })
+    render(<Bell />)
+    await open()
+    expect(screen.getAllByRole('link').map((l) => l.textContent)).toEqual([
+      'Birthday today. Add an entry?Nora’s Diary · just nowNew',
+      'Birthday today. Add an entry?Leo’s Diary · just nowNew',
+    ])
+    expect(error).not.toHaveBeenCalled() // no two lines share a key
+    error.mockRestore()
+  })
+
+  it('tapped on that diary it asks for no drafts', async () => {
+    const shown = jest.fn()
+    const stop = onShowDrafts('d1', shown)
+    summary(1, '/diaries/d1')
+    list.mockResolvedValue({ notices: [special('Christmas Eve')], as_of: 'T1' })
+    render(<Bell />)
+    await open()
+    await act(async () => { fireEvent.click(screen.getByRole('link')) })
+    expect(shown).not.toHaveBeenCalled()
+    expect(screen.queryByRole('link')).toBeNull()
+    stop()
+  })
+})

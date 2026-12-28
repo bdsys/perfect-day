@@ -341,6 +341,9 @@ async def _move_photo(
             if existing_id is not None:
                 # The new owner already has this Google photo: keep theirs, point every
                 # link at it, and drop this row. Its objects stay for the prefix scrub.
+                # Not a deletion: the new owner keeps their copy on the same entries. Written
+                # down as one, a restore would take the picture off those entries (row 67).
+                await db.execute(GOES_WITH_IT)
                 already_linked = select(EntryPhoto.entry_id).where(
                     EntryPhoto.photo_id == existing_id
                 )
@@ -358,9 +361,6 @@ async def _move_photo(
                     .values(photo_id=existing_id)
                     .execution_options(synchronize_session=False)
                 )
-                # Not a deletion: the new owner keeps their copy on the same entries. Written
-                # down as one, a restore would take the picture off those entries (row 67).
-                await db.execute(GOES_WITH_IT)
                 await db.execute(delete(Photo).where(Photo.id == photo.id))
                 log.info(
                     "handover_photo_moved", photo_id=str(photo_id), to_user_id=str(new_owner_id)
@@ -405,5 +405,7 @@ async def _move_photo(
         for attr, key in new_keys.items():
             setattr(photo, attr, key)
         photo.user_id = new_owner_id
+        # Made for the old account only, and the new owner didn't upload this file.
+        photo.fingerprint = None
     log.info("handover_photo_moved", photo_id=str(photo_id), to_user_id=str(new_owner_id))
     return True

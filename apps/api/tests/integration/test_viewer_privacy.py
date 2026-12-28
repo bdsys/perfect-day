@@ -185,11 +185,10 @@ def _leaks(response) -> list[str]:
     return found
 
 
-# Read by the picture tests (test_shared_photos.py), or not about a diary and on the internet.
+# Read by the picture tests (test_shared_photos.py), or not about a diary.
 NOT_READ_HERE = {
     "/v1/photos/{photo_id}",  # the image itself: needs the photo store
     "/v1/photos/{photo_id}/copy",  # the same, to save
-    "/v1/geocode",  # calls Open-Meteo
     "/v1/integrations/google/authorize",
     "/v1/integrations/google/callback",
 }
@@ -247,7 +246,7 @@ async def test_a_viewer_still_gets_what_the_page_shows(client, db_session, role,
         assert (body["title"], body["body_markdown"]) == ("A big ball", "We rolled.")
         assert body["status"] == "published"
         assert body["can_edit"] is False
-        assert [p["id"] for p in body["photos"]] == [str(f.photo.id)]
+        assert body["photos"] == [{"id": str(f.photo.id)}]
         # The town, but not that a calendar event gave it.
         assert body["location"] == {"name": "Mukilteo, Washington", "source": None, "far": False}
         [weather] = body["enrichments"]
@@ -256,7 +255,6 @@ async def test_a_viewer_still_gets_what_the_page_shows(client, db_session, role,
         assert weather["payload"]["temperature_max_c"] == 17.0
         for key in ("events", "rule_matches", "last_generation", "flagged_tokens", "plan"):
             assert key not in body
-        assert "taken_at" not in body["photos"][0]
     assert one["temperature_unit"] == "F"
     assert listed["talk"] == {"reactions": 1, "comments": 2}
 

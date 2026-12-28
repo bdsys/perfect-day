@@ -11,8 +11,9 @@ Then, from a computer that can reach the API, with the password on stdin:
     apps/api/.venv/bin/python scripts/grafana/real_visitor_account.py \
         --api https://perfectday-api.andrewlass.com < password-file
 
-It signs in as the account and, only where something is missing, agrees to the AI (the
-check can't get past that screen otherwise), turns every email off, makes one diary and one
+It signs in as the account and, only where something is missing, agrees to the terms and
+the AI (the check can't get past that screen otherwise: run this again in the release that
+adds a change to app/core/agreement.py), turns every email off, makes one diary and one
 published entry with one generated picture (shapes, no people), and signs out. It never
 connects Google, so the account never scans and never reaches the AI. Running it again
 changes nothing. The password is never printed.
@@ -79,8 +80,14 @@ async def seed(client: httpx.AsyncClient, email: str, password: str) -> SeedResu
     created = False
     try:
         me = (await _call(client, "GET", "/v1/auth/me", headers=headers)).json()
-        if not me.get("ai_agreed_at"):
-            await _call(client, "POST", "/v1/auth/ai-agreement", headers=headers)
+        if me.get("agreement_needed", not me.get("ai_agreed_at")):
+            await _call(
+                client,
+                "POST",
+                "/v1/auth/ai-agreement",
+                headers=headers,
+                json={"version": me.get("agreement_version", 1)},
+            )
         quiet = {"notify_comments": False, "notify_reactions": False, "notify_roundup": False}
         if any(me.get(k) is not False for k in quiet) or me.get("display_name") != DISPLAY_NAME:
             await _call(

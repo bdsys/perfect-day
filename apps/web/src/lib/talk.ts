@@ -43,6 +43,12 @@ export function countsLine({ reactions, comments }: TalkCounts): string {
 /** One line of the bell. Never what the comment or the draft says. */
 export function noticeText(n: Notice): string {
   if (n.kind === 'drafts') return `${plural(n.drafts, 'new draft')} to look at in ${n.diary_name}`
+  if (n.kind === 'special_day') {
+    const { name, childs, is_today } = n.special_day!
+    // "Emma’s birthday", "Birthday" or "5 months old": "It’s 5 months old" would not do.
+    if (childs) return is_today ? `${name} today. Add an entry?` : `${name}: add an entry?`
+    return is_today ? `It’s ${name}. Add an entry?` : `Add an entry for ${name}?`
+  }
   const title = n.entry_title?.trim()
   const entry = title ? `'${title}'` : `an entry in ${n.diary_name}`
   const more = n.names.length - 2
@@ -53,8 +59,10 @@ export function noticeText(n: Notice): string {
   return `${who} reacted ${emojis.join(' ')} to ${entry}`
 }
 
-/** Where a line leads: the entry at its comments, or the page to review the diary's drafts. */
+/** Where a line leads: the entry at its comments, the page to review the diary's drafts, or for a
+ *  special day the diary with its card, or your diaries when more than one has no entry for it. */
 export function noticeHref(n: Notice): string {
+  if (n.kind === 'special_day') return n.diary_id ? `/diaries/${n.diary_id}` : '/diaries'
   return n.kind === 'drafts' ? `/diaries/${n.diary_id}/review` : `/entries/${n.entry_id}#comments`
 }
 

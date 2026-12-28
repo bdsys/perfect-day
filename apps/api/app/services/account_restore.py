@@ -1,8 +1,8 @@
 """Undoing an account's deletion inside its 7 days (rows 29, 49).
 
 Two ways in: signing in and pressing Restore, or the link emailed when the account was
-deleted, and again the day before it is gone. Both end in `_undo_deletion`. A link proves
-only the address: it restores and signs nobody in.
+deleted, again the day before it is gone, and whenever its owner uses Forgot password. Both
+end in `_undo_deletion`. A link proves only the address: it restores and signs nobody in.
 
 Every path holds `lock_user`, as the hourly hard delete does, so a restore lands before
 the deadline or is refused (row 54).
@@ -89,6 +89,29 @@ async def email_restore_link(db: AsyncSession, user: User, now: datetime) -> boo
     return True
 
 
+async def email_link_again(
+    db: AsyncSession, user: User, now: datetime, reset_kind: str, per_hour: int
+) -> bool:
+    """Forgot password, for an account waiting to be deleted: the first email once more,
+    with a link of its own. False when none goes. The caller holds `lock_user`.
+
+    Restore emails and password resets (*reset_kind*) count together towards *per_hour*.
+    Never to an unconfirmed address, as in `email_restore_link`.
+    """
+    deadline = user.hard_delete_after
+    if deadline is None or user.is_admin or user.email_verified_at is None:
+        return False
+    hour_ago = now - timedelta(hours=1)
+    sent = await outbox.queued_since(db, user.id, outbox.RESTORE, hour_ago)
+    sent += await outbox.queued_since(db, user.id, reset_kind, hour_ago)
+    if sent >= per_hour:
+        return False
+    # Anyone can type this address, and the earlier emails say their links work until the
+    # deadline: those keep working.
+    await _queue_link(db, user, deadline, now, templates.account_restore, keep_older=True)
+    return True
+
+
 async def last_chance_ids(db: AsyncSession, now: datetime) -> list[uuid.UUID]:
     """Accounts in their last day. `queue_last_chance` checks each again, under its lock."""
     ids = await db.scalars(
@@ -108,9 +131,9 @@ async def last_chance_ids(db: AsyncSession, now: datetime) -> list[uuid.UUID]:
 async def queue_last_chance(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> bool:
     """Queue one person's last-chance email, once per deletion. False when none goes.
 
-    Any restore email queued this close to the deadline is that one: the first goes when
-    the account is deleted, a week before. So the outbox itself says whether it was done,
-    whatever became of it, and a repeated or late run sends no second one.
+    The outbox itself says whether it was done, whatever became of it, so a repeated or
+    late run sends no second one: one with this subject, this close to the deadline. The
+    subject tells it from a link asked for with Forgot password, which doesn't replace it.
     """
     user = await lock_user(db, user_id)
     if user is None or user.is_admin or user.email_verified_at is None:
@@ -118,7 +141,13 @@ async def queue_last_chance(db: AsyncSession, user_id: uuid.UUID, now: datetime)
     deadline = user.hard_delete_after
     if deadline is None or deletion_state(user, now) != "pending" or deadline > now + LAST_CHANCE:
         return False
-    if await outbox.queued_since(db, user.id, outbox.RESTORE, deadline - 2 * LAST_CHANCE):
+    if await outbox.queued_since(
+        db,
+        user.id,
+        outbox.RESTORE,
+        deadline - 2 * LAST_CHANCE,
+        subject=templates.LAST_CHANCE_SUBJECT,
+    ):
         return False
     # The first email says its link works until the deadline, and it may be the one they
     # open: both work, and restoring ends both.

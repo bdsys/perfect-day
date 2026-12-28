@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import pathlib
+import uuid
 
 from PIL import Image
 
@@ -24,8 +25,10 @@ async def register_and_login(client, email: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
 
-def jpeg_with_exif(taken="2025:08:14 13:45:00", lat=37.7749, lon=-122.4194) -> bytes:
-    """A tiny JPEG carrying EXIF DateTimeOriginal and GPS."""
+def jpeg_with_exif(
+    taken="2025:08:14 13:45:00", lat=37.7749, lon=-122.4194, offset: str | None = None
+) -> bytes:
+    """A tiny JPEG carrying EXIF DateTimeOriginal and GPS, and *offset* as its time zone."""
     from io import BytesIO
 
     import piexif
@@ -49,6 +52,8 @@ def jpeg_with_exif(taken="2025:08:14 13:45:00", lat=37.7749, lon=-122.4194) -> b
         "1st": {},
         "thumbnail": None,
     }
+    if offset is not None:
+        exif["Exif"][piexif.ExifIFD.OffsetTimeOriginal] = offset.encode("ascii")
     buf = BytesIO()
     Image.new("RGB", (4, 4), (255, 0, 0)).save(buf, format="JPEG", exif=piexif.dump(exif))
     return buf.getvalue()
@@ -61,6 +66,12 @@ async def upload_photo(client, headers, body: bytes, content_type: str = "image/
     )
     assert r.status_code == 201, r.text
     return r.json()["id"]
+
+
+def another(body: bytes) -> bytes:
+    """The same picture as a different file: bytes after the end of a JPEG are ignored. The
+    same file, uploaded twice by one person, is one photo."""
+    return body + uuid.uuid4().bytes
 
 
 def heic_bytes() -> bytes:

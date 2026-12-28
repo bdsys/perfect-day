@@ -22,6 +22,7 @@ Wrapped-DEK layout:
 
 from __future__ import annotations
 
+import hmac
 import secrets
 import struct
 import uuid
@@ -76,6 +77,21 @@ def derive_kek(user_id: uuid.UUID) -> bytes:
         salt=user_id.bytes,
         info=b"photo-kek/v1",
     ).derive(_get_master_secret())
+
+
+def photo_fingerprint(user_id: uuid.UUID, data: bytes) -> bytes:
+    """What *data* is recognised by when *user_id* uploads the same photo again.
+
+    Keyed, so a copy of the database doesn't show who has a given picture, and per account, so
+    two accounts' fingerprints can't be compared. Never log it or send it anywhere.
+    """
+    key = HKDF(
+        algorithm=SHA256(),
+        length=32,
+        salt=user_id.bytes,
+        info=b"photo-fingerprint/v1",
+    ).derive(_get_master_secret())
+    return hmac.digest(key, data, "sha256")
 
 
 def generate_dek() -> bytes:

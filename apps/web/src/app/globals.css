@@ -748,6 +748,13 @@ input:focus {
 .month-note { margin-top: 0.5rem; font-size: 0.875rem; color: var(--text-muted); }
 .month-day-heading { font-size: 1rem; margin-bottom: 0.5rem; }
 .month-day-heading:focus { outline: none; }
+/* A word the search found. Bold too, so it doesn't depend on colour. */
+.found-word {
+  color: var(--text);
+  background: var(--limit-yellow-bg);
+  font-weight: 700;
+  border-radius: 2px;
+}
 /* 16 px: iPhones zoom the page when you use anything smaller. */
 .entry-search { width: 100%; }
 .entry-search,
@@ -1232,6 +1239,52 @@ section.phone-notices { margin-bottom: 1rem; }
   color: var(--text-muted);
   display: block;
   font-size: 0.82rem;
+}
+
+/* Special days (row 140): a card above "On this day", a row per day; and the list in Profile. */
+.special-days {
+  margin-bottom: 1rem;
+  padding: 0.7rem 0.9rem;
+}
+
+.special-days ul {
+  list-style: none;
+}
+
+.special-days li + li {
+  border-top: 1px solid var(--border);
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+}
+
+.special-days h2 {
+  font-size: 1rem;
+}
+
+.special-days-buttons {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.special-days-buttons .talk-link {
+  min-height: 44px;
+}
+
+.special-days-when {
+  color: var(--text-muted);
+  display: block;
+  font-size: 0.82rem;
+}
+
+/* The child's own days, under the birth date in a diary's settings. */
+.childs-days {
+  border: 0;
+  margin: 0.75rem 0;
+  min-width: 0;
+  padding: 0;
 }
 
 /* Reactions and comments (row 122): under a Feed card, and in their own part of an entry's page. */

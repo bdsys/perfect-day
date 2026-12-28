@@ -109,7 +109,7 @@ describe('an interrupted photo goes again by itself', () => {
   it('asks first whether the photo got there: if only the answer was lost, it is not sent again', async () => {
     upload.mockRejectedValue(dropped())
     findUpload.mockResolvedValue(photo('stored'))
-    const afterUpload = jest.fn(async () => {})
+    const afterUpload = jest.fn(async () => false)
     const { queue, row } = make({ afterUpload })
     queue.addFiles([file()])
     await settle()
@@ -168,6 +168,46 @@ describe('an interrupted photo goes again by itself', () => {
     expect(row().status).toBe('done')
     expect(upload).toHaveBeenCalledTimes(1)
     expect(afterUpload.mock.calls).toEqual([['p1'], ['p1']])
+  })
+})
+
+describe('a photo the person had already', () => {
+  const had = (id: string) => ({ ...photo(id), already_in_library: true })
+
+  it('is done, and says it is in the library', async () => {
+    upload.mockResolvedValueOnce(had('p1')).mockResolvedValueOnce(photo('p2'))
+    const { queue, row } = make()
+    queue.addFiles([file(), file('new.jpg')])
+    await settle()
+    expect(row(0)).toMatchObject({ status: 'done', already: 'library' })
+    expect(row(1).status).toBe('done')
+    expect(row(1).already).toBeUndefined()
+  })
+
+  it.each([[false, 'added'], [true, 'entry']])('for an entry where it was there already: %s', async (there, already) => {
+    upload.mockResolvedValue(had('p1'))
+    const { queue, row } = make({ entryId: 'e1', afterUpload: jest.fn().mockResolvedValue(there) })
+    queue.addFiles([file()])
+    await settle()
+    expect(row()).toMatchObject({ status: 'done', already })
+  })
+
+  it('a new photo is just added, also when the entry has it from a try whose answer was lost', async () => {
+    upload.mockResolvedValue(photo('p1'))
+    const { queue, row } = make({ afterUpload: jest.fn().mockRejectedValueOnce(dropped()).mockResolvedValue(true) })
+    queue.addFiles([file()])
+    await wait(RETRY_PAUSES_MS[0])
+    expect(row().status).toBe('done')
+    expect(row().already).toBeUndefined()
+  })
+
+  it('does not claim it was on the entry when an earlier try may have put it there', async () => {
+    upload.mockResolvedValue(had('p1'))
+    const { queue, row } = make({ afterUpload: jest.fn().mockRejectedValueOnce(dropped()).mockResolvedValue(true) })
+    queue.addFiles([file()])
+    await wait(RETRY_PAUSES_MS[0])
+    expect(upload).toHaveBeenCalledTimes(1)
+    expect(row()).toMatchObject({ status: 'done', already: 'added' })
   })
 })
 
@@ -415,8 +455,8 @@ describe('the screen stays on', () => {
 
 it('photos picked by one account carry its id, and go to the entry they were picked for', async () => {
   upload.mockRejectedValueOnce(dropped()).mockResolvedValue(photo('p1'))
-  const first = jest.fn(async () => {})
-  const second = jest.fn(async () => {})
+  const first = jest.fn(async () => false)
+  const second = jest.fn(async () => false)
   const { queue } = make({ afterUpload: first })
   queue.addFiles([file()])
   await settle()

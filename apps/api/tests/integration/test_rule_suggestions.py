@@ -474,8 +474,8 @@ async def test_rule_suggestions_need_the_agreement(client, db_session, ready, ai
     )
     await db_session.commit()
     r = await client.post(url(ready[1]), headers=ready[0])
-    assert r.status_code == 409, r.text
-    assert r.json()["detail"]["code"] == "ai_agreement_required"
+    assert r.status_code == 403, r.text  # before the route's own 409 (row 133)
+    assert r.json()["error"]["code"] == "agreement_required"
     assert ai[0].calls == []
     assert await tries(db_session) == 0
 

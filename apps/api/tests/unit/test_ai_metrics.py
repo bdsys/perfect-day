@@ -114,7 +114,7 @@ def test_ai_metrics_count_failures_by_outcome(reader: InMemoryMetricReader) -> N
     for outcome in ("unusable", "abandoned", "error"):
         assert _value(points["pd.ai.calls"], **labels, outcome=outcome) == 1
     # Nothing came back: no tokens, and no cost (abandoned: not known; the others: none).
-    assert "pd.ai.tokens" not in points
+    assert [v for a, v in points.get("pd.ai.tokens", []) if v] == []
     assert [v for a, v in points.get("pd.ai.cost_usd", []) if v] == []
 
 
@@ -125,7 +125,7 @@ def test_unknown_cost_is_not_recorded_as_free(reader: InMemoryMetricReader) -> N
     points = _points(reader)
     assert _value(points["pd.ai.calls"], kind="draft", provider="gemini", model="gemini-x",
                   outcome="answered") == 1  # fmt: skip
-    assert "pd.ai.cost_usd" not in points
+    assert not any(a["model"] == "gemini-x" for a, _ in points.get("pd.ai.cost_usd", []))
 
 
 def test_a_broken_meter_never_fails_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -151,6 +151,21 @@ def test_priming_makes_zero_series_for_configured_providers(
             assert _value(calls, kind="draft", provider=provider, model=model, outcome=outcome) == 0
     assert not any(a["provider"] == "gateway" for a, _ in calls) or settings.llm_gateway_url
     assert not any(a["kind"] == "rule_suggestions" for a, _ in calls), "the API's, not ours"
+
+
+def test_priming_starts_tokens_and_cost_at_zero_too(reader: InMemoryMetricReader) -> None:
+    """The first call's tokens and cost after a restart reach the daily tiles (2026-12-27:
+    a draft's 746 tokens and $0.0057 read as 0, because only the call count was primed)."""
+    points = _points(reader)
+    settings = get_settings()
+    for provider, model in (
+        ("anthropic", settings.anthropic_model),
+        ("gemini", settings.gemini_model),
+    ):
+        labels = {"kind": "draft", "provider": provider, "model": model}
+        for direction in ("in", "out", "cache_write", "cache_read"):
+            assert _value(points["pd.ai.tokens"], **labels, direction=direction) == 0
+        assert _value(points["pd.ai.cost_usd"], **labels) == 0
 
 
 def test_no_numbers_when_telemetry_is_off() -> None:

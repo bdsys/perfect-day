@@ -15,7 +15,8 @@ MODEL_CHECK = "model_check"  # {"checked_at", "configured", "warnings", "skipped
 LLM_GATEWAY = "llm_gateway"  # {"enabled": bool}: the local AI switch (row 28)
 LLM_GATEWAY_CHECK = "llm_gateway_check"  # {"checked_at", "ok", "reason"}
 # Row 67, both written by a restore (services/deletion_replay.py).
-LAST_RESTORE = "last_restore"  # {"night": "YYYY-MM-DD", "at", "seq", "ignore_before"}
+# {"night": "YYYY-MM-DD", "at", "seq", "taken_back_seq", "ignore_before"}
+LAST_RESTORE = "last_restore"
 DELETIONS_HELD = "deletions_held"  # {"items": [...]}: diaries whose new owner isn't here
 
 
@@ -33,6 +34,11 @@ def get_status(db: Session, key: str) -> dict | None:
 
 def set_status(db: Session, key: str, value: dict, now: datetime) -> None:
     db.execute(_upsert(key, value, now))
+
+
+async def get_status_async(db: AsyncSession, key: str) -> dict | None:
+    row = await db.get(AdminStatus, key, populate_existing=True)
+    return dict(row.value) if row is not None else None
 
 
 async def set_status_async(db: AsyncSession, key: str, value: dict, now: datetime) -> None:

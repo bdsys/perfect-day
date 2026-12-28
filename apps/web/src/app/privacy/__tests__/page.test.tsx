@@ -34,9 +34,20 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(mail).not.toHaveAttribute('target')
   })
 
+  // apps/api/app/core/photo_crypto.py, photo_fingerprint.
+  it('says that a fingerprint of each photo is kept, and why', () => {
+    expect(text()).toContain('A fingerprint of each photo you upload: a code made from the picture and when and where it was taken, so that we can skip a photo you already have.')
+    expect(text()).toContain('different for every account, so it can’t show who else has the same photo. It is erased with the photo.')
+  })
+
   it('says who sees a child’s birth date', () => {
     expect(text()).toContain('Your child’s birth date, if you choose to add it.')
-    expect(text()).toContain('only you see the date')
+    expect(text()).toContain('those who can edit it are offered an entry on their birthday; only you see the birth date itself')
+  })
+
+  // Row 140: which days a family keeps can hint at its religion.
+  it('says special-day choices are kept, and who sees them', () => {
+    expect(text()).toContain('Which special days you turn on or off, so we suggest the right ones. Only you see this.')
   })
 
   // What Google expects a policy to cover: accessed, used, shared, protected, kept, deleted.
@@ -68,6 +79,11 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on.')
   })
 
+  it('says that agreeing is recorded, and when we ask again (row 133)', () => {
+    expect(text()).toContain('When you agreed to our terms, this policy and the AI, and which version.')
+    expect(text()).toContain('we ask you to agree again the next time you use Perfect Day')
+  })
+
   // Andrew, 2026-12-23: the two pages point at each other.
   it('links to What we do with AI', () => {
     const links = screen.getAllByRole('link', { name: 'What we do with AI' })
@@ -86,9 +102,11 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('within about 4 months')
     // Row 67: services/deletion_records.py keeps exactly this.
     expect(text()).toContain('we keep random ID numbers, what kind of thing it was and the dates, and nothing that was in it.')
-    // Only these are recorded (migration 0069): the page must not promise more.
-    expect(text()).toContain('When you delete your account, a diary, an entry or a photo, stop sharing with someone or hand over a diary')
-    expect(text()).toContain('such as a deleted comment or a new password, would be as they were in the backup')
+    // Only these are recorded (migrations 0069 and 0073): the page must not promise more.
+    expect(text()).toContain('When you delete your account, a diary, an entry, a photo, a comment, a reaction, a wish list, a party or a profile picture, stop sharing with someone, turn off a link or a calendar, disconnect Google, hand over a diary or change your password, we keep')
+    // Row 141: services/taken_back.py ends the restored password.
+    expect(text()).toContain('neither the old nor the new one works then, and you choose another with “Forgot password”')
+    expect(text()).toContain('such as new text or an entry you hid again, would be as they were in the backup')
   })
 
   it('says a photo somebody saved is out of our reach', () => {

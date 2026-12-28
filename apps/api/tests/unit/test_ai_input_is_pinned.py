@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services import rule_suggestions
-from app.workers.llm import build_prompt
+from app.workers.llm import build_prompt, title_for_ai
 
 UPDATE_THE_PAGE = (
     "What the AI is sent changed: update the /ai page (apps/web/src/lib/aiPage.ts), "
@@ -98,6 +98,7 @@ ENTRY = SimpleNamespace(
     entry_end_date=None,
     child_age="3 years, 2 months",  # what the API shows for this date
     title="MARKERENTRYTITLE",
+    title_kept_from_ai=None,
     location_name="MARKERENTRYPLACE",
 )
 EVENT = SimpleNamespace(
@@ -187,6 +188,71 @@ def test_ai_input_is_pinned(mode: str, expected: set[str]) -> None:
     )
     found = _found(context + "\n" + entry_data)
     assert found == expected, UPDATE_THE_PAGE
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected"),
+    [
+        ("events", SENT_EVENTS),
+        ("hybrid", SENT_HYBRID - {"MARKERENTRYTITLE"}),
+        ("polish", SENT_POLISH - {"MARKERENTRYTITLE"}),
+    ],
+)
+def test_a_title_that_gives_the_birth_date_away_is_not_sent(mode: str, expected: set[str]) -> None:
+    """Row 140. "5 months old" beside the entry's date is the child's birth date, and
+    "Emma's birthday" its day and month, whichever way a prompt is built."""
+    entry = SimpleNamespace(**{**vars(ENTRY), "title_kept_from_ai": "MARKERENTRYTITLE"})
+    context, entry_data = build_prompt(
+        DIARY, entry, [EVENT], [WEATHER], mode=mode, body_seed=PARENTS_TEXT
+    )
+    assert _found(context + "\n" + entry_data) == expected, UPDATE_THE_PAGE
+    assert "CURRENT_TITLE" not in entry_data
+
+
+@pytest.mark.parametrize(
+    ("title", "sent"),
+    [
+        ("Emma’s birthday", ""),
+        ("Emma’s birthday ", ""),  # a stray space isn't a new title
+        ("Emma’s birthday at the lake", "Emma’s birthday at the lake"),  # their own words
+        ("Birthday", "Birthday"),
+        (None, ""),
+    ],
+)
+def test_the_apps_title_is_kept_back_only_while_it_is_the_apps(title, sent) -> None:
+    entry = SimpleNamespace(title=title, title_kept_from_ai="Emma’s birthday")
+    assert title_for_ai(entry) == sent
+    # The same words typed by hand, on an entry the app didn't title, are the parent's own.
+    by_hand = SimpleNamespace(title="Emma’s birthday", title_kept_from_ai=None)
+    assert title_for_ai(by_hand) == "Emma’s birthday"
+
+
+def test_every_prompt_with_an_entry_in_it_is_built_in_one_place() -> None:
+    """build_prompt is where a title is held back. Whatever else calls an AI provider has to
+    be added here on purpose: drafts of every kind (scan, Regenerate, polish, catch-up), on
+    the local gateway or not, and the compare tool all go through it; rule suggestions read
+    calendar events only and gateway checks send fixed words."""
+    import re
+    from pathlib import Path
+
+    import app
+
+    root = Path(app.__file__).parent
+    texts = {str(p.relative_to(root)): p.read_text() for p in root.rglob("*.py")}
+    calls = {n for n, t in texts.items() if re.search(r"\.generate\(", t)}
+    assert calls == {
+        "services/ai_meter.py",  # passes on what its caller built
+        "services/llm_compare.py",
+        "services/rule_suggestions.py",
+        "workers/llm.py",
+    }, UPDATE_THE_PAGE
+    for name in ("services/llm_compare.py", "workers/llm.py"):
+        assert "build_prompt(" in texts[name], name
+    assert "Entry.title" not in texts["services/rule_suggestions.py"]
+    assert "entry.title" not in texts["services/rule_suggestions.py"]
+    # The title goes into a prompt through title_for_ai, and nowhere else.
+    prompts = texts["workers/llm.py"].split("def build_prompt(")[1].split("\ndef ")[0]
+    assert "entry.title" not in prompts and "title_for_ai(entry)" in prompts
 
 
 @pytest.mark.parametrize("mode", ["events", "hybrid"])

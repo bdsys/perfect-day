@@ -303,8 +303,13 @@ export default function ProfilePage() {
     try {
       const { url } = await api.integrations.getGoogleAuthUrl('calendar', '/profile')
       navigateTo(url)
-    } catch {
-      setGoogleError("Couldn't start the Google connection. Try again.")
+    } catch (e) {
+      // Row 133: this page is open before agreeing; connecting waits until after.
+      setGoogleError(
+        e instanceof ApiError && e.code === 'agreement_required'
+          ? 'There’s something to agree to first. Open your diaries to see it.'
+          : "Couldn't start the Google connection. Try again.",
+      )
       setBusy(null)
     }
   }
@@ -544,11 +549,16 @@ export default function ProfilePage() {
             </label>
           ))}
           <p className="profile-helper">
-            Diary notifications tell you when a new draft is ready to look at. Off means no notices. Comments and
-            reactions still show on the entry, and drafts in the diary.
+            Diary notifications tell you when a new draft is ready to look at, or a special day has no entry yet. Off
+            means no notices. Comments and reactions still show on the entry, and drafts and special days in the diary.
           </p>
           {noticesError && <p className="error-message" role="alert">{noticesError}</p>}
           <PhoneNoticesSwitch />
+        </section>
+
+        <section className="card profile-section" aria-labelledby="special-days-h">
+          <h2 id="special-days-h">Special days</h2>
+          <Link href="/profile/special-days">Choose the days to suggest an entry for</Link>
         </section>
 
         <section className="card profile-section" aria-labelledby="google-h">

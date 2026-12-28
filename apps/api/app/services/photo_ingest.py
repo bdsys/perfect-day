@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from functools import partial
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.photo_crypto import (
@@ -21,7 +24,7 @@ from app.core.photo_crypto import (
     generate_dek,
     wrap_dek,
 )
-from app.models import Photo, User
+from app.models import NotificationPreferences, Photo, User
 from app.services.photos import (
     ALLOWED_MIME,
     delete_object,
@@ -41,6 +44,32 @@ class UnsupportedPhoto(Exception):  # noqa: N818 — named by the task interface
     """The bytes are not an allowed image type."""
 
 
+class PhotoAlreadyStored(Exception):  # noqa: N818 — named by the task interface
+    """The owner has this photo: the same fingerprint, or the same source and external id."""
+
+
+def _zone_named(name: str | None) -> ZoneInfo | None:
+    try:
+        return ZoneInfo(name) if name else None
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return None
+
+
+async def photo_zone(
+    db: AsyncSession, user_id: uuid.UUID, diary_timezone: str | None = None
+) -> ZoneInfo | None:
+    """The zone to read a photo's time in when the file doesn't name one: the diary's, for a
+    photo that goes into a diary, else the one saved for the person (their browser's). None
+    if neither is known."""
+    zone = _zone_named(diary_timezone)
+    if zone is not None:
+        return zone
+    saved = select(NotificationPreferences.timezone).where(
+        NotificationPreferences.user_id == user_id
+    )
+    return _zone_named(await db.scalar(saved))
+
+
 async def ingest_photo(
     db: AsyncSession,
     *,
@@ -50,13 +79,22 @@ async def ingest_photo(
     storage_of: User | None,
     external_id: str | None = None,
     taken_at_fallback: datetime | None = None,
+    zone: tzinfo | None = None,
+    fingerprint: bytes | None = None,
 ) -> Photo:
-    """Validate, thumbnail, encrypt and store *data*; add a finalized Photo and flush.
+    """Validate, thumbnail, encrypt and store *data*; add a finalized Photo.
 
     *storage_of* is whose plan must have room: the diary's owner for a photo going onto an
     entry, else the *owner* of the library. None only where the caller has checked already.
     Without room it raises the 403 ``tier_limit`` and nothing stays stored. With room, that
     account's row is locked until the caller commits.
+
+    *zone* (`photo_zone`) is what the photo's own time is read in when the file names no
+    zone. *taken_at_fallback* is for a file with no time at all.
+
+    *fingerprint* is for a file the *owner* uploaded themself, and no other source: it is what
+    the same photo is recognised by later. Raises PhotoAlreadyStored, with nothing stored, when
+    the owner already has the photo; one being added at this moment is waited for.
     """
     mime = detect_mime(data[:32])
     if mime not in ALLOWED_MIME:
@@ -70,7 +108,7 @@ async def ingest_photo(
         await ensure_storage_room(db, storage_of, len(data), lock=False)
 
     loop = asyncio.get_running_loop()
-    exif = parse_exif(data)
+    exif = parse_exif(data, zone)
     try:
         thumb = await loop.run_in_executor(None, lambda: generate_thumbnail(data, mime))
     except ValueError:
@@ -114,24 +152,34 @@ async def ingest_photo(
             stored.append(display_key)
         if storage_of is not None:
             await ensure_storage_room(db, storage_of, len(data))
-        photo = Photo(
-            id=photo_id,
-            user_id=owner.id,
-            s3_key=full_key,
-            mime_type=mime,
-            bytes=len(data),
-            taken_at=exif.get("taken_at") or taken_at_fallback,
-            lat=exif.get("lat"),
-            lon=exif.get("lon"),
-            source=source,
-            external_id=external_id,
-            thumbnail_s3_key=thumb_key if enc_thumb else None,
-            display_s3_key=display_key if enc_display else None,
-            dek_ciphertext=wrapped,
-            finalized_at=datetime.now(tz=UTC),
-        )
-        db.add(photo)
-        await db.flush()
+        # ON CONFLICT, not an error to catch: PostgreSQL writes the values of a refused
+        # duplicate into its own log, and the fingerprint must never be in a log.
+        photo = (
+            await db.execute(
+                insert(Photo)
+                .values(
+                    id=photo_id,
+                    user_id=owner.id,
+                    s3_key=full_key,
+                    mime_type=mime,
+                    bytes=len(data),
+                    taken_at=exif.get("taken_at") or taken_at_fallback,
+                    lat=exif.get("lat"),
+                    lon=exif.get("lon"),
+                    source=source,
+                    external_id=external_id,
+                    thumbnail_s3_key=thumb_key if enc_thumb else None,
+                    display_s3_key=display_key if enc_display else None,
+                    dek_ciphertext=wrapped,
+                    finalized_at=datetime.now(tz=UTC),
+                    fingerprint=fingerprint,
+                )
+                .on_conflict_do_nothing()
+                .returning(Photo)
+            )
+        ).scalar_one_or_none()
+        if photo is None:
+            raise PhotoAlreadyStored
     except Exception:
         for key in stored:  # don't leave orphans behind a failed row
             try:

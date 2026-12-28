@@ -12,6 +12,7 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import User
 from app.services.bell import NoticeOut, mark_bell_seen, notices
+from app.services.special_days import special_days_now
 
 router = APIRouter(prefix="/bell", tags=["bell"])
 
@@ -29,9 +30,10 @@ class BellSeenIn(BaseModel):
 async def get_bell(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
+    days_now: datetime = Depends(special_days_now),
 ) -> BellOut:
     as_of = datetime.now(UTC)
-    return BellOut(notices=await notices(db, user, as_of), as_of=as_of)
+    return BellOut(notices=await notices(db, user, as_of, days_now), as_of=as_of)
 
 
 @router.post("/seen", status_code=status.HTTP_204_NO_CONTENT)

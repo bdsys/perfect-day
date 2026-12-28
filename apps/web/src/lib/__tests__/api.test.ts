@@ -1,4 +1,5 @@
-import { api, setAccessToken, refreshAccessToken, parseRetryAfter, UPLOAD_TIMEOUT_MS, UPLOAD_STALL_MS, type Photo } from "../api";
+import { api, setAccessToken, setAgreementHandler, refreshAccessToken, parseRetryAfter, UPLOAD_TIMEOUT_MS, UPLOAD_STALL_MS, PICTURE_LIMIT_MS, type Photo } from "../api";
+import { MAX_PARALLEL_THUMBS, takeTurn } from "../thumbTurns";
 
 const MOCK_TOKEN = "test-token";
 
@@ -394,11 +395,11 @@ describe("shared token refresh", () => {
 
     const a = refreshAccessToken();
     const b = refreshAccessToken();
-    expect(await a).toBe(true);
-    expect(await b).toBe(true);
+    expect(await a).toBe("ok");
+    expect(await b).toBe("ok");
     expect(global.fetch).toHaveBeenCalledTimes(1);
 
-    expect(await refreshAccessToken()).toBe(true);
+    expect(await refreshAccessToken()).toBe("ok");
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -409,13 +410,13 @@ describe("shared token refresh", () => {
       json: async () => ({}),
     })) as unknown as typeof fetch;
 
-    expect(await refreshAccessToken()).toBe(false);
+    expect(await refreshAccessToken()).toBe("unreachable");
   });
 
   it.each([
-    ["a 401", () => ({ ok: false, status: 401, json: async () => ({}) })],
-    ["a network error", () => { throw new Error("net"); }],
-  ])("a failed refresh (%s) clears the in-flight promise", async (_n, first) => {
+    ["a 401", "refused", () => ({ ok: false, status: 401, json: async () => ({}) })],
+    ["a network error", "unreachable", () => { throw new Error("net"); }],
+  ])("a failed refresh (%s) is %s, and clears the in-flight promise", async (_n, result, first) => {
     global.fetch = jest
       .fn()
       .mockImplementationOnce(async () => first())
@@ -425,8 +426,8 @@ describe("shared token refresh", () => {
         json: async () => ({ access_token: "t2" }),
       })) as unknown as typeof fetch;
 
-    expect(await refreshAccessToken()).toBe(false);
-    expect(await refreshAccessToken()).toBe(true);
+    expect(await refreshAccessToken()).toBe(result);
+    expect(await refreshAccessToken()).toBe("ok");
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 });
@@ -437,6 +438,7 @@ it("a call whose refresh can't reach the server fails as a network error, not as
     return { ok: false, status: 401, json: async () => ({}) };
   }) as unknown as typeof fetch;
   await expect(api.photos.attachToEntry("e1", "p1")).rejects.toBeInstanceOf(TypeError);
+  await expect(api.photos.get("p1", "thumb")).rejects.toBeInstanceOf(TypeError);
 });
 
 it("reads Retry-After as seconds or as a date", () => {
@@ -505,5 +507,70 @@ describe("api.auth.register", () => {
     ok();
     await api.auth.register("a@b.co", "password1", "Sam");
     expect(body()).toEqual({ email: "a@b.co", password: "password1", display_name: "Sam", ai_agreement: true });
+  });
+});
+
+// Row 143: a request that hangs used to hold its place in the queue until the browser gave up.
+describe("pictures have a time limit", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("thumbnails that hang are given up, and later ones get their turn", async () => {
+    const signals: AbortSignal[] = [];
+    global.fetch = jest.fn((_url: string, init: RequestInit) => {
+      signals.push(init.signal!);
+      return new Promise(() => {});
+    }) as unknown as typeof fetch;
+    const ended: string[] = [];
+    const ids = Array.from({ length: MAX_PARALLEL_THUMBS + 1 }, (_, i) => `p${i}`);
+    ids.forEach((id) => takeTurn(() => api.photos.get(id, "thumb").catch((e: Error) => ended.push(e.name))));
+
+    await jest.advanceTimersByTimeAsync(PICTURE_LIMIT_MS.small - 1);
+    expect(global.fetch).toHaveBeenCalledTimes(MAX_PARALLEL_THUMBS);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(ended).toEqual(Array(MAX_PARALLEL_THUMBS).fill("TimeoutError"));
+    expect(signals[0].aborted).toBe(true);
+    expect(global.fetch).toHaveBeenCalledTimes(MAX_PARALLEL_THUMBS + 1);
+    await jest.advanceTimersByTimeAsync(PICTURE_LIMIT_MS.small);
+  });
+
+  it("a hanging sign-in refresh counts too", async () => {
+    global.fetch = jest.fn((url: string) =>
+      url.endsWith("/v1/auth/refresh") ? new Promise(() => {}) : Promise.resolve({ ok: false, status: 401 }),
+    ) as unknown as typeof fetch;
+    const failed = expect(api.photos.get("p1", "thumb")).rejects.toMatchObject({ name: "TimeoutError" });
+    await jest.advanceTimersByTimeAsync(PICTURE_LIMIT_MS.small);
+    await failed;
+  });
+
+  it("the time someone takes to read the terms doesn't count (row 133)", async () => {
+    let agree: (agreed: boolean) => void = () => {};
+    setAgreementHandler(() => new Promise((r) => { agree = r; }));
+    let agreed = false;
+    global.fetch = jest.fn(async () =>
+      agreed
+        ? { ok: true, status: 200, blob: async () => "picture" }
+        : { ok: false, status: 403, statusText: "", headers: new Headers(), json: async () => ({ detail: { code: "agreement_required", version: 2, changes: [] } }) },
+    ) as unknown as typeof fetch;
+    let result: unknown = "waiting";
+    const got = api.photos.get("p1", "thumb").then((b) => { result = b; }, (e) => { result = e; });
+    await jest.advanceTimersByTimeAsync(PICTURE_LIMIT_MS.small * 3);
+    expect(result).toBe("waiting");
+    agreed = true;
+    agree(true);
+    await jest.advanceTimersByTimeAsync(0);
+    await got;
+    expect(result).toBe("picture");
+    setAgreementHandler(null);
+  });
+
+  it("a big picture on a slow connection gets longer", async () => {
+    global.fetch = jest.fn(
+      () => new Promise((r) => setTimeout(() => r({ ok: true, status: 200, blob: async () => "big" }), PICTURE_LIMIT_MS.big - 1)),
+    ) as unknown as typeof fetch;
+    const got = api.photos.get("p1", "full");
+    await jest.advanceTimersByTimeAsync(PICTURE_LIMIT_MS.big);
+    await expect(got).resolves.toBe("big");
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

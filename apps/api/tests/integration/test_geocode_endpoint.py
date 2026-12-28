@@ -69,17 +69,10 @@ class TestGeocodeEndpoint:
         assert r.status_code == 503
         assert r.json()["error"]["message"] == "geocoding_unavailable"
 
-    async def test_the_old_address_still_answers_for_one_release(self, client: AsyncClient):
-        """A browser tab opened before the deploy asks this way until it is reloaded."""
+    async def test_the_town_is_not_taken_in_the_address(self, client: AsyncClient):
         auth = await _auth(client, "geo-old-tab@example.com")
-        search = AsyncMock(return_value=[_place("Mukilteo")])
-
-        with patch("app.routers.v1.geocode.search_places", search):
-            new = await client.post("/v1/geocode", json={"q": "Mukilteo"}, headers=auth)
-            old = await client.get("/v1/geocode", params={"q": "Mukilteo"}, headers=auth)
-
-        assert old.status_code == 200, old.text
-        assert old.json() == new.json()
+        r = await client.get("/v1/geocode", params={"q": "Mukilteo"}, headers=auth)
+        assert r.status_code == 405, r.text
 
     async def test_the_town_is_in_no_log_line(
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture

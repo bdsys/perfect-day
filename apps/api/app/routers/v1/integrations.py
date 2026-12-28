@@ -18,7 +18,11 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import deletion_state, get_current_user
+from app.core.auth import (
+    deletion_state,
+    get_current_user,
+    get_current_user_before_agreeing,
+)
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.dependencies import get_redis
@@ -206,7 +210,7 @@ async def _return_unused_grant(
 
 @router.get("", response_model=list[IntegrationOut])
 async def list_integrations(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[IntegrationOut]:
     result = await db.execute(select(OAuthToken).where(OAuthToken.user_id == user.id))
@@ -498,7 +502,7 @@ async def _google_callback(
 
 @router.delete("/google", status_code=status.HTTP_204_NO_CONTENT)
 async def revoke_google(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user_before_agreeing),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     result = await db.execute(

@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin import status_store
+from app.core.agreement import latest_version, missed_changes, must_agree
 from app.models import AdminStatus, EmailToken, NotificationPreferences, User
 
 
@@ -46,6 +47,11 @@ class UserProfile(BaseModel):
     deletion_scheduled_for: datetime | None = None
     # When the account agreed to the AI (row 112); None until it has.
     ai_agreed_at: datetime | None = None
+    # Row 133: whether the app waits for them to agree, what agreeing now accepts, and a
+    # sentence for each change since they last did (none if they never agreed at all).
+    agreement_needed: bool = False
+    agreement_version: int = 0
+    agreement_changes: list[str] = []
     # Row 122: whether the bell and the Diaries page tell them about each.
     notify_comments: bool = True
     notify_reactions: bool = True
@@ -119,6 +125,9 @@ def user_profile(
         avatar=_avatar(user),
         deletion_scheduled_for=user.hard_delete_after if user.deleted_at is not None else None,
         ai_agreed_at=user.ai_agreed_at,
+        agreement_needed=must_agree(user),
+        agreement_version=latest_version(),
+        agreement_changes=[c.text for c in missed_changes(user)],
         notify_comments=user.notify_comments,
         notify_reactions=user.notify_reactions,
         notify_diary=user.notify_diary,

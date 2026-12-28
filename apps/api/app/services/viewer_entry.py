@@ -5,9 +5,9 @@ field added to `EntryOut` is hidden from them until someone adds it here on purp
 `tests/unit/test_viewer_entry.py` fails until that choice is made for a new field.
 
 Viewers read the entry, not what it was made from: no calendar events, rules, AI details,
-word warnings or plan numbers, no exact places, and not when a photo was taken (an entry's
-photos come in that order already, `photo_order.py`). An editor whose owner's plan doesn't
-allow editors is a viewer (`effective_role`).
+word warnings or plan numbers, no exact places, and of a photo only its id, to ask for the
+picture by (an entry's photos come in the order they were taken already, `photo_order.py`).
+An editor whose owner's plan doesn't allow editors is a viewer (`effective_role`).
 """
 
 from __future__ import annotations
@@ -26,13 +26,6 @@ if TYPE_CHECKING:
 
 class ViewerPhotoOut(BaseModel):
     id: uuid.UUID
-    mime_type: str | None
-    bytes: int | None
-    source: str
-    finalized_at: datetime | None
-    created_at: datetime
-    deleted_at: datetime | None
-    has_thumbnail: bool
 
 
 class ViewerWeather(BaseModel):

@@ -25,7 +25,7 @@ const VIEWER_ANSWER = {
   body_markdown: 'We rolled.', // short: the page counts these words for its AI button
   status: 'published', published_at: '2026-05-17T00:00:00Z', deleted_at: null,
   created_at: '2026-05-16T00:00:00Z', updated_at: '2026-05-16T00:00:00Z',
-  photos: [{ id: 'p1', has_thumbnail: true }], enrichments: [],
+  photos: [{ id: 'p1' }], enrichments: [],
   location: { name: 'Mukilteo, Washington', source: null, far: false },
   tz_override: null, can_edit: false, temperature_unit: 'F', talk: null,
 }

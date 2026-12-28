@@ -52,6 +52,7 @@ Three parts. Parts 1 and 2 are cacheable via Anthropic prompt caching.
 
 - Date or DATE_RANGE for multi-day entries.
 - Numbered, chronological event list. Each line: `[source] time, "label", location: "...", invited: "..."`.
+- **The entry's title** goes along only with the parent's own text (blend and polish). Left out: a title the app made that gives the child's birth date away ("Emma's birthday", "5 months old"; row 140), until somebody rewrites it. The model then makes a title up, and the entry keeps its own (`title_for_ai`, pinned in `test_ai_input_is_pinned.py`).
 - **Guests** (vision test 4, "True"): someone who declined the invitation is left out, by name and in the count of guests without a name. Everyone else is listed as invited, whether they accepted, said maybe, never answered or were stored without an answer, because many families never answer invitations. The word check reads the same line, so a draft that names a guest who declined is flagged, unless the event's title, place or notes name them. The diary owner's own "no" takes them off the list like anyone else's; the event is still drafted. A "no" that arrives after the draft is stored by the next scan but doesn't redraft (an answer is not an edit, `event_changes.py`); the next draft of that entry leaves the person out.
 - Enrichments listed but not required to be used.
 - Photos passed by metadata only (timestamp, location, optional user-provided caption). **No image bytes sent to LLM in PoC.** Vision LLM photo captioning is reserved for a future paid tier.

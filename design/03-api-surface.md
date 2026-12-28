@@ -7,7 +7,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/v1/auth/register` | Email + password registration. Requires `ai_agreement: true` (row 112; missing or anything else is 422) and records the agreement. Returns access + refresh tokens. |
-| POST | `/v1/auth/ai-agreement` | Record the caller's agreement to the AI (row 112): Google sign-ups and accounts from before row 112. Keeps the first time when called again. The first time, queues drafts for the owner's entries skipped meanwhile (draft, events, no text, no draft tried; up to 50, newest first). Also served to an account pending deletion. Returns the profile. |
+| POST | `/v1/auth/ai-agreement` | Record the caller's agreement to the terms, the privacy policy and the AI (rows 112 and 133). Body `{version}`: the newest change shown (`agreement_version` in the profile); without one, 1. Accepts nothing newer than that, and changes nothing when it is accepted already. When the AI had to wait for it, queues drafts for the owner's entries skipped meanwhile (draft, events, no text, no draft tried; up to 50, newest first). Also served to an account pending deletion. Returns the profile. |
 | POST | `/v1/auth/login` | Email + password login. |
 | POST | `/v1/auth/social/google` | Exchange Google ID token for app JWTs. Auto-creates user on first login. |
 | POST | `/v1/auth/social/facebook` | Same, for Facebook. |
@@ -28,7 +28,7 @@ All endpoints prefixed `/v1/`. JSON. Auth via `Authorization: Bearer <jwt>` unle
 | DELETE | `/v1/auth/me/avatars/{id}` | Delete a kept picture for good: its file first, then the row; the initial if it was in use. 503 `storage_unavailable` keeps both. Returns the profile. |
 | POST | `/v1/auth/email/confirm` | Row 127. Confirm the address with the emailed token `{token}`; works signed out. Returns where to go next (an invite, when the sign-up came from one). A used link for an account already confirmed goes on as if it worked. |
 | POST | `/v1/auth/email/confirm/send` | Row 127. Send the confirm email again, `{next?}` (an `/invite/<token>` path only). 202; `429 confirm_send_limit` past 1 a minute or 5 a day (the sign-up's email counts). |
-| POST | `/v1/auth/password/forgot` | Row 127. `{email}`. Always 202 with the same body: a password account gets a reset link, a Google-only account a sign-in link, no account nothing. At most 3 an hour per account. No reset for an admin account, a blocked one or one pending deletion. |
+| POST | `/v1/auth/password/forgot` | Row 127. `{email}`. Always 202 with the same body: a password account gets a reset link, a Google-only account a sign-in link, an account pending deletion with a confirmed address another restore link (row 49), no account nothing. Always takes about 0.3 s, so the time says nothing either. At most 3 an hour per account. Nothing for an admin account or a blocked one. |
 | POST | `/v1/auth/password/reset` | Row 127. `{token, password}`, signed out. Sets the password, ends every other session at once (refresh tokens and session version), voids unused links, confirms the address and signs this browser in (`TokenResponse`). |
 | POST | `/v1/email/unsubscribe?u=&t=` | Row 127. Turn the weekly round-up off, no sign-in: the mail app's one-click button (RFC 8058) or the unsubscribe page. `t` is an HMAC of the user id. Same answer whether it was on or already off. |
 | GET | `/v1/email/unsubscribe?u=&t=` | Row 127. Changes nothing (a link scanner's visit): `303` to the web page with the button. The access log redacts the query. |
@@ -94,7 +94,7 @@ Built 2026-11-22 (item 19). People limits count members plus pending, unexpired 
 
 A viewer's diary, from both, has just the fields named in `services/viewer_diary.py` (Andrew, 2026-12-24): `id`, `name`, `role`, `owner_name`, `owner`, `new_entries`, `new_photos` and `deletion_notice`. `GET /v1/diaries/{id}/scan` tells a viewer only `{"can_scan": false}`, nothing about the owner's calendar connection. A new field on `DiaryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_diary.py` fails until someone decides.
 
-Viewers get published entries only, in a shorter form that has just the fields named in `services/viewer_entry.py` (Andrew, 2026-12-22): no `events`, `rule_matches`, `creation_source`, `created_by`, `body_source`, `flagged_tokens`, `last_generation`, `suggestion`, `ai_status` or `plan`, no coordinates, and no `taken_at` on a photo (Andrew, 2026-12-24): the photos are already in the order they were taken. A new field on `EntryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_entry.py` fails until someone decides.
+Viewers get published entries only, in a shorter form that has just the fields named in `services/viewer_entry.py` (Andrew, 2026-12-22): no `events`, `rule_matches`, `creation_source`, `created_by`, `body_source`, `flagged_tokens`, `last_generation`, `suggestion`, `ai_status` or `plan`, no coordinates, and of a photo only its `id`: no `taken_at` (Andrew, 2026-12-24), file type, size, source or upload time. The photos are already in the order they were taken. A new field on `EntryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_entry.py` fails until someone decides.
 
 ## Feed (row 121)
 
@@ -141,7 +141,7 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | POST | `/v1/entries/{id}/photos` | Attach photos. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
 | POST | `/v1/developer-messages` | Row 111: a message to the developers, `{body, callback_email}` → 201 `{id, created_at}`. Signed-in users; body 1–5,000 characters after trimming (422), a valid email (422); at most 3 per account in any 24 hours, then 429 `{"detail": {"code": "too_many_messages"}}`. Saves the request's IP, country (`CF-IPCountry`) and `User-Agent` with the message (row 123). Read in the admin Mailbox only. |
-| POST | `/v1/geocode` | City search for the place boxes: `{q}` (2–100 chars), up to 5 results. A POST so that what is typed stays out of the access logs, which record addresses. `GET ?q=` still answers for one release, for browser tabs opened before the change. Proxies Open-Meteo; 503 `geocoding_unavailable` when it is down. Signed-in users. |
+| POST | `/v1/geocode` | City search for the place boxes: `{q}` (2–100 chars), up to 5 results. A POST so that what is typed stays out of the access logs, which record addresses. Proxies Open-Meteo; 503 `geocoding_unavailable` when it is down. Signed-in users. |
 
 `EntryOut` carries `location` (`{name, lat, lon, source, far}`; `lat`/`lon` are null unless the caller owns the diary; a `photo` place's `name` is its nearest town from the offline list, null until the list loads, and `far` is true when that town is more than 25 km away, row 89), `tz_override` and `can_edit`. Each of its `events` has empty `location` and `attendees` unless the caller owns the diary (S-13). `PATCH /v1/diaries/{id}` accepts `location_name` with `lat`/`lon` (both or neither) for the home place.
 
@@ -149,15 +149,15 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). `?entry_id=` names the entry it is for: it then needs room in the diary owner's photo storage, not the uploader's (404 unless the caller may edit the entry). 403 `tier_limit` (`storage`) without room. 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. 1,000 per 10 minutes per account, then 429 with `Retry-After`. |
+| POST | `/v1/photos` | Upload one photo. The body is the raw image bytes (not multipart); `Content-Type` is the image type or `application/octet-stream`. Returns the photo (201). `?entry_id=` names the entry it is for: it then needs room in the diary owner's photo storage, not the uploader's (404 unless the caller may edit the entry). 403 `tier_limit` (`storage`) without room. The same file the caller uploaded before is not stored again and needs no room: the answer is the photo they have, with `already_in_library: true`. 413 `size_exceeds_limit` over 50 MiB, 415 `unsupported_mime`. 1,000 per 10 minutes per account, then 429 with `Retry-After`. |
 | GET | `/v1/entries/{id}/photo-storage` | Owner and editors: `{near_full, full}`, whether the diary owner's plan has room for more photos. Never how much they use. |
 | GET | `/v1/plans` | Public. Each plan's `{tier, plan_name, storage_bytes}`, for the plans page. |
-| GET | `/v1/photos` | The caller's own photo library, newest first. `?near=YYYY-MM-DD` sorts by closeness of the photo's date to that day (photos with no date last). |
+| GET | `/v1/photos` | The caller's own photo library, newest first. `?near=YYYY-MM-DD` sorts by closeness of the photo's date, in the person's saved time zone, to that day (photos with no date last). |
 | GET | `/v1/photos/{id}?kind=full\|thumb\|screen\|original` | Decrypt-and-stream the image. `full` is the default. Sent `private, no-store`: access is checked at every view, and no browser or proxy keeps a copy. |
 | GET | `/v1/photos/{id}/metadata` | Photo metadata. |
 | GET | `/v1/photos/{id}/copy` | The file behind the Save button: full size, for anyone who may see the photo. Without location, camera or time for everyone, the uploader too; HEIC becomes JPEG. 409 `unreadable_photo` when it can't be made. 300 per 10 minutes per account, over all photos, then 429 with `Retry-After`. |
 | DELETE | `/v1/photos/{id}` | Soft delete (uploader only); no restore; erased for good 30 days later. |
-| POST | `/v1/entries/{id}/photos` | Attach photos to an entry. |
+| POST | `/v1/entries/{id}/photos` | Attach photos to an entry. `already_on_entry` says that the photo was there before. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
 
 The old `upload-url` and `finalize` endpoints and the browser-to-MinIO upload are gone (S-7). The API reads the body itself: auth runs first, a `Content-Length` over 50 MiB is refused up front, and the cap is also enforced while the body streams in. The image is held in memory only, never written to disk, and is encrypted (per-photo key) before it reaches MinIO. Object keys are non-guessable: `{user_id}/{uuid}.enc`. **Downloads always proxied through the API** — no MinIO signed URLs for reads.

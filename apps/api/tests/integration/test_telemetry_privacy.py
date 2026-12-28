@@ -362,6 +362,35 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
     assert servers, "no http.server metrics"
 
 
+async def test_no_special_day_leaves(traced: AsyncClient, exported):
+    """Row 140: which days someone keeps can hint at a family's religion."""
+    from app.services.special_days import special_days_now
+
+    spans_out, metrics_out = exported
+    app = traced._transport.app  # type: ignore[attr-defined]
+    app.dependency_overrides[special_days_now] = lambda: datetime(2027, 3, 23, 18, tzinfo=UTC)
+    headers, did = await _owner(traced, EMAIL, tier="family", name="Sam")
+    skipped = {"day": "purim", "date": "2027-03-23", "skipped": True}
+    for method, path, body in (
+        ("PUT", "/v1/special-days/choice", {"day": "purim", "on": True}),
+        ("PUT", "/v1/special-days/skip", skipped),
+        ("PUT", "/v1/special-days/skip", {**skipped, "skipped": False}),
+        ("GET", f"/v1/diaries/{did}/special-days", None),
+        ("GET", "/v1/bell", None),
+        ("GET", "/v1/special-days", None),
+        ("POST", f"/v1/diaries/{did}/special-days/entry", {"day": "purim"}),
+    ):
+        r = await traced.request(method, path, json=body, headers=headers)
+        assert r.status_code in (200, 204), (path, r.text)
+        if path == "/v1/bell":
+            assert "Purim" in r.text  # so the choice did reach every place that handles one
+
+    spans = _finished(spans_out)
+    assert "POST /v1/diaries/{diary_id}/special-days/entry" in [s.name for s in spans]
+    for text in [*map(_text, spans), repr(metrics_out.get_metrics_data())]:
+        assert "purim" not in text.lower() and "2027-03-23" not in text
+
+
 async def test_health_routes_make_no_spans(traced: AsyncClient, exported):
     """Polling (the admin panel, deploys) must not drown real traffic."""
     spans_out, _ = exported

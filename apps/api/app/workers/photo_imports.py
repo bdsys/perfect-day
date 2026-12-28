@@ -282,7 +282,7 @@ async def _copy(
     from fastapi import HTTPException
 
     from app.routers.v1.entries import _get_entry_or_404
-    from app.services.photo_ingest import ingest_photo
+    from app.services.photo_ingest import ingest_photo, photo_zone
     from app.workers.tasks import queue_location_refresh
 
     entry_id = imp.entry_id  # None: into the library only, onto no entry (row 110)
@@ -291,10 +291,12 @@ async def _copy(
         await _set_status(db, imp, "failed")
         await delete_session_quietly(db, imp)
         return None
+    diary_timezone = None
     if entry_id is not None:
         try:
             # The picker may have been open for a while: the parent must still edit the entry.
-            await _get_entry_or_404(entry_id, user, db, require_editor=True)
+            _, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)
+            diary_timezone = diary.timezone
         except HTTPException:
             await _set_status(db, imp, "failed")
             await delete_session_quietly(db, imp)
@@ -343,6 +345,7 @@ async def _copy(
     full = False  # row 116: the plan's photo limit has filled the entry
     storage_full = False  # a photo did not fit in the plan's storage: download no more
     payer = user if entry_id is None else await _diary_owner(db, entry_id) or user
+    zone = await photo_zone(db, imp.user_id, diary_timezone)
     try:
         for item in items:
             await db.refresh(imp, ["status"])
@@ -387,6 +390,7 @@ async def _copy(
                             storage_of=payer,
                             external_id=item.id,
                             taken_at_fallback=item.create_time,
+                            zone=zone,
                         )
                     except HTTPException:  # only the storage check raises one
                         storage_full = True

@@ -10,6 +10,7 @@ jest.mock("@/lib/api", () => ({
   },
   setAccessToken: jest.fn(),
   refreshAccessToken: jest.fn(),
+  setAgreementHandler: jest.fn(),
   setPendingDeletionHandler: jest.fn(),
   ApiError: jest.requireActual("@/lib/api").ApiError,
 }));
@@ -43,7 +44,7 @@ const mount = () =>
 
 beforeEach(() => {
   jest.resetAllMocks();
-  (refreshAccessToken as jest.Mock).mockResolvedValue(true);
+  (refreshAccessToken as jest.Mock).mockResolvedValue("ok");
 });
 
 describe("restore screen", () => {
