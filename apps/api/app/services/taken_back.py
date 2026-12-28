@@ -54,6 +54,8 @@ from app.models import (
     EntryComment,
     EntryPhoto,
     EntryReaction,
+    FriendLink,
+    Friendship,
     GuestPhoto,
     Invitation,
     OAuthToken,
@@ -375,6 +377,14 @@ KINDS: dict[str, Kind] = {
     "home_place": _values(
         "home places removed", Diary, Diary.lat.is_not(None), lat=None, lon=None, location_name=None
     ),
+    "friend_link": _values(
+        "friend links ended",
+        FriendLink,
+        FriendLink.revoked_at.is_(None) & FriendLink.accepted_at.is_(None),
+        setting=False,
+        revoked_at=_NOW,
+    ),
+    "friend": _rows("friends removed", Friendship),
     # What people said, wished and sent.
     "comment": _rows("comments deleted", EntryComment),
     "reaction": _pairs("reactions removed", EntryReaction, EntryReaction.user_id),

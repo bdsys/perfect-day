@@ -1,6 +1,6 @@
 """The bell: what others said about entries a person cares about (row 122), and what the
 diary itself has for them (row 128): new drafts to look at, and special days without an
-entry (row 140).
+entry (row 140). Also a friend who accepted your link, and a diary a friend put you in (row 147).
 
 Nothing is stored per notice. Every read works the notices out from the comments, reactions
 and drafts themselves, the person's access right now and when they last looked, so a deleted
@@ -41,9 +41,11 @@ from app.models import (
     Entry,
     EntryComment,
     EntryReaction,
+    FriendLink,
     User,
 )
 from app.services.entry_access import finished_for
+from app.services.friends import friends_with
 from app.services.new_drafts import new_drafts
 from app.services.profile import member_name
 from app.services.sharing import may_edit_diary
@@ -64,7 +66,15 @@ class SpecialDayNotice(BaseModel):
 class NoticeOut(BaseModel):
     """One line. Never what a comment or a draft says."""
 
-    kind: Literal["comment", "also_commented", "reactions", "drafts", "special_day"]
+    kind: Literal[
+        "comment",
+        "also_commented",
+        "reactions",
+        "drafts",
+        "special_day",
+        "friend",  # they accepted your link
+        "diary_shared",  # they put you in their diary
+    ]
     entry_id: uuid.UUID | None  # None: about the diary, not one entry
     entry_title: str | None
     diary_id: uuid.UUID | None  # None: a special day more than one diary has no entry for
@@ -125,6 +135,53 @@ def _drafts(user: User, since: datetime) -> Select:
     return stmt.having(stmt.selected_columns["at"] > since)
 
 
+def _about_a_friend(
+    kind: Literal["friend", "diary_shared"],
+    friend: User,
+    diary: Diary | None,
+    at: datetime,
+    is_new: bool,
+) -> NoticeOut:
+    return NoticeOut(
+        kind=kind,
+        entry_id=None,
+        entry_title=None,
+        diary_id=diary.id if diary else None,
+        diary_name=diary.name if diary else None,
+        names=[member_name(friend)],
+        reactions=[],
+        at=at,
+        is_new=is_new,
+    )
+
+
+def _new_friends(user: User, since: datetime) -> Select:
+    """Who accepted *user*'s link after *since* and is still a friend."""
+    return (
+        select(FriendLink.accepted_at.label("at"), User)
+        .join(User, User.id == FriendLink.accepted_by_user_id)
+        .where(
+            FriendLink.user_id == user.id,
+            FriendLink.accepted_at > since,
+            friends_with(user.id),
+        )
+    )
+
+
+def _shared_by_friends(user: User, since: datetime) -> Select:
+    """The diaries a friend put *user* in after *since*, and they still are in."""
+    return (
+        select(DiaryPermission.created_at.label("at"), User, Diary)
+        .join(Diary, Diary.id == DiaryPermission.diary_id)
+        .join(User, User.id == DiaryPermission.added_by_user_id)
+        .where(
+            DiaryPermission.user_id == user.id,
+            DiaryPermission.created_at > since,
+            Diary.deleted_at.is_(None),
+        )
+    )
+
+
 async def notices(
     db: AsyncSession, user: User, now: datetime, days_now: datetime
 ) -> list[NoticeOut]:
@@ -138,6 +195,10 @@ async def notices(
         return seen is None or at > seen
 
     lines: list[NoticeOut] = []
+    for at, friend in (await db.execute(_new_friends(user, since))).all():
+        lines.append(_about_a_friend("friend", friend, None, at, is_new(at)))
+    for at, friend, diary in (await db.execute(_shared_by_friends(user, since))).all():
+        lines.append(_about_a_friend("diary_shared", friend, diary, at, is_new(at)))
     if user.notify_comments:
         rows = await db.execute(
             select(EntryComment.created_at, User, Entry, Diary)
@@ -238,6 +299,8 @@ async def new_notices(db: AsyncSession, user: User, now: datetime, days_now: dat
     if user.bell_seen_at is not None:
         since = max(since, user.bell_seen_at)
     total = 0
+    for stmt in (_new_friends(user, since), _shared_by_friends(user, since)):
+        total += await db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     if user.notify_comments:
         stmt = (
             select(func.count())

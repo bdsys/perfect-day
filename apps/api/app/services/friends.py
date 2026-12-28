@@ -1,0 +1,167 @@
+"""Friends (row 147): two people who agreed to pick each other by name.
+
+Being friends opens nothing but the other's name and profile picture. Every read and write of
+`friendships` and `friend_links` goes through here. Functions here do not commit. Design:
+docs/superpowers/specs/2026-12-28-friends-design.md.
+"""
+
+from __future__ import annotations
+
+import secrets
+import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException
+from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth import deletion_state
+from app.core.security import decrypt_secret, encrypt_secret, hash_token
+from app.models import FriendLink, Friendship, User
+from app.services.profile import need_a_name
+from app.services.public_links import LINK_INACTIVE
+
+# Starts the token in the web address, /s/friend-{token}: everything that keeps the /s/ links
+# out of logs, search engines and browser telemetry covers it. The API's token includes it.
+PREFIX = "friend-"
+LINK_TTL = timedelta(days=7)
+MAX_FRIENDS = 200
+MAX_LINKS = 20  # open at one time
+
+
+def friends_with(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """For a query on User: this person is a friend of *user_id* and not being deleted."""
+    pair = or_(
+        and_(Friendship.user_a_id == user_id, Friendship.user_b_id == User.id),
+        and_(Friendship.user_b_id == user_id, Friendship.user_a_id == User.id),
+    )
+    return and_(
+        User.deleted_at.is_(None),
+        User.hard_delete_after.is_(None),
+        exists().where(pair).correlate(User),
+    )
+
+
+async def friends_of(db: AsyncSession, user_id: uuid.UUID) -> list[User]:
+    """By name, the ones without a name last."""
+    name = func.lower(func.nullif(func.trim(User.display_name), ""))
+    found = await db.scalars(
+        select(User).where(friends_with(user_id)).order_by(name.asc().nulls_last(), User.id)
+    )
+    return list(found)
+
+
+async def are_friends(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> bool:
+    return await db.scalar(select(User.id).where(User.id == other, friends_with(one))) is not None
+
+
+async def make_friends(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> None:
+    """No error when they already are, or for somebody with themself."""
+    if one == other:
+        return
+    await db.execute(
+        insert(Friendship)
+        .values(id=uuid.uuid4(), user_a_id=min(one, other), user_b_id=max(one, other))
+        .on_conflict_do_nothing(constraint="uq_friendships_pair")
+    )
+
+
+async def unfriend(db: AsyncSession, one: uuid.UUID, other: uuid.UUID) -> bool:
+    """False when they weren't. Diaries they share stay as they are."""
+    gone = await db.scalars(
+        delete(Friendship)
+        .where(Friendship.user_a_id == min(one, other), Friendship.user_b_id == max(one, other))
+        .returning(Friendship.id)
+    )
+    return gone.first() is not None
+
+
+async def _ensure_room_for_friend(db: AsyncSession, *people: uuid.UUID) -> None:
+    for person in people:
+        mine = or_(Friendship.user_a_id == person, Friendship.user_b_id == person)
+        n = await db.scalar(select(func.count()).select_from(Friendship).where(mine)) or 0
+        if n >= MAX_FRIENDS:
+            raise HTTPException(status_code=409, detail="too_many_friends")
+
+
+# --- Links ----------------------------------------------------------------------------------
+
+
+def _open() -> list[ColumnElement[bool]]:
+    return [
+        FriendLink.accepted_at.is_(None),
+        FriendLink.revoked_at.is_(None),
+        FriendLink.expires_at > datetime.now(UTC),
+    ]
+
+
+async def open_links(db: AsyncSession, user_id: uuid.UUID) -> Sequence[FriendLink]:
+    found = await db.scalars(
+        select(FriendLink)
+        .where(FriendLink.user_id == user_id, *_open())
+        .order_by(FriendLink.created_at.desc(), FriendLink.id)
+    )
+    return found.all()
+
+
+def link_token(link: FriendLink) -> str:
+    return decrypt_secret(link.token_encrypted)
+
+
+async def create_link(db: AsyncSession, user: User) -> FriendLink:
+    need_a_name(user)  # whoever opens it sees who it is from
+    await _ensure_room_for_friend(db, user.id)
+    if len(await open_links(db, user.id)) >= MAX_LINKS:
+        raise HTTPException(status_code=409, detail="too_many_friend_links")
+    token = PREFIX + secrets.token_urlsafe(32)
+    link = FriendLink(
+        user_id=user.id,
+        token_hash=hash_token(token),
+        token_encrypted=encrypt_secret(token),
+        expires_at=datetime.now(UTC) + LINK_TTL,
+    )
+    db.add(link)
+    await db.flush()
+    return link
+
+
+async def turn_off_link(db: AsyncSession, user: User, link_id: uuid.UUID) -> None:
+    link = await db.scalar(
+        select(FriendLink)
+        .where(FriendLink.id == link_id, FriendLink.user_id == user.id, *_open())
+        .with_for_update()
+    )
+    if link is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    link.revoked_at = datetime.now(UTC)
+
+
+async def resolve_link(
+    db: AsyncSession, token: str, *, lock: bool = False
+) -> tuple[FriendLink, User]:
+    """The link and whose it is; the same 404 for every link that doesn't work."""
+    stmt = select(FriendLink).where(FriendLink.token_hash == hash_token(token), *_open())
+    link = await db.scalar(stmt.with_for_update() if lock else stmt)
+    owner = await db.get(User, link.user_id) if link is not None else None
+    if link is None or owner is None or deletion_state(owner) != "active":
+        raise HTTPException(status_code=404, detail=LINK_INACTIVE)
+    return link, owner
+
+
+async def accept_link(db: AsyncSession, token: str, user: User) -> User:
+    """Make *user* and the link's owner friends. One person per link: its row is locked, and
+    whoever comes second finds it used."""
+    link, owner = await resolve_link(db, token, lock=True)
+    if owner.id == user.id:
+        raise HTTPException(status_code=409, detail="own_link")
+    if await are_friends(db, owner.id, user.id):
+        return owner  # the link is still good for somebody else
+    need_a_name(user)
+    await _ensure_room_for_friend(db, owner.id, user.id)
+    await make_friends(db, owner.id, user.id)
+    link.accepted_at = datetime.now(UTC)
+    link.accepted_by_user_id = user.id
+    await db.flush()
+    return owner
