@@ -17,7 +17,7 @@ async function account(name: string) {
   if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
   const headers = { Authorization: `Bearer ${((await reg.json()) as { access_token: string }).access_token}` }
   async function post<T = { id: string }>(path: string, data?: object | Buffer): Promise<T> {
-    const type = Buffer.isBuffer(data) ? { 'Content-Type': 'image/jpeg' } : {}
+    const type: Record<string, string> = Buffer.isBuffer(data) ? { 'Content-Type': 'image/jpeg' } : {}
     const r = await ctx.post(`${API}/v1${path}`, { headers: { ...headers, ...type }, data })
     if (!r.ok()) throw new Error(`${path}: ${r.status()} ${await r.text()}`)
     return (await r.json()) as T
