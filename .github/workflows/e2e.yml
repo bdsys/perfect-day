@@ -29,7 +29,7 @@ jobs:
         run: >
           ./scripts/ci/pull-from-mirror.sh
           postgres:16-alpine redis:7-alpine dxflrs/garage:v2.6.0
-          python:3.12-slim node:26-alpine docker/dockerfile:1
+          python:3.14-slim node:26-alpine docker/dockerfile:1
 
       # For what the copy doesn't have. Signed in, because Docker Hub refused GitHub's
       # runners anonymously on 2026-12-16 ("too many failed login attempts for username or

@@ -51,7 +51,7 @@ async def paused_before_commit(client, path: str) -> AsyncIterator[Pause]:
     pause = Pause()
     app = client._transport.app
 
-    async def pausing_get_db(request: Request) -> AsyncGenerator[AsyncSession, None]:
+    async def pausing_get_db(request: Request) -> AsyncGenerator[AsyncSession]:
         async with get_session_factory()() as session:
             try:
                 yield session

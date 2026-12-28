@@ -35,7 +35,7 @@ _DATE_CAP = 30
 # ---------------------------------------------------------------------------
 
 
-def _iter_entry_dates(entry: Any) -> Generator[date, None, None]:
+def _iter_entry_dates(entry: Any) -> Generator[date]:
     """Yield each calendar date covered by the entry, capped at _DATE_CAP."""
     start: date = entry.entry_date
     end: date = entry.entry_end_date if entry.entry_end_date is not None else start

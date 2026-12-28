@@ -3,8 +3,19 @@
 from __future__ import annotations
 
 import os
+import sys
 
 import pytest
+
+
+def pytest_configure(config):
+    """Stop on an environment older than the image's and CI's (requires-python)."""
+    if sys.version_info < (3, 14, 5):
+        raise pytest.UsageError(
+            f"This environment is Python {sys.version.split()[0]}; Perfect Day needs 3.14.5 or "
+            "later, like the image and CI. Run ./scripts/bootstrap-local.sh to replace it."
+        )
+
 
 # Provide minimal valid env so Settings() doesn't fail at import time during unit tests.
 # Integration tests override these via testcontainers fixtures.
