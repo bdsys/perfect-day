@@ -65,6 +65,7 @@ The key is in each request's address, so anyone signed in can read it in their b
 **Touched:** a new company receives something, from people who search or tap. In the same release:
 
 - `/ai` § Who else gets anything, and `/privacy` § Who receives it: "KLIPY gets what you search for when you add a GIF, and the internet address and browser of anyone who searches for a GIF or taps Show GIF. Nothing from your diary."
+- `/ai` § Who can see reactions and comments says they are "never sent to the AI or to any other company". Add: "A GIF in a comment comes from KLIPY, which can tell that somebody opened it."
 - **Asking everyone to agree again (row 133): no (call).** The rule names "a new company receiving their data". Here nothing goes unless a person taps, with the line above at that moment. Andrew may decide otherwise.
 
 ## Verify
