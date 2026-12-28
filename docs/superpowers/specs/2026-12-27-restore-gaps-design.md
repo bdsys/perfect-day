@@ -25,7 +25,6 @@ Andrew said yes to "anything people deleted stays deleted" (2026-12-23). `/priva
 ## Non-goals
 
 - Bringing back what was written, edited or added after the night. A restore loses it, as before.
-- An entry changed to "Just for us" or unpublished, and an editor made a viewer: Andrew has an open question on those (question 50). The design leaves room for them, see "Later".
 
 ## Anti-goals
 
@@ -57,6 +56,8 @@ Everything a person can delete, turn off or replace, from every model.
 | **Profile picture** swapped for another, an icon or the initial | yes | The initial shows: the family sees the picture in use. The old one stays among the pictures its owner keeps |
 | **Rule** deleted | yes | Gone |
 | **Message to us** deleted in the admin Mailbox | yes | Gone |
+| **Entry** changed to "Just for us" or unpublished | yes, 0076 | Hidden again, in its newest state |
+| **Editor made a viewer** | yes, 0076 | A viewer. So is an invitation they had not accepted yet that night |
 | Received photo deleted | already (row 67, as a photo) | |
 | Link for photo requests and sent photos turned off | already (row 67, as a link) | |
 | Email address changed | no | The app has no way to change it. Whoever builds one adds a kind: the old address must not get a password reset |
@@ -67,7 +68,7 @@ Everything a person can delete, turn off or replace, from every model.
 | Unused reset link voided | no | It lives 1 hour |
 | Food notes, old guest photos, senders' IP addresses | no need | Their daily jobs clear them again |
 | Words, dates, places or choices edited away inside something that stays | no | An edit; as the night had it |
-| Wish list or party unpublished | link only (row 67) | Members see it again. Goes with question 50 |
+| Wish list or party unpublished | link only (row 67) | Members see it again |
 
 ## The password
 
@@ -81,7 +82,7 @@ Everything a person can delete, turn off or replace, from every model.
 
 ## How
 
-**A second table, `taken_back_records`:** `id`, `seq`, `at`, `subject`, `subject_id`, `state`. `state` is `gone` or `back`. The newest `seq` of a thing counts, and only `gone` does something. `back` (a reaction given again, a calendar turned on again) stops an older `gone`; it is written only where a `gone` was, so everyday use writes nothing.
+**A second table, `taken_back_records`:** `id`, `seq`, `at`, `subject`, `subject_id`, `state`. `state` is `gone` or `back` (for who may see something, what it became: see below). The newest `seq` of a thing counts, and `back` does nothing. `back` (a reaction given again, a calendar turned on again) stops an older `gone`; it is written only where a `gone` was, so everyday use writes nothing.
 
 Why not more kinds in `deletion_records`: its CHECK refuses unknown kinds, so an older release restoring an older night would fail on the new ones with the app off. And those rows are kept for good; these needn't be.
 
@@ -93,7 +94,7 @@ Why not more kinds in `deletion_records`: its CHECK refuses unknown kinds, so an
 
 **The restore** needs no new step. `plan` and `apply` do both lists, in the same transaction. `finish` erases the files of guests' photos and profile pictures. `--keep <kind>` (for example `--keep comment`) leaves one kind as the night had it, for a restore done because a bug deleted them.
 
-**Size (call).** Records older than 130 days are deleted daily: the oldest nightly backup is about 3 months old. The newest record of each account or diary setting (password, Google, calendars, scanning, round-up, birth date, home place) stays for good; there are only a few per family. The date of the newest deleted record is kept in `admin_status`, so an old file can't bring back a `gone` whose `back` was never written. An older night from the external drive is still put right, because the NAS keeps every list file. Rough estimate: 10 records a day is 1,300 records, 0.2 MB a file, some 600 MB a year on the NAS with 10 copies a day. If a file passes 5 MB, copy only what is new each hour and everything once a day.
+**Size (call).** Records older than 130 days are deleted daily: the oldest nightly backup is about 3 months old. The newest record of each account or diary setting (password, Google, calendars, scanning, round-up, birth date, home place) stays for good; there are only a few per family. So does the newest one of a hidden entry and of a viewer. The date of the newest deleted record is kept in `admin_status`, so an old file can't bring back a `gone` whose `back` was never written. An older night from the external drive is still put right, because the NAS keeps every list file. Rough estimate: 10 records a day is 1,300 records, 0.2 MB a file, some 600 MB a year on the NAS with 10 copies a day. If a file passes 5 MB, copy only what is new each hour and everything once a day.
 
 **An old night, from before this:** migration `0073` makes the table there. Changes between that night and the day this went live can't be known, except switches that were off on that day: those are written down as the starting point.
 
@@ -111,9 +112,27 @@ Why not more kinds in `deletion_records`: its CHECK refuses unknown kinds, so an
 
 **Promise to families: touched, lightly.** The list gets more kinds, still only random numbers and dates, and nothing goes to a third party. `/privacy` says so in the same release.
 
-## Later: question 50
+## Who may see something (migration 0076)
 
-`state` is text so that these fit. Each needs one trigger that writes the new state (`just_us`, `draft`, `viewer`), one entry in `KINDS` (`services/taken_back.py`) that puts it back, one test, and the sentence on `/privacy`. No new table, file format or restore step.
+Andrew said yes on 2026-12-27: an entry that was hidden stays hidden, and an editor made a viewer stays a viewer. The rest here is a call.
+
+Two more kinds, `entry_hidden` (`just_us` or `draft`) and `member_viewer` (`viewer`), with `back` once it is as wide as it was. Same table, file and restore steps.
+
+**Only ever narrower.** The newest state is put back only on an entry everyone could see that night, or on someone who was an editor.
+
+| That night | Newest state since | After the restore |
+|---|---|---|
+| published | "Just for us" | "Just for us" |
+| published | draft | draft |
+| published | published, whatever came between | published |
+| "Just for us" | any | "Just for us": it was hidden, and the same people see a draft |
+| draft | any | draft: the parent publishes it again |
+
+- **They are settings,** so the newest record is never pruned. A deleted comment never comes back under its id, but a hidden entry is still there and can be shared again years later. The trigger writes `back` only where it finds the older record; without that, an old list file would hide the entry again. At most one lasting record for each entry ever hidden.
+- **The invitation too.** On a night from before somebody accepted an invitation as editor, that invitation is open again. It is made view-only with them.
+- **After a restore without the list,** the table doesn't know what was hidden before. Until the list is put over it, the triggers write down every change of these two, so that what is shared again since stays shared.
+- **A release from before 0076** that does a restore keeps the records and hides nothing. The newer release's drill reports it, and putting the list over again hides them.
+- **An old night, from before 0076,** learns from the starting point: what is "Just for us" today, every viewer, and drafts that had been published. Who published is recorded since 2026-12-19, so every draft from before that counts.
 
 ## Verify
 
