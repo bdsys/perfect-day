@@ -188,6 +188,10 @@ Day 7:   Celery process_hard_deletes():
            Scrub the object store: delete everything under {user_id}/* prefix.
            Anonymize audit_log rows (null user_id, preserve action/timestamp).
            Hard delete users row.
+
+Deleted in the admin panel (row 142): the same 7 days and the same erasing, but the person
+can't undo it (`users.deleted_by_admin`) and gets no email. Diaries and entries are hidden at
+once. Panel deletions from before 2026-12-28 have no date and stay until someone acts.
 ```
 
 ### Account deletion with hand-over (built 2026-11-22)

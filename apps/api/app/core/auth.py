@@ -26,14 +26,15 @@ def deletion_state(user: User, now: datetime | None = None) -> DeletionState:
     - active: never deleted (both columns null).
     - pending: deleted by its owner, inside the grace window (both set, deadline in the
       future). The owner may log in and restore; everything else answers 403.
-    - blocked: anything else. The admin CLI sets deleted_at with no deadline; a
-      deadline at or before now means the hourly job may already have run.
+    - blocked: anything else. Deleted in the admin panel, which its owner can't undo; no
+      deadline; or a deadline at or before now: the hourly job may already have run.
     """
     if user.deleted_at is None and user.hard_delete_after is None:
         return "active"
     now = now or datetime.now(tz=UTC)
     if (
         user.deleted_at is not None
+        and not user.deleted_by_admin
         and user.hard_delete_after is not None
         and user.hard_delete_after > now
     ):

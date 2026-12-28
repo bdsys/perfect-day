@@ -14,7 +14,7 @@ import threading
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import delete, exists, func, select
 from sqlalchemy.orm import Session
@@ -140,9 +140,35 @@ def set_tier(db: Session, user: User, tier: str) -> str:
     return old
 
 
+# As long as an account its owner deletes (routers/v1/auth.py).
+ERASED_AFTER = timedelta(days=7)
+
+
 def soft_delete_user(db: Session, user: User, now: datetime) -> None:
-    """Marks the user, every diary they own and those diaries' entries deleted."""
+    """Marks the user, every diary they own and those diaries' entries deleted, and has the
+    hourly job erase them after ERASED_AFTER (row 142). Their owner can't undo this one."""
+    # The lock the owner's own deletion and restore take: whichever comes first counts.
+    locked = db.scalar(
+        select(User)
+        .where(User.id == user.id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    if locked is None:
+        raise AdminOpsError("This account no longer exists.")
+    if user.deleted_at is not None:
+        when = user.hard_delete_after
+        raise AdminOpsError(
+            "This account is already deleted. "
+            + (
+                f"It is erased on {when:%Y-%m-%d}."
+                if when
+                else "It has no date to be erased on: it stays until you delete it for good."
+            )
+        )
     user.deleted_at = now
+    user.hard_delete_after = now + ERASED_AFTER
+    user.deleted_by_admin = True
     diary_ids = list(db.scalars(select(Diary.id).where(Diary.owner_user_id == user.id)))
     db.query(Diary).filter(Diary.owner_user_id == user.id).update({"deleted_at": now})
     if diary_ids:

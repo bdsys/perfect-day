@@ -229,9 +229,9 @@ def users_make_admin(email: str) -> None:
 @click.option("--email", required=True, help="Email of user to delete.")
 @click.option("--hard", is_flag=True, default=False,
               help="Permanently delete the account, its photos in storage, and Google access. "
-                   "Default is soft delete.")
+                   "Default: close it now, erase it after 7 days.")
 def users_delete(email: str, hard: bool) -> None:
-    """Delete a user. Soft by default (sets deleted_at and cascades to diaries/entries)."""
+    """Delete a user. By default the account closes now and is erased after 7 days."""
     with _make_session() as db:
         user = _ops(admin_ops.find_user, db, email)
         summary = admin_ops.user_summary(db, user)
@@ -250,9 +250,9 @@ def users_delete(email: str, hard: bool) -> None:
                 f"\nThis will soft-delete user {user.email} (id={user.id}) and cascade to:\n"
                 f"  {diary_count} diary/diaries\n"
                 f"  {entry_count} entry/entries\n"
-                f"All marked with deleted_at; rows remain in the DB."
+                f"The account closes now and is erased after 7 days, photos included."
             )
-            admin_ops.soft_delete_user(db, user, datetime.now(UTC))
+            _ops(admin_ops.soft_delete_user, db, user, datetime.now(UTC))
         db.commit()
     if hard:
         from app.workers.hard_delete import hard_delete_user_now

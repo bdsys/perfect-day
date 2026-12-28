@@ -105,6 +105,10 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     stripe_customer_id: Mapped[str | None] = mapped_column(Text)
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     hard_delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Row 142: deleted in the admin panel, so its owner can't undo it.
+    deleted_by_admin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
     temperature_unit: Mapped[str] = mapped_column(CHAR(1), nullable=False, server_default="F")
     theme: Mapped[str] = mapped_column(String(6), nullable=False, server_default="system")
     avatar_icon: Mapped[str | None] = mapped_column(Text)
@@ -1894,6 +1898,8 @@ class DeletionRecord(Base):
     # Diaries only.
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     handover_to_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    # Accounts only: deleted in the admin panel.
+    by_admin: Mapped[bool | None] = mapped_column(Boolean)
 
     __table_args__ = (
         CheckConstraint(

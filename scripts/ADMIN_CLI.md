@@ -33,7 +33,7 @@ Run `./scripts/admin.sh --help` or `./scripts/admin.sh <group> --help` for full 
 
 ## Soft vs hard delete
 
-All `delete` commands are **soft delete by default** — they set `deleted_at` on the row(s) but the data stays in the DB.
+All `delete` commands are **soft delete by default** — they set `deleted_at` on the row(s) but the data stays in the DB. **`users delete` is the exception (row 142):** the account closes at once and the hourly job erases it after 7 days, photos included, as when people delete their own. The person can't undo it and gets no email. An account that is already deleted is refused; `--hard` erases it now.
 
 Pass `--hard` for **permanent deletion**. Both modes show what will be affected and require typing `yes`.
 
