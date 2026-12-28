@@ -1,0 +1,122 @@
+/**
+ * E2E: tagging (row 148). Sam tags Kate, who isn't in the diary: by typing @ on a draft, and from
+ * the "With" line on a phone. She finds the published entry in her bell and Feed, comments, and
+ * gets nowhere else; taking the tag off closes it.
+ */
+
+import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
+
+const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+const password = 'Password1!'
+
+async function account(name: string) {
+  const email = `e2e-tags-${name.toLowerCase()}-${Date.now()}@example.com`
+  const ctx = await playwrightRequest.newContext()
+  const reg = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password, display_name: name } })
+  if (!reg.ok()) throw new Error(`Register failed: ${reg.status()} ${await reg.text()}`)
+  const { access_token } = (await reg.json()) as { access_token: string }
+  const headers = { Authorization: `Bearer ${access_token}` }
+  async function post<T>(path: string, data: object): Promise<T> {
+    const r = await ctx.post(`${API}${path}`, { headers, data })
+    if (!r.ok()) throw new Error(`${path}: ${r.status()} ${await r.text()}`)
+    return (await r.json()) as T
+  }
+  return { email, post }
+}
+
+async function signIn(page: Page, email: string) {
+  await page.goto('/login')
+  await page.fill('#email', email)
+  await page.fill('#password', password)
+  await page.click('button[type=submit]')
+  await page.waitForURL(/\/(diaries|feed)/, { timeout: 10_000 })
+}
+
+async function samAndKate() {
+  const [sam, kate] = [await account('Sam'), await account('Kate')]
+  const { token } = await sam.post<{ token: string }>('/v1/friend-links', {})
+  await kate.post('/v1/friend-links/accept', { token })
+  const { id: diaryId } = await sam.post<{ id: string }>('/v1/diaries', { name: 'Secret Name Diary', timezone: 'UTC' })
+  const { id: entryId } = await sam.post<{ id: string }>(`/v1/diaries/${diaryId}/entries`, {
+    entry_date: '2026-12-01', title: 'Beach day', body_markdown: 'Sand everywhere.',
+  })
+  return { sam, kate, diaryId, entryId }
+}
+
+test('a friend picked with @ gets the published entry, and loses it with the tag', async ({ browser, page }) => {
+  const { sam, kate, diaryId, entryId } = await samAndKate()
+  await signIn(page, sam.email)
+  await page.goto(`/entries/${entryId}`)
+  await page.getByRole('button', { name: 'Edit' }).click()
+  const body = page.getByLabel('Body')
+  await body.fill('')
+  await body.pressSequentially('A castle with @ka')
+  await body.press('ArrowDown')
+  await expect(page.getByRole('button', { name: 'Kate', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(body).toHaveValue('A castle with Kate')
+  await expect(body).toBeFocused()
+  await page.keyboard.type(' and me')
+  await expect(page.getByText('Kate will be tagged when you save.')).toBeVisible()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('With Kate', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('entry-body')).toHaveText('A castle with Kate and me')
+
+  // A draft opens nothing.
+  const kates = await (await browser.newContext()).newPage()
+  await signIn(kates, kate.email)
+  await kates.goto(`/entries/${entryId}`)
+  await expect(kates.getByText(/not.found/i)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click()
+  await expect(page.getByText('Everyone in this diary can see this entry, and so can Kate, who is tagged.')).toBeVisible()
+  await expect(page.getByText(/Kate, who is tagged, sees the comments too\./)).toBeVisible()
+
+  await kates.goto('/feed')
+  await expect(kates.getByText(/You’re tagged/)).toBeVisible()
+  await kates.getByRole('button', { name: /^Notices/ }).click()
+  await kates.getByRole('link', { name: /Sam tagged you in 'Beach day'/ }).click()
+  await kates.waitForURL(`**/entries/${entryId}`)
+  await expect(kates.getByTestId('entry-body')).toHaveText('A castle with Kate and me')
+  await expect(kates.getByText('From Sam')).toBeVisible()
+  await expect(kates.getByText('Secret Name Diary')).toHaveCount(0)
+  await kates.getByLabel('Write a comment').fill('So much sand!')
+  await kates.getByRole('button', { name: 'Send' }).click()
+  await expect(kates.getByText('So much sand!', { exact: true })).toBeVisible()
+  await kates.goto(`/diaries/${diaryId}`)
+  await expect(kates.getByText('Secret Name Diary')).toHaveCount(0)
+  await kates.goto(`/entries/${entryId}`)
+  await expect(kates.getByText('So much sand!', { exact: true })).toBeVisible()
+
+  // Sam sees what she said and takes the tag off; her open page closes when she comes back to it.
+  await page.reload()
+  await expect(page.getByText('So much sand!', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Tag someone' }).click()
+  await page.getByRole('button', { name: 'Kate', exact: true }).click()
+  await expect(page.getByText('With Kate', { exact: true })).toHaveCount(0)
+  await kates.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(kates.getByText('Entry not found.')).toBeVisible()
+  await expect(kates.getByTestId('entry-body')).toHaveCount(0)
+})
+
+test('on a phone: tag from the line, and the friend removes the tag', async ({ browser }) => {
+  const phone = { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true }
+  const { sam, kate, entryId } = await samAndKate()
+  await sam.post(`/v1/entries/${entryId}/publish`, {})
+  const page = await (await browser.newContext(phone)).newPage()
+  await signIn(page, sam.email)
+  await page.goto(`/entries/${entryId}`)
+  await page.getByRole('button', { name: 'Tag someone' }).tap()
+  await page.getByRole('button', { name: 'Kate', exact: true }).tap()
+  await expect(page.getByText('With Kate', { exact: true })).toBeVisible()
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(wide).toBeLessThanOrEqual(0)
+
+  const kates = await (await browser.newContext(phone)).newPage()
+  await signIn(kates, kate.email)
+  await kates.goto(`/entries/${entryId}`)
+  kates.on('dialog', (d) => void d.accept())
+  await kates.getByRole('button', { name: 'Remove my tag' }).tap()
+  await kates.waitForURL('**/feed')
+  await expect(kates.getByText('Beach day')).toHaveCount(0)
+})

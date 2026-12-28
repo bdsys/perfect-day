@@ -25,6 +25,12 @@ Weigh every design decision against this page. A change that doesn't move Perfec
      - The first account to sign in gets its own copy, re-made without location or camera data. After that the link works for nobody else.
      - It stops after a week, when the sender turns it off, or when the entry is deleted or the sender can no longer edit the diary.
      - Design: `docs/superpowers/specs/2026-12-04-send-photos-design.md`.
+   - **Tagged friends** (Andrew, 2026-12-28, tracker row 148). A friend tagged in an entry sees that one entry without being in the diary:
+     - The entry with its photos and all its comments, also those from before the tag. Never another entry, the diary's name or the child's age.
+     - Only while the entry is published for everyone in the diary. A draft or a "Just for us" entry opens to nobody by a tag.
+     - Only by a deliberate pick on the "With" line or from the list that typing @ opens. The text itself opens nothing.
+     - Everyone who can read the entry sees who is tagged, and the owner hears when an editor tags somebody from outside. Taking the tag off, or removing the friend, closes it.
+     - Design: `docs/superpowers/specs/2026-12-28-tagging-design.md`.
 4. **True.** The AI writes only from facts in the source data, never invented feelings or details. The family is trusting what they read.
 
 ## A second goal: bring other parents onto Perfect Day

@@ -108,7 +108,7 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     // Row 67: services/deletion_records.py keeps exactly this.
     expect(text()).toContain('we keep random ID numbers, what kind of thing it was and the dates, and nothing that was in it.')
     // Only these are recorded (migrations 0069, 0073 and 0076): the page must not promise more.
-    expect(text()).toContain('When you delete your account, a diary, an entry, a photo, a comment, a reaction, a wish list, a party or a profile picture, remove a friend, stop sharing with someone, make someone view-only, hide an entry again, turn off a link or a calendar, disconnect Google, hand over a diary or change your password, we keep')
+    expect(text()).toContain('When you delete your account, a diary, an entry, a photo, a comment, a reaction, a wish list, a party or a profile picture, remove a friend, take a tag off an entry, stop sharing with someone, make someone view-only, hide an entry again, turn off a link or a calendar, disconnect Google, hand over a diary or change your password, we keep')
     // Row 141: services/taken_back.py ends the restored password.
     expect(text()).toContain('neither the old nor the new one works then, and you choose another with “Forgot password”')
     expect(text()).toContain('Other changes made after that backup, such as new text, would be as they were in the backup.')
@@ -116,5 +116,12 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
 
   it('says a photo somebody saved is out of our reach', () => {
     expect(text()).toContain('People you invite can save photos to their own devices. We can’t delete those copies.')
+  })
+
+  it('says what a tag opens, who can make one and what ends it (row 148)', () => {
+    render(<PrivacyPage />)
+    expect(screen.getByText(/You can tag a friend in an entry\..*with its photos and all its comments.*the diary’s owner is told/)).toBeInTheDocument()
+    expect(screen.getByText(/The entry closes for them when the tag is taken off.*Photos they saved stay with them/)).toBeInTheDocument()
+    expect(screen.getByText(/who is tagged, is never sent to the AI/)).toBeInTheDocument()
   })
 })

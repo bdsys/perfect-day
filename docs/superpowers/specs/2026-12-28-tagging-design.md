@@ -45,6 +45,7 @@ Andrew, 2026-12-28: "I want to be able to tag PD users in entries. This will aut
 **The friend:**
 
 - **Bell:** "Andrew tagged you in Beach day", once the entry is published. It leads to the entry. Someone already in the diary gets the line too.
+- **The diary's owner:** when an editor tags somebody from outside the diary, the owner's bell says "Uma tagged Kate in Beach day", at once and also on a draft. (Added while building, 2026-12-28: the approved design didn't tell the owner, and Andrew was told of that.)
 - **Feed:** the entry is there, placed by when it was opened to them, so an old entry tagged today isn't buried. (call)
 - **The entry page** shows the words, photos, place, weather, reactions and comments, and later changes to them. They can react, comment and save photos, as a viewer can.
 - **Left out for them** (call): the child's age, the diary's name, and every way on to the rest of the diary.
