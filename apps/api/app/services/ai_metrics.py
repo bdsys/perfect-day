@@ -81,7 +81,8 @@ def record_ai_call(
 
 
 def prime_ai_metrics(kinds: tuple[str, ...]) -> None:
-    """Start every call series this process can make at 0, so the first real call counts.
+    """Start every call, token and cost series this process can make at 0, so the first
+    real call counts.
 
     Prometheus's `increase()` cannot see a series' first value, and AI calls are rare (a
     few drafts a day, a restart on every deploy). Never raises."""
@@ -97,9 +98,14 @@ def prime_ai_metrics(kinds: tuple[str, ...]) -> None:
             providers.append(("gateway", "gateway"))
         for kind in kinds:
             for provider, model in providers:
+                base = {"kind": kind, "provider": provider, "model": model}
                 for outcome in OUTCOMES:
-                    made[CALLS].add(
-                        0, {"kind": kind, "provider": provider, "model": model, "outcome": outcome}
-                    )
+                    made[CALLS].add(0, {**base, "outcome": outcome})
+                # Tokens and cost too, or the first call's never reach a daily tile. Adding 0
+                # records no call, so an unknown cost still never reads as free. The duration
+                # histogram can't be primed without a made-up call: its first one is unseen.
+                for direction in _DIRECTIONS:
+                    made[TOKENS].add(0, {**base, "direction": direction})
+                made[COST].add(0, base)
     except Exception as e:  # noqa: BLE001
         log.warning("ai_metrics_not_primed", error=type(e).__name__)

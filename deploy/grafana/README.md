@@ -127,9 +127,11 @@ Every AI provider call, retries and failures included, goes through `AiMeter`
   makes new series. The `ai_calls` table keeps the exact name.
 - Only those labels get through (a View, and `ALLOWED_AI_METRIC_ATTRIBUTES`): never a prompt,
   a reply, a diary, an entry or a person (`apps/api/tests/unit/test_ai_metrics.py`).
-- Each process starts its call series at 0 when telemetry starts (the worker's children: drafts;
-  the API: rule suggestions), because `increase()` cannot see a series' first value and AI
-  calls are rare.
+- Each process starts its call, token and cost series at 0 when telemetry starts (the
+  worker's children: drafts; the API: rule suggestions), because `increase()` cannot see a
+  series' first value and AI calls are rare. Until 2026-12-27 only the calls were, so the
+  first draft after a deploy read as 0 tokens and $0. The time histogram can't be started
+  without a made-up call, so the p95 tile misses the first call after each restart.
 - Money is exact on the admin panel's AI costs page. Overview's AI row is for speed and
   failures.
 
