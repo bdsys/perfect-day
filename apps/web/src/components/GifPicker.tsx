@@ -3,23 +3,35 @@
 import { useEffect, useRef, useState } from 'react'
 import { getGif, searchGifs, type Gif } from '@/lib/klipy'
 
+interface Props {
+  gifKey: string
+  /** One was tapped and is on its way (true), or it isn't any more. Must not change between renders. */
+  onPicking: (picking: boolean) => void
+  onPick: (gif: Gif) => void
+  onClose: () => void
+}
+
 /** Search KLIPY and pick one (row 149). Nothing is asked of KLIPY before a search. */
-export function GifPicker({ gifKey, onPick, onClose }: { gifKey: string; onPick: (gif: Gif) => void; onClose: () => void }) {
+export function GifPicker({ gifKey, onPicking, onPick, onClose }: Props) {
   const [words, setWords] = useState('')
   const [found, setFound] = useState<Gif[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   // Counts what was asked: an older answer, or one after closing, is dropped.
   const asked = useRef(0)
-  useEffect(() => () => { asked.current = -1 }, [])
+  useEffect(() => () => {
+    asked.current = -1
+    onPicking(false)
+  }, [onPicking])
   const box = useRef<HTMLDivElement>(null)
   // The results open below the edge of a small screen.
   useEffect(() => {
     if (found?.length) box.current?.scrollIntoView?.({ block: 'nearest' })
   }, [found])
 
-  async function ask<T>(work: Promise<T>, then: (answer: T) => void, failed: string) {
+  async function ask<T>(work: Promise<T>, then: (answer: T) => void, failed: string, picking = false) {
     const mine = ++asked.current
+    onPicking(picking)
     setBusy(true)
     setProblem(null)
     try {
@@ -28,7 +40,10 @@ export function GifPicker({ gifKey, onPick, onClose }: { gifKey: string; onPick:
     } catch {
       if (asked.current === mine) setProblem(failed)
     } finally {
-      if (asked.current === mine) setBusy(false)
+      if (asked.current === mine) {
+        setBusy(false)
+        onPicking(false)
+      }
     }
   }
 
@@ -78,7 +93,7 @@ export function GifPicker({ gifKey, onPick, onClose }: { gifKey: string; onPick:
               key={gif.slug}
               type="button"
               // The one from a search has a name we don't keep: get its plain one.
-              onClick={() => void ask(getGif(gifKey, gif.slug), (g) => (g ? onPick(g) : setProblem(missing)), missing)}
+              onClick={() => void ask(getGif(gifKey, gif.slug), (g) => (g ? onPick(g) : setProblem(missing)), missing, true)}
             >
               <picture>
                 <source media="(prefers-reduced-motion: reduce)" srcSet={gif.still} />

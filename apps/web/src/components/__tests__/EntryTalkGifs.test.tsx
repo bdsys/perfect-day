@@ -149,6 +149,47 @@ describe('adding', () => {
     await waitFor(() => expect(talk.comment).toHaveBeenLastCalledWith('e1', '', 'dance'))
   })
 
+  it('holds Send while the tapped GIF is on its way, so it isn’t left behind', async () => {
+    await show(loaded())
+    fireEvent.change(screen.getByLabelText('Write a comment'), { target: { value: 'So funny' } })
+    search.mockResolvedValue([gif('dance--k6Q7H0SRE', 'Happy dance')])
+    let arrive: (g: Gif) => void = () => {}
+    get.mockReturnValue(new Promise((ok) => { arrive = ok }))
+    await click('GIF')
+    await find('dance')
+    await click('Happy dance')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+    await act(async () => arrive(gif('dance', 'Happy dance')))
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+  })
+
+  it.each([
+    ['it can’t be had', async () => { get.mockResolvedValue(null); await click('Happy dance') }],
+    ['the search is closed first', async () => { get.mockReturnValue(new Promise(() => {})); await click('Happy dance'); await click('GIF') }],
+    ['something else is searched for', async () => { get.mockReturnValue(new Promise(() => {})); await click('Happy dance'); await find('cake') }],
+  ])('gives Send back when %s', async (_, happens) => {
+    await show(loaded())
+    fireEvent.change(screen.getByLabelText('Write a comment'), { target: { value: 'So funny' } })
+    search.mockResolvedValue([gif('dance', 'Happy dance')])
+    await click('GIF')
+    await find('dance')
+    await happens()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+  })
+
+  it('saving a name after taking the GIF off sends nothing', async () => {
+    await show(loaded())
+    await pickDance()
+    talk.comment.mockRejectedValueOnce(new ApiError(409, 'display_name_required', 'display_name_required'))
+    await click('Send')
+    await click('Remove GIF')
+    fireEvent.change(screen.getByLabelText('What should the family call you?'), { target: { value: 'Kate' } })
+    await click('Save')
+    expect(talk.comment).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByLabelText('What should the family call you?')).toBeNull()
+  })
+
   it('a slow search doesn’t replace a newer one', async () => {
     await show(loaded())
     await click('GIF')

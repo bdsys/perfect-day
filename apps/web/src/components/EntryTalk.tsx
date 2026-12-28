@@ -49,6 +49,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const [text, setText] = useState('')
   const [gif, setGif] = useState<Gif | null>(null)
   const [findingGif, setFindingGif] = useState(false)
+  const [gifOnItsWay, setGifOnItsWay] = useState(false) // tapped: Send would leave it behind
   // Sent from here, by comment: this browser has them already, so they show at once.
   const [sentGifs, setSentGifs] = useState<Record<string, Gif>>({})
   const [busy, setBusy] = useState(false)
@@ -68,6 +69,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const chosen = REACTIONS.find((r) => r.kind === mine)
   const summary = reactionSummary(reactions)
   const guests = talk?.guests ?? []
+  const canSend = (text.trim() !== '' || gif !== null) && !gifOnItsWay
 
   /** One thing at a time: what the server answers then matches what is on screen. */
   async function whileBusy(work: () => Promise<void>) {
@@ -187,7 +189,8 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
       }
       // Best effort: the name is saved either way.
       void refreshUser().catch(() => undefined)
-      if (afterName === 'send') await sendComment()
+      if (afterName === 'send' && canSend) await sendComment()
+      else if (afterName === 'send') setAfterName(null) // taken back meanwhile
       else if (afterName) await saveReaction(afterName.react)
     })
   }
@@ -337,6 +340,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
               {findingGif && talk.gif_key && (
                 <GifPicker
                   gifKey={talk.gif_key}
+                  onPicking={setGifOnItsWay}
                   onPick={(picked) => {
                     setGif(picked)
                     closeGifs()
@@ -354,7 +358,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (text.trim() || gif) void whileBusy(sendComment)
+                  if (canSend) void whileBusy(sendComment)
                 }}
               >
                 <textarea
@@ -376,7 +380,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                     GIF
                   </button>
                 )}
-                <button type="submit" className="btn btn-primary" disabled={busy || (!text.trim() && !gif)}>Send</button>
+                <button type="submit" className="btn btn-primary" disabled={busy || !canSend}>Send</button>
               </form>
               <p className="talk-note">
                 {justUs
