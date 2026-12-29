@@ -1344,6 +1344,7 @@ section.phone-notices { margin-bottom: 1rem; }
   position: absolute;
 }
 .mention-picks .btn { flex: none; }
+.talk-comments form > div { flex: 1; min-width: 0; position: relative; }
 
 .profile-section .special-days-group { margin-bottom: 0; }
 .special-days-group button {
@@ -1599,6 +1600,9 @@ section.phone-notices { margin-bottom: 1rem; }
   margin-bottom: 0.35rem;
   max-width: 100%;
 }
+
+/* Somebody tagged, where their name is written (row 151). */
+.tagged-name { color: var(--accent); font-weight: 600; }
 
 /* Who an entry is for, under its buttons. */
 .entry-tags { margin-bottom: 1rem; }

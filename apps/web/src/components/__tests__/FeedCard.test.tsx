@@ -44,6 +44,23 @@ it('can be reacted to and commented on (row 122)', () => {
   ).toBeInTheDocument()
 })
 
+it('says how many are tagged, and marks their names in the story', () => {
+  card({ tagged_names: ['Kate', 'Leo'], body_markdown: 'Kate dug.' })
+  expect(screen.getByText(/^Sam · .* · 2 tagged$/)).toBeInTheDocument()
+  expect(screen.getByText('Kate')).toHaveClass('tagged-name')
+})
+
+it('doesn’t count to one for somebody told they are tagged', () => {
+  card({ tagged: true, tagged_names: ['Kate'] })
+  expect(screen.getByText(/^You’re tagged · /)).toBeInTheDocument()
+  expect(screen.queryByText(/1 tagged/)).toBeNull()
+})
+
+it('says nothing about tags when nobody is', () => {
+  card({ tagged_names: [] })
+  expect(screen.queryByText(/tagged/)).toBeNull()
+})
+
 it('says New when it is', () => {
   card({}, true)
   expect(screen.getByText('New')).toBeInTheDocument()

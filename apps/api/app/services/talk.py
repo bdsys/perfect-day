@@ -35,6 +35,7 @@ class CommentOut(BaseModel):
     author: PersonOut
     body: str  # may be empty when there is a GIF
     gif_slug: str | None  # its short name at KLIPY; the browser fetches it, on a tap (row 149)
+    mentions: list[str]  # names in the text that were picked with @ (row 151)
     created_at: datetime
     can_delete: bool  # the writer's own, or the caller owns the diary
 
@@ -53,12 +54,15 @@ class TalkCounts(BaseModel):
     comments: int = 0
 
 
-def comment_out(comment: EntryComment, author: User, diary: Diary, caller: User) -> CommentOut:
+def comment_out(
+    comment: EntryComment, author: User, diary: Diary, caller: User, mentions: list[str]
+) -> CommentOut:
     return CommentOut(
         id=comment.id,
         author=member_out(author),
         body=comment.body,
         gif_slug=comment.gif_slug,
+        mentions=mentions,
         created_at=comment.created_at,
         can_delete=caller.id in (comment.user_id, diary.owner_user_id),
     )

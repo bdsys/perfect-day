@@ -22,7 +22,7 @@
 
 ## Tasks
 
-- [x] **Server:** migration 0080 `entry_comments.gif_slug`; `CommentIn`, `CommentOut`, `TalkOut.gif_key`; `KLIPY_APP_KEY`.
+- [x] **Server:** migration 0081 `entry_comments.gif_slug`; `CommentIn`, `CommentOut`, `TalkOut.gif_key`; `KLIPY_APP_KEY`.
 - [x] **Web:** `lib/klipy.ts`; `GifPicker`, `GifComment`; `EntryTalk`.
 - [x] **Pages and docs:** `/ai`, `/privacy`, `design/02`, `08`, the runbook for the key.
 - [x] Browser test with a stand-in for KLIPY; a video with the real KLIPY for its production form (2026-12-28).

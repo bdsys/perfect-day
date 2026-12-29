@@ -4,14 +4,19 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import DisplayNameForm from '@/components/DisplayNameForm'
 import { GifComment } from '@/components/GifComment'
 import { GifPicker } from '@/components/GifPicker'
+import { MentionBox } from '@/components/MentionBox'
+import { NamedText } from '@/components/NamedText'
 import { PersonAvatar } from '@/components/PersonAvatar'
-import { api, ApiError, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
+import { api, ApiError, type Mentionable, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
 import { whoIsTagged } from '@/lib/audience'
 import { useAuth } from '@/lib/auth-context'
 import type { Gif } from '@/lib/klipy'
-import { onShowComments, plural, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
+import { picksIn } from '@/lib/mention'
+import { tagProblem } from '@/lib/tags'
+import { listNames, onShowComments, plural, REACTIONS, reactionSummary, showEntry, timeAgo } from '@/lib/talk'
 
 const MAX_CHARS = 2000
+const MAX_MENTIONS = 10
 /** Long enough for the click that follows a tap to land before anything on screen moves. */
 const AFTER_TAP_MS = 300
 
@@ -33,9 +38,12 @@ const isGone = (e: unknown) => e instanceof ApiError && e.code === 'invalid_curs
 
 function sendProblem(e: unknown): string {
   const status = e instanceof ApiError ? e.status : null
+  if (e instanceof ApiError && e.code === 'mentions_changed') {
+    return 'Who can see this entry has changed, so your comment was not sent. Type @ and pick the names again.'
+  }
   if (status === 429) return 'That was a lot of comments. Wait a minute, then send it again.'
   if (status === 404) return 'This entry is no longer shared, so your comment was not sent.'
-  return 'Your comment was not sent. Try again.'
+  return tagProblem(e) ?? 'Your comment was not sent. Try again.'
 }
 
 /** Reactions and comments on one entry (row 122), for everyone who sees it. */
@@ -46,12 +54,17 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier' | 'gif_key'> | null>(null)
   const [open, setOpen] = useState(alwaysOpen)
   const [picking, setPicking] = useState(false)
-  const [text, setText] = useState('')
   const [gif, setGif] = useState<Gif | null>(null)
   const [findingGif, setFindingGif] = useState(false)
   const [gifOnItsWay, setGifOnItsWay] = useState(false) // tapped: Send would leave it behind
   // Sent from here, by comment: this browser has them already, so they show at once.
   const [sentGifs, setSentGifs] = useState<Record<string, Gif>>({})
+  // Together, so that a pick never outlives its name in the text: it may open the entry to them.
+  const [{ text, picks }, setDraft] = useState<{ text: string; picks: Mentionable[] }>({ text: '', picks: [] })
+  // Who can see the entry changed: whom to offer is asked again.
+  const [offers, setOffers] = useState(0)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a change in the others makes it another function
+  const people = useCallback(() => api.talk.mentionable(entryId), [entryId, offers, justUs, tagged])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // About a reaction or the name: shown by the buttons, not below every comment.
@@ -69,7 +82,13 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const chosen = REACTIONS.find((r) => r.kind === mine)
   const summary = reactionSummary(reactions)
   const guests = talk?.guests ?? []
-  const canSend = (text.trim() !== '' || gif !== null) && !gifOnItsWay
+  const opening = picks.filter((p) => p.opens)
+  const tooLong = text.trim().length - MAX_CHARS
+  const tooMuch =
+    tooLong > 0 ? `A comment can be up to 2,000 characters long. Take out ${tooLong}.`
+    : picks.length > MAX_MENTIONS ? `A comment can mention up to ${MAX_MENTIONS} people. Take out a name.`
+    : null
+  const canSend = (text.trim() !== '' || gif !== null) && !gifOnItsWay && tooMuch === null
 
   /** One thing at a time: what the server answers then matches what is on screen. */
   async function whileBusy(work: () => Promise<void>) {
@@ -159,18 +178,36 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   }
 
   async function sendComment() {
+    // Whoever is picked from here on is for the next comment.
+    setDraft((now) => ({ ...now, picks: [] }))
+    const putBack = () => setDraft((now) => ({ ...now, picks: picksIn(now.text, [...picks, ...now.picks.filter((p) => !picks.some((x) => x.id === p.id))]) }))
     try {
-      const comment = await (gif ? api.talk.comment(entryId, text.trim(), gif.slug) : api.talk.comment(entryId, text.trim()))
+      const body = text.trim()
+      const comment = await (gif ? api.talk.comment(entryId, body, picks, gif.slug) : api.talk.comment(entryId, body, picks))
       if (gif) setSentGifs((sent) => ({ ...sent, [comment.id]: gif }))
       setTalk((t) => t && { ...t, comments: [...t.comments, comment] })
       setCount((n) => n + 1)
       // Whatever was typed or picked while it was on its way stays.
       setGif((now) => (now === gif ? null : now))
-      setText((now) => (now.startsWith(text) ? now.slice(text.length).trimStart() : now))
+      setDraft((now) => {
+        const rest = now.text.startsWith(text) ? now.text.slice(text.length).trimStart() : now.text
+        return { text: rest, picks: picksIn(rest, now.picks) }
+      })
       setAfterName(null)
+      if (opening.length > 0) {
+        setOffers((n) => n + 1)
+        showEntry(entryId) // its "With" line
+        void load() // who else sees the comments
+      }
     } catch (e) {
-      if (needsName(e)) setAfterName('send')
-      else setError(sendProblem(e))
+      const changed = e instanceof ApiError && e.code === 'mentions_changed'
+      if (!changed) putBack()
+      if (needsName(e)) {
+        setAfterName('send')
+        return
+      }
+      setError(sendProblem(e))
+      if (changed) setOffers((n) => n + 1)
     }
   }
 
@@ -318,7 +355,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                       <div>
                         <div className="talk-bubble">
                           <strong>{c.author.name}</strong>
-                          {c.body && <p className="talk-body">{c.body}</p>}
+                          {c.body && <p className="talk-body"><NamedText text={c.body} names={c.mentions ?? []} /></p>}
                           {c.gif_slug && <GifComment gifKey={talk.gif_key} slug={c.gif_slug} start={sentGifs[c.id]} />}
                         </div>
                         <small>
@@ -361,13 +398,16 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                   if (canSend) void whileBusy(sendComment)
                 }}
               >
-                <textarea
+                <MentionBox
+                  label="Mention somebody"
+                  people={people}
+                  onPick={(p) => setDraft((now) => ({ ...now, picks: [...now.picks.filter((x) => x.id !== p.id), p] }))}
                   aria-label="Write a comment"
                   placeholder="Write a comment…"
                   rows={2}
                   maxLength={MAX_CHARS}
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(next) => setDraft((now) => ({ text: next, picks: picksIn(next, now.picks) }))}
                 />
                 {talk.gif_key && (
                   <button
@@ -382,6 +422,12 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                 )}
                 <button type="submit" className="btn btn-primary" disabled={busy || !canSend}>Send</button>
               </form>
+              {tooMuch && <p className="error-message" role="alert">{tooMuch}</p>}
+              {opening.length > 0 && (
+                <p className="talk-note" role="status">
+                  {listNames(opening.map((p) => p.name))} will be tagged, and can open this entry with its photos and comments.
+                </p>
+              )}
               <p className="talk-note">
                 {justUs
                   ? 'Only people who can edit this diary can see comments here. If the entry is shared with everyone, its comments are too.'

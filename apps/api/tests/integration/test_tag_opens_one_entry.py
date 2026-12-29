@@ -33,6 +33,7 @@ pytestmark = pytest.mark.asyncio
 OPENED = {
     "/v1/entries/{entry_id} {}",
     "/v1/entries/{entry_id}/talk {}",
+    "/v1/entries/{entry_id}/mentionable {}",  # names they see there already: test_mentions.py
     "/v1/photos/{photo_id} {}",
     "/v1/photos/{photo_id} {'kind': 'original'}",
     "/v1/photos/{photo_id} {'kind': 'screen'}",

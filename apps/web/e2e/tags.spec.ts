@@ -63,6 +63,7 @@ test('a friend picked with @ gets the published entry, and loses it with the tag
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('With Kate', { exact: true })).toBeVisible()
   await expect(page.getByTestId('entry-body')).toHaveText('A castle with Kate and me')
+  await expect(page.getByTestId('entry-body').locator('.tagged-name')).toHaveText('Kate')
 
   // A draft opens nothing.
   const kates = await (await browser.newContext()).newPage()
@@ -74,7 +75,12 @@ test('a friend picked with @ gets the published entry, and loses it with the tag
   await expect(page.getByText('Everyone in this diary can see this entry, and so can Kate, who is tagged.')).toBeVisible()
   await expect(page.getByText(/Kate, who is tagged, sees the comments too\./)).toBeVisible()
 
+  await page.goto(`/diaries/${diaryId}`)
+  await expect(page.getByRole('link', { name: /Beach day/ }).getByText('• 1 tagged')).toBeVisible()
+  await page.goto(`/entries/${entryId}`)
+
   await kates.goto('/feed')
+  await expect(kates.getByRole('article').locator('.tagged-name')).toHaveText('Kate')
   await expect(kates.getByText(/You’re tagged/)).toBeVisible()
   await kates.getByRole('button', { name: /^Notices/ }).click()
   await kates.getByRole('link', { name: /Sam tagged you in 'Beach day'/ }).click()
@@ -139,4 +145,39 @@ test('on a phone: tag from the line, and the friend removes the tag', async ({ b
   await kates.getByRole('button', { name: 'Remove my tag' }).tap()
   await kates.waitForURL('**/feed')
   await expect(kates.getByText('Beach day')).toHaveCount(0)
+})
+
+test('@ in a comment: tells who was picked, and opens the entry to a friend from outside', async ({ browser, page }) => {
+  const { sam, kate, entryId } = await samAndKate()
+  await sam.post(`/v1/entries/${entryId}/publish`, {})
+  await signIn(page, sam.email)
+  await page.goto(`/entries/${entryId}`)
+  const comment = page.getByLabel('Write a comment')
+  await comment.pressSequentially('Ask @ka')
+  await page.getByRole('button', { name: 'Kate will be able to open this entry' }).click()
+  await expect(comment).toHaveValue('Ask Kate')
+  await expect(page.getByText('Kate will be tagged, and can open this entry with its photos and comments.')).toBeVisible()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByRole('listitem').locator('.tagged-name')).toHaveText('Kate')
+  await expect(page.getByText('With Kate', { exact: true })).toBeVisible()
+
+  // She can see it now, so the next one just mentions her.
+  await comment.pressSequentially('And again, @ka')
+  await page.getByRole('button', { name: 'Kate', exact: true }).click()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.getByRole('listitem')).toHaveCount(2)
+
+  const kates = await (await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true })).newPage()
+  await signIn(kates, kate.email)
+  await kates.getByRole('button', { name: /^Notices/ }).tap()
+  await expect(kates.getByRole('link', { name: /Sam tagged you in 'Beach day'/ })).toBeVisible()
+  await kates.getByRole('link', { name: /Sam mentioned you in 'Beach day'/ }).tap()
+  await kates.waitForURL(`**/entries/${entryId}#comments`)
+  await expect(kates.getByText('And again, Kate')).toBeVisible()
+  // She answers him by name; nobody new is offered to her.
+  await kates.getByLabel('Write a comment').pressSequentially('Hi @s')
+  await kates.getByRole('group', { name: 'Mention somebody' }).getByRole('button', { name: 'Sam' }).tap()
+  await kates.getByRole('button', { name: 'Send', exact: true }).tap()
+  await expect(kates.getByRole('listitem').last().locator('.tagged-name')).toHaveText('Sam')
+  expect(await kates.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 })

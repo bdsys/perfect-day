@@ -63,6 +63,8 @@ NO_NEED: dict[str, set[str]] = {
         "routers/v1/entries.py lock_live_entry",
         "routers/v1/entries.py _after_cursor",
         "routers/v1/talk.py _comment_or",
+        "services/mentions.py _can_open",
+        "services/mentions.py mention",
         "routers/v1/talk.py put_reaction",
         "routers/v1/talk.py delete_reaction",
         "services/feed.py _newly_published",

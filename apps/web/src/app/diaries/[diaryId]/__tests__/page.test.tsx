@@ -111,6 +111,17 @@ describe('DiaryDetailPage photo counts (row 146)', () => {
     if (says) expect(within(card).getByText(says)).toBeInTheDocument()
     else expect(within(card).queryByText(/photo/)).toBeNull()
   })
+
+  it.each([[2, '• 2 tagged'], [1, '• 1 tagged'], [0, null]])('an entry with %i people tagged', async (n, says) => {
+    ;(api.entries.list as jest.Mock).mockResolvedValue([{
+      id: 'e1', entry_date: '2026-05-16', entry_end_date: null, title: 'At the beach', status: 'published',
+      body_markdown: 'Sand.', events: [], photos: [], tags: Array.from({ length: n }, (_, i) => ({ id: `t${i}`, name: `Friend ${i}`, avatar: { kind: 'initial' } })),
+    }])
+    render(<DiaryDetailPage />)
+    const card = await screen.findByRole('link', { name: /At the beach/ })
+    if (says) expect(within(card).getByText(says)).toBeInTheDocument()
+    else expect(within(card).queryByText(/tagged/)).toBeNull()
+  })
 })
 
 describe('DiaryDetailPage special days (row 140)', () => {

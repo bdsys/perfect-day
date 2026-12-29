@@ -1552,6 +1552,24 @@ class EntryComment(Base):
     )
 
 
+class CommentMention(Base):
+    """Somebody picked with @ in a comment (row 151). It opens nothing: only an EntryTag does.
+    Only services/mentions.py writes it."""
+
+    __tablename__ = "comment_mentions"
+
+    comment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entry_comments.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # As it was written: a comment is never edited, and its words keep the old name.
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (Index("ix_comment_mentions_user", "user_id"),)
+
+
 # ---------------------------------------------------------------------------
 # Scan jobs & runs
 # ---------------------------------------------------------------------------

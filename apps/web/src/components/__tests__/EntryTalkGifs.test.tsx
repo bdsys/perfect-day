@@ -5,7 +5,7 @@ import { getGif, searchGifs, type Gif } from '@/lib/klipy'
 
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
-  api: { talk: { get: jest.fn(), comment: jest.fn() }, auth: { updateProfile: jest.fn() }, people: { avatar: jest.fn() } },
+  api: { talk: { get: jest.fn(), comment: jest.fn(), mentionable: jest.fn() }, auth: { updateProfile: jest.fn() }, people: { avatar: jest.fn() } },
 }))
 jest.mock('@/lib/klipy', () => ({ getGif: jest.fn(), searchGifs: jest.fn() }))
 jest.mock('@/lib/auth-context', () => ({ useAuth: () => ({ refreshUser: () => Promise.resolve() }) }))
@@ -15,7 +15,7 @@ const search = searchGifs as jest.Mock
 const get = getGif as jest.Mock
 const gif = (slug: string, title = slug): Gif => ({ slug, title, url: `https://k/${slug}.webp`, still: `https://k/${slug}.jpg`, width: 220, height: 200 })
 const said = (id: string, body: string, gif_slug: string | null): TalkComment => ({
-  id, author: { id: 'p', name: 'Kate', avatar: { kind: 'initial' } }, body, gif_slug, created_at: new Date().toISOString(), can_delete: false,
+  id, author: { id: 'p', name: 'Kate', avatar: { kind: 'initial' } }, body, mentions: [], gif_slug, created_at: new Date().toISOString(), can_delete: false,
 })
 const loaded = (comments: TalkComment[] = [], gif_key: string | null = 'KEY'): Talk => ({
   diary_name: 'Nora’s Diary', guests: [], reactions: [], comments, has_earlier: false, gif_key,
@@ -101,12 +101,26 @@ describe('adding', () => {
     talk.comment.mockResolvedValue(said('c9', '', 'dance'))
     get.mockClear()
     await click('Send')
-    expect(talk.comment).toHaveBeenCalledWith('e1', '', 'dance')
+    expect(talk.comment).toHaveBeenCalledWith('e1', '', [], 'dance')
     // Yours is on screen at once: this browser has it already.
     expect(within(screen.getByRole('list')).getByRole('img', { name: 'Happy dance' })).toBeInTheDocument()
     expect(get).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: 'Remove GIF' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  })
+
+  it('sends who was picked with @ beside the GIF', async () => {
+    const kate = { id: 'k', name: 'Kate', opens: false }
+    talk.mentionable.mockResolvedValue([kate])
+    await show(loaded())
+    await click('GIF')
+    await pickDance()
+    const box = screen.getByRole('textbox', { name: 'Write a comment' })
+    await act(async () => { fireEvent.change(box, { target: { value: 'Look @ka', selectionStart: 8 } }) })
+    await click('Kate')
+    talk.comment.mockResolvedValue(said('c9', 'Look Kate', 'dance'))
+    await click('Send')
+    expect(talk.comment).toHaveBeenCalledWith('e1', 'Look Kate', [kate], 'dance')
   })
 
   it('brings the results into view, which open below the edge of a small screen', async () => {
@@ -146,7 +160,7 @@ describe('adding', () => {
     await click('Send')
     fireEvent.change(screen.getByLabelText('What should the family call you?'), { target: { value: 'Kate' } })
     await click('Save')
-    await waitFor(() => expect(talk.comment).toHaveBeenLastCalledWith('e1', '', 'dance'))
+    await waitFor(() => expect(talk.comment).toHaveBeenLastCalledWith('e1', '', [], 'dance'))
   })
 
   it('holds Send while the tapped GIF is on its way, so it isn’t left behind', async () => {
