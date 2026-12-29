@@ -34,8 +34,9 @@ from app.services.feed import (
 )
 from app.services.last_looked import record_feed_look, record_look
 from app.services.photo_inbox import waiting_photos
-from app.services.profile import PersonOut, member_out
+from app.services.profile import PersonOut, member_name, member_out
 from app.services.special_days import special_days_now
+from app.services.tags import tags_of
 from app.services.talk import ReactionOut, reactions_for, talk_counts
 
 router = APIRouter(tags=["feed"])
@@ -57,6 +58,7 @@ class FeedEntryOut(BaseModel):
     published_at: datetime
     just_us: bool  # only ever true for someone who can edit the diary
     tagged: bool  # the caller has it by a tag alone, and isn't in the diary
+    tagged_names: list[str]  # everyone tagged, as every reader of the entry sees
     reactions: list[ReactionOut]  # row 122
     comment_count: int
 
@@ -152,6 +154,7 @@ async def get_feed(
     shown = [entry.id for entry, *_ in page]
     reactions = await reactions_for(db, shown, user)
     talk = await talk_counts(db, shown)
+    tags = await tags_of(db, shown)
     new_ids = photo_counts = None
     if cursor is None:
         photo_counts = {n.entry_id: n.count for n in await new_photos(db, user.id, as_of)}
@@ -179,6 +182,7 @@ async def get_feed(
                 published_at=entry.published_at,
                 just_us=entry.status == JUST_US,
                 tagged=tagged,
+                tagged_names=[member_name(p) for p in tags[entry.id]],
                 reactions=reactions.get(entry.id, []),
                 comment_count=talk[entry.id].comments,
             )

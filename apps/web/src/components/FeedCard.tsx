@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { EntryTalk } from '@/components/EntryTalk'
 import { FeedPhotos } from '@/components/FeedPhotos'
+import { NamedText } from '@/components/NamedText'
 import { PersonAvatar } from '@/components/PersonAvatar'
 import type { FeedEntry } from '@/lib/api'
 import { STATUS_LABELS } from '@/lib/entryAudience'
@@ -34,6 +35,7 @@ export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; is
   const title = entry.title?.trim() || '(no title yet)'
   const story = entry.body_markdown?.trim() ?? ''
   const start = expanded ? null : startOf(story)
+  const names = entry.tagged_names ?? []
 
   return (
     <article className="feed-card">
@@ -45,7 +47,7 @@ export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; is
           ) : (
             <Link href={`/diaries/${entry.diary_id}`} className="feed-card-diary">{entry.diary_name}</Link>
           )}
-          <p>{`${entry.tagged ? 'You’re tagged' : entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}${entry.child_age ? ` · ${entry.child_age}` : ''}`}</p>
+          <p>{`${entry.tagged ? 'You’re tagged' : entry.owner.name} · ${formatDateRange(entry.entry_date, entry.entry_end_date)}${entry.child_age ? ` · ${entry.child_age}` : ''}${names.length > (entry.tagged ? 1 : 0) ? ` · ${names.length} tagged` : ''}`}</p>
         </div>
         {entry.just_us && <span className="status-badge status-just_us">{STATUS_LABELS.just_us}</span>}
         {isNew && <span className="new-tag">{newPhotos > 0 ? plural(newPhotos, 'new photo') : 'New'}</span>}
@@ -53,7 +55,7 @@ export function FeedCard({ entry, isNew, newPhotos = 0 }: { entry: FeedEntry; is
       {entry.photo_ids.length > 0 && <FeedPhotos photoIds={entry.photo_ids} label={title} day={entry.entry_date} />}
       <div className="feed-card-text">
         <h2><Link href={`/entries/${entry.id}`}>{title}</Link></h2>
-        {story && <p ref={storyText} tabIndex={-1} className="feed-card-story">{start ?? story}</p>}
+        {story && <p ref={storyText} tabIndex={-1} className="feed-card-story"><NamedText text={start ?? story} names={names} /></p>}
         {start !== null && (
           <button
             type="button"

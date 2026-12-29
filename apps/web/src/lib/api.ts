@@ -653,6 +653,8 @@ export interface FeedEntry {
   just_us: boolean
   /** You have it because you are tagged in it, and aren't in the diary (row 148). */
   tagged?: boolean
+  /** Who is tagged, as everyone who can read the entry sees. */
+  tagged_names?: string[]
   reactions: Reaction[]
   comment_count: number
 }

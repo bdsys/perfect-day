@@ -29,6 +29,7 @@ import { SuggestionBox } from '@/components/SuggestionBox'
 import { EntryPlace } from '@/components/EntryPlace'
 import { EntryTags } from '@/components/EntryTags'
 import { MentionBox } from '@/components/MentionBox'
+import { NamedText } from '@/components/NamedText'
 import { GooglePhotosPick } from '@/components/GooglePhotosPick'
 import { PhotoImportNotice } from '@/components/PhotoImportNotice'
 import { googleStatusMessage } from '@/lib/googleStatus'
@@ -722,7 +723,7 @@ function EntryDetailPageInner() {
                 data-testid="entry-body"
                 style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, fontSize: '0.95rem', overflowWrap: 'anywhere' }}
               >
-                {entry.body_markdown}
+                <NamedText text={entry.body_markdown} names={tags.map((p) => p.name)} />
               </div>
             ) : (
               <div className="empty-state">
