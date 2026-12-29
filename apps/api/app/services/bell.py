@@ -39,6 +39,7 @@ from sqlalchemy.orm import aliased
 
 from app.models import (
     REACTION_KINDS,
+    CommentMention,
     Diary,
     DiaryPermission,
     Entry,
@@ -79,6 +80,7 @@ class NoticeOut(BaseModel):
     kind: Literal[
         "comment",
         "also_commented",
+        "mentioned",  # you, in a comment
         "reactions",
         "drafts",
         "special_day",
@@ -187,11 +189,41 @@ def _comments(user: User, since: datetime) -> list[ColumnElement[bool]]:
         *_readable(user),
         EntryComment.created_at > since,
         EntryComment.user_id != user.id,
+        # That has its own line, `_mentions` or `_tags`.
+        ~exists().where(
+            CommentMention.comment_id == EntryComment.id, CommentMention.user_id == user.id
+        ),
         or_(
             and_(Diary.owner_user_id == user.id, EntryComment.created_at > Diary.owned_since),
             and_(Diary.owner_user_id != user.id, i_can_read_it, i_commented_before),
         ),
     ]
+
+
+def _mentions(user: User, since: datetime) -> Select:
+    """The comments after *since* that mention *user*. Not one that also tagged them in the
+    entry, which has a line already; both were saved at once, so they have the same time."""
+    tagged_by_it = exists().where(
+        EntryTag.entry_id == Entry.id,
+        EntryTag.user_id == user.id,
+        EntryTag.created_at == EntryComment.created_at,
+    )
+    inside = _in_the_diary(user)
+    return (
+        select(EntryComment.created_at.label("at"), User, Entry, Diary, inside.label("inside"))
+        .join(CommentMention, CommentMention.comment_id == EntryComment.id)
+        .join(User, User.id == EntryComment.user_id)
+        .join(Entry, Entry.id == EntryComment.entry_id)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .where(
+            *_readable(user),
+            CommentMention.user_id == user.id,
+            EntryComment.created_at > since,
+            EntryComment.user_id != user.id,
+            or_(Diary.owner_user_id == user.id, inside, tagged_in(user.id)),
+            ~tagged_by_it,
+        )
+    )
 
 
 def _reactions(user: User, since: datetime) -> list[ColumnElement[bool]]:
@@ -379,6 +411,21 @@ async def notices(
             told.page_title, told.page_path = title, f"/p/{link_token(link)}"
             lines.append(told)
     if user.notify_comments:
+        for at, author, entry, diary, member in (await db.execute(_mentions(user, since))).all():
+            shown = member or diary.owner_user_id == user.id
+            lines.append(
+                NoticeOut(
+                    kind="mentioned",
+                    entry_id=entry.id,
+                    entry_title=entry.title,
+                    diary_id=diary.id if shown else None,
+                    diary_name=diary.name if shown else None,
+                    names=[member_name(author)],
+                    reactions=[],
+                    at=at,
+                    is_new=is_new(at),
+                )
+            )
         rows = await db.execute(
             select(EntryComment.created_at, User, Entry, Diary, _in_the_diary(user))
             .join(User, User.id == EntryComment.user_id)
@@ -500,6 +547,8 @@ async def new_notices(db: AsyncSession, user: User, now: datetime, days_now: dat
             .join(Diary, Diary.id == Entry.diary_id)
             .where(*_comments(user, since))
         )
+        total += await db.scalar(stmt) or 0
+        stmt = select(func.count()).select_from(_mentions(user, since).subquery())
         total += await db.scalar(stmt) or 0
     if user.notify_reactions:
         stmt = (

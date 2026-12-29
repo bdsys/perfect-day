@@ -31,3 +31,28 @@ export function matching<T extends { name: string }>(people: T[], query: string)
     return parts.some((_, i) => parts.slice(i).join(' ').startsWith(typed))
   })
 }
+
+const WORD = /[\p{L}\p{M}\p{N}]/u
+
+/** Where these names are written in a text, as whole words: no Kate in "Katelyn". The longest name
+ *  wins, so "Kate Jones" is no "Kate". */
+export function namesIn(text: string, names: string[]): { name: string; index: number }[] {
+  const longest = names.filter(Boolean).sort((a, b) => b.length - a.length)
+  if (longest.length === 0) return []
+  const written = new RegExp(longest.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gu')
+  return [...text.matchAll(written)]
+    .map(({ 0: name, index }) => ({ name, index }))
+    .filter(({ name, index }) => !WORD.test(text.charAt(index - 1)) && !WORD.test(text.charAt(index + name.length)))
+}
+
+/** The picks a text still has: as many people of a name as it is written. When it is one too few,
+ *  whoever the entry would open to goes first. */
+export function picksIn<T extends { id: string; name: string; opens?: boolean }>(text: string, picks: T[]): T[] {
+  const left = namesIn(text, picks.map((p) => p.name)).map((x) => x.name)
+  const kept = [...picks.filter((p) => !p.opens), ...picks.filter((p) => p.opens)].filter((p) => {
+    const at = left.indexOf(p.name)
+    if (at >= 0) left.splice(at, 1)
+    return at >= 0
+  })
+  return picks.filter((p) => kept.includes(p))
+}

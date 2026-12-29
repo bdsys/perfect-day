@@ -1,29 +1,38 @@
 'use client'
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent, type TextareaHTMLAttributes } from 'react'
-import { api, type Person } from '@/lib/api'
 import { insertName, matching, mentionAt } from '@/lib/mention'
 
-interface Props extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> {
-  entryId: string
-  value: string
-  onChange: (text: string) => void
-  onPick: (person: Person) => void
+interface Pickable {
+  id: string
+  name: string
+  /** Picking them opens the entry to them, which the list then says. */
+  opens?: boolean
 }
 
-/** A text box where "@ka" offers your friends (row 148). Picking one writes their name. Enter in
+interface Props<T extends Pickable> extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> {
+  /** What the list is called. */
+  label: string
+  /** Whom to offer: asked for at the first "@", and again once this is another function. */
+  people: () => Promise<T[]>
+  value: string
+  onChange: (text: string) => void
+  onPick: (person: T) => void
+}
+
+/** A text box where "@ka" offers people (rows 148 and 150). Picking one writes their name. Enter in
  *  the text never picks: a tag opens the entry to somebody, so it takes a deliberate choice. */
-export function MentionBox({ entryId, value, onChange, onPick, ...rest }: Props) {
+export function MentionBox<T extends Pickable>({ label, people, value, onChange, onPick, ...rest }: Props<T>) {
   const box = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [caret, setCaret] = useState(0)
-  const [friends, setFriends] = useState<Person[]>([])
-  const asked = useRef(false)
+  const [offered, setOffered] = useState<T[]>([])
+  const asked = useRef<Props<T>['people'] | null>(null)
   const [closedAt, setClosedAt] = useState<number | null>(null) // the "@" that Escape was pressed for
   const goTo = useRef<number | null>(null)
 
   const mention = mentionAt(value, caret)
-  const found = mention && mention.start !== closedAt ? matching(friends, mention.query) : []
+  const found = mention && mention.start !== closedAt ? matching(offered, mention.query) : []
 
   // Once the text with the name in it is on screen.
   useLayoutEffect(() => {
@@ -40,12 +49,12 @@ export function MentionBox({ entryId, value, onChange, onPick, ...rest }: Props)
       setClosedAt(null) // the next "@" is a new one, wherever it is
       return
     }
-    if (asked.current) return
-    asked.current = true
-    api.entries.taggable(entryId).then(setFriends, () => { asked.current = false })
+    if (asked.current === people) return
+    asked.current = people
+    people().then(setOffered, () => { asked.current = null })
   }
 
-  function pick(person: Person) {
+  function pick(person: T) {
     if (!mention) return
     const next = insertName(value, mention.start, caret, person.name)
     goTo.current = next.caret
@@ -78,9 +87,11 @@ export function MentionBox({ entryId, value, onChange, onPick, ...rest }: Props)
           below a long text. */}
       {found.length > 0 && (
         <div className="mention-place">
-          <div ref={list} role="group" aria-label="Tag a friend" className="friend-picks mention-picks">
+          <div ref={list} role="group" aria-label={label} className="friend-picks mention-picks">
             {found.map((p) => (
-              <button key={p.id} type="button" className="btn btn-secondary" onClick={() => pick(p)}>{p.name}</button>
+              <button key={p.id} type="button" className="btn btn-secondary" onClick={() => pick(p)}>
+                {p.name}{p.opens && <small> will be able to open this entry</small>}
+              </button>
             ))}
           </div>
         </div>
@@ -96,7 +107,7 @@ export function MentionBox({ entryId, value, onChange, onPick, ...rest }: Props)
         onSelect={moved}
       />
       <p role="status" className="visually-hidden">
-        {found.length > 0 && 'There are friends you can tag. Press the down arrow to reach them.'}
+        {found.length > 0 && 'There are people you can pick. Press the down arrow to reach them.'}
       </p>
     </div>
   )

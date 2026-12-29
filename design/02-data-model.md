@@ -226,6 +226,13 @@ INDEX on (`diary_id`, `entry_date`) for timeline. Timeline order: `entry_date` D
 - `body` text NOT NULL  *(plain text, up to 2,000 characters; not encrypted by the app, like entry text. Never in an AI prompt or a log line)*
 - `created_at` timestamptz NOT NULL
 
+### `comment_mentions`
+*(row 150, migration 0080)*
+- `comment_id` UUID FK → entry_comments ON DELETE CASCADE, `user_id` UUID FK → users ON DELETE CASCADE; the two are the PK
+- `name` text NOT NULL  *(as it was written: a comment is never edited, and its words keep the old name)*
+
+A mention opens nothing; an editor's pick from outside the diary adds an `entry_tags` row in the same save.
+
 Notices are never stored: the bell and the counts are worked out on each read from these two tables, the reader's current access and the seen times. See [07-notifications.md](07-notifications.md) § The bell.
 
 ### `events`

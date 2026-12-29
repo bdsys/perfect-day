@@ -1344,6 +1344,7 @@ section.phone-notices { margin-bottom: 1rem; }
   position: absolute;
 }
 .mention-picks .btn { flex: none; }
+.talk-comments form > div { flex: 1; min-width: 0; position: relative; }
 
 .profile-section .special-days-group { margin-bottom: 0; }
 .special-days-group button {

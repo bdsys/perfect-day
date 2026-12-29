@@ -22,6 +22,7 @@ const said = (id: string, name: string, body: string, can_delete = false): TalkC
   id,
   author: { id: `p-${name}`, name, avatar: { kind: 'initial' } },
   body,
+  mentions: [],
   created_at: new Date().toISOString(),
   can_delete,
 })
@@ -250,7 +251,7 @@ describe('comments', () => {
     fireEvent.click(button('Send'))
     fireEvent.submit(box().closest('form')!)
     expect(talk.comment).toHaveBeenCalledTimes(1)
-    expect(talk.comment).toHaveBeenCalledWith('e1', 'So high!')
+    expect(talk.comment).toHaveBeenCalledWith('e1', 'So high!', [])
     await act(async () => answer(said('c9', 'Mary', 'So high!', true)))
     expect(box()).toHaveValue('')
     expect(within(screen.getByRole('listitem')).getByText('So high!')).toBeInTheDocument()

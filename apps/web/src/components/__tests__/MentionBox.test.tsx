@@ -12,10 +12,11 @@ const taggable = api.entries.taggable as jest.Mock
 const person = (name: string): Person => ({ id: `p-${name}`, name, avatar: { kind: 'initial' } })
 const [kate, kay] = [person('Kate'), person('Kay')]
 const onPick = jest.fn()
+const ask = () => api.entries.taggable('e1')
 
 function Page() {
   const [text, setText] = useState('')
-  return <MentionBox id="body" entryId="e1" value={text} onChange={setText} onPick={onPick} aria-label="Body" />
+  return <MentionBox id="body" label="Tag a friend" people={ask} value={text} onChange={setText} onPick={onPick} aria-label="Body" />
 }
 const box = () => screen.getByRole('textbox', { name: 'Body' }) as HTMLTextAreaElement
 async function type(text: string) {

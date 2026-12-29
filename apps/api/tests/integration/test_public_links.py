@@ -159,7 +159,17 @@ async def test_concurrent_create_link_leaves_one_active(
         second = asyncio.create_task(
             create_link(s2, diary_id=diary.id, kind="wish_list", target_id=target)
         )
-        await asyncio.sleep(0.5)
+        # A fixed wait was too short on a busy machine.
+        waiting = text(
+            "SELECT count(*) FROM pg_stat_activity"
+            " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        )
+        async with asyncio.timeout(20):
+            while True:
+                async with db_engine.connect() as fresh:  # a transaction sees only one snapshot
+                    if await fresh.scalar(waiting):
+                        break
+                await asyncio.sleep(0.02)
         await s1.commit()
         results = ["ok"]
         try:
