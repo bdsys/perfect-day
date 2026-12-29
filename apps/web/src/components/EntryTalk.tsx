@@ -8,11 +8,12 @@ import { PersonAvatar } from '@/components/PersonAvatar'
 import { api, ApiError, type Mentionable, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
 import { whoIsTagged } from '@/lib/audience'
 import { useAuth } from '@/lib/auth-context'
-import { namesIn } from '@/lib/mention'
+import { picksIn } from '@/lib/mention'
 import { tagProblem } from '@/lib/tags'
 import { listNames, onShowComments, plural, REACTIONS, reactionSummary, showEntry, timeAgo } from '@/lib/talk'
 
 const MAX_CHARS = 2000
+const MAX_MENTIONS = 10
 /** Long enough for the click that follows a tap to land before anything on screen moves. */
 const AFTER_TAP_MS = 300
 
@@ -50,12 +51,12 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier'> | null>(null)
   const [open, setOpen] = useState(alwaysOpen)
   const [picking, setPicking] = useState(false)
-  const [text, setText] = useState('')
-  const [picked, setPicked] = useState<Mentionable[]>([])
+  // Together, so that a pick never outlives its name in the text: it may open the entry to them.
+  const [{ text, picks }, setDraft] = useState<{ text: string; picks: Mentionable[] }>({ text: '', picks: [] })
   // Who can see the entry changed: whom to offer is asked again.
   const [offers, setOffers] = useState(0)
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `offers` makes it another function
-  const people = useCallback(() => api.talk.mentionable(entryId), [entryId, offers])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a change in the others makes it another function
+  const people = useCallback(() => api.talk.mentionable(entryId), [entryId, offers, justUs, tagged])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // About a reaction or the name: shown by the buttons, not below every comment.
@@ -72,9 +73,12 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const chosen = REACTIONS.find((r) => r.kind === mine)
   const summary = reactionSummary(reactions)
   const guests = talk?.guests ?? []
-  // Deleting the name takes the pick back.
-  const mentioned = picked.filter((p) => namesIn(text, picked.map((x) => x.name)).some((x) => x.name === p.name))
-  const opening = mentioned.filter((p) => p.opens)
+  const opening = picks.filter((p) => p.opens)
+  const tooLong = text.trim().length - MAX_CHARS
+  const tooMuch =
+    tooLong > 0 ? `A comment can be up to 2,000 characters long. Take out ${tooLong}.`
+    : picks.length > MAX_MENTIONS ? `A comment can mention up to ${MAX_MENTIONS} people. Take out a name.`
+    : null
 
   /** One thing at a time: what the server answers then matches what is on screen. */
   async function whileBusy(work: () => Promise<void>) {
@@ -164,13 +168,18 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   }
 
   async function sendComment() {
+    // Whoever is picked from here on is for the next comment.
+    setDraft((now) => ({ ...now, picks: [] }))
+    const putBack = () => setDraft((now) => ({ ...now, picks: picksIn(now.text, [...picks, ...now.picks.filter((p) => !picks.some((x) => x.id === p.id))]) }))
     try {
-      const comment = await api.talk.comment(entryId, text.trim(), mentioned)
+      const comment = await api.talk.comment(entryId, text.trim(), picks)
       setTalk((t) => t && { ...t, comments: [...t.comments, comment] })
       setCount((n) => n + 1)
       // Whatever was typed while it was on its way stays.
-      setText((now) => (now.startsWith(text) ? now.slice(text.length).trimStart() : now))
-      setPicked((now) => now.filter((p) => !mentioned.includes(p)))
+      setDraft((now) => {
+        const rest = now.text.startsWith(text) ? now.text.slice(text.length).trimStart() : now.text
+        return { text: rest, picks: picksIn(rest, now.picks) }
+      })
       setAfterName(null)
       if (opening.length > 0) {
         setOffers((n) => n + 1)
@@ -178,15 +187,14 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
         void load() // who else sees the comments
       }
     } catch (e) {
+      const changed = e instanceof ApiError && e.code === 'mentions_changed'
+      if (!changed) putBack()
       if (needsName(e)) {
         setAfterName('send')
         return
       }
       setError(sendProblem(e))
-      if (e instanceof ApiError && e.status === 409) {
-        setPicked([])
-        setOffers((n) => n + 1)
-      }
+      if (changed) setOffers((n) => n + 1)
     }
   }
 
@@ -346,22 +354,23 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  if (text.trim()) void whileBusy(sendComment)
+                  if (text.trim() && !tooMuch) void whileBusy(sendComment)
                 }}
               >
                 <MentionBox
                   label="Mention somebody"
                   people={people}
-                  onPick={(p) => setPicked((all) => [...all.filter((x) => x.id !== p.id), p])}
+                  onPick={(p) => setDraft((now) => ({ ...now, picks: [...now.picks.filter((x) => x.id !== p.id), p] }))}
                   aria-label="Write a comment"
                   placeholder="Write a comment…"
                   rows={2}
                   maxLength={MAX_CHARS}
                   value={text}
-                  onChange={setText}
+                  onChange={(next) => setDraft((now) => ({ text: next, picks: picksIn(next, now.picks) }))}
                 />
-                <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>Send</button>
+                <button type="submit" className="btn btn-primary" disabled={busy || !text.trim() || tooMuch !== null}>Send</button>
               </form>
+              {tooMuch && <p className="error-message" role="alert">{tooMuch}</p>}
               {opening.length > 0 && (
                 <p className="talk-note" role="status">
                   {listNames(opening.map((p) => p.name))} will be tagged, and can open this entry with its photos and comments.

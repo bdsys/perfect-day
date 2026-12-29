@@ -22,7 +22,8 @@
 
 ## Tasks
 
-- [ ] **Server:** table, `services/mentions.py`, the route, comments, the bell.
-- [ ] **Web:** `MentionBox` for both places, the comment box, highlighted names, the bell's line.
-- [ ] **Pages and docs:** `/privacy` § Friends, `design/02`, `07`.
-- [ ] Browser test; review; `make test-all`; dev stack check; PR; ask Andrew.
+- [x] **Server:** table, `services/mentions.py`, the route, comments, the bell.
+- [x] **Web:** `MentionBox` for both places, the comment box, highlighted names, the bell's line.
+- [x] **Pages and docs:** `/privacy` § Friends, `design/02`, `07`.
+- [x] Review: six findings, all in the comment box, all fixed with tests that failed first. The worst: a friend who was picked and taken back could still be tagged, by another person's name or one typed later. A pick now lives only as long as its name is in the text.
+- [ ] Browser test; `make test-all`; dev stack check; PR; ask Andrew.

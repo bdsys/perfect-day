@@ -84,7 +84,6 @@ it('deleting the name takes the pick back', async () => {
 
 it.each([
   ['mentions_changed', 'Who can see this entry has changed, so your comment was not sent. Type @ and pick the names again.'],
-  ['too_many_tags', 'An entry can have up to 10 people tagged.'],
 ])('%s: says why, keeps the words, and asks again whom to offer', async (code, text) => {
   await show()
   await type('With @ev')
@@ -96,4 +95,109 @@ it.each([
   expect(screen.queryByText(/can open this entry/)).toBeNull()
   await type('With Eve @ka')
   expect(talk.mentionable).toHaveBeenCalledTimes(2)
+})
+
+it('an entry with ten people tagged already: the others picked stay picked', async () => {
+  await show()
+  await type('Ask @ka')
+  await click('Kate')
+  await type('Ask Kate and @ev')
+  await click(/^Eve/)
+  talk.comment.mockRejectedValue(new ApiError(409, 'too_many_tags', 'too_many_tags'))
+  await click('Send')
+  expect(screen.getByRole('alert')).toHaveTextContent('An entry can have up to 10 people tagged.')
+  await type('Ask Kate')
+  talk.comment.mockResolvedValue(said('Ask Kate', ['Kate']))
+  await click('Send')
+  expect(talk.comment).toHaveBeenLastCalledWith('e1', 'Ask Kate', [kate])
+})
+
+it('somebody taken back stays taken back, whoever else has their name', async () => {
+  const outside: Mentionable = { id: 'k2', name: 'Kate', opens: true }
+  talk.mentionable.mockResolvedValue([kate, outside, eve])
+  await show()
+  await type('Ask @ka')
+  await click('Kate will be able to open this entry')
+  await type('Ask ')
+  await type('Ask @ka')
+  await click('Kate')
+  expect(screen.queryByText(/can open this entry/)).toBeNull()
+  talk.comment.mockResolvedValue(said('Ask Kate', ['Kate']))
+  await click('Send')
+  expect(talk.comment).toHaveBeenLastCalledWith('e1', 'Ask Kate', [kate])
+})
+
+it('one name left for two people opens the entry to neither', async () => {
+  const outside: Mentionable = { id: 'k2', name: 'Kate', opens: true }
+  talk.mentionable.mockResolvedValue([kate, outside])
+  await show()
+  await type('@ka')
+  await click('Kate')
+  await type('Kate @ka')
+  await click(/^Kate will/)
+  expect(screen.getByText(/^Kate will be tagged/)).toBeInTheDocument()
+  await type('Kate')
+  expect(screen.queryByText(/can open this entry/)).toBeNull()
+})
+
+it('a name typed by hand in the next comment picks nobody', async () => {
+  await show()
+  await type('With @ev')
+  await click(/^Eve/)
+  await type('hello')
+  talk.comment.mockResolvedValue(said('hello'))
+  await click('Send')
+  await type('Eve was there')
+  expect(screen.queryByText(/can open this entry/)).toBeNull()
+  await click('Send')
+  expect(talk.comment).toHaveBeenLastCalledWith('e1', 'Eve was there', [])
+})
+
+it('keeps who is picked while the comment before it is on its way', async () => {
+  await show()
+  await type('Ask @ka')
+  await click('Kate')
+  let arrive: (c: TalkComment) => void = () => {}
+  talk.comment.mockReturnValue(new Promise((done) => { arrive = done }))
+  await click('Send')
+  await type('Ask Kate and @ka')
+  await click('Kate')
+  await act(async () => arrive(said('Ask Kate', ['Kate'])))
+  expect(box()).toHaveValue('and Kate')
+  talk.comment.mockResolvedValue(said('and Kate', ['Kate']))
+  await click('Send')
+  expect(talk.comment).toHaveBeenLastCalledWith('e1', 'and Kate', [kate])
+})
+
+it('asks again whom to offer once the audience or the tags change', async () => {
+  talk.get.mockResolvedValue(loaded())
+  const { rerender } = render(<EntryTalk entryId="e1" alwaysOpen justUs tagged="" />)
+  await act(async () => {})
+  await type('@k')
+  rerender(<EntryTalk entryId="e1" alwaysOpen tagged="" />)
+  await type('@ka')
+  expect(talk.mentionable).toHaveBeenCalledTimes(2)
+  rerender(<EntryTalk entryId="e1" alwaysOpen tagged="Kate" />)
+  await type('@kat')
+  expect(talk.mentionable).toHaveBeenCalledTimes(3)
+})
+
+it('says so when it mentions more than ten people', async () => {
+  const many = Array.from({ length: 11 }, (_, i): Mentionable => ({ id: `p${i}`, name: `Person${String.fromCharCode(65 + i)}`, opens: false }))
+  talk.mentionable.mockResolvedValue(many)
+  await show()
+  for (const p of many) {
+    await type(`${(box() as HTMLTextAreaElement).value} @${p.name}`)
+    await click(p.name)
+  }
+  expect(screen.getByRole('alert')).toHaveTextContent('A comment can mention up to 10 people.')
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+})
+
+it('says so when a picked name makes it too long', async () => {
+  await show()
+  await type(`${'a'.repeat(1996)} @ka`)
+  await click('Kate')
+  expect(screen.getByRole('alert')).toHaveTextContent('A comment can be up to 2,000 characters long. Take out 1.')
+  expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
 })
