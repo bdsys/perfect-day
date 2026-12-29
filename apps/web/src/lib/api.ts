@@ -642,6 +642,8 @@ export interface Talk {
   has_earlier: boolean
   /** What the browser shows KLIPY; null: no GIFs (row 149). */
   gif_key: string | null
+  /** You may change who is tagged in the entry. */
+  can_tag?: boolean
 }
 
 export interface TalkCounts {

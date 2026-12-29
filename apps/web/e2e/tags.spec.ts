@@ -21,7 +21,12 @@ async function account(name: string) {
     if (!r.ok()) throw new Error(`${path}: ${r.status()} ${await r.text()}`)
     return (await r.json()) as T
   }
-  return { email, post }
+  async function get<T>(path: string): Promise<T> {
+    const r = await ctx.get(`${API}${path}`, { headers })
+    if (!r.ok()) throw new Error(`${path}: ${r.status()}`)
+    return (await r.json()) as T
+  }
+  return { email, get, post }
 }
 
 async function signIn(page: Page, email: string) {
@@ -180,4 +185,34 @@ test('@ in a comment: tells who was picked, and opens the entry to a friend from
   await kates.getByRole('button', { name: 'Send', exact: true }).tap()
   await expect(kates.getByRole('listitem').last().locator('.tagged-name')).toHaveText('Sam')
   expect(await kates.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+})
+
+test('deleting the comment that tagged somebody says they can still open the entry, and leads to the tag', async ({ page }) => {
+  const { sam, kate, entryId } = await samAndKate()
+  await sam.post(`/v1/entries/${entryId}/publish`, {})
+  const { id: kateId } = await kate.get<{ id: string }>('/v1/auth/me')
+  const asks: string[] = []
+  page.on('dialog', (d) => { asks.push(d.message()); void d.accept() })
+  const stays = 'Kate is still tagged, and can still open this entry.'
+  await sam.post(`/v1/entries/${entryId}/comments`, { body: 'Ask Kate', mentions: [{ user_id: kateId, opens: true }] })
+  await signIn(page, sam.email)
+  const tags = page.getByRole('group', { name: 'Tag someone' })
+  const tagged = tags.getByRole('button', { name: 'Kate', exact: true })
+
+  // Where an editor's Feed leads to: the entry, with its tags open.
+  await page.goto(`/entries/${entryId}#tags`)
+  await expect(tagged).toHaveAttribute('aria-pressed', 'true')
+
+  // On the entry itself.
+  await page.goto('/feed')
+  await page.goto(`/entries/${entryId}`)
+  await page.getByRole('listitem').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByText(stays)).toBeVisible()
+  await expect(tags).toHaveCount(0)
+  await page.getByRole('button', { name: 'Change who is tagged' }).click()
+  await expect(tagged).toBeInViewport()
+  await tagged.click()
+  await expect(page.getByText(stays)).toHaveCount(0)
+  expect(asks).toEqual([`Delete this comment? This cannot be undone. ${stays}`])
+  await expect(kate.get(`/v1/entries/${entryId}`)).rejects.toThrow('404')
 })

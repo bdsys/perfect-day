@@ -141,7 +141,7 @@ async def get_talk(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TalkOut:
     """Who reacted, and the newest comments. `before` is the oldest comment already shown."""
-    entry_id, diary, inside, _ = target
+    entry_id, diary, inside, editing = target
     older_than = None
     if before is not None:
         gone = HTTPException(status_code=400, detail="invalid_cursor")
@@ -155,6 +155,7 @@ async def get_talk(
         comments=[comment_out(c, author, diary, user, mentions[c.id]) for c, author in comments],
         has_earlier=has_earlier,
         gif_key=get_settings().klipy_app_key or None,
+        can_tag=editing,
     )
 
 

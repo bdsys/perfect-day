@@ -68,6 +68,7 @@ async def test_a_viewer_reacts_and_comments_and_everyone_sees_who(client, f):
             "has_earlier": False,
             "gif_key": None,
             "guests": [],
+            "can_tag": who is f.owner,
         }
 
 

@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { EntryTalk } from '@/components/EntryTalk'
 import { api, ApiError, type Mentionable, type Talk, type TalkComment } from '@/lib/api'
-import { onShowEntry } from '@/lib/talk'
+import { onShowEntry, onShowTags, showComments } from '@/lib/talk'
 
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
-  api: { talk: { get: jest.fn(), comment: jest.fn(), mentionable: jest.fn() }, auth: { updateProfile: jest.fn() }, people: { avatar: jest.fn() } },
+  api: { talk: { get: jest.fn(), comment: jest.fn(), deleteComment: jest.fn(), mentionable: jest.fn() }, auth: { updateProfile: jest.fn() }, people: { avatar: jest.fn() } },
 }))
 jest.mock('@/lib/auth-context', () => ({ useAuth: () => ({ refreshUser: () => Promise.resolve() }) }))
 
@@ -200,4 +200,65 @@ it('says so when a picked name makes it too long', async () => {
   await click('Kate')
   expect(screen.getByRole('alert')).toHaveTextContent('A comment can be up to 2,000 characters long. Take out 1.')
   expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+})
+
+describe('deleting a comment that mentions a friend tagged from outside', () => {
+  const mine = { ...said('Ask Eve', ['Eve']), can_delete: true }
+  const open = async (over: Partial<Talk>, props: { alwaysOpen?: boolean; justUs?: boolean } = { alwaysOpen: true }) => {
+    talk.get.mockResolvedValue({ ...loaded([mine]), guests: ['Eve'], can_tag: true, ...over })
+    render(<EntryTalk entryId="e1" {...props} />)
+    await act(async () => {})
+    if (!props.alwaysOpen) await click(/Comment/)
+  }
+  let confirm: jest.SpyInstance
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = jest.fn()
+    confirm = jest.spyOn(window, 'confirm').mockReturnValue(true)
+  })
+  const STAYS = 'Eve is still tagged, and can still open this entry.'
+
+  it('says before and after that they can still open it, and leads to where to change that', async () => {
+    await open({})
+    const shown = jest.fn()
+    const stop = onShowTags('e1', shown)
+    await click('Delete')
+    expect(confirm).toHaveBeenCalledWith(`Delete this comment? This cannot be undone. ${STAYS}`)
+    expect(screen.getByText(STAYS)).toBeInTheDocument()
+    await click('Change who is tagged')
+    expect(shown).toHaveBeenCalled()
+    stop()
+  })
+
+  it('leads to the entry from the Feed', async () => {
+    await open({}, {})
+    await click('Delete')
+    expect(screen.getByRole('link', { name: 'Change who is tagged' })).toHaveAttribute('href', '/entries/e1#tags')
+  })
+
+  it('goes once they are no longer tagged', async () => {
+    await open({})
+    await click('Delete')
+    expect(screen.getByText(STAYS)).toBeInTheDocument()
+    talk.get.mockResolvedValue({ ...loaded([]), can_tag: true })
+    await act(async () => showComments('e1')) // loads again
+    expect(screen.queryByText(STAYS)).toBeNull()
+  })
+
+  it.each([
+    ['somebody in the diary', { guests: [] }, {}],
+    ['a reader, who can change no tags', { can_tag: false }, {}],
+    ['an entry that is just for us', {}, { justUs: true }],
+  ])('not for %s', async (_, over, props) => {
+    await open(over, { alwaysOpen: true, ...props })
+    await click('Delete')
+    expect(confirm).toHaveBeenCalledWith('Delete this comment? This cannot be undone.')
+    expect(screen.queryByText(/still/)).toBeNull()
+  })
+
+  it('not when the comment stays', async () => {
+    confirm.mockReturnValue(false)
+    await open({})
+    await click('Delete')
+    expect(screen.queryByText(STAYS)).toBeNull()
+  })
 })

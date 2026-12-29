@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import DisplayNameForm from '@/components/DisplayNameForm'
 import { GifComment } from '@/components/GifComment'
@@ -13,7 +14,7 @@ import { useAuth } from '@/lib/auth-context'
 import type { Gif } from '@/lib/klipy'
 import { picksIn } from '@/lib/mention'
 import { tagProblem } from '@/lib/tags'
-import { listNames, onShowComments, plural, REACTIONS, reactionSummary, showEntry, timeAgo } from '@/lib/talk'
+import { listNames, onShowComments, plural, REACTIONS, reactionSummary, showEntry, showTags, timeAgo } from '@/lib/talk'
 
 const MAX_CHARS = 2000
 const MAX_MENTIONS = 10
@@ -46,12 +47,15 @@ function sendProblem(e: unknown): string {
   return tagProblem(e) ?? 'Your comment was not sent. Try again.'
 }
 
+const stillTagged = (names: string[]) =>
+  `${listNames(names)} ${names.length === 1 ? 'is' : 'are'} still tagged, and can still open this entry.`
+
 /** Reactions and comments on one entry (row 122), for everyone who sees it. */
 export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, tagged }: Props) {
   const { refreshUser } = useAuth()
   const [reactions, setReactions] = useState<Reaction[]>(start?.reactions ?? [])
   const [count, setCount] = useState(start?.comments ?? 0)
-  const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier' | 'gif_key'> | null>(null)
+  const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier' | 'can_tag' | 'gif_key'> | null>(null)
   const [open, setOpen] = useState(alwaysOpen)
   const [picking, setPicking] = useState(false)
   const [gif, setGif] = useState<Gif | null>(null)
@@ -65,6 +69,8 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const [offers, setOffers] = useState(0)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a change in the others makes it another function
   const people = useCallback(() => api.talk.mentionable(entryId), [entryId, offers, justUs, tagged])
+  // Named in a comment just deleted: only the "With" line closes the entry to them (Andrew).
+  const [left, setLeft] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // About a reaction or the name: shown by the buttons, not below every comment.
@@ -82,6 +88,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const chosen = REACTIONS.find((r) => r.kind === mine)
   const summary = reactionSummary(reactions)
   const guests = talk?.guests ?? []
+  const stay = left.filter((name) => guests.includes(name))
   const opening = picks.filter((p) => p.opens)
   const tooLong = text.trim().length - MAX_CHARS
   const tooMuch =
@@ -233,7 +240,9 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   }
 
   function remove(comment: TalkComment) {
-    if (!confirm('Delete this comment? This cannot be undone.')) return
+    const staying = talk?.can_tag && !justUs ? guests.filter((name) => comment.mentions?.includes(name)) : []
+    const warning = staying.length > 0 ? ` ${stillTagged(staying)}` : ''
+    if (!confirm(`Delete this comment? This cannot be undone.${warning}`)) return
     void whileBusy(async () => {
       try {
         await api.talk.deleteComment(entryId, comment.id)
@@ -246,6 +255,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
       }
       setTalk((t) => t && { ...t, comments: t.comments.filter((c) => c.id !== comment.id) })
       setCount((n) => Math.max(0, n - 1))
+      setLeft(staying)
     })
   }
 
@@ -370,6 +380,14 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                     </li>
                   ))}
                 </ul>
+              )}
+              {stay.length > 0 && (
+                <p className="talk-note" role="status">
+                  <span>{stillTagged(stay)}</span>{' '}
+                  {alwaysOpen
+                    ? <button type="button" className="talk-link" onClick={() => showTags(entryId)}>Change who is tagged</button>
+                    : <Link href={`/entries/${entryId}#tags`}>Change who is tagged</Link>}
+                </p>
               )}
               {talk.gif_key && talk.comments.some((c) => c.gif_slug) && (
                 <p className="talk-note">GIFs come from KLIPY, which sees your internet address when you tap Show GIF.</p>

@@ -1,10 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { useId, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { api, ApiError, type EntryStatus, type Person } from '@/lib/api'
 import { tagProblem } from '@/lib/tags'
-import { listNames } from '@/lib/talk'
+import { listNames, onShowTags } from '@/lib/talk'
 
 interface Props {
   entryId: string
@@ -33,7 +33,20 @@ export function EntryTags({ entryId, tags, status, canEdit, readOnly, userId, ou
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const panelId = useId()
+  const opener = useRef<HTMLButtonElement>(null)
   const mine = tags.some((p) => p.id === userId)
+
+  // Led here from a deleted comment: from this page, or from the Feed by "#tags".
+  const ledHere = useEffectEvent(() => {
+    if (!canEdit) return
+    if (!open) toggle()
+    opener.current?.focus()
+    opener.current?.scrollIntoView({ block: 'center' })
+  })
+  useEffect(() => {
+    if (window.location.hash === '#tags') void Promise.resolve().then(() => ledHere())
+    return onShowTags(entryId, () => ledHere())
+  }, [entryId])
 
   if (tags.length === 0 && !canEdit) return null
 
@@ -87,7 +100,7 @@ export function EntryTags({ entryId, tags, status, canEdit, readOnly, userId, ou
       <div className="entry-tags-line">
         {tags.length > 0 && <span>With {listNames(tags.map((p) => p.name))}</span>}
         {canEdit && (
-          <button type="button" className="talk-action" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={toggle}>
+          <button ref={opener} type="button" className="talk-action" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={toggle}>
             Tag someone
           </button>
         )}

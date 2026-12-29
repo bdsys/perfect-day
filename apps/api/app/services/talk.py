@@ -47,6 +47,7 @@ class TalkOut(BaseModel):
     comments: list[CommentOut]  # oldest first
     has_earlier: bool
     gif_key: str | None  # for KLIPY; None: GIFs are off
+    can_tag: bool  # the caller may change who is tagged in the entry
 
 
 class TalkCounts(BaseModel):
