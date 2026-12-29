@@ -637,6 +637,8 @@ export interface Talk {
   /** Oldest first. */
   comments: TalkComment[]
   has_earlier: boolean
+  /** You may change who is tagged in the entry. */
+  can_tag?: boolean
 }
 
 export interface TalkCounts {

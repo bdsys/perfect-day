@@ -99,6 +99,7 @@ export function timeAgo(iso: string, now: Date): string {
 const SHOW_COMMENTS = 'perfect-day:show-comments'
 const SHOW_DRAFTS = 'perfect-day:show-drafts'
 const SHOW_ENTRY = 'perfect-day:show-entry'
+const SHOW_TAGS = 'perfect-day:show-tags'
 const SHOW_INBOX = 'perfect-day:show-photo-inbox'
 
 /** Calls `show` when `event` is sent for this id; returns how to stop. */
@@ -127,6 +128,15 @@ export function showEntry(entryId: string): void {
 
 export function onShowEntry(entryId: string, show: () => void): () => void {
   return on(SHOW_ENTRY, entryId, show)
+}
+
+/** The same for its "With" line: who is tagged can be changed there (row 151). */
+export function showTags(entryId: string): void {
+  window.dispatchEvent(new CustomEvent(SHOW_TAGS, { detail: entryId }))
+}
+
+export function onShowTags(entryId: string, show: () => void): () => void {
+  return on(SHOW_TAGS, entryId, show)
 }
 
 /** The same for a diary's drafts, already on screen to review (row 128). */

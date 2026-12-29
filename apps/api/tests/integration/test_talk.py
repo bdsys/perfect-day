@@ -67,6 +67,7 @@ async def test_a_viewer_reacts_and_comments_and_everyone_sees_who(client, f):
             "comments": [{**written, "can_delete": can_delete}],
             "has_earlier": False,
             "guests": [],
+            "can_tag": who is f.owner,
         }
 
 
