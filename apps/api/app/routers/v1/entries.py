@@ -53,6 +53,7 @@ from app.services.tags import add_tags, people_in, remove_tag, taggable
 from app.services.talk import TalkCounts, talk_counts
 from app.services.tier import tier_limit_error
 from app.services.viewer_entry import ViewerEntryOut, viewer_entry
+from app.services.who_can_see import WhoCanSeeOut, who_can_see
 from app.workers.twins import collapse as collapse_twins
 from app.workers.tz_utils import entry_dates_from_events
 
@@ -791,6 +792,19 @@ async def patch_entry(
 
         queue_location_refresh(entry.id, refetch_weather=True)
     return out
+
+
+@router.get("/entries/{entry_id}/who-can-see", response_model=WhoCanSeeOut)
+async def get_who_can_see(
+    entry_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> WhoCanSeeOut:
+    """For those who can edit the entry (row 152). To anybody else there is no such list."""
+    entry, diary, role = await _get_entry_or_404(entry_id, user, db)
+    if not may_edit(role):
+        raise HTTPException(status_code=404, detail="not_found")
+    return await who_can_see(db, entry, diary, user, datetime.now(tz=UTC))
 
 
 class TagIn(BaseModel):

@@ -34,6 +34,7 @@ from app.services.sharing import (
 )
 from app.services.tags import end_tags_in_diary
 from app.services.tier import limits_for
+from app.services.who_can_see import OutsiderOut, from_outside
 
 router = APIRouter(prefix="/diaries", tags=["sharing"])
 
@@ -423,6 +424,42 @@ async def remove_member(
         diary.handover_to_user_id = None
     await db.flush()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+async def _own_diary(diary_id: uuid.UUID, user: User, db: AsyncSession) -> Diary:
+    """404 for everybody else, those in the diary too: they aren't told there is such a list."""
+    diary, role = await _get_diary_or_404(diary_id, user, db)
+    if role is not None:
+        raise HTTPException(status_code=404, detail="not_found")
+    return diary
+
+
+@router.get("/{diary_id}/outside", response_model=list[OutsiderOut])
+async def list_outside(
+    diary_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[OutsiderOut]:
+    """Who from outside the diary is tagged in it, and in what (row 152)."""
+    return await from_outside(db, await _own_diary(diary_id, user, db))
+
+
+class OutsiderIn(BaseModel):
+    user_id: uuid.UUID  # in the body: addresses end up in logs
+
+
+@router.post("/{diary_id}/outside/remove", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_outside(
+    diary_id: uuid.UUID,
+    body: OutsiderIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """Take their tag off every entry of the diary, one in the trash too. They stay a friend.
+    Also in a diary that is read-only now: closing always works."""
+    diary = await _own_diary(diary_id, user, db)
+    if not await end_tags_in_diary(db, diary.id, body.user_id):
+        raise HTTPException(status_code=404, detail="not_found")
 
 
 class InvitePreviewOut(BaseModel):
