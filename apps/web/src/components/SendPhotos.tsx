@@ -19,6 +19,8 @@ interface Props {
   /** The diary is read-only on its plan: no new links. */
   readOnly: boolean
   plan: { plan_name: string; resets_on: string } | null
+  /** Photos were sent, or a link was turned off. */
+  onChanged?: () => void
 }
 
 function dayMonth(iso: string): string {
@@ -57,7 +59,7 @@ function friendProblem(e: unknown, to: Friend | 'link'): string | null {
 
 /** "Send photos" on an entry (tracker row 72): a link for one other parent, or a friend by name
  *  (row 147). */
-export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props) {
+export default function SendPhotos({ entryId, photoIds, readOnly, plan, onChanged }: Props) {
   const [open, setOpen] = useState(false)
   const { refreshUser } = useAuth()
   // Nothing ticked to start: sending is permanent and leaves the family, so each photo
@@ -112,6 +114,7 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
       setOpen(false)
       setTicked(new Set()) // each send is its own pick: the next may be for somebody else
       setNeedsName(null)
+      onChanged?.()
     } catch (e: unknown) {
       if (e instanceof ApiError && e.code === 'display_name_required') {
         // They read who sent the photos, so the sender needs a name first.
@@ -144,6 +147,7 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan }: Props)
     try {
       await api.photoShares.turnOff(id)
       if (made?.id === id) setMade(null)
+      onChanged?.()
       await load()
     } catch {
       setError('Something went wrong. Please try again.')

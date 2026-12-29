@@ -28,6 +28,7 @@ import { WordsToCheck } from '@/components/WordsToCheck'
 import { SuggestionBox } from '@/components/SuggestionBox'
 import { EntryPlace } from '@/components/EntryPlace'
 import { EntryTags } from '@/components/EntryTags'
+import { WhoCanSee } from '@/components/WhoCanSee'
 import { MentionBox } from '@/components/MentionBox'
 import { NamedText } from '@/components/NamedText'
 import { GooglePhotosPick } from '@/components/GooglePhotosPick'
@@ -109,16 +110,15 @@ function EntryDetailPageInner() {
   // sees a new entry (row 61: state, not a ref written during render).
   const [plan, setPlan] = useState<OwnerPlan | null>(null)
   const [unit, setUnit] = useState<TemperatureUnit>('F')
-  // Row 148. Like the plan, only that GET says which of them aren't in the diary.
+  // Row 148. Like the plan, only that GET says who is tagged.
   const [tags, setTags] = useState<Person[]>([])
-  const [guests, setGuests] = useState<string[]>([])
+  const [sends, setSends] = useState(0) // photos sent, or a link turned off, on this page
   const [seenEntry, setSeenEntry] = useState<Entry | null>(null)
   if (entry !== seenEntry) {
     setSeenEntry(entry)
     if (entry?.plan) setPlan(entry.plan)
     if (entry?.temperature_unit) setUnit(entry.temperature_unit)
     if (entry?.tags) setTags(entry.tags)
-    if (entry?.guests) setGuests(entry.guests)
   }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -482,7 +482,7 @@ function EntryDetailPageInner() {
       return
     }
     setTags(next)
-    if (entry?.can_edit) refreshAfterImport() // who of them isn't in the diary
+    if (entry?.can_edit) refreshAfterImport() // Publish says which version was read, tags too
   }
 
   async function handleDelete() {
@@ -655,6 +655,18 @@ function EntryDetailPageInner() {
               outside={entry.tagged}
               onChange={handleTags}
             />
+            {entry.can_edit && (
+              <WhoCanSee
+                entryId={entry.id}
+                diaryId={entry.diary_id}
+                status={entry.status}
+                tags={tags}
+                sends={sends}
+                disabled={publishing || readOnly}
+                onTags={handleTags}
+                onAudience={handleAudience}
+              />
+            )}
 
             {entry.can_edit && entry.rule_matches && entry.rule_matches.length > 0 && (
               <div style={{ marginBottom: '0.75rem', fontSize: '0.85rem', color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>
@@ -809,6 +821,7 @@ function EntryDetailPageInner() {
                     photoIds={entry.photos.map((p) => p.id)}
                     readOnly={readOnly}
                     plan={plan}
+                    onChanged={() => setSends((n) => n + 1)}
                   />
                 )}
               </section>
@@ -901,15 +914,8 @@ function EntryDetailPageInner() {
                 {deleting ? 'Deleting…' : 'Delete'}
               </button>
             </div>}
-            {entry.can_edit && (
-              <EntryAudience
-                status={entry.status}
-                justUs={justUs}
-                onJustUs={setJustUs}
-                onChange={handleAudience}
-                guests={guests}
-                disabled={publishing || readOnly}
-              />
+            {entry.can_edit && entry.status === 'draft' && (
+              <EntryAudience justUs={justUs} onJustUs={setJustUs} disabled={publishing || readOnly} />
             )}
             {aiOut && plan && <LimitNote id="ai-limit-note">{aiLimitNote(plan.resets_on)}</LimitNote>}
           </>
