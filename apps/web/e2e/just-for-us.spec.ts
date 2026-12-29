@@ -75,8 +75,11 @@ test('an entry just for us stays out of the family’s sight until it is shared'
   await expect(gPage.getByText(TITLE)).toHaveCount(0)
 
   // 3. Shared with everyone, it is new to her, with what was said.
+  await sPage.getByRole('button', { name: 'Who can see this: only you' }).click()
+  await expect(sPage.getByText('Grandma Jo · can’t see it now')).toBeVisible()
   await sPage.getByRole('button', { name: 'Share with everyone' }).click()
-  await expect(sPage.getByText('Everyone in this diary can see this entry.')).toBeVisible()
+  await expect(sPage.getByRole('button', { name: 'Who can see this: 2 people' })).toBeVisible()
+  expect(await overflow(sPage)).toBe(0)
   await gPage.goto('/feed')
   const card = gPage.getByRole('article')
   await expect(card.getByRole('link', { name: TITLE })).toBeVisible()

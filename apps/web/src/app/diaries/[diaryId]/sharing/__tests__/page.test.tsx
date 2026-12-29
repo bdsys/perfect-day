@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import SharingPage from '../page'
 import { api, ApiError } from '@/lib/api'
 
+jest.mock('@/components/OutsidePeople', () => ({ OutsidePeople: () => null }))
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
   return {

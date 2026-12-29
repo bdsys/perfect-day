@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
 import DisplayNameForm from '@/components/DisplayNameForm'
 import LimitNote from '@/components/LimitNote'
+import { OutsidePeople } from '@/components/OutsidePeople'
 import { api, inviteUrl, type Diary, type Friend, type Invitation, type Member, type MyPlan } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { formatShortDate } from '@/lib/date'
@@ -373,6 +374,8 @@ export default function SharingPage() {
             {plan && !plan.last_looked && !atLimit && <LimitNote>{LAST_LOOKED_PLAN_NOTE}</LimitNote>}
           </section>
         )}
+
+        {diary && <OutsidePeople diaryId={diaryId} />}
       </div>
     </>
   )

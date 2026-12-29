@@ -115,10 +115,12 @@ describe('SendPhotos', () => {
   it('turn_off', async () => {
     list.mockResolvedValueOnce([share()]).mockResolvedValueOnce([share({ state: 'off', url_token: null })])
     turnOff.mockResolvedValue(undefined)
-    render(<SendPhotos entryId="e1" photoIds={ids(2)} readOnly={false} plan={null} />)
+    const onChanged = jest.fn()
+    render(<SendPhotos entryId="e1" photoIds={ids(2)} readOnly={false} plan={null} onChanged={onChanged} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
     await waitFor(() => expect(turnOff).toHaveBeenCalledWith('s1'))
     expect(await screen.findByText('Turned off')).toBeInTheDocument()
+    expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
   it('the_plan_limit_is_said_plainly', async () => {

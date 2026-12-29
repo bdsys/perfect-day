@@ -1565,6 +1565,23 @@ section.phone-notices { margin-bottom: 1rem; }
 .entry-tags-panel { margin-top: 0.5rem; }
 .entry-tags-panel .talk-note { margin-top: 0.75rem; }
 
+/* Row 152: who can see an entry, and who from outside can see any of a diary. */
+.who-sees { margin-bottom: 1rem; }
+.who-sees > .talk-action { overflow-wrap: anywhere; text-align: left; }
+.who-sees .card { margin-top: 0.5rem; }
+.who-sees .card h2 { font-size: 1rem; margin: 0; }
+.who-sees .card section { margin-bottom: 1rem; }
+.who-sees ul { list-style: none; margin: 0; padding: 0; }
+.who-sees li {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  padding: 0.2rem 0;
+}
+.who-sees li span { min-width: 0; overflow-wrap: anywhere; }
+.who-sees li .btn { flex: none; }
+
 .entry-audience {
   align-items: center;
   color: var(--text-muted);
