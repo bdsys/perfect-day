@@ -33,3 +33,12 @@ Andrew, 2026-12-28, after trying tagging: "Can you make it so entries show how m
 ## Promise to families
 
 Part 1: not touched. Part 2: who sees an entry changes only by the tag that `/privacy` § Friends describes already; it needs a sentence on mentions, and no company receives anything.
+
+## 3. Deleting a comment that tagged somebody (Andrew, 2026-12-28)
+
+The tag stays: only the "With" line closes the entry. That was so from the start, and nothing said it. Andrew: say so, and lead to where it can be changed.
+
+- The question before deleting, and a line after it: "Kate is still tagged, and can still open this entry.", with "Change who is tagged", which opens the "With" line's list. From the Feed it leads to the entry (`#tags`).
+- Only for who can change the tags (`can_tag` in the talk), and only for somebody tagged who isn't in the diary: anyone else can see the entry anyway.
+- It goes by the name in the comment. Somebody who has changed their display name since is not recognised, and the line isn't shown for them; the "With" line still names them.
+- **Touches the promise to families:** no new data and nobody new sees anything.

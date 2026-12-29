@@ -45,6 +45,7 @@ class TalkOut(BaseModel):
     reactions: list[ReactionOut]
     comments: list[CommentOut]  # oldest first
     has_earlier: bool
+    can_tag: bool  # the caller may change who is tagged in the entry
 
 
 class TalkCounts(BaseModel):
