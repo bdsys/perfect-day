@@ -113,7 +113,6 @@ describe('adding', () => {
     const kate = { id: 'k', name: 'Kate', opens: false }
     talk.mentionable.mockResolvedValue([kate])
     await show(loaded())
-    await click('GIF')
     await pickDance()
     const box = screen.getByRole('textbox', { name: 'Write a comment' })
     await act(async () => { fireEvent.change(box, { target: { value: 'Look @ka', selectionStart: 8 } }) })
