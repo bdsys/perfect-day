@@ -65,6 +65,7 @@ export function noticeText(n: Notice): string {
   const more = n.names.length - 2
   const who = more > 0 ? `${n.names[0]}, ${n.names[1]} and ${plural(more, 'other')}` : listNames(n.names)
   if (n.kind === 'comment') return `${who} commented on ${entry}`
+  if (n.kind === 'mentioned') return `${n.names[0]} mentioned you in ${entry}`
   if (n.kind === 'also_commented') return `${who} also commented on ${entry}`
   const emojis = REACTIONS.filter((r) => n.reactions.includes(r.kind)).map((r) => r.emoji)
   return `${who} reacted ${emojis.join(' ')} to ${entry}`

@@ -474,6 +474,7 @@ function EntryDetailPageInner() {
   // Tapped in the bell, about the entry that is open. What someone is typing stays.
   const showLatest = useEffectEvent(() => { if (!editing) refreshAfterImport() })
   useEffect(() => onShowEntry(entryId, () => showLatest()), [entryId])
+  const askFriends = useCallback(() => api.entries.taggable(entryId), [entryId])
 
   function handleTags(next: Person[]) {
     if (entry?.tagged && !next.some((p) => p.id === user?.id)) {
@@ -599,7 +600,8 @@ function EntryDetailPageInner() {
               <label className="form-label" htmlFor="entry-body">Body</label>
               <MentionBox
                 id="entry-body"
-                entryId={entry.id}
+                label="Tag a friend"
+                people={askFriends}
                 value={editBody}
                 onChange={setEditBody}
                 onPick={(p) => setPicked((all) => (all.some((x) => x.id === p.id) || tags.some((x) => x.id === p.id) ? all : [...all, p]))}

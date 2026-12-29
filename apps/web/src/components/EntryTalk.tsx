@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import DisplayNameForm from '@/components/DisplayNameForm'
+import { MentionBox } from '@/components/MentionBox'
+import { NamedText } from '@/components/NamedText'
 import { PersonAvatar } from '@/components/PersonAvatar'
-import { api, ApiError, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
+import { api, ApiError, type Mentionable, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
 import { whoIsTagged } from '@/lib/audience'
 import { useAuth } from '@/lib/auth-context'
-import { onShowComments, plural, REACTIONS, reactionSummary, timeAgo } from '@/lib/talk'
+import { namesIn } from '@/lib/mention'
+import { tagProblem } from '@/lib/tags'
+import { listNames, onShowComments, plural, REACTIONS, reactionSummary, showEntry, timeAgo } from '@/lib/talk'
 
 const MAX_CHARS = 2000
 /** Long enough for the click that follows a tap to land before anything on screen moves. */
@@ -30,9 +34,12 @@ const isGone = (e: unknown) => e instanceof ApiError && e.code === 'invalid_curs
 
 function sendProblem(e: unknown): string {
   const status = e instanceof ApiError ? e.status : null
+  if (e instanceof ApiError && e.code === 'mentions_changed') {
+    return 'Who can see this entry has changed, so your comment was not sent. Type @ and pick the names again.'
+  }
   if (status === 429) return 'That was a lot of comments. Wait a minute, then send it again.'
   if (status === 404) return 'This entry is no longer shared, so your comment was not sent.'
-  return 'Your comment was not sent. Try again.'
+  return tagProblem(e) ?? 'Your comment was not sent. Try again.'
 }
 
 /** Reactions and comments on one entry (row 122), for everyone who sees it. */
@@ -44,6 +51,11 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const [open, setOpen] = useState(alwaysOpen)
   const [picking, setPicking] = useState(false)
   const [text, setText] = useState('')
+  const [picked, setPicked] = useState<Mentionable[]>([])
+  // Who can see the entry changed: whom to offer is asked again.
+  const [offers, setOffers] = useState(0)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `offers` makes it another function
+  const people = useCallback(() => api.talk.mentionable(entryId), [entryId, offers])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // About a reaction or the name: shown by the buttons, not below every comment.
@@ -60,6 +72,9 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const chosen = REACTIONS.find((r) => r.kind === mine)
   const summary = reactionSummary(reactions)
   const guests = talk?.guests ?? []
+  // Deleting the name takes the pick back.
+  const mentioned = picked.filter((p) => namesIn(text, picked.map((x) => x.name)).some((x) => x.name === p.name))
+  const opening = mentioned.filter((p) => p.opens)
 
   /** One thing at a time: what the server answers then matches what is on screen. */
   async function whileBusy(work: () => Promise<void>) {
@@ -150,15 +165,28 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
 
   async function sendComment() {
     try {
-      const comment = await api.talk.comment(entryId, text.trim())
+      const comment = await api.talk.comment(entryId, text.trim(), mentioned)
       setTalk((t) => t && { ...t, comments: [...t.comments, comment] })
       setCount((n) => n + 1)
       // Whatever was typed while it was on its way stays.
       setText((now) => (now.startsWith(text) ? now.slice(text.length).trimStart() : now))
+      setPicked((now) => now.filter((p) => !mentioned.includes(p)))
       setAfterName(null)
+      if (opening.length > 0) {
+        setOffers((n) => n + 1)
+        showEntry(entryId) // its "With" line
+        void load() // who else sees the comments
+      }
     } catch (e) {
-      if (needsName(e)) setAfterName('send')
-      else setError(sendProblem(e))
+      if (needsName(e)) {
+        setAfterName('send')
+        return
+      }
+      setError(sendProblem(e))
+      if (e instanceof ApiError && e.status === 409) {
+        setPicked([])
+        setOffers((n) => n + 1)
+      }
     }
   }
 
@@ -300,7 +328,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                       <div>
                         <div className="talk-bubble">
                           <strong>{c.author.name}</strong>
-                          <p className="talk-body">{c.body}</p>
+                          <p className="talk-body"><NamedText text={c.body} names={c.mentions ?? []} /></p>
                         </div>
                         <small>
                           {timeAgo(c.created_at, new Date())}
@@ -321,16 +349,24 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                   if (text.trim()) void whileBusy(sendComment)
                 }}
               >
-                <textarea
+                <MentionBox
+                  label="Mention somebody"
+                  people={people}
+                  onPick={(p) => setPicked((all) => [...all.filter((x) => x.id !== p.id), p])}
                   aria-label="Write a comment"
                   placeholder="Write a comment…"
                   rows={2}
                   maxLength={MAX_CHARS}
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={setText}
                 />
                 <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>Send</button>
               </form>
+              {opening.length > 0 && (
+                <p className="talk-note" role="status">
+                  {listNames(opening.map((p) => p.name))} will be tagged, and can open this entry with its photos and comments.
+                </p>
+              )}
               <p className="talk-note">
                 {justUs
                   ? 'Only people who can edit this diary can see comments here. If the entry is shared with everyone, its comments are too.'

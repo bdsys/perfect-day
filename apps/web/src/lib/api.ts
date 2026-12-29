@@ -612,9 +612,19 @@ export interface TalkComment {
   id: string
   author: Person
   body: string
+  /** Names in it that were picked with @, as they were written (row 150). */
+  mentions: string[]
   created_at: string
   /** Your own, or you own the diary. */
   can_delete: boolean
+}
+
+/** Somebody to pick with @ in a comment (row 150). */
+export interface Mentionable {
+  id: string
+  name: string
+  /** Picking them tags them in the entry, which opens it to them. */
+  opens: boolean
 }
 
 /** An entry's reactions and comments (row 122). */
@@ -715,7 +725,7 @@ export interface SpecialDayGroup {
 
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend' | 'photos' | 'photos_sent' | 'wish_list' | 'party'
+  kind: 'comment' | 'also_commented' | 'mentioned' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend' | 'photos' | 'photos_sent' | 'wish_list' | 'party'
   /** Null when the line is about the diary, not one entry. */
   entry_id: string | null
   entry_title: string | null
@@ -1819,8 +1829,12 @@ export const api = {
     async unreact(entryId: string): Promise<Reaction[]> {
       return apiFetch(`/v1/entries/${entryId}/reaction`, { method: 'DELETE' })
     },
-    async comment(entryId: string, body: string): Promise<TalkComment> {
-      return apiFetch(`/v1/entries/${entryId}/comments`, { method: 'POST', body: JSON.stringify({ body }) })
+    async comment(entryId: string, body: string, picked: Mentionable[] = []): Promise<TalkComment> {
+      const mentions = picked.map(({ id, opens }) => ({ user_id: id, opens }))
+      return apiFetch(`/v1/entries/${entryId}/comments`, { method: 'POST', body: JSON.stringify({ body, mentions }) })
+    },
+    async mentionable(entryId: string): Promise<Mentionable[]> {
+      return apiFetch(`/v1/entries/${entryId}/mentionable`)
     },
     async deleteComment(entryId: string, commentId: string): Promise<void> {
       return apiFetch(`/v1/entries/${entryId}/comments/${commentId}`, { method: 'DELETE' })

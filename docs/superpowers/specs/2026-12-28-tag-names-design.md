@@ -12,11 +12,11 @@ Andrew, 2026-12-28, after trying tagging: "Can you make it so entries show how m
 - Not while editing: a text box can't show it. It appears when you save.
 - It opens nothing and tells nobody anything new: everyone who reads the entry sees who is tagged.
 
-## 2. @ in comments (waits for Andrew's answer)
+## 2. @ in comments (A, Andrew 2026-12-28)
 
 "@" and a letter in the comment box offers names, as in an entry. The name picked is written without the @ and highlighted for everyone. Their bell says "Andrew mentioned you in 'Beach day'", also when they have never commented there, and leads to the comments (call).
 
-**The question: can a comment tag somebody who can't see the entry yet?**
+**Can a comment tag somebody who can't see the entry yet? Andrew: A.**
 
 | | What happens | Cost |
 |---|---|---|
@@ -24,9 +24,11 @@ Andrew, 2026-12-28, after trying tagging: "Can you make it so entries show how m
 | **B. No** | Only people who can see the entry are offered. To bring in somebody else, tag them in the entry first | Typing a friend's name finds nobody, and it isn't clear why |
 
 - **People who can only read the diary never open an entry**, with either: they are offered those who can see it already.
-- **Whom they are offered (call):** the diary's owner, the people tagged, and whoever commented or reacted there. Only the owner sees everybody in a diary by name today, and a list of names in the comment box would change that.
+- **An editor is offered all their friends**, as the "With" line offers them. The names of friends who can see the entry already come without the warning.
+- **One line in the bell for one act:** a comment that tags somebody new says "tagged you", not "mentioned you" as well. Mentions follow the bell's switch for comments (call).
+- **Whom readers are offered (call):** the diary's owner, the people tagged, and whoever commented or reacted there. Only the owner sees everybody in a diary by name today, and a list of names in the comment box would change that.
 - **Needs** a table for who is mentioned in which comment, with the name as it was written, since a comment can't be edited. Never sent to the AI, an email or a log line.
-- **Built after GIFs**, which change the same comment box.
+- **Built before GIFs**, which wait for KLIPY's production key; their migration becomes 0081.
 
 ## Promise to families
 

@@ -34,6 +34,7 @@ class CommentOut(BaseModel):
     id: uuid.UUID
     author: PersonOut
     body: str
+    mentions: list[str]  # names in the text that were picked with @ (row 150)
     created_at: datetime
     can_delete: bool  # the writer's own, or the caller owns the diary
 
@@ -51,11 +52,14 @@ class TalkCounts(BaseModel):
     comments: int = 0
 
 
-def comment_out(comment: EntryComment, author: User, diary: Diary, caller: User) -> CommentOut:
+def comment_out(
+    comment: EntryComment, author: User, diary: Diary, caller: User, mentions: list[str]
+) -> CommentOut:
     return CommentOut(
         id=comment.id,
         author=member_out(author),
         body=comment.body,
+        mentions=mentions,
         created_at=comment.created_at,
         can_delete=caller.id in (comment.user_id, diary.owner_user_id),
     )
