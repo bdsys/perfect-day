@@ -1,6 +1,6 @@
 # Who can see this: one list for each entry, and one for the diary (row 152)
 
-Status: **waiting for Andrew's OK.** He chose way A on 2026-12-28.
+Status: **approved by Andrew, 2026-12-29**
 
 ## Why
 
