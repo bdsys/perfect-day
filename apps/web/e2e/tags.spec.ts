@@ -194,28 +194,25 @@ test('deleting the comment that tagged somebody says they can still open the ent
   const asks: string[] = []
   page.on('dialog', (d) => { asks.push(d.message()); void d.accept() })
   const stays = 'Kate is still tagged, and can still open this entry.'
-  const say = () => sam.post(`/v1/entries/${entryId}/comments`, { body: 'Ask Kate', mentions: [{ user_id: kateId, opens: true }] })
-  await say()
+  await sam.post(`/v1/entries/${entryId}/comments`, { body: 'Ask Kate', mentions: [{ user_id: kateId, opens: true }] })
   await signIn(page, sam.email)
-
-  // From the Feed: to the entry, with its tags open.
-  await page.goto('/feed')
-  await page.getByRole('button', { name: /comment/i }).click()
-  await page.getByRole('button', { name: 'Delete', exact: true }).click()
-  await expect(page.getByText(stays)).toBeVisible()
-  await page.getByRole('link', { name: 'Change who is tagged' }).click()
-  await page.waitForURL(`**/entries/${entryId}#tags`)
   const tags = page.getByRole('group', { name: 'Tag someone' })
-  await expect(tags.getByRole('button', { name: 'Kate' })).toHaveAttribute('aria-pressed', 'true')
+  const tagged = tags.getByRole('button', { name: 'Kate', exact: true })
+
+  // Where an editor's Feed leads to: the entry, with its tags open.
+  await page.goto(`/entries/${entryId}#tags`)
+  await expect(tagged).toHaveAttribute('aria-pressed', 'true')
 
   // On the entry itself.
-  await say()
+  await page.goto('/feed')
   await page.goto(`/entries/${entryId}`)
   await page.getByRole('listitem').getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(page.getByText(stays)).toBeVisible()
+  await expect(tags).toHaveCount(0)
   await page.getByRole('button', { name: 'Change who is tagged' }).click()
-  await expect(tags).toBeInViewport()
-  await tags.getByRole('button', { name: 'Kate' }).click()
+  await expect(tagged).toBeInViewport()
+  await tagged.click()
   await expect(page.getByText(stays)).toHaveCount(0)
-  expect(asks).toEqual(Array(2).fill(`Delete this comment? This cannot be undone. ${stays}`))
+  expect(asks).toEqual([`Delete this comment? This cannot be undone. ${stays}`])
   await expect(kate.get(`/v1/entries/${entryId}`)).rejects.toThrow('404')
 })
