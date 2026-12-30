@@ -97,6 +97,8 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
     fireEvent.scroll(window)
   })
 
+  const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
+
   it('lists the months that have photos, by year, with how many', () => {
     show(LONG)
     expect(within(box()).getAllByRole('option').map((o) => o.textContent)).toEqual([
@@ -128,6 +130,7 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
 
   it('a month at the very end can’t reach the top, and still is the one you chose', async () => {
     show(LONG)
+    await frame() // its look at the page when it opens; a browser has scrolled before the next one
     await act(async () => { fireEvent.change(box(), { target: { value: 'none' } }) })
     await scroll(2000)
     expect(box()).toHaveValue('none')
