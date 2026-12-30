@@ -8,12 +8,13 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, update
 
-from app.models import DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
+from app.models import DiaryPermission, Entry, EntryPhoto, Photo, PhotoShare, ReceivedPhoto, User
+from app.services.friends import make_friends
 from app.services.tier import PLAN_LIMITS
 from tests.fixtures.factories import (
     make_diary,
@@ -21,9 +22,11 @@ from tests.fixtures.factories import (
     make_entry_photo,
     make_photo,
     make_user,
+    mark_due_for_hard_delete,
 )
 from tests.integration.photo_helpers import jpeg_with_exif, upload_photo
 from tests.integration.talk_helpers import auth, make_family, share
+from tests.integration.test_bell import _bell
 
 
 @pytest.fixture(autouse=True)
@@ -373,3 +376,141 @@ async def test_a_diary_of_somebody_elses_is_no_business_of_theirs(client, db_ses
     assert _said(await _post(client, f.owner, "restore", theirs)) == _said(
         await _post(client, f.owner, "restore", never)
     )
+
+
+# --- Which entries to add them to ----------------------------------------------------------
+
+
+async def _places(client, who, near: str | None = None, words: str = "") -> dict:
+    r = await client.post(
+        "/v1/photo-entries", json={"near": near, "words": words}, headers=auth(who)
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_the_nearest_entries_come_first(client, db_session, f):
+    trip = await make_entry(db_session, f.diary, date(2026, 12, 1), "Trip")
+    trip.entry_end_date = date(2026, 12, 13)
+    for day, title in ((14, "Zoo"), (20, "Snow")):
+        await make_entry(db_session, f.diary, date(2026, 12, day), title)
+    gone = await make_entry(db_session, f.diary, date(2026, 12, 14), "Thrown out")
+    gone.deleted_at = datetime.now(UTC)
+    await db_session.commit()
+    seen = await _places(client, f.owner, "2026-12-14")
+    assert [e["title"] for e in seen["entries"]][:3] == ["Zoo", "Trip", "Snow"]
+    assert "Thrown out" not in [e["title"] for e in seen["entries"]]
+    assert seen["entries"][0]["diary_name"] == f.diary.name
+    assert [d["id"] for d in seen["diaries"]] == [str(f.diary.id)]
+    found = await _places(client, f.owner, "2026-12-14", "SNOW")
+    assert [e["title"] for e in found["entries"]] == ["Snow"]
+
+
+async def test_only_diaries_they_can_add_to(client, db_session, f, monkeypatch):
+    await make_entry(db_session, f.diary, status="published")
+    await db_session.commit()
+    assert (await _places(client, f.uma))["entries"]
+    assert await _places(client, f.mary) == {"entries": [], "diaries": []}
+    _limit(monkeypatch, f.owner.subscription_tier, diaries=0)  # over the plan: read-only
+    assert await _places(client, f.owner) == {"entries": [], "diaries": []}
+
+
+async def test_a_full_entry_says_so(client, db_session, f, monkeypatch):
+    _limit(monkeypatch, f.owner.subscription_tier, photos_per_entry=2)
+    entry = await make_entry(db_session, f.diary, date(2026, 12, 14))
+    first, _ = await _photos(db_session, f.owner, 2, entry)
+    assert (await _places(client, f.owner, "2026-12-14"))["entries"][0]["room"] == 0
+    await _post(client, f.owner, "delete", [first])
+    assert (await _places(client, f.owner, "2026-12-14"))["entries"][0]["room"] == 1
+
+
+# --- Sending from the library --------------------------------------------------------------
+
+
+@pytest.fixture
+async def friends(db_session, f, monkeypatch) -> list[uuid.UUID]:
+    """Eve, who is in no diary here, is a friend of Sam's and Uma's. What is queued to copy."""
+    queued: list[uuid.UUID] = []
+    monkeypatch.setattr("app.services.photo_shares.queue_shared_photo", queued.append)
+    for one in (f.owner, f.uma):
+        await make_friends(db_session, one.id, f.eve.id)
+    await db_session.commit()
+    return queued
+
+
+async def _send(client, who, photos, to):
+    body = {"photo_ids": _ids(photos), "friend_id": str(to.id)}
+    return await client.post("/v1/photos/send", json=body, headers=auth(who))
+
+
+async def test_sent_from_the_library(client, db_session, f, friends):
+    photos = await _photos(db_session, f.owner, 2)
+    assert _said(await _send(client, f.owner, photos, f.eve)) == {"sent": 2, "already": 0}
+    box = (await client.get("/v1/received-photos", headers=auth(f.eve))).json()
+    assert [(p["from_name"], p["status"]) for p in box] == [("Sam", "processing")] * 2
+    assert len(friends) == 2
+    (line,) = await _bell(client, f.eve)
+    assert (line["kind"], line["names"], line["photos"]) == ("photos", ["Sam"], 2)
+
+
+async def test_one_they_have_is_not_sent_twice(client, db_session, f, friends):
+    first, second = await _photos(db_session, f.owner, 2)
+    await _send(client, f.owner, [first], f.eve)
+    again = _said(await _send(client, f.owner, [first, second], f.eve))
+    assert again == {"sent": 1, "already": 1}
+    assert _said(await _send(client, f.owner, [first], f.eve)) == {"sent": 0, "already": 1}
+    assert len(friends) == 2
+
+
+async def test_only_their_own_photos_and_only_to_a_friend(client, db_session, f, friends):
+    mine, deleted = await _photos(db_session, f.owner, 2)
+    theirs = await _photos(db_session, f.uma)
+    await _post(client, f.owner, "delete", [deleted])
+    for photo in (theirs[0], deleted, uuid.uuid4()):
+        r = await _send(client, f.owner, [mine, photo], f.eve)
+        assert (r.status_code, r.json()["error"]["message"]) == (404, "not_found")
+    r = await _send(client, f.owner, [mine], f.mary)
+    assert (r.status_code, r.json()["error"]["message"]) == (404, "not_a_friend")
+    assert friends == []
+
+
+async def test_twenty_at_a_time_and_none_twice(client, db_session, f, friends):
+    (photo,) = await _photos(db_session, f.owner)
+    for photos in ([], [photo, photo], [uuid.uuid4() for _ in range(21)]):
+        assert (await _send(client, f.owner, photos, f.eve)).status_code == 422
+
+
+async def test_no_room_at_the_friends_sends_nothing(client, db_session, f, friends, monkeypatch):
+    photos = await _photos(db_session, f.owner, 2, size_bytes=600)
+    _limit(monkeypatch, f.eve.subscription_tier, storage_bytes=1000)
+    r = await _send(client, f.owner, photos, f.eve)
+    assert (r.status_code, r.json()["error"]["message"]) == (409, "friend_box_full")
+    assert (await client.get("/v1/received-photos", headers=auth(f.eve))).json() == []
+
+
+async def test_the_diarys_owner_is_not_told_of_an_editors_own_photo(
+    client, db_session, f, friends
+):
+    """Andrew, 2026-12-29: it is the editor's own upload, also when it is on an entry."""
+    entry = await make_entry(db_session, f.diary, status="published")
+    photos = await _photos(db_session, f.uma, 1, entry)
+    before = await _bell(client, f.owner)
+    assert (await _send(client, f.uma, photos, f.eve)).status_code == 200
+    assert await _bell(client, f.owner) == before
+
+
+async def test_a_sent_library_photo_goes_with_the_sender_and_not_with_a_diary(
+    client, db_session, f, friends
+):
+    """The friend's copy stays. What we remember of the sending goes with the sender."""
+    from app.workers.hard_delete import hard_delete_diary, hard_delete_user_now
+
+    photos = await _photos(db_session, f.uma)
+    await _send(client, f.uma, photos, f.eve)
+    count = select(func.count()).select_from(PhotoShare)
+    await hard_delete_diary(f.diary.id, even_if_not_due=True)
+    assert await db_session.scalar(count) == 1
+    await mark_due_for_hard_delete(db_session, f.uma)
+    await hard_delete_user_now(f.uma.id)
+    assert await db_session.scalar(count) == 0
+    assert await db_session.scalar(select(func.count()).select_from(ReceivedPhoto)) == 1

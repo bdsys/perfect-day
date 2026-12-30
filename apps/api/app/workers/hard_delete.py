@@ -273,6 +273,7 @@ async def hard_delete_user(user_id: uuid.UUID) -> None:
         Notification,
         NotificationPreferences,
         OAuthToken,
+        PhotoShare,
         RefreshToken,
         SocialIdentity,
         User,
@@ -352,6 +353,12 @@ async def hard_delete_user(user_id: uuid.UUID) -> None:
         if user_email:
             await db.execute(delete(MagicLinkToken).where(MagicLinkToken.email == user_email))
         await db.execute(delete(SocialIdentity).where(SocialIdentity.user_id == user_id))
+        # Sent from their library, these are of no diary they could go with.
+        await db.execute(
+            delete(PhotoShare).where(
+                PhotoShare.created_by_user_id == user_id, PhotoShare.diary_id.is_(None)
+            )
+        )
 
         # Scrub the photo store: everything under {user_id}/ and tmp/{user_id}/.
         # A storage error stops the delete (the user row stays, so the hourly job

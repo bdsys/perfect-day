@@ -530,7 +530,7 @@ Who sent photos through a party or photo-request link, and the photos, waiting f
 
 ### `photo_shares`, `photo_share_items`, `received_photos`
 Photos sent from an entry to one other parent (row 72). The link works for a week and for one claim; the photos are copied to whoever claims it. Sent to a friend by name (row 147), a share is claimed from the start and has no `public_links` row.
-- `photo_shares`: `diary_id`, `entry_id` NULL, `created_by_user_id` NULL, `expires_at`, `claimed_by_user_id` NULL, `claimed_at` NULL
+- `photo_shares`: `diary_id` NULL *(sent from the sender's own library: no diary and no entry, row 156)*, `entry_id` NULL, `created_by_user_id` NULL, `expires_at`, `claimed_by_user_id` NULL, `claimed_at` NULL
 - `photo_share_items`: `share_id` and `position`, together the PK; `photo_id` NULL
 - `received_photos`: `user_id` *(the receiver)*, `share_id` NULL, `source_photo_id` NULL, `photo_id` NULL *(their own copy, once made)*, `from_name` text, `status` *(`processing | ready | failed`)*, `attempts` int, `received_at`
 

@@ -105,6 +105,13 @@ async def delete_photos(
     ).all()
 
 
+async def hold_live(db: AsyncSession, user: User, ids: Collection[uuid.UUID]) -> None:
+    """404 unless all of *ids* are in their library now; held there until the commit."""
+    photos = await _hold(db, user.id, ids)
+    if len(photos) != len(set(ids)) or any(p.deleted_at is not None for p in photos):
+        raise HTTPException(status_code=404, detail="not_found")
+
+
 async def deleted_photos(db: AsyncSession, user_id: uuid.UUID) -> Sequence[Photo]:
     return (
         await db.scalars(

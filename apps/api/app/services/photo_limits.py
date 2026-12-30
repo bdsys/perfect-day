@@ -43,6 +43,19 @@ async def _attached(db: AsyncSession, entry_id: uuid.UUID) -> int:
     )
 
 
+async def attached_counts(
+    db: AsyncSession, entry_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """How many live photos each entry has; one without any is left out."""
+    rows = await db.execute(
+        select(EntryPhoto.entry_id, func.count())
+        .join(Photo, Photo.id == EntryPhoto.photo_id)
+        .where(EntryPhoto.entry_id.in_(entry_ids), Photo.deleted_at.is_(None))
+        .group_by(EntryPhoto.entry_id)
+    )
+    return {entry_id: n for entry_id, n in rows}
+
+
 async def ensure_photo_room(
     db: AsyncSession, entry_id: uuid.UUID, owner: User, *, lock: bool = True
 ) -> None:

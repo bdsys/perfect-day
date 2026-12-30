@@ -123,6 +123,34 @@ def snippet(body: str | None, words: list[str]) -> str:
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
+async def entries_near(
+    db: AsyncSession, diary_ids: list[uuid.UUID], near: date | None, words: list[str], most: int
+) -> list[Entry]:
+    """Live entries of these diaries with every word in their title or text, those nearest to
+    a day first, else the newest. The caller may edit every one of the diaries."""
+    text = _plain_sql(func.concat(Entry.title, "\n", Entry.body_markdown))
+    last = func.coalesce(Entry.entry_end_date, Entry.entry_date)
+    order = [Entry.entry_date.desc(), Entry.created_at.desc(), Entry.id.desc()]
+    if near is not None:
+        order.insert(0, func.greatest(0, Entry.entry_date - near, near - last))
+    rows = await db.scalars(
+        select(Entry)
+        .options(
+            load_only(
+                Entry.title, Entry.diary_id, Entry.entry_date, Entry.entry_end_date, Entry.status
+            )
+        )
+        .where(
+            Entry.diary_id.in_(diary_ids),
+            Entry.deleted_at.is_(None),
+            *(func.strpos(func.lower(text), func.lower(w)) > 0 for w in words),
+        )
+        .order_by(*order)
+        .limit(most)
+    )
+    return list(rows.all())
+
+
 async def search_entries(
     db: AsyncSession, visible: list[ColumnElement[bool]], words: list[str]
 ) -> tuple[list[Entry], bool]:
