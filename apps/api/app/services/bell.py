@@ -358,12 +358,13 @@ def _photos_by_editors(user: User, since: datetime) -> Select:
 
 
 def _photos_deleted_by_others(user: User, since: datetime) -> Select:
-    """Their own photos that were on entries of *user*'s diaries, one row per time and diary.
-    Restored, or taken off the entry, a photo isn't counted any more. An entry that was in the
-    trash meanwhile shows its line once it is restored, dated when the photos were deleted."""
+    """Their own photos that were on entries of *user*'s diaries, one row per person, diary and
+    day (UTC): several goes are one line, dated by the last. Restored, or taken off the entry,
+    a photo isn't counted any more. An entry that was in the trash meanwhile shows its line once
+    it is restored, dated when the photos were deleted."""
     return (
         select(
-            Photo.deleted_at.label("at"),
+            func.max(Photo.deleted_at).label("at"),
             func.count(distinct(Photo.id)).label("photos"),
             func.array_agg(distinct(Entry.id)).label("entry_ids"),
             may_edit_diary(User.id).label("can_come_back"),
@@ -384,7 +385,7 @@ def _photos_deleted_by_others(user: User, since: datetime) -> Select:
             Photo.deleted_at > since,
             Photo.deleted_at > Diary.owned_since,
         )
-        .group_by(Photo.deleted_at, User.id, Diary.id)
+        .group_by(func.date_trunc("day", Photo.deleted_at, "UTC"), User.id, Diary.id)
     )
 
 

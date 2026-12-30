@@ -80,7 +80,7 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
   const went = jest.fn()
   // What jsdom can't do: how far down the page each month starts.
   let scrolled = 0
-  const TOPS: Record<string, number> = { '2026-12': 200, '2012-08': 1000, '2010-06': 2000, none: 2300 }
+  const TOPS: Record<string, number> = { '2027-01': 200, '2026-12': 200, '2012-08': 1000, '2010-06': 2000, none: 2300 }
   beforeEach(() => {
     scrolled = 0
     HTMLElement.prototype.scrollIntoView = function () { went(this.dataset.month) }
@@ -133,6 +133,19 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
     expect(box()).toHaveValue('none')
     await scroll(1500)
     expect(box()).toHaveValue('2012-08')
+  })
+
+  it('looks again when the photos change', async () => {
+    const { again } = show(LONG)
+    await scroll(1100)
+    expect(box()).toHaveValue('2012-08')
+    again(LONG.filter((p) => p.id !== 'b12')) // the only one of that month
+    await act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
+    expect(box()).toHaveValue('2026-12') // 2010 starts further down
+    await scroll(0)
+    again([photo('newest', '2027-01-05'), ...LONG])
+    await act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
+    expect(box()).toHaveValue('2027-01')
   })
 
   it('Tab goes on with that month’s photos, not back to the newest', async () => {

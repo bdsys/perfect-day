@@ -78,7 +78,7 @@ export function PhotoLibrary({ photos, reload }: Props) {
         <Link href="/photos/deleted">Recently deleted</Link>
       </p>
       {/* "Go to" comes after "Select" here, so that Tab goes on from it to the photos. */}
-      <div className="photo-lib-tools">
+      <div className={`photo-lib-tools${months.length > 1 ? ' photo-lib-tools-stays' : ''}`}>
         {photos.length > 0 && !selecting && (
           <button type="button" className="btn btn-secondary" onClick={() => { setDone(null); setTicks(new Set()) }}>
             Select

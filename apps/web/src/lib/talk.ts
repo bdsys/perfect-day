@@ -48,6 +48,13 @@ export function newTalkParts({ reactions, comments }: TalkCounts): string[] {
   ]
 }
 
+/** The last whole day before photos deleted at *iso* are erased for good: "January 28". */
+function restorableUntil(iso: string): string {
+  const day = new Date(iso)
+  day.setDate(day.getDate() + 29)
+  return day.toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
+}
+
 /** One line of the bell. Never what the comment or the draft says. */
 export function noticeText(n: Notice): string {
   if (n.kind === 'drafts') return `${plural(n.drafts, 'new draft')} to look at in ${n.diary_name}`
@@ -74,7 +81,7 @@ export function noticeText(n: Notice): string {
     const one = n.photos === 1
     const where = n.entry_id ? entry : `${plural(n.entries ?? 0, 'entry', 'entries')} in ${n.diary_name}`
     const gone = `${n.names[0]} deleted ${photos} that ${one ? 'was' : 'were'} on ${where}`
-    return n.can_come_back ? `${gone}. Only ${n.names[0]} can restore ${one ? 'it' : 'them'}, for 30 days.` : gone
+    return n.can_come_back ? `${gone}. Only ${n.names[0]} can restore ${one ? 'it' : 'them'}, until ${restorableUntil(n.at)}.` : gone
   }
   const more = n.names.length - 2
   const who = more > 0 ? `${n.names[0]}, ${n.names[1]} and ${plural(more, 'other')}` : listNames(n.names)

@@ -26,9 +26,14 @@ export function GoToMonth({ months, list }: Props) {
       const chosen = all.find((el) => el.dataset.month === picked.current)
       setAt((chosen ?? top).dataset.month!)
     }
+    // Photos came or went: months moved without a scroll.
+    const frame = requestAnimationFrame(look)
     window.addEventListener('scroll', look, { passive: true })
-    return () => window.removeEventListener('scroll', look)
-  }, [list])
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', look)
+    }
+  }, [list, months])
 
   function go(key: string) {
     picked.current = key

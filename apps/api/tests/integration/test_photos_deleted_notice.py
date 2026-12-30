@@ -92,6 +92,24 @@ async def test_restoring_is_only_promised_while_they_can_edit(client, db_session
     assert (line["photos"], line["can_come_back"]) == (1, False)
 
 
+async def test_one_line_a_day_however_many_times_they_delete(client, db_session, f):  # noqa: F811
+    zoo = await make_entry(db_session, f.diary, title="Zoo", status="published")
+    photos = await _photos(db_session, f.uma, 4, zoo)
+    await _post(client, f.uma, "delete", photos)
+    noon = datetime.now(UTC).replace(hour=12, minute=0) - timedelta(days=2)
+    for photo, when in zip(photos, (0, 1, 3, 30), strict=True):  # hours: the last a day later
+        await db_session.execute(
+            update(Photo)
+            .where(Photo.id == photo.id)
+            .values(deleted_at=noon + timedelta(hours=when))
+        )
+    await db_session.commit()
+    later, day = await _bell(client, f.owner)
+    assert (later["photos"], day["photos"]) == (1, 3)
+    assert datetime.fromisoformat(day["at"]) == noon + timedelta(hours=3)  # the newest dates it
+    assert await _new(client, f.owner) == 2
+
+
 async def test_only_since_they_own_the_diary_and_for_30_days(client, db_session, f):  # noqa: F811
     zoo = await make_entry(db_session, f.diary, status="published")
     (photo,) = await _photos(db_session, f.uma, 1, zoo)
