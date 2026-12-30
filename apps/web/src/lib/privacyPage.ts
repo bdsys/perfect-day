@@ -102,6 +102,16 @@ export const PRIVACY_SECTIONS: AiSection[] = [
     answer: ['We keep your data until you delete it. Server logs are kept for 90 days.'],
   },
   {
+    question: 'Getting a copy of it',
+    answer: [
+      'Under Profile, “Download my data” gives you what is yours: your diaries, comments, photos and settings. You can also do it in the 7 days before a deleted account is erased.',
+      '- Your own photos are the original files. Many say where and when they were taken.',
+      '- If you keep a diary, its files also hold the photos and comments that other people added to it. Their photos come without the place, the camera or the time.',
+      '- You sign in again first.',
+      '- We don’t keep a copy of the files. We note that you downloaded your data and when, and email you about it if your address is confirmed.',
+    ],
+  },
+  {
     question: 'Deleting it',
     answer: [
       'You can delete entries, photos, diaries and your account in the app, or ask us by email.',

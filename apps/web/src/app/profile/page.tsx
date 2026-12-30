@@ -650,6 +650,11 @@ export default function ProfilePage() {
           {sessionError && <p className="error-message" role="alert">{sessionError}</p>}
         </section>
 
+        <section className="card profile-section" aria-labelledby="export-h">
+          <h2 id="export-h">Your data</h2>
+          <Link href="/export">Download my data</Link>
+        </section>
+
         <section className="card profile-section" aria-labelledby="delete-h">
           <h2 id="delete-h">Delete account</h2>
           <p>Your diaries, entries and photos are deleted after 7 days. Log in during those 7 days to undo it.</p>
@@ -673,6 +678,7 @@ export default function ProfilePage() {
             </button>
           ) : (
             <div style={{ marginTop: '0.75rem' }}>
+              <p>Want a copy first? <Link href="/export">Download my data</Link></p>
               <label className="form-label" htmlFor="confirm-delete">Type DELETE to confirm</label>
               <input
                 id="confirm-delete"

@@ -37,6 +37,7 @@ log = structlog.get_logger()
 
 ROUNDUP = "weekly_roundup"
 RESTORE = "account_restore"
+DATA_DOWNLOADED = "data_downloaded"
 # Their bodies hold a single-use link that acts on an account: cleared once sent (R8, R13).
 LINK_KINDS = frozenset({"confirm_email", "password_reset", RESTORE})
 BODY_KEEP = timedelta(days=7)

@@ -270,7 +270,7 @@ async def _take_over_unconfirmed(db: AsyncSession, user: User, provider_user_id:
 _tracer = trace.get_tracer(__name__)
 
 
-def _check_google_token(token: str, client_id: str) -> dict:
+def check_google_token(token: str, client_id: str) -> dict:
     """Google's own check of a sign-in token. `requests` is not instrumented, so it gets a
     span of its own; no attribute but the host it calls."""
     with _tracer.start_as_current_span(
@@ -294,7 +294,7 @@ async def social_google(
         # on the event loop held every other request for as long as Google took (12-23).
         # The thread keeps the request's trace context, so the span below is its child.
         id_info = await asyncio.to_thread(
-            _check_google_token, body.id_token, settings.google_client_id
+            check_google_token, body.id_token, settings.google_client_id
         )
     except Exception:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid_google_token")

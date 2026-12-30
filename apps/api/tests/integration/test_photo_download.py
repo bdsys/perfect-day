@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 from app.core.dependencies import get_redis
 from app.models import Photo, User
 from app.services import photo_download as dl
+from app.services import zip_stream as zs
 from tests.integration.photo_helpers import another, jpeg_with_exif, upload_photo
 from tests.integration.talk_helpers import auth
 from tests.integration.test_photo_library import _photos, f, refreshed  # noqa: F401  # fixtures
@@ -106,7 +107,7 @@ async def test_a_ticket_works_once(client, f):  # noqa: F811
 async def test_a_ticket_is_kept_five_minutes_and_not_in_the_clear(client, f):  # noqa: F811
     ids, _ = await _upload(client, f.owner, 1)
     ticket = (await _ticket(client, f.owner, ids)).json()["ticket"]
-    keys = [k async for k in get_redis().scan_iter("photo-download:ticket:*")]
+    keys = [k async for k in get_redis().scan_iter("download:ticket:*")]
     assert not any(ticket in k for k in keys)
     left = [await get_redis().ttl(k) for k in keys]
     assert left and all(0 < n <= 300 for n in left)
@@ -155,7 +156,7 @@ async def test_a_store_that_is_down_breaks_it_off(client, f, monkeypatch):  # no
         raise EndpointConnectionError(endpoint_url="http://store")
 
     with monkeypatch.context() as m:
-        m.setattr(dl, "read_object", down)
+        m.setattr(zs, "read_object", down)
         with pytest.raises(EndpointConnectionError):
             await _file(client, ticket)
     assert len((await _zip(client, f.owner, ids)).namelist()) == 2
@@ -164,34 +165,34 @@ async def test_a_store_that_is_down_breaks_it_off(client, f, monkeypatch):  # no
 async def test_one_at_a_time_for_each_person(client, db_session, f):  # noqa: F811
     ids, _ = await _upload(client, f.owner, 1)
     ticket = (await _ticket(client, f.owner, ids)).json()["ticket"]
-    first = await dl.take_turn(f.owner.id)
-    assert first is not None and await dl.take_turn(f.owner.id) is None
+    first = await zs.take_turn(f.owner.id)
+    assert first is not None and await zs.take_turn(f.owner.id) is None
     r = await _ticket(client, f.owner, ids)
     assert (r.status_code, r.json()["detail"]["code"]) == (409, "download_running")
     assert _why(await _file(client, ticket)) == "409 download_running"
-    assert (await dl.take_turn(f.mary.id)) is not None  # not hers
+    assert (await zs.take_turn(f.mary.id)) is not None  # not hers
 
     # Closed half way, as when the browser gives up: the turn is free again.
     files = await dl.files_of(db_session, f.owner.id, [uuid.UUID(ids[0])], UTC)
-    parts = dl.zip_parts(f.owner.id, first, files)
+    parts = zs.zip_parts(first, files)
     assert await anext(parts)
     await parts.aclose()
-    assert await dl.take_turn(f.owner.id) is not None
+    assert await zs.take_turn(f.owner.id) is not None
 
 
 async def test_a_paused_download_keeps_its_turn(client, db_session, f, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(dl, "TURN_SECONDS", 1)
+    monkeypatch.setattr(zs, "TURN_SECONDS", 1)
     ids, _ = await _upload(client, f.owner, 1)
     files = await dl.files_of(db_session, f.owner.id, [uuid.UUID(ids[0])], UTC)
-    turn = await dl.take_turn(f.owner.id)
-    parts = dl.zip_parts(f.owner.id, turn, files)
+    turn = await zs.take_turn(f.owner.id)
+    parts = zs.zip_parts(turn, files)
     await anext(parts)
     await asyncio.sleep(1.6)  # nobody asks for more
-    assert await dl.take_turn(f.owner.id) is None
+    assert await zs.take_turn(f.owner.id) is None
     # A turn that went to another download isn't kept alive by this one.
-    await get_redis().set(dl._turn_key(f.owner.id), "another", ex=1)
+    await get_redis().set(zs._turn_key(f.owner.id), "another", ex=1)
     await asyncio.sleep(1.3)
-    assert await dl.take_turn(f.owner.id) is not None
+    assert await zs.take_turn(f.owner.id) is not None
     await parts.aclose()
 
 

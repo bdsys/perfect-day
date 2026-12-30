@@ -22,6 +22,7 @@ from app.core.auth import (
 NO_ACCOUNT = """
 GET /healthz
 POST /v1/photos/download/file
+POST /v1/export/file
 GET /readyz
 POST /v1/auth/register
 GET /v1/auth/sign-in-notice
@@ -77,6 +78,9 @@ POST /v1/auth/me/push/off
 GET /v1/integrations
 DELETE /v1/integrations/google
 POST /v1/developer-messages
+GET /v1/export
+POST /v1/export/sign-in-again
+POST /v1/export/ticket
 """
 
 BLOCKED = """

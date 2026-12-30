@@ -256,6 +256,7 @@ const ROUTES: Route[] = [
   { pattern: '/diaries/:id/wish-lists/:id', kind: 'signed-in', title: 'Wish list' },
   { pattern: '/entries/:id', kind: 'signed-in', title: 'Entry' },
   { pattern: '/feed', kind: 'signed-in', title: 'Feed' },
+  { pattern: '/export', kind: 'signed-in', title: 'Download my data' },
   { pattern: '/google-photos/open', kind: 'signed-in', title: 'Google Photos' },
   { pattern: '/contact', kind: 'signed-in', title: 'Contact the developers' },
   { pattern: '/photo-inbox', kind: 'signed-in', title: 'Photo inbox' },

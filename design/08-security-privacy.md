@@ -429,12 +429,25 @@ Design: `docs/superpowers/specs/2026-12-22-child-age-design.md`. Optional, added
 - **Rule suggestions:** only when the owner taps "Generate rules with AI", and the page says so first: titles and places of events behind published entries. Nothing else, and nothing that comes back is stored unless the owner adds it.
 - **Which AI (row 28, optional, switched):** Anthropic, then Google's Gemini when Anthropic fails. When the admin panel's gateway switch is on, the same text first goes to Andrew's own LiteLLM router on the same NUC and from there to a model on his laptop, over his private tailnet: no vendor sees it. Perfect Day accepts only replies made by a laptop model (it checks LiteLLM's model list every 10 minutes, forbids LiteLLM's own fallbacks on every request, and checks each reply's model id); a reply from any other model is thrown away and turns the switch off. LiteLLM's usage log there keeps routing and token counts, no prompt text. Ships off; [04-llm-integration.md](04-llm-integration.md) § Local AI gateway.
 
+## Download my data (row 159, 2026-12-30)
+
+Design: `docs/superpowers/specs/2026-12-30-data-export-design.md`. What is in it is decided in one place, `apps/api/app/services/export/contents.py`; `coverage.py` lists every other table and column with the reason it stays out, and a unit test fails until a new one is decided.
+
+- **Whose:** the diaries they own, whole; from diaries shared with them only their own photos, and their own comments on entries they can open now. A comment on any other entry would tell that it still exists.
+- **Somebody else's photo** is the clean copy that Save gives. Neither the data, the file's name nor the date in the zip says when or where it was taken.
+- **Never:** another person's email address, the guests of a calendar event, a party guest's food note, a key, a hash or a link that opens something, a photo's fingerprint.
+- **The way out:** a ticket that works once, for five minutes, for one file, sent in a form and never in an address; "Sign out of all devices" ends it. The zip is made while it is sent, one photo at a time in memory, never on disk.
+- **Who can:** also an account in its last 7 days and one that hasn't agreed to the newest terms (`get_current_user_within_grace`), on `/export` alone. Not an account deleted in the admin panel.
+- **Afterwards:** an `audit_log` row `data.export` without what was chosen, and at most one email a day if the address is confirmed.
+- **First, sign in again** (Andrew, 2026-12-30): the password, or Google for somebody without one. The page holds the proof for 15 minutes; signing out everywhere ends it (`services/signed_in_again.py`). The 200-photo download on the Photos page doesn't ask.
+- **Load:** one download for each person and two of these for everybody at a time. A slow or paused one gives its place back after ten minutes and goes on.
+
 ## GDPR/CCPA posture
 
 | Item | PoC status | Pre-public action required |
 |---|---|---|
 | Right to erasure | ✅ Covered by deletion flow | — |
-| Right to access/portability | ❌ Not built | Add `GET /v1/auth/me/export` (JSON + photo ZIP), with every diary setting, the child's birth date among them |
+| Right to access/portability | ✅ "Download my data" (row 159; § Download my data) | — |
 | Consent for photo processing | ❌ Not built | Explicit consent UI; document lawful basis |
 | Children's data (COPPA/GDPR Art.8) | ℹ️ Parent-operator model; child is not a user | Legal review before public launch |
 | Privacy policy | ❌ Not written | Required before public launch |

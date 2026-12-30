@@ -95,6 +95,7 @@ def account_restore(link: str, when: str) -> Rendered:
         f"Your Perfect Day account will be deleted on {when}.",
         "Changed your mind? This link restores your account until then. Once it's restored, "
         "sign in as usual.",
+        "Want a copy of what is yours first? Sign in and choose Download my data.",
         FORGOT_TOO,
         "If you didn't delete your account, restore it, then use Forgot password on the "
         "sign-in page to choose a new password. If you did, there's nothing more to do.",
@@ -107,6 +108,19 @@ def account_restore(link: str, when: str) -> Rendered:
     )
 
 
+def data_downloaded() -> Rendered:
+    """Row 159. It says nothing of what was in it."""
+    paras = [
+        "A copy of your Perfect Day data was just downloaded from your account.",
+        "If that was you, there's nothing more to do.",
+        "If it wasn't, open your Profile in Perfect Day and choose Sign out of all devices. "
+        "Then choose a new password with Forgot password on the sign-in page. If you sign in "
+        "with Google, check your Google account too.",
+    ]
+    text = "\n\n".join(paras) + f"\n\n{FOOTER}\n"
+    return Rendered("Your Perfect Day data was downloaded", text, _page(paras, ""))
+
+
 LAST_CHANCE_SUBJECT = "Last chance to restore your Perfect Day account"
 
 
@@ -116,6 +130,7 @@ def account_last_chance(link: str, when: str) -> Rendered:
         f"Your Perfect Day account will be deleted for good on {when}. After that it "
         "can't be restored.",
         "This link restores your account until then. Once it's restored, sign in as usual.",
+        "Want a copy of what is yours first? Sign in and choose Download my data.",
         FORGOT_TOO,
         "If you didn't delete your account, restore it, then use Forgot password on the "
         "sign-in page to choose a new password. If you did, there's nothing more to do.",

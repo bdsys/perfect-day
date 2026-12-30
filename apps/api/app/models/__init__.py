@@ -2227,7 +2227,8 @@ class EmailOutbox(Base):
     __tablename__ = "email_outbox"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('confirm_email','password_reset','weekly_roundup','account_restore')",
+            "kind IN ('confirm_email','password_reset','weekly_roundup','account_restore',"
+            "'data_downloaded')",
             name="ck_email_outbox_kind",
         ),
         CheckConstraint(

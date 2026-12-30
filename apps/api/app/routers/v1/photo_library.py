@@ -23,11 +23,13 @@ from app.core.text import InputModel
 from app.middleware.rate_limit import PHOTO_DOWNLOAD_LIMIT, limiter
 from app.models import Photo, User
 from app.routers.v1.photos import PhotoOut, _photo_out, photo_response
-from app.services import photo_download as downloads
+from app.services import download_ticket as tickets
 from app.services import photo_library as library
 from app.services import photo_shares as shares
+from app.services import zip_stream
 from app.services.erasing import erases_at, erasing_since
 from app.services.find_entries import SEARCH_MAX_CHARS, entries_near, search_words
+from app.services.photo_download import PhotosWanted, files_of
 from app.services.photo_ingest import photo_zone, zone_named
 from app.services.photo_limits import attached_counts
 from app.services.read_only import read_only_ids_for_owners
@@ -143,6 +145,10 @@ _DOWNLOAD_RUNNING = HTTPException(
     status_code=409,
     detail={"code": "download_running", "message": "Another download is running."},
 )
+_DOWNLOAD_EXPIRED = HTTPException(
+    status_code=410,
+    detail={"code": "download_expired", "message": "Ask for the download again."},
+)
 
 
 @router.post("/photos/download", response_model=TicketOut)
@@ -154,11 +160,12 @@ async def ask_for_download(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TicketOut:
     await library.hold_live(db, user, body.photo_ids)
-    if await downloads.is_running(user.id):
+    if await zip_stream.is_running(user.id):
         raise _DOWNLOAD_RUNNING
     zone = zone_named(body.time_zone) or await photo_zone(db, user.id)
     name = zone.key if zone else "UTC"
-    return TicketOut(ticket=await downloads.make_ticket(user, body.photo_ids, name))
+    wanted = PhotosWanted(photo_ids=body.photo_ids, zone=name)
+    return TicketOut(ticket=await tickets.make(user, wanted))
 
 
 @router.post("/photos/download/file", response_model=None)
@@ -168,20 +175,20 @@ async def download_file(
 ) -> Response:
     """The zip file, for whoever has the ticket. A hidden frame on the Photos page asks for it,
     and only notices whether the answer is a file."""
-    found = await downloads.use_ticket(db, ticket)
-    zone = (zone_named(found.zone) if found else None) or UTC
-    files = await downloads.files_of(db, found.user_id, found.photo_ids, zone) if found else []
-    if found is None or not files:
-        raise HTTPException(
-            status_code=410,
-            detail={"code": "download_expired", "message": "Ask for the download again."},
-        )
-    turn = await downloads.take_turn(found.user_id)
+    found = await tickets.use(db, ticket, PhotosWanted)
+    if found is None:
+        raise _DOWNLOAD_EXPIRED
+    user, wanted = found
+    zone = zone_named(wanted.zone) or UTC
+    files = await files_of(db, user.id, wanted.photo_ids, zone)
+    if not files:
+        raise _DOWNLOAD_EXPIRED
+    turn = await zip_stream.take_turn(user.id)
     if turn is None:
         raise _DOWNLOAD_RUNNING
     name = f"Perfect Day photos {datetime.now(tz=zone):%Y-%m-%d}.zip"
     return StreamingResponse(
-        downloads.zip_parts(found.user_id, turn, files),
+        zip_stream.zip_parts(turn, files),
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="{name}"',

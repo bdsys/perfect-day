@@ -973,6 +973,25 @@ input:focus {
 }
 #gifs { scroll-margin-top: 4.5rem; } /* the line under comments leads here: clear of the header bar */
 .profile-section { margin-bottom: 1.25rem; }
+/* "Download my data" (row 159) */
+.export-page { max-width: 640px; padding-block: 1.5rem 3rem; }
+.export-page h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 1rem; }
+.export-page section > p { margin-top: 0.75rem; }
+.export-brand { max-width: 640px; padding-top: 1.5rem; }
+.export-closing { margin-bottom: 1.25rem; }
+.export-closing a { text-decoration: underline; }
+.export-choice { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.4rem 0; overflow-wrap: anywhere; }
+.export-note { color: var(--text-muted); font-size: 0.875rem; }
+.export-kinds { border: none; padding: 0; margin: 0.75rem 0 0; display: flex; flex-wrap: wrap; column-gap: 1.5rem; }
+.export-kinds legend { font-weight: 600; padding: 0; }
+.export-files { list-style: none; padding: 0; margin: 0; }
+.export-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
+.export-file-name { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.export-again { margin-top: 1rem; }
+.export-again h3 { font-size: 1rem; font-weight: 600; }
+.export-again .export-note { margin: 0.25rem 0 0.75rem; }
+.export-not { padding-left: 1.2rem; margin: 0; }
+.export-not li + li { margin-top: 0.4rem; }
 .profile-section h2 { font-size: 1.05rem; font-weight: 600; margin-bottom: 0.75rem; }
 .profile-row { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 0.5rem; margin-top: 1rem; }
