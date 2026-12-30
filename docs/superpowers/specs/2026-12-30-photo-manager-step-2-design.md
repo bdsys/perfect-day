@@ -1,6 +1,6 @@
 # Photo manager, step two (row 156)
 
-Status: **draft, waiting for Andrew.** "Andrew" marks what he decided; "call" marks what Claude filled in. Step one: `2026-12-29-photo-manager-design.md`.
+Status: **approved by Andrew, 2026-12-30.** Nothing is built yet. "Andrew" marks what he decided; "call" marks what Claude filled in. Step one: `2026-12-29-photo-manager-design.md`.
 
 ## Why
 
