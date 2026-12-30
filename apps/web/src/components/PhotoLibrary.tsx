@@ -1,13 +1,14 @@
 'use client'
 
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import type { LibraryPhoto } from '../lib/api'
-import { libraryDays, showMore } from '../lib/photoDays'
+import { libraryDays, libraryMonths } from '../lib/photoDays'
 import { useEscape } from '../lib/useEscape'
 import { usePhotoPress } from '../lib/usePhotoPress'
 import { AddLibraryPhotos, type AddedPhotos } from './AddLibraryPhotos'
 import { DeletePhotos } from './DeletePhotos'
+import { GoToMonth } from './GoToMonth'
 import { PhotoDayGroup } from './PhotoDayGroup'
 import { PhotoLightbox } from './PhotoLightbox'
 import { SendLibraryPhotos } from './SendLibraryPhotos'
@@ -31,7 +32,8 @@ function added({ entryId, title, added: n, missing }: AddedPhotos): ReactNode {
 export function PhotoLibrary({ photos, reload }: Props) {
   const days = useMemo(() => libraryDays(photos), [photos])
   const all = useMemo(() => days.flatMap((d) => d.photos.map((p) => ({ photo: p, day: d.day }))), [days])
-  const [daysShown, setDaysShown] = useState(0)
+  const months = useMemo(() => libraryMonths(days), [days])
+  const list = useRef<HTMLDivElement>(null)
   const [openId, setOpenId] = useState<string | null>(null)
   const [ticks, setTicks] = useState<ReadonlySet<string> | null>(null) // null: not selecting
   const [asking, setAsking] = useState<'delete' | 'add' | 'send' | null>(null)
@@ -40,8 +42,6 @@ export function PhotoLibrary({ photos, reload }: Props) {
   // the same one and doesn't leave an empty draft behind.
   const [made, setMade] = useState<ReadonlyMap<string, string>>(new Map())
 
-  const atFirst = showMore(days, 0)
-  const shown = Math.max(daysShown, atFirst)
   // In the order of the page, and only what is still there: another tab may have deleted some.
   const chosen = ticks ? all.filter((a) => ticks.has(a.photo.id)).map((a) => a.photo) : []
   const isChosen = new Set(chosen.map((p) => p.id))
@@ -74,43 +74,46 @@ export function PhotoLibrary({ photos, reload }: Props) {
   const openAt = all.findIndex((a) => a.photo.id === openId)
   return (
     <>
-      <div className="photo-lib-tools">
+      <p className="photo-lib-deleted">
         <Link href="/photos/deleted">Recently deleted</Link>
+      </p>
+      {/* "Go to" comes after "Select" here, so that Tab goes on from it to the photos. */}
+      <div className="photo-lib-tools">
         {photos.length > 0 && !selecting && (
           <button type="button" className="btn btn-secondary" onClick={() => { setDone(null); setTicks(new Set()) }}>
             Select
           </button>
         )}
+        {months.length > 1 && <GoToMonth months={months} list={list} />}
       </div>
       {photos.length === 0 && <p>No photos yet.</p>}
-      <div className="photo-lib">
-        {days.slice(0, shown).map(({ day, photos: ofDay }) => {
-          const clears = ofDay.every((p) => isChosen.has(p.id))
-          return (
-            <PhotoDayGroup
-              key={day ?? 'none'}
-              day={day}
-              photos={ofDay}
-              ticked={selecting ? isChosen : null}
-              word={clears ? 'Clear' : 'Select all'}
-              wordDisabled={asking !== null}
-              onWord={() => {
-                setDone(null)
-                const ids = new Set(ofDay.map((p) => p.id))
-                setTicks(clears ? new Set([...isChosen].filter((id) => !ids.has(id))) : new Set([...isChosen, ...ids]))
-              }}
-              isDisabled={() => asking !== null}
-              onPhoto={onPhoto}
-              press={press}
-            />
-          )
-        })}
+      <div className="photo-lib" ref={list}>
+        {months.map((month) => (
+          <div key={month.key} data-month={month.key} className="photo-month">
+            {month.days.map(({ day, photos: ofDay }) => {
+              const clears = ofDay.every((p) => isChosen.has(p.id))
+              return (
+                <PhotoDayGroup
+                  key={day ?? 'none'}
+                  day={day}
+                  photos={ofDay}
+                  ticked={selecting ? isChosen : null}
+                  word={clears ? 'Clear' : 'Select all'}
+                  wordDisabled={asking !== null}
+                  onWord={() => {
+                    setDone(null)
+                    const ids = new Set(ofDay.map((p) => p.id))
+                    setTicks(clears ? new Set([...isChosen].filter((id) => !ids.has(id))) : new Set([...isChosen, ...ids]))
+                  }}
+                  isDisabled={() => asking !== null}
+                  onPhoto={onPhoto}
+                  press={press}
+                />
+              )
+            })}
+          </div>
+        ))}
       </div>
-      {shown < days.length && (
-        <button type="button" className="btn btn-secondary photo-more" onClick={() => setDaysShown(showMore(days, shown))}>
-          Show more
-        </button>
-      )}
       {done && !selecting && (
         <div className="photo-add-bar photo-lib-bar">
           <p role="status" className="success-message">
