@@ -54,16 +54,19 @@ const AuthContext = createContext<AuthState>({
 /**
  * Row 112: pages a signed-in account may open before agreeing to the AI. The agreement
  * links to /ai, and guest links (/p/, /s/) are for other people, never the account's own.
- * /profile (Delete account) and /contact let someone who would rather not agree leave or
- * ask first; neither sends anything to the AI. The API refuses what these pages don't need
+ * /profile (Delete account), /export (take what is yours, row 159) and /contact let someone who would rather not agree leave or
+ * ask first; none sends anything to the AI. The API refuses what these pages don't need
  * (row 133: apps/api/tests/unit/test_agreement_routes.py lists every route).
  */
 // Row 127: the pages an email's link opens (/forgot, /unsubscribe, /confirm/, /reset/, /restore/)
 // work for anyone, agreed or not: none sends anything to the AI.
 const OPEN_WITHOUT_AGREEMENT = [
-  '/', '/ai', '/privacy', '/terms', '/plans', '/login', '/register', '/profile', '/contact', '/forgot', '/unsubscribe',
+  '/', '/ai', '/privacy', '/terms', '/plans', '/login', '/register', '/profile', '/contact', '/forgot', '/unsubscribe', '/export',
 ]
 const OPEN_PREFIXES_WITHOUT_AGREEMENT = ['/p/', '/s/', '/confirm/', '/reset/', '/restore/']
+
+/** Row 159: the one page that somebody closing their account can still open. */
+const EXPORT = '/export'
 
 /** Row 143: the ones among them that read the same for anyone, so they stay when we can't ask who this is. */
 const SAME_FOR_ANYONE = ['/ai', '/privacy', '/terms', '/plans', '/forgot', '/unsubscribe']
@@ -376,7 +379,7 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
         restore,
       }}
     >
-      {pendingDeletion ? (
+      {pendingDeletion && !(user && pathname === EXPORT) ? (
         <RestoreAccountScreen />
       ) : offline ? (
         <OfflineScreen onRetry={() => askAgain.current()} />

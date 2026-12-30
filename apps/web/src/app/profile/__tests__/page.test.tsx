@@ -327,6 +327,15 @@ describe('ProfilePage', () => {
     })
   })
 
+  it('offers a copy of what is yours, also before deleting (row 159)', async () => {
+    await renderPage()
+    expect(screen.getAllByRole('link', { name: 'Download my data' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }))
+    const links = screen.getAllByRole('link', { name: 'Download my data' })
+    expect(links).toHaveLength(2)
+    for (const link of links) expect(link).toHaveAttribute('href', '/export')
+  })
+
   it('delete needs the word DELETE', async () => {
     await renderPage()
     fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }))

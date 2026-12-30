@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useAuth } from '@/lib/auth-context'
 import { authErrorMessage } from '@/lib/authErrors'
@@ -64,6 +65,11 @@ export default function RestoreAccountScreen() {
             Sign out
           </button>
         </div>
+        {!gone && (
+          <p style={{ marginTop: '1.5rem' }}>
+            Want a copy of what is yours first? <Link href="/export">Download my data</Link>
+          </p>
+        )}
       </div>
     </div>
   )

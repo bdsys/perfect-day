@@ -516,6 +516,32 @@ export interface ReceivedPhoto {
   taken_at: string | null
 }
 
+/** One file of "Download my data" (row 159). The API reads the days; the page only sends them back. */
+export interface ExportPart {
+  kind: 'data' | 'diary' | 'photos'
+  diary_id?: string | null
+  first?: string | null
+  until?: string | null
+}
+export interface ExportFile {
+  name: string
+  bytes: number | null // null: small
+  part: ExportPart
+}
+export interface ExportOverview {
+  deletes_on: string | null
+  diaries: { id: string; name: string; entries: number; photos: number; files: ExportFile[] }[]
+  other: { photos: number; files: ExportFile[] }
+}
+export interface ExportChoices {
+  diary_ids: string[]
+  other_photos: boolean
+  account: boolean
+  drafts: boolean
+  as_json: boolean
+  as_csv: boolean
+}
+
 /** Members plus pending invitations; limit null = unlimited. Owner only. */
 export interface PeopleCount {
   used: number
@@ -1760,6 +1786,19 @@ export const api = {
   },
 
   /** The Photos page: several of your own photos at once, and the deleted ones (row 156). */
+  dataExport: {
+    async overview(drafts: boolean): Promise<ExportOverview> {
+      return apiFetch(`/v1/export?drafts=${drafts}`)
+    },
+    /** For one file; sent back in a form by `fetchFile`, once. */
+    async ticket(part: ExportPart, choices: ExportChoices): Promise<{ ticket: string }> {
+      return apiFetch('/v1/export/ticket', { method: 'POST', body: JSON.stringify({ part, choices }) })
+    },
+    /** `onProblem`: the answer wasn't a file. Nothing says when it was. */
+    fetchFile(ticket: string, onProblem: () => void): void {
+      postForFile(`${API_BASE}/v1/export/file`, { ticket }, onProblem)
+    },
+  },
   photoLibrary: {
     /** All of them, or none. */
     async deleteAll(photoIds: string[]): Promise<void> {

@@ -88,7 +88,7 @@ See also [`COMPETITION.md`](../COMPETITION.md) for the full competitive-parity t
 | Social sharing (OG cards) | Breadcrumb API routes | Add `share_tokens` table + Next.js SSR share route |
 | Expo mobile app | Same API surface | Start after Phase 2 web is stable. Requirements in [`11-mobile-app.md`](11-mobile-app.md); its M-1 (automatic photos from the camera roll) is now the only route to automatic photos. |
 | Stripe / billing | `users.stripe_customer_id` placeholder | Add Stripe webhooks + billing portal in v1.x |
-| Data export (GDPR portability) | — | Add `GET /v1/auth/me/export` before public launch |
+| Data export (GDPR portability) | Built as "Download my data" (row 159) | The page to read in a browser is its second release |
 | Entry search (full-text) | Breadcrumb API route | `pg_trgm` or `pgvector` index on `entries.body_markdown` |
 | Comments / reactions | Breadcrumb API routes | Explicit non-goals; add if user research warrants |
 | Photo-only auto entries | Worker logic only | Depends on automatic photos, which now come from the mobile app (`11-mobile-app.md` M-1) |

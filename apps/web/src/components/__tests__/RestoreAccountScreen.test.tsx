@@ -15,6 +15,8 @@ jest.mock("@/lib/api", () => ({
   ApiError: jest.requireActual("@/lib/api").ApiError,
 }));
 jest.mock("@/lib/navigate", () => ({ navigateTo: jest.fn() }));
+let mockPathname = "/diaries";
+jest.mock("next/navigation", () => ({ usePathname: () => mockPathname }));
 
 const me = api.auth.me as jest.Mock;
 const restoreAccount = api.auth.restoreAccount as jest.Mock;
@@ -48,6 +50,18 @@ beforeEach(() => {
 });
 
 describe("restore screen", () => {
+  it("leads to Download my data, the one page that opens (row 159)", async () => {
+    me.mockResolvedValue(pending());
+    const { unmount } = mount();
+    expect(await screen.findByRole("link", { name: "Download my data" })).toHaveAttribute("href", "/export");
+    unmount();
+    mockPathname = "/export";
+    mount();
+    expect(await screen.findByText("the app")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore my account" })).toBeNull();
+    mockPathname = "/diaries";
+  });
+
   it("shows the deadline from /me instead of the app", async () => {
     me.mockResolvedValue(pending());
     mount();
