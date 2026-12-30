@@ -47,6 +47,14 @@ it('says how much it is and what is in the files, before anything starts', () =>
   expect(downloadTicket).not.toHaveBeenCalled()
 })
 
+it('says that a date changed here isn’t in the photo itself', () => {
+  const { unmount } = show(photo('a', { date_changed: true }), photo('b'))
+  expect(screen.getByText('You changed the date of 1. The new date is in the file’s name; the photo itself still says the old one.')).toBeInTheDocument()
+  unmount()
+  show(photo('b'))
+  expect(screen.queryByText(/You changed the date/)).toBeNull()
+})
+
 it('several: a zip file, fetched with a ticket', async () => {
   show(photo('a'), photo('b'))
   expect(screen.queryByText(/HEIC/)).toBeNull()

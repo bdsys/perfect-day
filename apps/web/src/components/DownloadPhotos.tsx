@@ -48,6 +48,7 @@ export function DownloadPhotos({ photos, onBack, onDone }: Props) {
   const n = photos.length
   const over = n - MAX_AT_ONCE
   const heic = photos.filter((p) => p.mime_type === 'image/heic' || p.mime_type === 'image/heif').length
+  const changed = photos.filter((p) => p.date_changed).length
   const apple = isAppleTouch()
   const toPhotos = apple && n <= MAX_SHARE
 
@@ -103,6 +104,7 @@ export function DownloadPhotos({ photos, onBack, onDone }: Props) {
         <>
           <p>{count(n)}, {formatFileSize(photos.reduce((sum, p) => sum + (p.bytes ?? 0), 0))}.</p>
           <p>These are your original files. Many say where and when they were taken.</p>
+          {changed > 0 && <p>You changed the date of {changed}. The new date is in the file’s name; the photo itself still says the old one.</p>}
           {heic > 0 && <p>{heic} {heic === 1 ? 'is a HEIC file' : 'are HEIC files'}, as iPhones make them. Some computers need an extra program to open those.</p>}
           {apple && !toPhotos && <p>Up to {MAX_SHARE} at a time can go straight to Photos. A zip file goes to Files.</p>}
         </>
