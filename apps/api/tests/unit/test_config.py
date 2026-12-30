@@ -84,7 +84,7 @@ class TestAnthropicModelSetting:
         monkeypatch.delenv("ANTHROPIC_MODEL", raising=False)
         from app.core.config import Settings
 
-        assert Settings(_env_file=None).anthropic_model == "claude-opus-5-5"
+        assert Settings(_env_file=None).anthropic_model == "claude-opus-5-6"
 
     def test_environment_overrides_the_default(self, monkeypatch):
         monkeypatch.setenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")

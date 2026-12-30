@@ -30,6 +30,23 @@ class TestPrices:
             Decimal("20"),
         )
 
+    def test_opus_5_6_matches_anthropics_model_page(self):
+        # https://platform.claude.com/docs/en/models/opus-5-6/overview, checked 2026-12-30.
+        p = PRICES["claude-opus-5-6"]
+        assert (p.input, p.cache_write, p.cache_read, p.output) == (
+            Decimal("4"),
+            Decimal("5"),
+            Decimal("0.20"),
+            Decimal("20"),
+        )
+
+    def test_the_default_model_has_a_price(self, monkeypatch):
+        # Without one, the admin panel can't say what the drafts cost.
+        from app.core.config import Settings
+
+        monkeypatch.delenv("ANTHROPIC_MODEL", raising=False)
+        assert price_for(Settings(_env_file=None).anthropic_model) is not None
+
     def test_a_million_of_each_token_kind(self):
         assert cost_usd(
             "claude-opus-5-5",

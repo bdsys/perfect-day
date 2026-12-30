@@ -13,7 +13,7 @@ Celery task: generate_entry_draft(entry_id)
     ├── Build prompt (system | diary context | per-entry data)
     ├── OPTIONAL, SWITCHED: ask the local LLM gateway first (see below);
     │     a usable, laptop-made answer skips straight to "Save"
-    ├── Call Anthropic API (claude-opus-5-5 primary)
+    ├── Call Anthropic API (claude-opus-5-6 primary)
     │     ├── Rate limit/5xx → exponential backoff (1s, 4s, 16s, max 3)
     │     ├── Hard failure  → fall back to Gemini if configured
     │     └── Both fail     → mark llm_generations failed, leave Entry as
@@ -179,7 +179,9 @@ flowchart TD
 
 Built 2026-11-11 as follow-up 25.2; decisions in [`docs/superpowers/specs/2026-11-11-code-review-decisions-design.md`](../docs/superpowers/specs/2026-11-11-code-review-decisions-design.md) section 2.
 
-- **Primary:** `claude-opus-5-5`, set by `ANTHROPIC_MODEL` (no date suffix). Changing it is a manual step followed by `make test-live`.
+- **Primary:** `claude-opus-5-6`, set by `ANTHROPIC_MODEL` (no date suffix); `claude-opus-5-5` before that. Production sets no value of its own, so the default in `app/core/config.py` is what it runs. Changing it is a manual step followed by `make test-live`. Check Anthropic's data retention for the new model too, and correct `/ai` in the same release.
+- **Data retention:** Anthropic keeps prompts and replies for at least 30 days on Opus 5.6, longer if the law requires it or its safety systems flag them. Opus 5.5 is not under that rule. Sources: https://platform.claude.com/docs/en/manage-claude/api-and-data-retention#model-specific-data-retention-requirements and https://privacy.claude.com/en/articles/15425996-data-retention-practices-for-covered-models, read 2026-12-30. This touches our promise to families: `/ai` said Anthropic doesn't keep what we send by default.
+- **5.5 and 5.6 on the same days (2026-12-30):** 24 made-up days, two runs each, events only, with this app's prompt and checks. All 96 replies were usable and passed the citation check. Average 603 input tokens for both; about 257 output tokens for 5.5 and 130 for 5.6, so about $0.0076 and $0.0050 per draft. Read by Claude, not blind: 5.5 adds small touches no event supports ("a brand new place", "the long day finally came to an end"), and once wrote that invited people "were there with you", against rule 4 of the prompt. 5.6 does this less, but reads more like a calendar: 34 of its 48 drafts say "calendar", against 12 of 48. Real calendar days have not been compared.
 - **Request settings:** `max_tokens` 16,000 (thinking is always on for this model and counts against the cap), effort `medium` stated explicitly, and the API's server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). The async client is used.
 - **Reading the reply:** the first text block is the draft (a thinking block comes first). A reply with `stop_reason` `max_tokens` or `refusal`, or with no text block, is a failed generation: no retry, no second provider, and the entry is left exactly as it was. Opus 5.5 sometimes wraps its JSON in a code fence; the parser accepts that. A reply with no JSON gets one retry from the same provider before the next provider is tried.
 - **Staying current:** a weekly task (`app.workers.model_check.check_anthropic_model`, Mondays 06:00 UTC) lists the API's models and logs `anthropic_model_missing` or `anthropic_newer_opus_available`; with a Gemini key it also lists Google's models and logs `gemini_model_missing` when the fallback's model is gone (row 82). It only warns. No model id follows new releases automatically, and drafts about a child should not change model untested.
@@ -187,7 +189,7 @@ Built 2026-11-11 as follow-up 25.2; decisions in [`docs/superpowers/specs/2026-1
 - **Caching:** the `cache_control` marker on the diary-context block has no effect, because the block is far below the minimum cacheable size (review finding L-2). At this prompt size caching would save almost nothing. Left as it is.
 - **Measured cost:** about **$0.006 per draft** for a single-event entry at $4 / $20 per million tokens. Three live calls on 2026-11-11 used 509 to 611 input tokens and 183 to 208 output tokens (thinking included). Entries with many events will cost more; that has not been measured.
 - **Production cost (row 109):** the 104 drafts made from 2026-11-16 to 2026-12-13 averaged 557 input and 380 output tokens, about **$0.0098 per draft**. From 2026-12-15 every call is recorded with what it cost; see **Recording what the AI costs** below.
-- **Not decided:** which model fabricates least on this prompt. Nobody has measured it. Before moving to a cheaper model, run the same 20 to 30 real calendar days through each candidate and count flagged words.
+- **Not decided:** which model fabricates least on real days. Only made-up days have been compared (above). Before moving to a cheaper model, run the same 20 to 30 real calendar days through each candidate and count flagged words.
 
 ## Rule suggestions
 
