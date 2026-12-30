@@ -10,17 +10,19 @@ interface PhotoThumbnailProps {
   className?: string;
   /** In Recently deleted: only its owner can still see it. */
   deleted?: boolean;
+  /** false: not on paper, so printing neither loads it nor waits for it. */
+  print?: boolean;
 }
 
 /**
  * A small picture, asked for only when it is near the screen: a library of 150 used to ask
  * for all of them at once. Until it arrives its box holds the place, so nothing moves.
  */
-export function PhotoThumbnail({ photoId, alt, onClick, className, deleted }: PhotoThumbnailProps) {
+export function PhotoThumbnail({ photoId, alt, onClick, className, deleted, print = true }: PhotoThumbnailProps) {
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const printing = usePrinting();
-  const { src, error } = usePhotoBlob(photoId, deleted ? "deleted" : "thumb", near || printing);
+  const { src, error } = usePhotoBlob(photoId, deleted ? "deleted" : "thumb", near || (printing && print));
   const loading = !src && !error;
 
   useEffect(() => {
@@ -35,7 +37,7 @@ export function PhotoThumbnail({ photoId, alt, onClick, className, deleted }: Ph
   }, [loading, photoId]);
 
   if (error) return <div className={className} aria-label="failed to load" />;
-  if (!src) return <div ref={box} className={className} aria-busy="true" data-picture />;
+  if (!src) return <div ref={box} className={className} aria-busy="true" data-picture={print || undefined} />;
   // eslint-disable-next-line @next/next/no-img-element -- blob: URL from encrypted storage, next/image cannot optimize
   return <img src={src} alt={alt} onClick={onClick} className={className} />;
 }

@@ -60,6 +60,24 @@ export function libraryMonths<P extends Photo>(days: PhotoDay<P>[]): PhotoMonth<
   return [...months.values()]
 }
 
+/** On paper: more than this takes a printer, and a server that makes each picture, too long. */
+export const PRINT_MAX = 100
+
+/** What a large library prints: from the month on screen on, how many photos of each day.
+ *  null: all of it. */
+export function printedDays(months: PhotoMonth[], from: string): Map<string, number> | null {
+  if (months.reduce((n, m) => n + m.count, 0) <= PRINT_MAX) return null
+  const of = new Map<string, number>()
+  let left = PRINT_MAX
+  for (const month of months.slice(Math.max(0, months.findIndex((m) => m.key === from)))) {
+    for (const d of month.days) {
+      of.set(d.day ?? 'none', Math.min(left, d.photos.length))
+      left -= Math.min(left, d.photos.length)
+    }
+  }
+  return of
+}
+
 /** Each day's photos in the order they were taken, and those without a date in one group. */
 function grouped<P extends Photo>(photos: P[]): { byDay: PhotoDay<P>[]; undated: PhotoDay<P>[] } {
   const byDay = new Map<string, P[]>()

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { usePhotoBlob } from "../lib/usePhotoBlob";
 import { SavePhotoButton } from "./SavePhotoButton";
 
@@ -10,6 +10,8 @@ interface PhotoLightboxProps {
   onClose: () => void;
   /** The day a saved copy is named after, YYYY-MM-DD. */
   day?: string | null;
+  /** More about the photo, from the library only. */
+  details?: ReactNode;
 }
 
 // A swipe: mostly sideways, and at least this far (px). Shorter or steeper touches are taps or scrolls.
@@ -31,7 +33,7 @@ const arrowStyle = (side: "left" | "right"): React.CSSProperties => ({
   cursor: "pointer",
 });
 
-export function PhotoLightbox({ photoIds, index, onIndexChange, onClose, day }: PhotoLightboxProps) {
+export function PhotoLightbox({ photoIds, index, onIndexChange, onClose, day, details }: PhotoLightboxProps) {
   const currentPhotoId = photoIds[index];
   const { src, error } = usePhotoBlob(currentPhotoId, "full");
   const hasPrev = index > 0;
@@ -94,6 +96,7 @@ export function PhotoLightbox({ photoIds, index, onIndexChange, onClose, day }: 
         />
       )}
       {!error && <SavePhotoButton key={currentPhotoId} photoId={currentPhotoId} day={day} />}
+      {details}
       {hasPrev && (
         <button
           type="button"

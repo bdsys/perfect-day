@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
 import type { PhotoMonth } from '../lib/photoDays'
 
 interface Props {
   months: PhotoMonth[]
   /** Its children are the months, in this order, each with `data-month`. */
   list: RefObject<HTMLElement | null>
+  /** The month on screen. */
+  at: string
+  setAt: (key: string) => void
 }
 
 /** Straight to a month of the library, and which one is on screen (Andrew, 2026-12-30). */
-export function GoToMonth({ months, list }: Props) {
-  const [at, setAt] = useState(months[0].key)
+export function GoToMonth({ months, list, at, setAt }: Props) {
   const picked = useRef<string | null>(null)
   const parts = () => Array.from(list.current?.children ?? []) as HTMLElement[]
 
@@ -33,7 +35,7 @@ export function GoToMonth({ months, list }: Props) {
       cancelAnimationFrame(frame)
       window.removeEventListener('scroll', look)
     }
-  }, [list, months])
+  }, [list, months, setAt])
 
   function go(key: string) {
     picked.current = key
@@ -55,7 +57,7 @@ export function GoToMonth({ months, list }: Props) {
   return (
     <label className="photo-go-to">
       <span>Go to</span>
-      <select className="month-jump" value={months.some((m) => m.key === at) ? at : months[0].key} onChange={(e) => go(e.target.value)} onKeyDown={onKeyDown}>
+      <select className="month-jump" value={at} onChange={(e) => go(e.target.value)} onKeyDown={onKeyDown}>
         {years.map((year) => {
           const of = months.filter((m) => m.year === year)
           return year === null ? of.map(option) : <optgroup key={year} label={year}>{of.map(option)}</optgroup>

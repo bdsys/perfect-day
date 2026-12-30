@@ -887,6 +887,12 @@ input:focus {
 .photo-lib-bar p { margin: 0; }
 .photo-lib-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .photo-lib-bar [role='group'] { display: grid; gap: 0.75rem; }
+/* Which photos are shown: one at a time is on. */
+.photo-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.photo-filters .btn { min-height: 44px; }
+.photo-filters .btn[aria-pressed='true'] { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); }
+.photo-date-fields { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.photo-date-fields label { display: grid; gap: 0.25rem; }
 .photo-places { display: grid; gap: 0.5rem; list-style: none; margin: 0; padding: 0; }
 .photo-places .btn { display: block; text-align: left; width: 100%; }
 .photo-places small { color: var(--text-muted); display: block; }
@@ -1192,6 +1198,39 @@ input:focus {
 
 .photo-save p:empty {
   display: none;
+}
+
+/* Details on the full-screen photo: opposite Save, and its panel along the bottom. */
+.photo-details > .btn { left: 0.5rem; min-height: 2.75rem; position: absolute; top: 0.5rem; }
+.photo-details-panel {
+  background: var(--surface);
+  bottom: 0;
+  color: var(--text);
+  display: grid;
+  gap: 0.6rem;
+  left: 0;
+  margin: 0 auto;
+  max-height: 60vh;
+  max-width: 36rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  position: absolute;
+  right: 0;
+  z-index: 1;
+}
+.photo-details-panel:focus { outline: none; }
+.photo-details-panel p { margin: 0; }
+.photo-details-panel p:empty { display: none; }
+.photo-details-panel ul { display: grid; gap: 0.4rem; list-style: none; margin: 0; padding: 0; }
+.photo-details-panel small { color: var(--text-muted); display: block; }
+.photo-details-panel [role='group'] { display: grid; gap: 0.75rem; }
+.photo-details-panel .btn { min-height: 44px; }
+
+.print-only { display: none; }
+@media print {
+  .no-print { display: none !important; }
+  .print-only { display: block; }
 }
 
 .feed-photo-count {

@@ -21,7 +21,7 @@ const deleteAll = api.photoLibrary.deleteAll as jest.Mock
 const photo = (id: string, day: string | null, over: Partial<LibraryPhoto> = {}): LibraryPhoto => ({
   id, mime_type: 'image/jpeg', bytes: 1, taken_at: day && new Date(`${day}T12:00:00`).toISOString(),
   lat: null, lon: null, source: 'upload', finalized_at: '', created_at: '', deleted_at: null, has_thumbnail: true,
-  entries: 0, just_us: false, ...over,
+  entries: 0, just_us: false, loose: false, date_changed: false, own_taken_at: null, ...over,
 })
 const PHOTOS = [photo('old', '2026-12-01'), photo('none', null), photo('b', '2026-12-14'), photo('a', '2026-12-14')]
 
@@ -60,8 +60,8 @@ beforeEach(() => {
 describe('by day', () => {
   it('the newest day first, in the order they were taken, and "No date" last', () => {
     show([...PHOTOS, { ...photo('late', '2026-12-14'), taken_at: new Date('2026-12-14T20:00:00').toISOString() }])
-    // Not the years in "Go to", which are groups too.
-    expect(screen.getAllByRole('group').filter((g) => g.tagName !== 'OPTGROUP').map((g) => g.getAttribute('aria-label'))).toEqual([
+    // Not the years in "Go to" or the filters, which are groups too.
+    expect(screen.getAllByRole('group').filter((g) => g.classList.contains('photo-day')).map((g) => g.getAttribute('aria-label'))).toEqual([
       expect.stringContaining('December 14'), expect.stringContaining('December 1,'), 'No date',
     ])
     expect(shown()).toEqual(['b', 'a', 'late', 'old', 'none'])

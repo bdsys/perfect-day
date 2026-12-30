@@ -1,15 +1,19 @@
 'use client'
 
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import type { LibraryPhoto } from '../lib/api'
-import { libraryDays, libraryMonths } from '../lib/photoDays'
+import { libraryDays, libraryMonths, PRINT_MAX, printedDays } from '../lib/photoDays'
+import { usePrinting } from '../lib/printing'
 import { useEscape } from '../lib/useEscape'
-import { usePhotoPress } from '../lib/usePhotoPress'
+import { usePhotoPress, type TileHandlers } from '../lib/usePhotoPress'
+import { useStable } from '../lib/useStable'
 import { AddLibraryPhotos, type AddedPhotos } from './AddLibraryPhotos'
+import { ChangeDate } from './ChangeDate'
 import { DeletePhotos } from './DeletePhotos'
 import { GoToMonth } from './GoToMonth'
 import { PhotoDayGroup } from './PhotoDayGroup'
+import { PhotoDetails } from './PhotoDetails'
 import { PhotoLightbox } from './PhotoLightbox'
 import { SendLibraryPhotos } from './SendLibraryPhotos'
 
@@ -28,15 +32,64 @@ function added({ entryId, title, added: n, missing }: AddedPhotos): ReactNode {
   )
 }
 
+type Filter = 'all' | 'loose' | 'undated'
+const PASSES: Record<Filter, (p: LibraryPhoto) => boolean> = {
+  all: () => true,
+  loose: (p) => p.loose,
+  undated: (p) => p.taken_at === null,
+}
+
+interface DayProps {
+  day: string | null
+  photos: LibraryPhoto[]
+  /** The ids that are ticked, with a space between; null: not selecting. */
+  ticks: string | null
+  asking: boolean
+  print: number | undefined
+  onPhoto: (id: string) => void
+  /** Ticks these, or with *clears* unticks them. */
+  onWord: (ids: string[], clears: boolean) => void
+  press: (id: string) => TileHandlers
+}
+
+/** Drawn again only when something of its own changes: a library can have thousands. */
+const LibraryDay = memo(function LibraryDay({ day, photos, ticks, asking, print, onPhoto, onWord, press }: DayProps) {
+  const ticked = ticks === null ? null : new Set(ticks.split(' '))
+  const clears = photos.every((p) => ticked?.has(p.id))
+  return (
+    <PhotoDayGroup
+      day={day}
+      photos={photos}
+      ticked={ticked}
+      word={clears ? 'Clear' : 'Select all'}
+      wordDisabled={asking}
+      onWord={() => onWord(photos.map((p) => p.id), clears)}
+      isDisabled={() => asking}
+      onPhoto={onPhoto}
+      press={press}
+      print={print}
+    />
+  )
+})
+
 /** The library by day, and what can be done with several photos at once (row 156). */
 export function PhotoLibrary({ photos, reload }: Props) {
-  const days = useMemo(() => libraryDays(photos), [photos])
+  const [wanted, setWanted] = useState<Filter>('all')
+  const loose = photos.filter(PASSES.loose).length
+  const undated = photos.filter(PASSES.undated).length
+  // The last one was dealt with: all of them again.
+  const filter = (wanted === 'loose' && !loose) || (wanted === 'undated' && !undated) ? 'all' : wanted
+  const days = useMemo(() => libraryDays(photos.filter(PASSES[filter])), [photos, filter])
   const all = useMemo(() => days.flatMap((d) => d.photos.map((p) => ({ photo: p, day: d.day }))), [days])
   const months = useMemo(() => libraryMonths(days), [days])
   const list = useRef<HTMLDivElement>(null)
+  const [seen, setSeen] = useState('')
+  const at = months.some((m) => m.key === seen) ? seen : (months[0]?.key ?? '')
+  const printing = usePrinting()
+  const paper = printing ? printedDays(months, at) : null
   const [openId, setOpenId] = useState<string | null>(null)
   const [ticks, setTicks] = useState<ReadonlySet<string> | null>(null) // null: not selecting
-  const [asking, setAsking] = useState<'delete' | 'add' | 'send' | null>(null)
+  const [asking, setAsking] = useState<'delete' | 'add' | 'send' | 'date' | null>(null)
   const [done, setDone] = useState<ReactNode>(null)
   // New entries that got no photo yet. Kept here, so that going back and trying again uses
   // the same one and doesn't leave an empty draft behind.
@@ -52,15 +105,27 @@ export function PhotoLibrary({ photos, reload }: Props) {
     setAsking(null)
   }
 
-  const press = usePhotoPress((id) => {
+  function show(next: Filter) {
+    setWanted(next)
+    // Nothing is deleted or sent that can't be seen.
+    if (ticks) setTicks(new Set(chosen.filter(PASSES[next]).map((p) => p.id)))
+  }
+
+  const press = usePhotoPress(useStable((id: string) => {
     setDone(null)
     setTicks((cur) => new Set([...(cur ?? []), id]))
-  })
+  }))
 
-  function onPhoto(id: string) {
+  const onPhoto = useStable((id: string) => {
     if (!selecting) return setOpenId(id)
     setTicks(isChosen.has(id) ? new Set([...isChosen].filter((c) => c !== id)) : new Set([...isChosen, id]))
-  }
+  })
+
+  const onWord = useStable((ids: string[], clears: boolean) => {
+    setDone(null)
+    const these = new Set(ids)
+    setTicks(new Set(clears ? [...isChosen].filter((id) => !these.has(id)) : [...isChosen, ...ids]))
+  })
 
   // An open question has its own Escape: back to here, and not while it is busy.
   useEscape(selecting && !asking ? end : null)
@@ -84,33 +149,41 @@ export function PhotoLibrary({ photos, reload }: Props) {
             Select
           </button>
         )}
-        {months.length > 1 && <GoToMonth months={months} list={list} />}
+        {months.length > 1 && <GoToMonth months={months} list={list} at={at} setAt={setSeen} />}
       </div>
       {photos.length === 0 && <p>No photos yet.</p>}
+      {(loose > 0 || undated > 0) && (
+        <div role="group" aria-label="Show" className="photo-filters">
+          {([['all', 'All'], ['loose', `Not on an entry (${loose})`], ['undated', `No date (${undated})`]] as const)
+            .filter(([key]) => key === 'all' || (key === 'loose' ? loose : undated) > 0)
+            .map(([key, name]) => (
+              <button key={key} type="button" className="btn btn-secondary" aria-pressed={filter === key} disabled={asking !== null} onClick={() => show(key)}>
+                {name}
+              </button>
+            ))}
+        </div>
+      )}
+      {paper && (
+        <p className="print-only">
+          {PRINT_MAX} of {all.length.toLocaleString()} photos, from {months.find((m) => m.key === at)!.name} on.
+        </p>
+      )}
       <div className="photo-lib" ref={list}>
         {months.map((month) => (
           <div key={month.key} data-month={month.key} className="photo-month">
-            {month.days.map(({ day, photos: ofDay }) => {
-              const clears = ofDay.every((p) => isChosen.has(p.id))
-              return (
-                <PhotoDayGroup
-                  key={day ?? 'none'}
-                  day={day}
-                  photos={ofDay}
-                  ticked={selecting ? isChosen : null}
-                  word={clears ? 'Clear' : 'Select all'}
-                  wordDisabled={asking !== null}
-                  onWord={() => {
-                    setDone(null)
-                    const ids = new Set(ofDay.map((p) => p.id))
-                    setTicks(clears ? new Set([...isChosen].filter((id) => !ids.has(id))) : new Set([...isChosen, ...ids]))
-                  }}
-                  isDisabled={() => asking !== null}
-                  onPhoto={onPhoto}
-                  press={press}
-                />
-              )
-            })}
+            {month.days.map(({ day, photos: ofDay }) => (
+              <LibraryDay
+                key={day ?? 'none'}
+                day={day}
+                photos={ofDay}
+                ticks={selecting ? ofDay.filter((p) => isChosen.has(p.id)).map((p) => p.id).join(' ') : null}
+                asking={asking !== null}
+                print={paper ? (paper.get(day ?? 'none') ?? 0) : undefined}
+                onPhoto={onPhoto}
+                onWord={onWord}
+                press={press}
+              />
+            ))}
           </div>
         ))}
       </div>
@@ -145,6 +218,8 @@ export function PhotoLibrary({ photos, reload }: Props) {
                 void finished(added(to))
               }}
             />
+          ) : asking === 'date' ? (
+            <ChangeDate photos={chosen} onBack={() => setAsking(null)} onChanged={(said) => void finished(said)} />
           ) : asking === 'send' ? (
             <SendLibraryPhotos photos={chosen} onBack={() => setAsking(null)} onSent={(said) => void finished(said)} />
           ) : (
@@ -156,6 +231,9 @@ export function PhotoLibrary({ photos, reload }: Props) {
                 </button>
                 <button type="button" className="btn btn-secondary" disabled={chosen.length === 0} onClick={() => setAsking('send')}>
                   Send
+                </button>
+                <button type="button" className="btn btn-secondary" disabled={chosen.length === 0} onClick={() => setAsking('date')}>
+                  Change date
                 </button>
                 <button type="button" className="btn btn-danger" disabled={chosen.length === 0} onClick={() => setAsking('delete')}>
                   Delete
@@ -176,6 +254,15 @@ export function PhotoLibrary({ photos, reload }: Props) {
           onClose={() => setOpenId(null)}
           // Named after the day it was here, not in UTC.
           day={all[openAt].day}
+          details={
+            <PhotoDetails
+              photo={all[openAt].photo}
+              onChanged={(said) => {
+                setDone(said) // for when the photo is closed, also by leaving the filter
+                void reload()
+              }}
+            />
+          }
         />
       )}
     </>
