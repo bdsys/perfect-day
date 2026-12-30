@@ -267,6 +267,9 @@ it.each([
   [{ kind: 'photos', names: ['Sam'], photos: 5 }, 'Sam sent you 5 photos', '/photo-inbox'],
   [{ kind: 'photos_sent', names: ['Uma', 'Kate'], photos: 2, entry_id: 'e1', entry_title: 'Beach day' }, "Uma sent Kate 2 photos from 'Beach day'", '/entries/e1'],
   [{ kind: 'photos_sent', names: ['Uma', 'Kate'], photos: 2, diary_id: 'd1' }, 'Uma sent Kate 2 photos from an entry that was deleted', '/diaries/d1'],
+  [{ kind: 'photos_deleted', names: ['Uma'], photos: 3, entries: 1, entry_id: 'e1', entry_title: 'Zoo', diary_id: 'd1', diary_name: 'Max' }, "Uma deleted 3 photos that were on 'Zoo'. Only Uma can restore them, for 30 days.", '/entries/e1'],
+  [{ kind: 'photos_deleted', names: ['Uma'], photos: 1, entries: 1, entry_id: 'e1', diary_id: 'd1', diary_name: 'Max' }, 'Uma deleted a photo that was on an entry in Max. Only Uma can restore it, for 30 days.', '/entries/e1'],
+  [{ kind: 'photos_deleted', names: ['Uma'], photos: 1, entries: 2, diary_id: 'd1', diary_name: 'Max' }, 'Uma deleted a photo that was on 2 entries in Max. Only Uma can restore it, for 30 days.', '/diaries/d1'],
   [{ kind: 'wish_list', names: ['Sam'], page_title: 'Nora turns 6', page_path: '/p/tok' }, "Sam sent you a wish list: 'Nora turns 6'", '/p/tok'],
   [{ kind: 'party', names: ['Sam'], page_title: 'Nora turns 6', page_path: '/p/tok' }, "Sam sent you an invitation: 'Nora turns 6'", '/p/tok'],
 ])('what a friend sent you by name (row 147): %j', async (over, text, href) => {

@@ -118,6 +118,10 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('sends photos from one of its entries to a friend from outside it, the diary’s owner is told; not when they send photos they added themselves from their own photo library.')
   })
 
+  it('says that the diary’s owner hears about deleted photos (row 156)', () => {
+    expect(text()).toContain('When you delete photos that are on entries in somebody else’s diary, its owner is told how many, and from which entry.')
+  })
+
   it('says a photo somebody saved is out of our reach', () => {
     expect(text()).toContain('People you invite can save photos to their own devices. We can’t delete those copies.')
   })
