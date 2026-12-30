@@ -69,7 +69,7 @@ test('forty photos: select, delete, restore, add to an entry and send', async ({
   await page.waitForURL(/\/diaries/, { timeout: 15_000 })
   await page.goto('/photos')
   // ids[0], [6], … are of the newest day, [1], [7], … of the one before.
-  await expect(page.getByRole('group').first()).toHaveAttribute('aria-label', /December 14/)
+  await expect(page.locator('.photo-day').first()).toHaveAttribute('aria-label', /December 14/)
   await expect(tile(page, ids[0]).locator('img')).toBeVisible()
   expect(await overflow(page)).toBe(0)
 

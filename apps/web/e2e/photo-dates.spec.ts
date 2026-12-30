@@ -58,7 +58,7 @@ test('filters, a date for several, and details', async ({ page }) => {
   await button(page, 'Select').click()
   for (const id of [b, c]) await tile(page, id).click()
   await button(page, 'Change date').click()
-  await page.getByLabel('Day').fill('2010-06-03')
+  await page.getByLabel('Day', { exact: true }).fill('2010-06-03')
   expect(await overflow(page)).toBe(0)
   await button(page, 'Change 2 dates').click()
   await expect(page.getByRole('status')).toHaveText('Moved 2 photos to Thursday, June 3, 2010.')
@@ -73,8 +73,8 @@ test('filters, a date for several, and details', async ({ page }) => {
   await expect(panel.getByRole('link', { name: 'Day at the zoo' })).toHaveAttribute('href', `/entries/${zoo}`)
   await expect(panel).toBeInViewport({ ratio: 1 })
   await panel.getByRole('button', { name: 'Change date' }).click()
-  await page.getByLabel('Day').press('ArrowRight') // moves in the box, not to the next photo
-  await page.getByLabel('Day').fill('2012-08-05')
+  await page.getByLabel('Day', { exact: true }).press('ArrowRight') // moves in the box, not to the next photo
+  await page.getByLabel('Day', { exact: true }).fill('2012-08-05')
   await panel.getByRole('group').getByRole('button', { name: 'Change date' }).click()
   await expect(panel.getByRole('status')).toHaveText('Moved to Sunday, August 5, 2012.')
   await expect(panel).toContainText('You changed this date.')

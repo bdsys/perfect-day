@@ -58,26 +58,26 @@ test('160 photos: the first screens load, a few at a time, and the last one when
   expect(most).toBeLessThanOrEqual(6)
 })
 
-test('Ctrl+P on a big library waits for the pictures further down', async ({ page }) => {
+test('Ctrl+P on a big library prints 100 photos, and waits for those further down', async ({ page }) => {
   await page.route(`${API}/v1/**`, (r) => r.fulfill(json([])))
   await page.route(`${API}/v1/auth/refresh`, (r) => r.fulfill(json({ access_token: 't' })))
   await page.route(`${API}/v1/auth/me`, (r) =>
     r.fulfill(json({ ai_agreed_at: AGREED_AT, id: 'u', email: 'p@example.com', display_name: null })))
   await page.route(`${API}/v1/photos`, (r) => r.fulfill(json(photos)))
   await page.route(`${API}/v1/photos/*?kind=*`, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }))
-  // How many pictures were on the page when it was printed.
+  // How many pictures were there when it was printed, and how many of those go on paper.
   await page.addInitScript(() => {
     const w = window as unknown as { printed: number[] }
     w.printed = []
-    window.print = () => { w.printed.push(document.querySelectorAll('ul.photo-grid img').length) }
+    window.print = () => { w.printed.push(document.querySelectorAll('ul.photo-grid img').length, document.querySelectorAll('ul.photo-grid li:not(.no-print) img').length) }
   })
 
   await page.goto('/photos')
   await expect(page.locator('ul.photo-grid li').first().locator('img')).toBeVisible()
-  expect(await page.locator('ul.photo-grid img').count()).toBeLessThan(COUNT)
+  expect(await page.locator('ul.photo-grid img').count()).toBeLessThan(100)
   await page.keyboard.press('Control+p')
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number[] }).printed), { timeout: 15_000 })
-    .toEqual([COUNT])
+    .toEqual([100, 100])
 })
 
 test('17 years of photos: going to 2010 loads only the pictures there', async ({ page }) => {

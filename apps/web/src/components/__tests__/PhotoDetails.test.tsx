@@ -76,6 +76,8 @@ it('arrow keys, swipes and taps in it stay in it; Escape closes one thing at a t
   await press('Details')
   await press('Change date')
   const day = screen.getByLabelText('Day')
+  // Only the question, so that its buttons are in sight on a small phone.
+  expect(screen.queryByRole('link', { name: 'Zoo' })).toBeNull()
   fireEvent.keyDown(day, { key: 'ArrowRight' })
   fireEvent.touchStart(day, { touches: [{ clientX: 300, clientY: 10 }] })
   fireEvent.touchEnd(day, { changedTouches: [{ clientX: 100, clientY: 10 }] })
@@ -86,6 +88,7 @@ it('arrow keys, swipes and taps in it stay in it; Escape closes one thing at a t
   expect(screen.queryByLabelText('Day')).toBeNull()
   const panel = screen.getByRole('group', { name: 'Details' })
   expect(panel).toHaveFocus()
+  expect(screen.getByRole('link', { name: 'Zoo' })).toBeInTheDocument()
   await act(async () => { fireEvent.keyDown(panel, { key: 'Escape' }) })
   expect(screen.queryByRole('group', { name: 'Details' })).toBeNull()
   expect(onClose).not.toHaveBeenCalled()

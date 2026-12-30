@@ -71,22 +71,6 @@ function Panel({ photo, onChanged, onClose }: Props & { onClose: () => void }) {
           <strong>No date</strong>
         )}
       </p>
-      {photo.date_changed && <p>You changed this date.</p>}
-      {photo.bytes !== null && <p>{formatFileSize(photo.bytes)}</p>}
-      {entries === 'failed' ? (
-        <p role="alert">Couldn’t load the entries it is on.</p>
-      ) : entries?.length === 0 ? (
-        <p>Not on an entry you can open.</p>
-      ) : entries && (
-        <ul>
-          {entries.map((e) => (
-            <li key={e.id}>
-              <Link href={`/entries/${e.id}`}>{e.title ?? 'Untitled'}</Link>
-              <small>{formatDateRange(e.entry_date, e.entry_end_date)} · {e.diary_name}</small>
-            </li>
-          ))}
-        </ul>
-      )}
       <p role="status">{said}</p>
       {changing ? (
         <ChangeDate
@@ -99,14 +83,32 @@ function Panel({ photo, onChanged, onClose }: Props & { onClose: () => void }) {
           }}
         />
       ) : (
-        <div className="photo-lib-actions">
-          <button type="button" className="btn btn-secondary" onClick={() => { setSaid(''); setChanging(true) }}>
-            Change date
-          </button>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Close
-          </button>
-        </div>
+        <>
+          {photo.date_changed && <p>You changed this date.</p>}
+          {photo.bytes !== null && <p>{formatFileSize(photo.bytes)}</p>}
+          {entries === 'failed' ? (
+            <p role="alert">Couldn’t load the entries it is on.</p>
+          ) : entries?.length === 0 ? (
+            <p>Not on an entry you can open.</p>
+          ) : entries && (
+            <ul>
+              {entries.map((e) => (
+                <li key={e.id}>
+                  <Link href={`/entries/${e.id}`}>{e.title ?? 'Untitled'}</Link>
+                  <small>{formatDateRange(e.entry_date, e.entry_end_date)} · {e.diary_name}</small>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="photo-lib-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => { setSaid(''); setChanging(true) }}>
+              Change date
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        </>
       )}
     </div>
   )
