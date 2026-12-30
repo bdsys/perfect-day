@@ -1,6 +1,6 @@
 # Which entries have new comments or reactions (row 155)
 
-Status: **approved by Andrew, 2026-12-29** (short design in the conversation).
+Status: **approved by Andrew, 2026-12-29** (short design in the conversation). Live since the same day (#356).
 
 **Why.** "When you go to the diary there isn't an indication of which entry/entries contain an unseen comment or reaction. The bell is the only way to find out." Today opening the diary sets `diaries.talk_seen_at`, which clears the note on its card, and nothing inside says which entry it meant.
 
