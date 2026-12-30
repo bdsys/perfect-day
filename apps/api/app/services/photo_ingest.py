@@ -48,7 +48,7 @@ class PhotoAlreadyStored(Exception):  # noqa: N818 — named by the task interfa
     """The owner has this photo: the same fingerprint, or the same source and external id."""
 
 
-def _zone_named(name: str | None) -> ZoneInfo | None:
+def zone_named(name: str | None) -> ZoneInfo | None:
     try:
         return ZoneInfo(name) if name else None
     except (ZoneInfoNotFoundError, ValueError, OSError):
@@ -61,13 +61,13 @@ async def photo_zone(
     """The zone to read a photo's time in when the file doesn't name one: the diary's, for a
     photo that goes into a diary, else the one saved for the person (their browser's). None
     if neither is known."""
-    zone = _zone_named(diary_timezone)
+    zone = zone_named(diary_timezone)
     if zone is not None:
         return zone
     saved = select(NotificationPreferences.timezone).where(
         NotificationPreferences.user_id == user_id
     )
-    return _zone_named(await db.scalar(saved))
+    return zone_named(await db.scalar(saved))
 
 
 async def ingest_photo(

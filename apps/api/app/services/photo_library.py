@@ -4,7 +4,8 @@ Only photos they own. Those in the "Photos sent to you" box aren't in the librar
 person's photo answers like one that was never there, and an entry that this person may not
 know about is never mentioned: not in a count, and not in what a restore says.
 
-Design: docs/superpowers/specs/2026-12-29-photo-manager-design.md. Functions here do not commit.
+Designs: docs/superpowers/specs/2026-12-29-photo-manager-design.md and, for dates and what a
+photo is on, 2026-12-30-photo-manager-step-2-design.md. Functions here do not commit.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 
 from fastapi import HTTPException
 from pydantic import BaseModel
@@ -29,6 +30,7 @@ from app.services.sharing import may_edit_diary
 from app.services.tier import limits_for, tier_limit_error
 
 MAX_AT_ONCE = 200
+FIRST_DAY = date(1826, 1, 1)  # the year of the first photograph
 
 
 def in_library(user_id: uuid.UUID) -> ColumnElement[bool]:
@@ -69,6 +71,39 @@ async def on_entries(db: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, tu
     return {photo_id: (n, just_us) for photo_id, n, just_us in rows}
 
 
+async def on_any_entry(db: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
+    """Those of their photos on a live entry, one they can't open too. That only keeps a photo
+    out of "Not on an entry", where it would be tidied away out of somebody else's diary."""
+    rows = await db.scalars(
+        select(EntryPhoto.photo_id)
+        .join(Photo, Photo.id == EntryPhoto.photo_id)
+        .join(Entry, Entry.id == EntryPhoto.entry_id)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .where(Photo.user_id == user_id, Entry.deleted_at.is_(None), Diary.deleted_at.is_(None))
+        .distinct()
+    )
+    return set(rows)
+
+
+async def entries_of(
+    db: AsyncSession, user_id: uuid.UUID, photo_id: uuid.UUID
+) -> list[tuple[Entry, Diary]]:
+    """The entries that a photo of theirs is on and that they can open, newest first."""
+    live = select(Photo.id).where(
+        Photo.id == photo_id, in_library(user_id), Photo.deleted_at.is_(None)
+    )
+    if await db.scalar(live) is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    rows = await db.execute(
+        select(Entry, Diary)
+        .join(EntryPhoto, EntryPhoto.entry_id == Entry.id)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .where(EntryPhoto.photo_id == photo_id, _known_to(user_id))
+        .order_by(Entry.entry_date.desc(), Entry.id)
+    )
+    return [(entry, diary) for entry, diary in rows]
+
+
 async def _hold(db: AsyncSession, user_id: uuid.UUID, ids: Collection[uuid.UUID]) -> list[Photo]:
     """Those of *ids* in their library, deleted or not, held until the commit and as they are
     now. In id order, so two requests for the same photos can't wait for each other. The
@@ -106,11 +141,45 @@ async def delete_photos(
     ).all()
 
 
-async def hold_live(db: AsyncSession, user: User, ids: Collection[uuid.UUID]) -> None:
+async def hold_live(db: AsyncSession, user: User, ids: Collection[uuid.UUID]) -> list[Photo]:
     """404 unless all of *ids* are in their library now; held there until the commit."""
     photos = await _hold(db, user.id, ids)
     if len(photos) != len(set(ids)) or any(p.deleted_at is not None for p in photos):
         raise HTTPException(status_code=404, detail="not_found")
+    return photos
+
+
+async def change_date(
+    db: AsyncSession,
+    user: User,
+    ids: Collection[uuid.UUID],
+    day: date,
+    at: time | None,
+    zone: tzinfo,
+) -> None:
+    """All of them to *day*, or 404 and none. Without *at*, each keeps its time of day, and one
+    that has none gets noon."""
+    if not FIRST_DAY <= day <= datetime.now(tz=zone).date() + timedelta(days=1):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "bad_day", "message": "A photo can't be from that day."},
+        )
+    for photo in await hold_live(db, user, ids):
+        if not photo.date_changed:
+            photo.own_taken_at, photo.date_changed = photo.taken_at, True
+        clock = at
+        if clock is None:
+            clock = photo.taken_at.astimezone(zone).time() if photo.taken_at else time(12)
+        photo.taken_at = datetime.combine(day, clock, tzinfo=zone).astimezone(UTC)
+    await db.flush()
+
+
+async def own_date(db: AsyncSession, user: User, ids: Collection[uuid.UUID]) -> None:
+    """What the photos themselves say again, for those whose date was changed."""
+    for photo in await hold_live(db, user, ids):
+        if photo.date_changed:
+            photo.taken_at, photo.own_taken_at, photo.date_changed = photo.own_taken_at, None, False
+    await db.flush()
 
 
 async def _its_time_is_up(db: AsyncSession) -> ColumnElement[bool]:
