@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import update
 
-from app.models import Diary, Photo
+from app.models import Diary, DiaryPermission, Photo
 from tests.fixtures.factories import make_diary, make_entry, make_entry_photo
 from tests.integration.talk_helpers import auth
 from tests.integration.test_bell import _bell
@@ -76,6 +76,20 @@ async def test_not_the_owners_own_nor_an_entry_in_the_trash(client, db_session, 
     await _post(client, f.uma, "delete", await _photos(db_session, f.uma, 1, trash))
     assert await _bell(client, f.owner) == []
     assert await _new(client, f.owner) == 0
+
+
+async def test_restoring_is_only_promised_while_they_can_edit(client, db_session, f):  # noqa: F811
+    """Afterwards a restored photo comes back to their library, not to the entry."""
+    zoo = await make_entry(db_session, f.diary, status="published")
+    await _post(client, f.uma, "delete", await _photos(db_session, f.uma, 1, zoo))
+    (line,) = await _bell(client, f.owner)
+    assert line["can_come_back"] is True
+    await db_session.execute(
+        update(DiaryPermission).where(DiaryPermission.user_id == f.uma.id).values(role="viewer")
+    )
+    await db_session.commit()
+    (line,) = await _bell(client, f.owner)
+    assert (line["photos"], line["can_come_back"]) == (1, False)
 
 
 async def test_only_since_they_own_the_diary_and_for_30_days(client, db_session, f):  # noqa: F811

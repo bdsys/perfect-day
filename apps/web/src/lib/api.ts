@@ -825,6 +825,8 @@ export interface Notice {
   photos?: number
   /** On how many of your entries they were, for "photos_deleted". */
   entries?: number
+  /** For "photos_deleted": restored, they come back to the entries too. */
+  can_come_back?: boolean
   /** The page a friend sent you, for "wish_list" and "party". */
   page_title?: string | null
   page_path?: string | null
