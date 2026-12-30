@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type LibraryPhoto } from '../lib/api'
+import { useEscape } from '../lib/useEscape'
 
 /** The API takes this many at once. */
 const MAX_DELETE = 200
@@ -35,6 +36,7 @@ interface Props {
 export function DeletePhotos({ photos, onKeep, onDeleted }: Props) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  useEscape(busy ? null : onKeep)
   const one = photos.length === 1
   const over = photos.length - MAX_DELETE
 

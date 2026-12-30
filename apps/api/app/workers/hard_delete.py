@@ -163,8 +163,12 @@ async def hard_delete_diary(diary_id: uuid.UUID, *, even_if_not_due: bool = Fals
         # Get photos that are exclusively linked to this diary
         if entry_ids:
             # Photos attached to entries in this diary
+            # Not a deleted one: its owner was told how long they can restore it, and the
+            # nightly job erases it then (row 156). It only loses its link here.
             entry_photo_result = await db.execute(
-                select(EntryPhoto.photo_id).where(EntryPhoto.entry_id.in_(entry_ids))
+                select(EntryPhoto.photo_id)
+                .join(Photo, Photo.id == EntryPhoto.photo_id)
+                .where(EntryPhoto.entry_id.in_(entry_ids), Photo.deleted_at.is_(None))
             )
             photo_ids_in_diary = {r[0] for r in entry_photo_result.fetchall()}
 

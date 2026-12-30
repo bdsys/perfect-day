@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { AddLibraryPhotos } from '../AddLibraryPhotos'
 import { SendLibraryPhotos } from '../SendLibraryPhotos'
@@ -44,7 +45,11 @@ beforeEach(() => {
 describe('adding to an entry', () => {
   const show = async (photos = TWO) => {
     const on = { onBack: jest.fn(), onAdded: jest.fn(), onSome: jest.fn() }
-    render(<AddLibraryPhotos photos={photos} {...on} />)
+    function Library() {
+      const [made, setMade] = useState<ReadonlyMap<string, string>>(new Map())
+      return <AddLibraryPhotos photos={photos} made={made} onMade={(key, id) => setMade(new Map(made).set(key, id))} {...on} />
+    }
+    render(<Library />)
     await act(async () => {})
     return on
   }

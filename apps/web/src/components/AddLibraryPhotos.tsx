@@ -1,11 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, type LibraryPhoto, type PhotoPlaces } from '../lib/api'
 import { attachPhotos } from '../lib/attachPhotos'
 import { dateInZone, formatDateRange } from '../lib/date'
 import { libraryDays } from '../lib/photoDays'
 import { limitMessage } from '../lib/plan'
+import { useEscape } from '../lib/useEscape'
 
 const PAUSE_MS = 300
 
@@ -20,6 +21,9 @@ export interface AddedPhotos {
 
 interface Props {
   photos: LibraryPhoto[]
+  /** Entries made here already that got no photo yet: trying again must not make another. */
+  made: ReadonlyMap<string, string>
+  onMade: (key: string, entryId: string) => void
   onBack: () => void
   onAdded: (to: AddedPhotos) => void
   /** Only these went in; the others are still to do. */
@@ -35,16 +39,15 @@ function dayOfMost(photos: LibraryPhoto[]): string | null {
 const monthDay = (day: string) => new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
 
 /** Where ticked library photos go: an entry near their day, one you look for, or a new one. */
-export function AddLibraryPhotos({ photos, onBack, onAdded, onSome }: Props) {
+export function AddLibraryPhotos({ photos, made, onMade, onBack, onAdded, onSome }: Props) {
   // The day they were ticked for: it doesn't move while some of them go in.
   const [near] = useState(() => dayOfMost(photos))
   const [words, setWords] = useState('')
   const [found, setFound] = useState<{ words: string; places: PhotoPlaces | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  // Made here already, by diary: trying again must not make a second one.
-  const made = useRef(new Map<string, string>())
   const wanted = words.trim()
+  useEscape(busy ? null : words ? () => setWords('') : onBack)
 
   useEffect(() => {
     let stale = false
@@ -87,10 +90,12 @@ export function AddLibraryPhotos({ photos, onBack, onAdded, onSome }: Props) {
 
   const addToNew = (diaryId: string) =>
     run(async () => {
-      let id = made.current.get(diaryId)
+      const day = near ?? dateInZone(new Date())
+      const key = `${diaryId} ${day}`
+      let id = made.get(key)
       if (!id) {
-        id = (await api.entries.create(diaryId, { entry_date: near ?? dateInZone(new Date()) })).id
-        made.current.set(diaryId, id)
+        id = (await api.entries.create(diaryId, { entry_date: day })).id
+        onMade(key, id)
       }
       await add(id, null)
     })

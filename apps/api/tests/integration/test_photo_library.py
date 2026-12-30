@@ -13,7 +13,17 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from sqlalchemy import func, select, update
 
-from app.models import DiaryPermission, Entry, EntryPhoto, Photo, PhotoShare, ReceivedPhoto, User
+from app.models import (
+    AdminStatus,
+    DiaryPermission,
+    Entry,
+    EntryPhoto,
+    Photo,
+    PhotoShare,
+    ReceivedPhoto,
+    User,
+)
+from app.services.erasing import SINCE_KEY
 from app.services.friends import make_friends
 from app.services.tier import PLAN_LIMITS
 from tests.fixtures.factories import (
@@ -514,3 +524,61 @@ async def test_a_sent_library_photo_goes_with_the_sender_and_not_with_a_diary(
     await hard_delete_user_now(f.uma.id)
     assert await db_session.scalar(count) == 0
     assert await db_session.scalar(select(func.count()).select_from(ReceivedPhoto)) == 1
+
+
+# --- From the review ------------------------------------------------------------------------
+
+
+async def test_one_whose_30_days_are_over_is_gone(client, db_session, f):
+    """The nightly job may have erased some of its files already, and failed on the rest."""
+    over, not_yet = await _photos(db_session, f.owner, 2)
+    await _post(client, f.owner, "delete", [over, not_yet])
+    long_ago = datetime.now(UTC) - timedelta(days=100)
+    await db_session.merge(AdminStatus(key=SINCE_KEY, value={"since": long_ago.isoformat()}))
+    await db_session.execute(
+        update(Photo)
+        .where(Photo.id == over.id)
+        .values(deleted_at=datetime.now(UTC) - timedelta(days=30, minutes=1))
+    )
+    await db_session.commit()
+    assert [p["id"] for p in await _deleted(client, f.owner)] == _ids([not_yet])
+    said = _said(await _post(client, f.owner, "restore", [over, not_yet]))
+    assert (said["restored"], said["gone"]) == (1, 1)
+    assert set(await _library(client, f.owner)) == {str(not_yet.id)}
+
+
+async def test_a_full_entry_in_the_trash_does_not_come_back_too_full(
+    client, db_session, f, monkeypatch
+):
+    _limit(monkeypatch, f.owner.subscription_tier, photos_per_entry=1)
+    entry = await make_entry(db_session, f.diary)
+    (old,) = await _photos(db_session, f.owner, 1, entry)
+    await _post(client, f.owner, "delete", [old])
+    (new,) = await _photos(db_session, f.owner, 1, entry)
+    await client.delete(f"/v1/entries/{entry.id}", headers=auth(f.owner))
+    assert _said(await _post(client, f.owner, "restore", [old]))["left_off"] == 1
+    r = await client.post(f"/v1/entries/{entry.id}/restore", headers=auth(f.owner))
+    assert [p["id"] for p in r.json()["photos"]] == _ids([new])
+
+
+async def test_a_deleted_photo_keeps_its_30_days_when_its_diary_is_erased(
+    client, db_session, f, s3_client, photos_bucket
+):
+    """Uma was told "Erased in 30 days". The photos still on the diary's entries go with it."""
+    from app.workers.hard_delete import hard_delete_diary
+
+    entry = await make_entry(db_session, f.diary)
+    deleted, on_it = [
+        await upload_photo(client, auth(f.uma), jpeg_with_exif(taken=f"2025:08:1{n} 10:00:00"))
+        for n in (1, 2)
+    ]
+    for pid in (deleted, on_it):
+        db_session.add(EntryPhoto(entry_id=entry.id, photo_id=uuid.UUID(pid)))
+    await db_session.commit()
+    await _post(client, f.uma, "delete", [deleted])
+    await hard_delete_diary(f.diary.id, even_if_not_due=True)
+    assert [p["id"] for p in await _deleted(client, f.uma)] == [deleted]
+    assert _said(await _post(client, f.uma, "restore", [deleted]))["restored"] == 1
+    r = await client.get(f"/v1/photos/{deleted}?kind=original", headers=auth(f.uma))
+    assert r.status_code == 200
+    assert set(await _library(client, f.uma)) == {deleted}

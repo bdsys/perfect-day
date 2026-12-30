@@ -17,12 +17,13 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select, tuple_
+from sqlalchemy import ColumnElement, and_, delete, exists, false, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
 from app.services import storage
 from app.services.entry_access import JUST_US, seen_by_member, tagged_in
+from app.services.erasing import due, erasing_since
 from app.services.photo_limits import photo_room
 from app.services.sharing import may_edit_diary
 from app.services.tier import limits_for, tier_limit_error
@@ -112,11 +113,20 @@ async def hold_live(db: AsyncSession, user: User, ids: Collection[uuid.UUID]) ->
         raise HTTPException(status_code=404, detail="not_found")
 
 
+async def _its_time_is_up(db: AsyncSession) -> ColumnElement[bool]:
+    """The nightly erasing takes a photo's files before its row, and may have failed half way:
+    from its last day on, a photo is gone, whatever is still there of it."""
+    since = await erasing_since(db)
+    return due(Photo.deleted_at, datetime.now(tz=UTC), since) if since is not None else false()
+
+
 async def deleted_photos(db: AsyncSession, user_id: uuid.UUID) -> Sequence[Photo]:
     return (
         await db.scalars(
             select(Photo)
-            .where(in_library(user_id), Photo.deleted_at.is_not(None))
+            .where(
+                in_library(user_id), Photo.deleted_at.is_not(None), ~await _its_time_is_up(db)
+            )
             .order_by(Photo.deleted_at.desc(), Photo.taken_at.desc().nulls_last(), Photo.id)
         )
     ).all()
@@ -200,10 +210,17 @@ async def restore_photos(db: AsyncSession, user: User, ids: Collection[uuid.UUID
     """Back into the library, and onto each entry they were on that they can still edit and
     that has room. 403 `tier_limit` and none restored when their own storage has none.
 
-    An entry in the trash keeps its photo, for when it is restored too. The other entries lose
-    the link: a photo must not turn up in a diary its owner has no say in any more.
+    One whose 30 days are over is gone, even if the nightly job hasn't finished with it. An
+    entry in the trash that has room keeps its photo, for when it is restored too. The other
+    entries lose the link: a photo must not turn up in a diary its owner has no say in.
     """
     photos = await _hold(db, user.id, ids)
+    over = set(
+        await db.scalars(
+            select(Photo.id).where(Photo.id.in_([p.id for p in photos]), await _its_time_is_up(db))
+        )
+    )
+    photos = [p for p in photos if p.id not in over]
     out = RestoredOut(restored=0, already_there=0, gone=len(set(ids)) - len(photos), left_off=0)
     done = Restored(out)
     # Restored in another tab just now: what was asked for is so.
@@ -255,15 +272,14 @@ async def restore_photos(db: AsyncSession, user: User, ids: Collection[uuid.UUID
                 off.append(link.entry_id)
                 missed = missed or link.known
                 continue
-            if not link.live:
-                continue
             if link.entry_id not in room:
                 room[link.entry_id] = await photo_room(db, link.entry_id, owner, lock=False)
             if owner.id != user.id and owner.id not in space:
                 limit = limits_for(owner.subscription_tier).storage_bytes
                 space[owner.id] = limit - (await storage.in_use(db, owner.id))[0]
             left = room[link.entry_id]
-            pays = owner.id != user.id and owner.id not in on_diaries_of
+            # What is on an entry in the trash counts toward nobody but its uploader.
+            pays = link.live and owner.id != user.id and owner.id not in on_diaries_of
             if left == 0 or (pays and size > space[owner.id]):
                 off.append(link.entry_id)
                 missed = True
@@ -273,7 +289,8 @@ async def restore_photos(db: AsyncSession, user: User, ids: Collection[uuid.UUID
             if pays:
                 space[owner.id] -= size
                 on_diaries_of.add(owner.id)
-            done.entry_ids.add(link.entry_id)
+            if link.live:
+                done.entry_ids.add(link.entry_id)
         if off:
             await db.execute(
                 delete(EntryPhoto).where(

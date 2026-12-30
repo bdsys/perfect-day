@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import type { LibraryPhoto } from '../lib/api'
 import { libraryDays, showMore } from '../lib/photoDays'
+import { useEscape } from '../lib/useEscape'
 import { usePhotoPress } from '../lib/usePhotoPress'
 import { AddLibraryPhotos, type AddedPhotos } from './AddLibraryPhotos'
 import { DeletePhotos } from './DeletePhotos'
@@ -35,6 +36,9 @@ export function PhotoLibrary({ photos, reload }: Props) {
   const [ticks, setTicks] = useState<ReadonlySet<string> | null>(null) // null: not selecting
   const [asking, setAsking] = useState<'delete' | 'add' | 'send' | null>(null)
   const [done, setDone] = useState<ReactNode>(null)
+  // New entries that got no photo yet. Kept here, so that going back and trying again uses
+  // the same one and doesn't leave an empty draft behind.
+  const [made, setMade] = useState<ReadonlyMap<string, string>>(new Map())
 
   const atFirst = showMore(days, 0)
   const shown = Math.max(daysShown, atFirst)
@@ -58,14 +62,8 @@ export function PhotoLibrary({ photos, reload }: Props) {
     setTicks(isChosen.has(id) ? new Set([...isChosen].filter((c) => c !== id)) : new Set([...isChosen, id]))
   }
 
-  useEffect(() => {
-    if (!selecting) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') end()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [selecting])
+  // An open question has its own Escape: back to here, and not while it is busy.
+  useEscape(selecting && !asking ? end : null)
 
   async function finished(said: ReactNode) {
     end()
@@ -125,12 +123,17 @@ export function PhotoLibrary({ photos, reload }: Props) {
           ) : asking === 'add' ? (
             <AddLibraryPhotos
               photos={chosen}
+              made={made}
+              onMade={(key, id) => setMade((cur) => new Map(cur).set(key, id))}
               onBack={() => setAsking(null)}
               onSome={(ids) => {
                 setTicks(new Set([...isChosen].filter((id) => !ids.includes(id))))
                 void reload()
               }}
-              onAdded={(to) => void finished(added(to))}
+              onAdded={(to) => {
+                setMade(new Map())
+                void finished(added(to))
+              }}
             />
           ) : asking === 'send' ? (
             <SendLibraryPhotos photos={chosen} onBack={() => setAsking(null)} onSent={(said) => void finished(said)} />

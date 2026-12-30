@@ -14,7 +14,7 @@ jest.mock('../PhotoThumbnail', () => ({
 }))
 jest.mock('../../lib/api', () => ({
   ...jest.requireActual('../../lib/api'),
-  api: { photoLibrary: { deleteAll: jest.fn() } },
+  api: { photoLibrary: { deleteAll: jest.fn(), places: jest.fn() }, photos: { attachToEntry: jest.fn() }, entries: { create: jest.fn() } },
 }))
 const deleteAll = api.photoLibrary.deleteAll as jest.Mock
 
@@ -180,6 +180,64 @@ describe('selecting', () => {
     again(PHOTOS.filter((p) => p.id !== 'old'))
     expect(screen.getByText('1 selected')).toBeInTheDocument()
   })
+})
+
+describe('Escape goes back one step, and never throws ticks away', () => {
+  const esc = (el: Element = document.body) => act(async () => { fireEvent.keyDown(el, { key: 'Escape' }) })
+  const places = api.photoLibrary.places as jest.Mock
+  beforeEach(() => places.mockResolvedValue({ entries: [], diaries: [{ id: 'd1', name: 'Nora' }] }))
+
+  it('closes an open question first, then ends selecting', async () => {
+    show()
+    await press('Select')
+    await tap('a')
+    await press('Delete')
+    await esc()
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+    await esc()
+    expect(screen.queryByText(/selected/)).toBeNull()
+  })
+
+  it('in a search box with words it is the box’s own', async () => {
+    show()
+    await press('Select')
+    await tap('a')
+    await press('Add to entry')
+    const box = screen.getByRole('searchbox')
+    fireEvent.change(box, { target: { value: 'zoo' } })
+    await esc(box)
+    expect(box).toBeInTheDocument()
+  })
+
+  it('does nothing while something is being done', async () => {
+    let finish = () => {}
+    deleteAll.mockReturnValue(new Promise<void>((done) => { finish = done }))
+    show()
+    await press('Select')
+    await tap('a')
+    await press('Delete')
+    await press('Delete photo')
+    await esc()
+    expect(screen.getByRole('group', { name: 'Delete photos' })).toBeInTheDocument()
+    await act(async () => finish())
+    expect(screen.getByRole('status')).toHaveTextContent('Deleted 1 photo.')
+  })
+})
+
+it('a new entry that got no photo is used again, also after going back', async () => {
+  ;(api.photoLibrary.places as jest.Mock).mockResolvedValue({ entries: [], diaries: [{ id: 'd1', name: 'Nora' }] })
+  ;(api.entries.create as jest.Mock).mockResolvedValue({ id: 'new' })
+  ;(api.photos.attachToEntry as jest.Mock).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({})
+  show()
+  await press('Select')
+  await tap('a')
+  await press('Add to entry')
+  await press('New entry on December 14')
+  await press('Back')
+  await press('Add to entry')
+  await press('New entry on December 14')
+  expect(api.entries.create).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('status')).toHaveTextContent('Added 1 photo to the new entry.')
 })
 
 describe('deleting', () => {

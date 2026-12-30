@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { api, ApiError, type Friend, type LibraryPhoto } from '../lib/api'
 import { useAuth } from '../lib/auth-context'
+import { useEscape } from '../lib/useEscape'
 import DisplayNameForm from './DisplayNameForm'
 import { MAX_SEND } from './SendPhotos'
 
@@ -45,6 +46,8 @@ export function SendLibraryPhotos({ photos, onBack, onSent }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [needsName, setNeedsName] = useState<Friend | null>(null)
+
+  useEscape(busy ? null : onBack)
 
   useEffect(() => {
     let gone = false
