@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
+import { BrandLink } from '@/components/BrandLink'
 import { api } from '@/lib/api'
 
 export default function UnsubscribePage() {
@@ -33,7 +34,8 @@ function Unsubscribe() {
   }
 
   return (
-    <div className="container" style={{ maxWidth: 400, paddingTop: '4rem' }}>
+    <div className="container" style={{ maxWidth: 400, paddingTop: '2.5rem' }}>
+      <BrandLink />
       <div className="card">
         {state === 'done' ? (
           <p role="status">You won&apos;t get the weekly round-up any more. You can turn it back on in Profile.</p>

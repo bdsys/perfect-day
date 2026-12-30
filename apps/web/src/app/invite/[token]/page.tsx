@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
+import { BrandLink } from '@/components/BrandLink'
 import { api, ApiError, type InvitePreview } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { LAST_LOOKED_INVITE_NOTE } from '@/lib/lastLooked'
@@ -126,7 +127,8 @@ export default function InvitePage() {
   const linkOut = user?.confirm_pending === true
 
   return (
-    <div className="container" style={{ maxWidth: 400, paddingTop: '4rem' }}>
+    <div className="container" style={{ maxWidth: 400, paddingTop: '2.5rem' }}>
+      <BrandLink />
       <div className="card">
         {!user ? (
           <>

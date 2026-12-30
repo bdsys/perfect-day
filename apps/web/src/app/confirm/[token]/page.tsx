@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { BrandLink } from '@/components/BrandLink'
 import { api } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { HOME, INVITE_PATH, safeNext } from '@/lib/nextPath'
@@ -66,7 +67,8 @@ function Confirm() {
   const shown = state === 'done' || alreadyConfirmed ? 'done' : checking ? 'working' : state
 
   return (
-    <div className="container" style={{ maxWidth: 400, paddingTop: '4rem' }}>
+    <div className="container" style={{ maxWidth: 400, paddingTop: '2.5rem' }}>
+      <BrandLink />
       <div className="card">
         {shown === 'working' && <div className="loading">Loading…</div>}
         {shown === 'done' && (
