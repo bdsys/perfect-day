@@ -872,7 +872,7 @@ input:focus {
 /* Right below the header (3.5rem), however far down the photos go. */
 .photo-lib-tools { align-items: center; background: var(--bg); display: flex; flex-direction: row-reverse; gap: 1rem; justify-content: space-between; min-height: 60px; padding: 0.5rem 0; position: sticky; top: 3.5rem; z-index: 4; }
 .photo-lib-tools .btn { flex: none; min-height: 44px; }
-.photo-go-to { align-items: center; display: flex; gap: 0.5rem; min-width: 0; }
+.photo-go-to { align-items: center; display: flex; gap: 0.5rem; margin-right: auto; min-width: 0; } /* stays left without "Select" */
 .photo-go-to span { flex: none; }
 .photo-go-to select { min-width: 0; }
 /* The header, the row above, and a little air. */

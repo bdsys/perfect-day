@@ -100,8 +100,10 @@ test('17 years of photos: going to 2010 loads only the pictures there', async ({
   const tile = (id: string) => page.locator(`li[data-photo-id="${id}"] button`)
   const goTo = page.getByRole('combobox', { name: 'Go to' })
   await expect(tile('y2026-9').locator('img')).toBeVisible()
+  const left = (await goTo.boundingBox())!.x
   await page.getByRole('button', { name: 'Select', exact: true }).click()
   await tile('y2026-9').click()
+  expect((await goTo.boundingBox())!.x).toBe(left) // it stays where it was
 
   await goTo.selectOption('2010-06')
   await expect(tile('y2010-0')).toBeInViewport({ ratio: 1 })
