@@ -1740,14 +1740,20 @@ section.phone-notices { margin-bottom: 1rem; }
 }
 
 /* Row 157: the logo, the name, Feed, Diaries, the bell and the picture on one line, down to
-   320 px. The count sits on the corner of "Feed", as it does on the bell. */
-@media (max-width: 399px) {
+   320 px. The count sits on the corner of "Feed", as it does on the bell. In em, so that it also
+   starts sooner when the browser's text is larger. */
+@media (max-width: 24.95em) {
   .app-header-brand { font-size: 1rem; gap: 0.3rem; }
   .app-header-brand svg { height: 22px; width: 22px; }
   .app-header-links { gap: 0.6rem; margin-right: 0.3rem; }
   .app-header-link { position: relative; }
   .app-header-link .count-badge { position: absolute; right: -0.55rem; top: -0.45rem; }
   .bell { margin-right: 0.3rem; }
+}
+
+/* Larger text on a narrow phone: the logo alone, and the name for screen readers only. */
+@media (max-width: 19.5em) {
+  .app-header-name { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; width: 1px; }
 }
 
 .bell-list {

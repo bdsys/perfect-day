@@ -80,7 +80,7 @@ export default function AppHeader({ back }: Props) {
         <div className="app-header-left">
           <Link href="/" className="app-header-brand">
             <Rainbow size={26} />
-            Perfect Day
+            <span className="app-header-name">Perfect Day</span>
           </Link>
         </div>
         {user && (

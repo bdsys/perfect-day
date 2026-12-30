@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import ConfirmPage from '../[token]/page'
 import { ApiError } from '@/lib/api'
 
@@ -43,6 +43,17 @@ describe('ConfirmPage', () => {
     mockConfirm.mockResolvedValue({ email_verified: true })
     render(<ConfirmPage />)
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/invite/abc_-1'))
+  })
+
+  it('someone who left by the logo is not pulled to the invite (row 157)', async () => {
+    mockSearch = 'next=/invite/abc_-1'
+    let answer: (v: unknown) => void = () => {}
+    mockConfirm.mockReturnValue(new Promise((r) => { answer = r }))
+    const { unmount } = render(<ConfirmPage />)
+    unmount()
+    await act(async () => answer({ email_verified: true }))
+    expect(mockRefresh).toHaveBeenCalled() // the account is still looked at again
+    expect(mockReplace).not.toHaveBeenCalled()
   })
 
   it.each(['https://evil.example/invite/x', '//evil.example', '/profile', '/invite/x/../../profile', '/invite/x?y=1'])(

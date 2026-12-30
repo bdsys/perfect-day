@@ -40,6 +40,16 @@ describe('Google Photos opener tab', () => {
     expect(create).toHaveBeenCalledTimes(1)
   })
 
+  it('someone who left by the logo is not pulled to Google (row 157)', async () => {
+    let answer: (v: unknown) => void = () => {}
+    create.mockReturnValue(new Promise((r) => { answer = r }))
+    const { unmount } = render(<StrictMode><GooglePhotosOpenPage /></StrictMode>)
+    await waitFor(() => expect(create).toHaveBeenCalled())
+    unmount()
+    await act(async () => answer({ id: 'i1', picker_uri: 'https://p', status: 'waiting' }))
+    expect(replaceLocation).not.toHaveBeenCalled()
+  })
+
   it('waits for sign-in before asking for a session', () => {
     mockAuth.loading = true
     mockAuth.user = null

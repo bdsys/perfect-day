@@ -14,6 +14,7 @@ import { useSearchParams } from 'next/navigation'
 import { BrandLink } from '@/components/BrandLink'
 import { useAuth } from '@/lib/auth-context'
 import { api, ApiError } from '@/lib/api'
+import { useLeft } from '@/lib/use-left'
 import { limitMessage } from '@/lib/plan'
 import { replaceLocation } from '@/lib/navigate'
 
@@ -41,6 +42,7 @@ function OpenGooglePhotos() {
   const library = !params.has('entry') && params.get('library') === '1'
   const validEntry = UUID.test(entryId) || library
   const [error, setError] = useState<string | null>(null)
+  const left = useLeft()
   const startedRef = useRef(false) // one session, even when React runs effects twice
   const [slow, setSlow] = useState(false)
 
@@ -55,9 +57,9 @@ function OpenGooglePhotos() {
     if (loading || !user || !validEntry || startedRef.current) return
     startedRef.current = true
     ;(library ? api.photoImports.createForLibrary() : api.photoImports.create(entryId))
-      .then((imp) => replaceLocation(`${imp.picker_uri}/autoclose`))
+      .then((imp) => { if (!left.current) replaceLocation(`${imp.picker_uri}/autoclose`) })
       .catch((e) => setError(startError(e, library)))
-  }, [loading, user, validEntry, entryId, library])
+  }, [loading, user, validEntry, entryId, library, left])
 
   let message: string | null = error
   if (!validEntry) message = "This link doesn't say which entry to add photos to. Close this tab and try again."
