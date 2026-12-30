@@ -10,17 +10,21 @@ from datetime import UTC, date, datetime
 from datetime import time as clock_time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.text import InputModel
+from app.middleware.rate_limit import PHOTO_DOWNLOAD_LIMIT, limiter
 from app.models import Photo, User
 from app.routers.v1.photos import PhotoOut, _photo_out, photo_response
+from app.services import photo_download as downloads
 from app.services import photo_library as library
 from app.services import photo_shares as shares
 from app.services.erasing import erases_at, erasing_since
@@ -42,6 +46,14 @@ class DateIn(PhotosIn, InputModel):
     day: date
     time: clock_time | None = None  # each keeps its own
     time_zone: str | None = Field(default=None, max_length=64)  # the browser's
+
+
+class DownloadIn(PhotosIn, InputModel):
+    time_zone: str | None = Field(default=None, max_length=64)  # the browser's, for the names
+
+
+class TicketOut(BaseModel):
+    ticket: str  # sent back in a form, never in an address
 
 
 class SendIn(BaseModel):
@@ -126,6 +138,59 @@ async def own_dates(
 ) -> None:
     await library.own_date(db, user, body.photo_ids)
     await db.commit()
+
+
+@router.post("/photos/download", response_model=TicketOut)
+@limiter.limit(PHOTO_DOWNLOAD_LIMIT)
+async def ask_for_download(
+    request: Request,
+    body: DownloadIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> TicketOut:
+    await library.hold_live(db, user, body.photo_ids)
+    if await downloads.is_running(user.id):
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "download_running", "message": "Another download is running."},
+        )
+    zone = zone_named(body.time_zone) or await photo_zone(db, user.id)
+    name = zone.key if zone else "UTC"
+    return TicketOut(ticket=await downloads.make_ticket(user.id, body.photo_ids, name))
+
+
+@router.post("/photos/download/file", response_model=None)
+async def download_file(
+    ticket: str = Form("", max_length=100),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """The zip file, for whoever has the ticket. The browser goes here itself, so a problem
+    is said on the Photos page."""
+
+    def back(why: str) -> Response:
+        web = get_settings().web_base_url
+        return RedirectResponse(f"{web}/photos?download={why}", status.HTTP_303_SEE_OTHER)
+
+    found = await downloads.use_ticket(ticket)
+    if found is None:
+        return back("expired")
+    user_id, ids, zone_name = found
+    zone = zone_named(zone_name) or UTC
+    files = await downloads.files_of(db, user_id, ids, zone)
+    if not files:
+        return back("expired")
+    turn = await downloads.take_turn(user_id)
+    if turn is None:
+        return back("busy")
+    name = f"Perfect Day photos {datetime.now(tz=zone):%Y-%m-%d}.zip"
+    return StreamingResponse(
+        downloads.zip_parts(user_id, turn, files),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{name}"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.get("/photos/{photo_id}/entries", response_model=list[PhotoEntryOut])

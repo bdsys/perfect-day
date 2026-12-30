@@ -39,6 +39,8 @@ PHOTO_UPLOAD_LIMIT = "1000/10 minutes"
 # together (use `shared_limit`: `limit` counts every photo's URL on its own). One tap saves
 # one photo, so one every two seconds for ten minutes is more than a person does.
 PHOTO_COPY_LIMIT = "300/10 minutes"
+# POST /v1/photos/download: up to 200 originals each time, one download at a time.
+PHOTO_DOWNLOAD_LIMIT = "20/10 minutes"
 # Regenerate, over all entries together (use `shared_limit`): each one is a paid AI call, and
 # Plus and Family have no monthly cap. One a minute for a whole hour: nobody reads drafts
 # faster than that.

@@ -1,0 +1,207 @@
+"""Several of a person's own photos in one zip file: the originals, as they were uploaded,
+with the date and place the camera wrote in them (row 156, step two; Andrew, 2026-12-30).
+
+A browser fetches a file of its own accord, without our sign-in. So signed in it gets a
+ticket, which it sends in a form, never in an address: those are logged. A ticket works once,
+for five minutes. The photos are decrypted and sent one at a time, never on disk, and no
+database connection is held meanwhile.
+
+Design: docs/superpowers/specs/2026-12-30-photo-manager-step-2-design.md § Downloading.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+import struct
+import time
+import uuid
+from collections.abc import AsyncIterator, Iterator, Sequence
+from dataclasses import dataclass
+from datetime import datetime, tzinfo
+from zipfile import ZipFile, ZipInfo
+
+import anyio
+from botocore.exceptions import ClientError
+from cryptography.exceptions import InvalidTag
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from app.core.dependencies import get_redis
+from app.core.photo_crypto import PURPOSE_FULL, unwrap_dek
+from app.models import Photo, User
+from app.services.photo_library import in_library
+from app.services.photos import read_object
+
+TICKET_SECONDS = 300
+# A download that stopped without a word gives its turn back after this long.
+TURN_SECONDS = 60
+PIECE = 256 * 1024
+LEFT_OUT = "Photos left out.txt"
+_ENDING = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/avif": "avif",
+    "image/heic": "heic",
+    "image/heif": "heif",
+}
+
+
+def _ticket_key(ticket: str) -> str:
+    return f"photo-download:ticket:{hashlib.sha256(ticket.encode()).hexdigest()}"
+
+
+def _turn_key(user_id: uuid.UUID) -> str:
+    return f"photo-download:turn:{user_id}"
+
+
+async def make_ticket(user_id: uuid.UUID, ids: Sequence[uuid.UUID], zone: str) -> str:
+    ticket = secrets.token_urlsafe(32)
+    what = {"user": str(user_id), "photos": [str(i) for i in ids], "zone": zone}
+    await get_redis().set(_ticket_key(ticket), json.dumps(what), ex=TICKET_SECONDS)
+    return ticket
+
+
+async def use_ticket(ticket: str) -> tuple[uuid.UUID, list[uuid.UUID], str] | None:
+    """Whose it is, their photos, and the zone to name them in. The second time: None."""
+    found = await get_redis().getdel(_ticket_key(ticket))
+    if found is None:
+        return None
+    what = json.loads(found)
+    return uuid.UUID(what["user"]), [uuid.UUID(i) for i in what["photos"]], what["zone"]
+
+
+async def is_running(user_id: uuid.UUID) -> bool:
+    return bool(await get_redis().exists(_turn_key(user_id)))
+
+
+async def take_turn(user_id: uuid.UUID) -> str | None:
+    """One download at a time for each person: None while another is running."""
+    turn = secrets.token_hex(8)
+    taken = await get_redis().set(_turn_key(user_id), turn, nx=True, ex=TURN_SECONDS)
+    return turn if taken else None
+
+
+async def _end_turn(user_id: uuid.UUID, turn: str) -> None:
+    if await get_redis().get(_turn_key(user_id)) == turn:
+        await get_redis().delete(_turn_key(user_id))
+
+
+@dataclass(frozen=True)
+class PhotoFile:
+    name: str
+    at: datetime | None  # where the person is
+    key: str
+    dek: bytes
+
+
+async def files_of(
+    db: AsyncSession, user_id: uuid.UUID, ids: Sequence[uuid.UUID], zone: tzinfo
+) -> list[PhotoFile]:
+    """Those that are still in the library of an account that is still open, oldest first."""
+    photos = await db.scalars(
+        select(Photo)
+        .join(User, User.id == Photo.user_id)
+        .where(
+            Photo.id.in_(ids),
+            in_library(user_id),
+            Photo.deleted_at.is_(None),
+            Photo.dek_ciphertext.is_not(None),
+            User.deleted_at.is_(None),
+        )
+        .order_by(Photo.taken_at.nulls_last(), Photo.created_at, Photo.id)
+    )
+    files: list[PhotoFile] = []
+    taken: set[str] = set()
+    for photo in photos:
+        assert photo.dek_ciphertext is not None
+        at = photo.taken_at.astimezone(zone) if photo.taken_at else None
+        stem = f"{at:%Y-%m-%d %H.%M.%S}" if at else "No date"
+        ending = _ENDING.get(photo.mime_type or "", "jpg")
+        name, n = f"{stem}.{ending}", 1
+        while name in taken:
+            n += 1
+            name = f"{stem} ({n}).{ending}"
+        taken.add(name)
+        dek = unwrap_dek(photo.dek_ciphertext, user_id)
+        files.append(PhotoFile(name=name, at=at, key=photo.s3_key, dek=dek))
+    return files
+
+
+class _Pipe:
+    """What ZipFile writes, to be taken out and sent as it goes."""
+
+    def __init__(self) -> None:
+        self.parts: list[bytes] = []
+        self.size = 0
+
+    def write(self, data: bytes) -> int:
+        self.parts.append(data)
+        self.size += len(data)
+        return len(data)
+
+    def tell(self) -> int:
+        return self.size
+
+    def flush(self) -> None:
+        pass
+
+    def take(self) -> Iterator[bytes]:
+        parts, self.parts = self.parts, []
+        for part in parts:
+            for i in range(0, len(part), PIECE):
+                yield part[i : i + PIECE]
+
+
+def _original(file: PhotoFile) -> bytes | None:
+    """None if this one can't be read. A store that doesn't answer is something else: then
+    nothing can, and the download breaks off instead of looking whole."""
+    try:
+        return read_object(file.key, file.dek, PURPOSE_FULL)
+    except (ValueError, InvalidTag, struct.error):
+        return None
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+            return None
+        raise
+
+
+def _about(name: str, at: datetime | None) -> ZipInfo:
+    # A zip knows no year before 1980 and none after 2107.
+    when = at.timetuple()[:6] if at and 1980 <= at.year <= 2107 else (1980, 1, 1, 0, 0, 0)
+    return ZipInfo(name, when)
+
+
+async def zip_parts(
+    user_id: uuid.UUID, turn: str, files: Sequence[PhotoFile]
+) -> AsyncIterator[bytes]:
+    """The zip file, piece by piece, with one photo at a time in memory. Not compressed:
+    photos are already."""
+    pipe, left_out, renewed = _Pipe(), [], time.monotonic()
+    try:
+        with ZipFile(pipe, "w") as z:  # type: ignore[call-overload]  # it only writes and tells
+            for file in files:
+                data = await run_in_threadpool(_original, file)
+                if data is None:
+                    left_out.append(file.name)
+                    continue
+                await run_in_threadpool(z.writestr, _about(file.name, file.at), data)
+                del data
+                for piece in pipe.take():
+                    yield piece
+                    if time.monotonic() - renewed > TURN_SECONDS / 3:
+                        await get_redis().expire(_turn_key(user_id), TURN_SECONDS)
+                        renewed = time.monotonic()
+            if left_out:
+                said = "These photos couldn't be read, so they aren't in this file:"
+                z.writestr(LEFT_OUT, "\r\n".join([said, *left_out, ""]))
+        for piece in pipe.take():
+            yield piece
+    finally:
+        # Also when the browser gave up, which cancels whatever is awaited here.
+        with anyio.CancelScope(shield=True):
+            await _end_turn(user_id, turn)
