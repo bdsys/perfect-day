@@ -2,7 +2,8 @@
 diary itself has for them (row 128): new drafts to look at, and special days without an
 entry (row 140). Also a friend who accepted your link, a diary a friend put you in
 (row 147), photos, a wish list or an invitation a friend sent you, an entry somebody tagged
-you in, and what an editor of your diary opened or sent to somebody outside it (row 148).
+you in, and what an editor of your diary opened or sent to somebody outside it (row 148), or
+took off its entries by deleting their own photos (row 156).
 
 Nothing is stored per notice. Every read works the notices out from the comments, reactions
 and drafts themselves, the person's access right now and when they last looked, so a deleted
@@ -44,9 +45,11 @@ from app.models import (
     DiaryPermission,
     Entry,
     EntryComment,
+    EntryPhoto,
     EntryReaction,
     EntryTag,
     FriendLink,
+    Photo,
     PhotoShare,
     PhotoShareItem,
     User,
@@ -90,6 +93,7 @@ class NoticeOut(BaseModel):
         "tagged_friend",  # an editor of your diary tagged somebody who isn't in it
         "photos",  # a friend sent you photos
         "photos_sent",  # an editor of your diary sent its photos to somebody who isn't in it
+        "photos_deleted",  # somebody else deleted their photos that were on your entries
         "wish_list",  # a friend sent you its page
         "party",
     ]
@@ -100,7 +104,8 @@ class NoticeOut(BaseModel):
     diary_id: uuid.UUID | None
     diary_name: str | None
     drafts: int = 0  # how many are new, for "drafts"
-    photos: int = 0  # how many were sent, for "photos" and "photos_sent"
+    photos: int = 0  # how many, for "photos", "photos_sent" and "photos_deleted"
+    entries: int = 0  # on how many of the diary's entries they were, for "photos_deleted"
     page_title: str | None = None  # for "wish_list" and "party"
     page_path: str | None = None
     special_day: SpecialDayNotice | None = None  # for "special_day"
@@ -244,7 +249,9 @@ def _drafts(user: User, since: datetime) -> Select:
 
 
 def _about_a_friend(
-    kind: Literal["friend", "diary_shared", "photos", "photos_sent", "wish_list", "party"],
+    kind: Literal[
+        "friend", "diary_shared", "photos", "photos_sent", "photos_deleted", "wish_list", "party"
+    ],
     friend: User | None,
     diary: Diary | None,
     at: datetime,
@@ -347,6 +354,35 @@ def _photos_by_editors(user: User, since: datetime) -> Select:
     )
 
 
+def _photos_deleted_by_others(user: User, since: datetime) -> Select:
+    """Their own photos that were on entries of *user*'s diaries, one row per time and diary.
+    Restored, or taken off the entry, a photo isn't counted any more."""
+    return (
+        select(
+            Photo.deleted_at.label("at"),
+            func.count(distinct(Photo.id)).label("photos"),
+            func.array_agg(distinct(Entry.id)).label("entry_ids"),
+            User,
+            Diary,
+        )
+        .select_from(Photo)
+        .join(EntryPhoto, EntryPhoto.photo_id == Photo.id)
+        .join(Entry, Entry.id == EntryPhoto.entry_id)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .join(User, User.id == Photo.user_id)
+        .where(
+            Diary.owner_user_id == user.id,
+            seen_by_member(user.id),  # their drafts too
+            Entry.deleted_at.is_(None),
+            Diary.deleted_at.is_(None),
+            Photo.user_id != user.id,
+            Photo.deleted_at > since,
+            Photo.deleted_at > Diary.owned_since,
+        )
+        .group_by(Photo.deleted_at, User.id, Diary.id)
+    )
+
+
 async def notices(
     db: AsyncSession, user: User, now: datetime, days_now: datetime
 ) -> list[NoticeOut]:
@@ -404,6 +440,19 @@ async def notices(
         told.photos = photos
         if entry is not None:
             told.entry_id, told.entry_title = entry.id, entry.title
+        lines.append(told)
+    gone = (await db.execute(_photos_deleted_by_others(user, since))).all()
+    named = await db.execute(
+        select(Entry.id, Entry.title).where(
+            Entry.id.in_([row.entry_ids[0] for row in gone if len(row.entry_ids) == 1])
+        )
+    )
+    titles = {row.id: row.title for row in named}
+    for at, photos, entry_ids, by, diary in gone:
+        told = _about_a_friend("photos_deleted", by, diary, at, is_new(at))
+        told.photos, told.entries = photos, len(entry_ids)
+        if len(entry_ids) == 1:
+            told.entry_id, told.entry_title = entry_ids[0], titles.get(entry_ids[0])
         lines.append(told)
     for pages in (wish_lists_for, parties_for):
         for at, sender, title, link, kind in (await db.execute(pages(user, since))).all():
@@ -533,6 +582,7 @@ async def new_notices(db: AsyncSession, user: User, now: datetime, days_now: dat
         _tags_by_editors,
         _photos_for,
         _photos_by_editors,
+        _photos_deleted_by_others,
         wish_lists_for,
         parties_for,
     )
