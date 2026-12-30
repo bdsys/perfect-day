@@ -99,6 +99,7 @@ async def list_deleted(
     return [
         DeletedPhotoOut(**_photo_out(p).model_dump(), erases_at=erases_at(p.deleted_at, since))
         for p in await library.deleted_photos(db, user.id)
+        if p.deleted_at is not None
     ]
 
 

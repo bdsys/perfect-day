@@ -130,7 +130,11 @@ async def entries_near(
     a day first, else the newest. The caller may edit every one of the diaries."""
     text = _plain_sql(func.concat(Entry.title, "\n", Entry.body_markdown))
     last = func.coalesce(Entry.entry_end_date, Entry.entry_date)
-    order = [Entry.entry_date.desc(), Entry.created_at.desc(), Entry.id.desc()]
+    order: list[ColumnElement] = [
+        Entry.entry_date.desc(),
+        Entry.created_at.desc(),
+        Entry.id.desc(),
+    ]
     if near is not None:
         order.insert(0, func.greatest(0, Entry.entry_date - near, near - last))
     rows = await db.scalars(

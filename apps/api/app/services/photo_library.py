@@ -225,9 +225,8 @@ async def restore_photos(db: AsyncSession, user: User, ids: Collection[uuid.UUID
     done = Restored(out)
     # Restored in another tab just now: what was asked for is so.
     out.restored = sum(p.deleted_at is None for p in photos)
-    waiting = sorted(
-        (p for p in photos if p.deleted_at is not None), key=lambda p: p.deleted_at, reverse=True
-    )
+    when = {p.id: p.deleted_at for p in photos if p.deleted_at is not None}
+    waiting = sorted((p for p in photos if p.id in when), key=lambda p: when[p.id], reverse=True)
     if not waiting:
         return done
     links = await _photo_links(db, user.id, [p.id for p in waiting])
