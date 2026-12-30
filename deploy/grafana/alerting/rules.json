@@ -800,6 +800,120 @@
         "dashboard": "/d/pd-overview"
       },
       "isPaused": false
+    },
+    {
+      "uid": "pd-uploads-failing",
+      "title": "Photo uploads failing",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 3600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "(sum(increase(pd_photo_uploads_total{sender=\"account\",outcome=~\"cut_off|error\"}[1h])) / sum(increase(pd_photo_uploads_total{sender=\"account\"}[1h])) and round(sum(increase(pd_photo_uploads_total{sender=\"account\",outcome=~\"cut_off|error\"}[1h]))) >= 6) or vector(0)",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0.2
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "More than 1 in 5 photo uploads by signed-in people failed in the last hour",
+        "description": "At least 6 upload tries by people signed in were cut off or hit an error of ours in the last hour, and that is over 20% of their tries. The app sends a cut-off photo again 5 times, so 6 can be one photo that never got through. Overview, Photo uploads row: which result. Runbook: deploy/nuc-ops.md, \"Photo uploads failing\".",
+        "dashboard": "/d/pd-overview"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-guest-uploads-failing",
+      "title": "Guest photo uploads failing",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 3600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "round(sum(increase(pd_photo_uploads_total{sender=\"guest\",outcome=~\"cut_off|error\"}[1h]))) or vector(0)",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    1
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "2 or more photo uploads by guests failed in the last hour",
+        "description": "Photos sent on a guest link were cut off or hit an error of ours. The guest page does not send them again, so each can be a lost photo unless the guest picks it again; it may help to ask them. Overview, Photo uploads row: which result. Runbook: deploy/nuc-ops.md, \"Guest photo uploads failing\".",
+        "dashboard": "/d/pd-overview"
+      },
+      "isPaused": false
     }
   ]
 }

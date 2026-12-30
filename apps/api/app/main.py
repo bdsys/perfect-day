@@ -16,6 +16,7 @@ from app.core.telemetry import instrument_app, setup_telemetry
 from app.middleware.public_headers import PublicHeadersMiddleware
 from app.middleware.rate_limit import RateLimitMiddleware, limiter, rate_limited
 from app.middleware.request_id import RequestIDMiddleware
+from app.middleware.upload_count import UploadCountMiddleware
 from app.routers import health
 
 
@@ -55,6 +56,8 @@ def create_app() -> FastAPI:
         # The answer is only about our web address: each request still proves who it is.
         max_age=7200,
     )
+    # Added last, so around all the others: a rate limit's 429 is an upload's answer too.
+    app.add_middleware(UploadCountMiddleware)
 
     # Exception handlers
     app.add_exception_handler(HTTPException, http_exception_handler)

@@ -766,6 +766,58 @@
       },
       "options": {},
       "description": "Money is exact on the admin panel's AI costs page. This is for spotting a jump."
+    },
+    {
+      "id": 23,
+      "type": "row",
+      "title": "Photo uploads",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 77
+      },
+      "panels": []
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Photo uploads per hour, by result",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (increase(pd_photo_uploads_total[1h]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          },
+          "refId": "A",
+          "range": true,
+          "legendFormat": "{{outcome}}",
+          "interval": "1h"
+        }
+      ],
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 78
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars"
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "description": "Every upload try, by accounts and guests. stored: saved, or already in the library; cut_off: the photo stopped coming (a locked phone, a lost connection, a stall); for people signed in the app sends it again, a guest has to pick it again; error: our own fault; refused: too big, not a photo, no room, signed out, or too many at once."
     }
   ]
 }

@@ -225,3 +225,31 @@ def test_overview_has_the_ai_row() -> None:
     # it (final review). The description must not promise more.
     outcomes = panels["AI calls per hour, by outcome"]["description"]
     assert "full reply" in outcomes and "usable draft" not in outcomes
+
+
+FAILED_UPLOADS = 'pd_photo_uploads_total{outcome=~"cut_off|error"}'
+
+
+def test_at_a_glance_shows_failed_uploads_beside_the_uptime_target() -> None:
+    """Andrew, 2026-12-30: both tracked, side by side; the uptime target itself unchanged."""
+    panels = {p.get("title"): p for p in _panels(_load("at-a-glance.json"))}
+    tile, target = panels["Photo uploads failed, last 24 h"], panels["Allowance left, 14 days"]
+    assert _exprs(tile) == f"round(sum(increase({FAILED_UPLOADS}[24h]))) or vector(0)"
+    assert tile["gridPos"]["y"] == target["gridPos"]["y"]
+    steps = tile["fieldConfig"]["defaults"]["thresholds"]["steps"]
+    assert [(s["color"], s["value"]) for s in steps] == [
+        ("green", None),
+        ("orange", 1),
+        ("red", 6),
+    ]
+
+
+def test_overview_shows_uploads_by_result() -> None:
+    panels = {p.get("title"): p for p in _panels(_load("overview.json"))}
+    assert panels["Photo uploads"]["type"] == "row"
+    chart = panels["Photo uploads per hour, by result"]
+    assert _exprs(chart) == "sum by (outcome) (increase(pd_photo_uploads_total[1h]))"
+    from app.services.upload_metrics import OUTCOMES
+
+    for outcome in OUTCOMES:
+        assert f"{outcome}:" in chart["description"], outcome

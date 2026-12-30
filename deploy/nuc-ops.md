@@ -1028,6 +1028,10 @@ Grafana emails `pd@bdsys.net`, and texts Andrew for "down" between 09:00 and 21:
 
 - **AI failing:** more than half of at least 3 AI calls in the last hour did not answer usably. Overview → **AI** row shows which outcome and which provider. `error` from both providers usually means a provider outage or a key that stopped working (the provider's status page; the admin panel's AI costs page lists each call). `unusable` means the model answered but cut off or declined. The alert counts provider failures only: a reply our own checks rejected still counts as `answered`. Drafts already wait for review, so nothing wrong reaches a family; the entries stay as they were.
 
+- **Photo uploads failing:** at least 6 upload tries by people signed in were cut off or hit an error of ours in an hour, over 20% of their tries (`deploy/grafana/README.md` § Photo uploads). Overview → **Photo uploads** shows which. `cut_off`: the photo stopped arriving; the API's `upload_cancelled` log lines (admin panel, Logs) say how many bytes came. Many at exactly 65535 is the stall between Cloudflare and the NUC (tracker row 153); mixed sizes are usually one phone with a bad connection. `error`: look for `unhandled_exception` in the API's logs, and check storage on `/readyz`.
+
+- **Guest photo uploads failing:** 2 or more tries on a guest photo link in an hour were cut off or hit an error of ours. Same causes as above, but the guest page does not send a photo again (tracker row 163), so the photo is lost unless the guest picks it again. The page tells them which ones failed if it is still open; the family may want to ask them.
+
 - **Uptime target burning fast / slowly:** more API requests than the 99.5% target allows are failing or taking over 1 second (`deploy/grafana/README.md` § Uptime target). At a glance → **Where to look** shows the slowest routes and requests; click a request for where its time went. Slow photos (`GET /v1/photos/{photo_id}`) were the usual cause before #289. A 5xx burst also fires "API errors".
 
 Every `docker compose` command on the NUC needs `sudo`: the collector's settings file is readable by root only.

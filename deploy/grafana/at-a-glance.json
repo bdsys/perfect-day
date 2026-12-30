@@ -827,6 +827,77 @@
    ]
   },
   {
+   "id": 24,
+   "type": "stat",
+   "title": "Photo uploads failed, last 24 h",
+   "description": "Photo upload tries that were cut off or hit an error of ours, by accounts and guests. For people signed in, the app sends a cut-off photo again by itself, so it may still have arrived; a guest has to pick it again. A photo we refused (too big, not a photo, no room) is not counted. Uploads that never reached the NUC are not seen.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     },
+     "refId": "A",
+     "expr": "round(sum(increase(pd_photo_uploads_total{outcome=~\"cut_off|error\"}[24h]))) or vector(0)",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 6
+       }
+      ]
+     },
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 6,
+    "x": 12,
+    "y": 13
+   },
+   "links": [
+    {
+     "title": "Photo uploads by result, on Overview",
+     "url": "/d/pd-overview"
+    }
+   ]
+  },
+  {
    "id": 8,
    "type": "row",
    "title": "Speed",

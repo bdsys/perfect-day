@@ -27,6 +27,17 @@ def fresh_photo_log(monkeypatch):
 
 
 @pytest.fixture
+def counted(monkeypatch) -> list[tuple[str, str]]:
+    """The upload tries counted for Grafana: (sender, outcome)."""
+    seen: list[tuple[str, str]] = []
+    monkeypatch.setattr("app.middleware.upload_count.record_upload", lambda *a: seen.append(a))
+    return seen
+
+
+COUNTED_AS = {"photos": "account", "guest": "guest"}
+
+
+@pytest.fixture
 def prod_app(client):
     """The app with the middleware production has and the test environment leaves out."""
     from app.main import create_app
@@ -64,6 +75,7 @@ async def _send_part_of_a_body(app, method: str, path: str, headers: dict[str, s
         "headers": [
             (b"host", b"test"),
             (b"content-type", b"image/jpeg"),
+            (b"content-length", b"5000"),
             *((k.lower().encode(), v.encode()) for k, v in headers.items()),
         ],
         "client": ("127.0.0.1", 50000),
@@ -111,7 +123,7 @@ def _keys(s3_client, bucket) -> set[str]:
 
 @pytest.mark.parametrize("route", ["photos", "guest", "avatar"])
 async def test_a_cancelled_upload_is_info_and_stores_nothing(
-    client, prod_app, db_session, s3_client, photos_bucket, route
+    client, prod_app, db_session, s3_client, photos_bucket, counted, route
 ):
     method, path, headers = (await _targets(client, f"gone-{route}@example.com"))[route]
     before = _keys(s3_client, photos_bucket)
@@ -129,14 +141,17 @@ async def test_a_cancelled_upload_is_info_and_stores_nothing(
     for model in (Photo, GuestPhoto, UserAvatar):
         count = (await db_session.execute(select(func.count()).select_from(model))).scalar_one()
         assert count == 0, model.__name__
+    # A profile picture is not a photo upload.
+    assert counted == ([(COUNTED_AS[route], "cut_off")] if route in COUNTED_AS else [])
 
 
 @pytest.mark.parametrize("route", ["photos", "guest"])
-async def test_a_real_failure_while_reading_is_still_an_error(client, prod_app, route):
+async def test_a_real_failure_while_reading_is_still_an_error(client, prod_app, counted, route):
     method, path, headers = (await _targets(client, f"broken-{route}@example.com"))[route]
     with capture_logs() as logs:
         statuses = await _send_part_of_a_body(prod_app, method, path, headers, _broken)
     assert statuses == [500]
     errors = [e for e in logs if e["event"] == "unhandled_exception"]
     assert len(errors) == 1 and errors[0]["log_level"] == "error"
+    assert counted == [(COUNTED_AS[route], "error")]
     assert not [e for e in logs if e["event"] == "upload_cancelled"]
