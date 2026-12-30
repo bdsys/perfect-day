@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Literal
 
 import structlog
@@ -36,6 +36,7 @@ from app.services.photo_ingest import (
     ingest_photo,
     photo_zone,
 )
+from app.services.photo_library import delete_photos, on_entries
 from app.services.photo_limits import ensure_photo_room
 from app.services.photos import (
     MAX_BYTES,
@@ -76,6 +77,13 @@ class PhotoOut(BaseModel):
     has_thumbnail: bool
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class LibraryPhotoOut(PhotoOut):
+    # Of the entries this person can open: how many it is on, and whether one of them is
+    # "Just for us".
+    entries: int = 0
+    just_us: bool = False
 
 
 class UploadedPhotoOut(PhotoOut):
@@ -275,12 +283,12 @@ async def upload_photo(
 # ---------------------------------------------------------------------------
 
 
-@router.get("/photos", response_model=list[PhotoOut])
+@router.get("/photos", response_model=list[LibraryPhotoOut])
 async def list_user_photos(
     near: date | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-) -> list[PhotoOut]:
+) -> list[LibraryPhotoOut]:
     q = (
         select(Photo)
         .where(
@@ -301,7 +309,14 @@ async def list_user_photos(
         gap = func.abs(func.date(local) - near)
         q = q.order_by(Photo.taken_at.is_(None), gap.asc(), Photo.created_at.desc())
     rows = (await db.execute(q)).scalars().all()
-    return [_photo_out(p) for p in rows]
+    on = await on_entries(db, user.id)
+    out = []
+    for p in rows:
+        entries, just_us = on.get(p.id, (0, False))
+        out.append(
+            LibraryPhotoOut(**_photo_out(p).model_dump(), entries=entries, just_us=just_us)
+        )
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -379,17 +394,24 @@ def _read_object(key: str, dek: bytes, purpose: bytes) -> bytes:
     return b"".join(iter_decrypt_stream(exact_read, dek, purpose))
 
 
+PhotoKind = Literal["full", "thumb", "original", "screen"]
+
+
 @router.get("/photos/{photo_id}")
 async def get_photo(
     photo_id: uuid.UUID,
-    kind: Literal["full", "thumb", "original", "screen"] = "full",
+    kind: PhotoKind = "full",
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     photo = await _readable_photo(photo_id, user, db)
     if photo is None:
         raise HTTPException(status_code=404, detail="not_found")
+    return await photo_response(photo, kind, user)
 
+
+async def photo_response(photo: Photo, kind: PhotoKind, user: User) -> Response:
+    """The picture itself. The caller has checked that *user* may see it."""
     # Determine which S3 key to use; fall back to full when thumb is absent
     if kind == "thumb" and photo.thumbnail_s3_key is not None:
         key = photo.thumbnail_s3_key
@@ -489,18 +511,12 @@ async def delete_photo(
         await delete_received(db, box_row.id, user)
         await db.commit()
         return
-    photo.deleted_at = datetime.now(tz=UTC)
+    entry_ids = await delete_photos(db, user, [photo_id])
+    await db.commit()  # so the worker sees the photo gone
+    from app.workers.tasks import queue_location_refresh
 
-    # Entries that used it may have taken their place from its GPS (item 24).
-    entry_ids = (
-        await db.execute(select(EntryPhoto.entry_id).where(EntryPhoto.photo_id == photo_id))
-    ).scalars().all()
-    if entry_ids:
-        await db.commit()  # so the worker sees the photo gone
-        from app.workers.tasks import queue_location_refresh
-
-        for entry_id in entry_ids:
-            queue_location_refresh(entry_id)
+    for entry_id in entry_ids:
+        queue_location_refresh(entry_id)
 
 
 # ---------------------------------------------------------------------------

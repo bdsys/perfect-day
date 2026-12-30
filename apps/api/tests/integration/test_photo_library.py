@@ -1,0 +1,375 @@
+"""The Photos page (row 156): several photos at once, and the deleted ones.
+
+Design: docs/superpowers/specs/2026-12-29-photo-manager-design.md.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import func, select, update
+
+from app.models import DiaryPermission, Entry, EntryPhoto, Photo, ReceivedPhoto, User
+from app.services.tier import PLAN_LIMITS
+from tests.fixtures.factories import (
+    make_diary,
+    make_entry,
+    make_entry_photo,
+    make_photo,
+    make_user,
+)
+from tests.integration.photo_helpers import jpeg_with_exif, upload_photo
+from tests.integration.talk_helpers import auth, make_family, share
+
+
+@pytest.fixture(autouse=True)
+def refreshed(monkeypatch) -> list[uuid.UUID]:
+    """The entries whose place was queued to be worked out again."""
+    seen: list[uuid.UUID] = []
+    monkeypatch.setattr(
+        "app.workers.tasks.queue_location_refresh", lambda eid, **_: seen.append(eid)
+    )
+    return seen
+
+
+@pytest.fixture
+async def f(db_session):
+    """Sam owns Nora's Diary, Uma edits it, Mary and Ana view it."""
+    f = await make_family(db_session)
+    f.uma = await make_user(db_session, display_name="Uma")
+    await share(db_session, f.diary, f.uma, role="editor")
+    return f
+
+
+async def _photos(db, user: User, n: int = 1, entry: Entry | None = None, **kw) -> list[Photo]:
+    photos = [await make_photo(db, user=user, **kw) for _ in range(n)]
+    if entry is not None:
+        for p in photos:
+            await make_entry_photo(db, entry=entry, photo=p)
+    await db.commit()
+    return photos
+
+
+def _ids(photos) -> list[str]:
+    return [str(getattr(p, "id", p)) for p in photos]
+
+
+async def _post(client, who, what: str, photos):
+    return await client.post(
+        f"/v1/photos/{what}", json={"photo_ids": _ids(photos)}, headers=auth(who)
+    )
+
+
+async def _library(client, who) -> dict[str, dict]:
+    r = await client.get("/v1/photos", headers=auth(who))
+    assert r.status_code == 200, r.text
+    return {p["id"]: p for p in r.json()}
+
+
+async def _deleted(client, who) -> list[dict]:
+    r = await client.get("/v1/photos/deleted", headers=auth(who))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def _on_entry(db, entry: Entry) -> set[str]:
+    rows = await db.scalars(select(EntryPhoto.photo_id).where(EntryPhoto.entry_id == entry.id))
+    return {str(i) for i in rows}
+
+
+async def _set_status(db, entry: Entry, status: str) -> None:
+    await db.execute(update(Entry).where(Entry.id == entry.id).values(status=status))
+    await db.commit()
+
+
+def _limit(monkeypatch, tier: str, **limits) -> None:
+    monkeypatch.setitem(PLAN_LIMITS, tier, replace(PLAN_LIMITS[tier], **limits))
+
+
+# --- What a photo is on -------------------------------------------------------------------
+
+
+async def test_the_library_says_on_how_many_entries_a_photo_is(client, db_session, f):
+    zoo = await make_entry(db_session, f.diary, status="published")
+    ours = await make_entry(db_session, f.diary, status="just_us")
+    trash = await make_entry(db_session, f.diary, status="published")
+    trash.deleted_at = datetime.now(UTC)
+    both, (alone,) = await _photos(db_session, f.owner, 1, zoo), await _photos(db_session, f.owner)
+    await make_entry_photo(db_session, entry=ours, photo=both[0])
+    await make_entry_photo(db_session, entry=trash, photo=alone)
+    await db_session.commit()
+    seen = await _library(client, f.owner)
+    assert (seen[str(both[0].id)]["entries"], seen[str(both[0].id)]["just_us"]) == (2, True)
+    assert (seen[str(alone.id)]["entries"], seen[str(alone.id)]["just_us"]) == (0, False)
+
+
+async def test_an_entry_hidden_from_the_uploader_is_not_counted(client, db_session, f):
+    """Mary's photo is on an entry that the parents have since kept to themselves."""
+    entry = await make_entry(db_session, f.diary, status="published")
+    (photo,) = await _photos(db_session, f.mary, 1, entry)
+    assert (await _library(client, f.mary))[str(photo.id)]["entries"] == 1
+    await _set_status(db_session, entry, "just_us")
+    seen = (await _library(client, f.mary))[str(photo.id)]
+    assert (seen["entries"], seen["just_us"]) == (0, False)
+
+
+async def test_an_entry_of_a_diary_they_left_is_not_counted(client, db_session, f):
+    entry = await make_entry(db_session, f.diary, status="published")
+    (photo,) = await _photos(db_session, f.mary, 1, entry)
+    await db_session.execute(
+        DiaryPermission.__table__.delete().where(DiaryPermission.user_id == f.mary.id)
+    )
+    await db_session.commit()
+    assert (await _library(client, f.mary))[str(photo.id)]["entries"] == 0
+
+
+# --- Deleting several ---------------------------------------------------------------------
+
+
+async def test_several_are_deleted_at_once(client, db_session, f, refreshed):
+    entry = await make_entry(db_session, f.diary)
+    gone = await _photos(db_session, f.owner, 3, entry)
+    (stays,) = await _photos(db_session, f.owner)
+    r = await _post(client, f.owner, "delete", gone)
+    assert r.status_code == 204, r.text
+    assert set(await _library(client, f.owner)) == {str(stays.id)}
+    assert refreshed == [entry.id]  # once, not once for each photo
+
+
+async def test_all_or_none_are_deleted(client, db_session, f):
+    mine = await _photos(db_session, f.owner, 2)
+    theirs = await _photos(db_session, f.mary)
+    r = await _post(client, f.owner, "delete", mine + theirs)
+    assert (r.status_code, set(await _library(client, f.owner))) == (404, set(_ids(mine)))
+    assert set(await _library(client, f.mary)) == set(_ids(theirs))
+
+
+async def test_one_deleted_in_another_tab_does_not_stop_the_rest(client, db_session, f):
+    first, second = await _photos(db_session, f.owner, 2)
+    assert (await _post(client, f.owner, "delete", [first])).status_code == 204
+    when = (await _deleted(client, f.owner))[0]["deleted_at"]
+    assert (await _post(client, f.owner, "delete", [first, second])).status_code == 204
+    kept = {p["id"]: p["deleted_at"] for p in await _deleted(client, f.owner)}
+    assert len(kept) == 2 and kept[str(first.id)] == when  # its 30 days don't start again
+
+
+async def test_a_photo_somebody_sent_is_not_in_the_library(client, db_session, f):
+    (photo,) = await _photos(db_session, f.owner, source="shared")
+    db_session.add(
+        ReceivedPhoto(user_id=f.owner.id, photo_id=photo.id, from_name="Ana", status="ready")
+    )
+    await db_session.commit()
+    assert (await _post(client, f.owner, "delete", [photo])).status_code == 404
+
+
+@pytest.mark.parametrize("what", ["delete", "restore"])
+@pytest.mark.parametrize("n", [0, 201])
+async def test_how_many_at_once(client, f, what, n):
+    r = await _post(client, f.owner, what, [uuid.uuid4() for _ in range(n)])
+    assert r.status_code == 422
+
+
+# --- Recently deleted ---------------------------------------------------------------------
+
+
+async def test_deleted_photos_are_listed_with_the_day_they_go(client, db_session, f):
+    old, new = await _photos(db_session, f.owner, 2)
+    await _photos(db_session, f.owner)  # one that stays
+    await _post(client, f.owner, "delete", [old])
+    await _post(client, f.owner, "delete", [new])
+    listed = await _deleted(client, f.owner)
+    assert [p["id"] for p in listed] == _ids([new, old])
+    at, goes = (datetime.fromisoformat(listed[0][k]) for k in ("deleted_at", "erases_at"))
+    assert goes - at >= timedelta(days=30)
+    assert await _deleted(client, f.mary) == []
+
+
+async def test_only_its_owner_sees_a_deleted_picture(
+    client, db_session, f, s3_client, photos_bucket
+):
+    pid = await upload_photo(client, auth(f.owner), jpeg_with_exif())
+    entry = await make_entry(db_session, f.diary, status="published")
+    db_session.add(EntryPhoto(entry_id=entry.id, photo_id=uuid.UUID(pid)))
+    await db_session.commit()
+    url = f"/v1/photos/deleted/{pid}/thumb"
+    assert (await client.get(url, headers=auth(f.owner))).status_code == 404  # not deleted
+    await _post(client, f.owner, "delete", [pid])
+    r = await client.get(url, headers=auth(f.owner))
+    assert (r.status_code, r.headers["content-type"]) == (200, "image/jpeg")
+    assert r.headers["cache-control"] == "private, no-store"
+    assert (await client.get(url, headers=auth(f.uma))).status_code == 404
+    assert (await client.get(f"/v1/photos/{pid}", headers=auth(f.owner))).status_code == 404
+
+
+# --- Restoring ----------------------------------------------------------------------------
+
+
+def _said(r) -> dict:
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+async def test_restored_and_back_on_its_entry(client, db_session, f, refreshed):
+    entry = await make_entry(db_session, f.diary)
+    photos = await _photos(db_session, f.owner, 2, entry)
+    await _post(client, f.owner, "delete", photos)
+    refreshed.clear()
+    said = _said(await _post(client, f.owner, "restore", photos))
+    assert said == {"restored": 2, "already_there": 0, "gone": 0, "left_off": 0}
+    assert set(await _library(client, f.owner)) == set(_ids(photos))
+    shown = await client.get(f"/v1/entries/{entry.id}", headers=auth(f.owner))
+    assert {p["id"] for p in shown.json()["photos"]} == set(_ids(photos))
+    assert await _deleted(client, f.owner) == [] and refreshed == [entry.id]
+
+
+async def test_nobody_else_can_restore_it(client, db_session, f):
+    photos = await _photos(db_session, f.owner)
+    await _post(client, f.owner, "delete", photos)
+    said = _said(await _post(client, f.uma, "restore", photos))
+    assert said == {"restored": 0, "already_there": 0, "gone": 1, "left_off": 0}
+    assert len(await _deleted(client, f.owner)) == 1
+
+
+async def test_restoring_twice_says_the_same(client, db_session, f):
+    photos = await _photos(db_session, f.owner)
+    await _post(client, f.owner, "delete", photos)
+    both = await asyncio.gather(*(_post(client, f.owner, "restore", photos) for _ in range(2)))
+    assert [_said(r)["restored"] for r in both] == [1, 1]
+
+
+async def test_not_back_on_an_entry_they_cannot_edit_any_more(client, db_session, f):
+    entry = await make_entry(db_session, f.diary, status="published")
+    photos = await _photos(db_session, f.uma, 1, entry)
+    await _post(client, f.uma, "delete", photos)
+    await db_session.execute(
+        update(DiaryPermission).where(DiaryPermission.user_id == f.uma.id).values(role="viewer")
+    )
+    await db_session.commit()
+    assert _said(await _post(client, f.uma, "restore", photos))["left_off"] == 1
+    assert await _on_entry(db_session, entry) == set()
+    assert set(await _library(client, f.uma)) == set(_ids(photos))
+
+
+@pytest.mark.parametrize("hidden", ["just_us", "trash", "left"])
+async def test_an_entry_they_may_not_know_about_is_not_mentioned(client, db_session, f, hidden):
+    entry = await make_entry(db_session, f.diary, status="published")
+    photos = await _photos(db_session, f.mary, 1, entry)
+    await _post(client, f.mary, "delete", photos)
+    if hidden == "just_us":
+        await _set_status(db_session, entry, "just_us")
+    elif hidden == "trash":
+        await db_session.execute(update(Entry).values(deleted_at=datetime.now(UTC)))
+    else:
+        await db_session.execute(
+            DiaryPermission.__table__.delete().where(DiaryPermission.user_id == f.mary.id)
+        )
+    await db_session.commit()
+    said = _said(await _post(client, f.mary, "restore", photos))
+    assert said == {"restored": 1, "already_there": 0, "gone": 0, "left_off": 0}
+    assert await _on_entry(db_session, entry) == set()
+
+
+async def test_an_entry_in_the_trash_keeps_its_photo_for_later(client, db_session, f):
+    entry = await make_entry(db_session, f.diary)
+    photos = await _photos(db_session, f.owner, 1, entry)
+    await _post(client, f.owner, "delete", photos)
+    r = await client.delete(f"/v1/entries/{entry.id}", headers=auth(f.owner))
+    assert r.status_code == 204
+    assert _said(await _post(client, f.owner, "restore", photos))["left_off"] == 0
+    r = await client.post(f"/v1/entries/{entry.id}/restore", headers=auth(f.owner))
+    assert [p["id"] for p in r.json()["photos"]] == _ids(photos)
+
+
+async def test_not_back_on_an_entry_that_is_full(client, db_session, f, monkeypatch):
+    _limit(monkeypatch, f.owner.subscription_tier, photos_per_entry=2)
+    entry = await make_entry(db_session, f.diary)
+    gone = await _photos(db_session, f.owner, 2, entry)
+    await _post(client, f.owner, "delete", gone)
+    (new,) = await _photos(db_session, f.owner, 1, entry)
+    said = _said(await _post(client, f.owner, "restore", gone))
+    assert (said["restored"], said["left_off"]) == (2, 1)
+    on = await _on_entry(db_session, entry)
+    assert len(on) == 2 and str(new.id) in on
+
+
+async def test_no_storage_left_restores_none(client, db_session, f, monkeypatch):
+    gone = await _photos(db_session, f.owner, 2, size_bytes=600)
+    await _post(client, f.owner, "delete", gone)
+    _limit(monkeypatch, f.owner.subscription_tier, storage_bytes=1000)
+    r = await _post(client, f.owner, "restore", gone)
+    assert (r.status_code, r.json()["detail"]["code"]) == (403, "tier_limit"), r.text
+    assert r.json()["detail"]["details"]["source"] == "storage"
+    assert len(await _deleted(client, f.owner)) == 2
+    assert _said(await _post(client, f.owner, "restore", gone[:1]))["restored"] == 1
+
+
+async def test_two_restores_at_once_cannot_pass_the_limit(client, db_session, f, monkeypatch):
+    gone = await _photos(db_session, f.owner, 2, size_bytes=600)
+    await _post(client, f.owner, "delete", gone)
+    _limit(monkeypatch, f.owner.subscription_tier, storage_bytes=1000)
+    both = await asyncio.gather(*(_post(client, f.owner, "restore", [p]) for p in gone))
+    assert sorted(r.status_code for r in both) == [200, 403]
+
+
+async def test_an_editors_photo_stays_off_when_the_diarys_owner_is_full(
+    client, db_session, f, monkeypatch
+):
+    """The owner pays for what is on their entries. The editor still gets the photo back."""
+    uma_tier = f.uma.subscription_tier
+    entry = await make_entry(db_session, f.diary)
+    gone = await _photos(db_session, f.uma, 1, entry, size_bytes=600)
+    await _post(client, f.uma, "delete", gone)
+    await _photos(db_session, f.owner, 1, size_bytes=900)
+    _limit(monkeypatch, f.owner.subscription_tier, storage_bytes=1000)
+    assert uma_tier != f.owner.subscription_tier or PLAN_LIMITS[uma_tier].storage_bytes >= 600
+    said = _said(await _post(client, f.uma, "restore", gone))
+    assert (said["restored"], said["left_off"]) == (1, 1)
+    assert await _on_entry(db_session, entry) == set()
+
+
+async def test_uploaded_again_since_there_is_still_one(client, f, s3_client, photos_bucket):
+    body = jpeg_with_exif()
+    first = await upload_photo(client, auth(f.owner), body)
+    await _post(client, f.owner, "delete", [first])
+    second = await upload_photo(client, auth(f.owner), body)
+    assert first != second
+    said = _said(await _post(client, f.owner, "restore", [first]))
+    assert said == {"restored": 0, "already_there": 1, "gone": 0, "left_off": 0}
+    assert set(await _library(client, f.owner)) == {second}
+
+
+async def test_two_deleted_copies_come_back_as_one(client, f, s3_client, photos_bucket):
+    body, pids = jpeg_with_exif(), []
+    for _ in range(2):
+        pids.append(await upload_photo(client, auth(f.owner), body))
+        await _post(client, f.owner, "delete", pids[-1:])
+    said = _said(await _post(client, f.owner, "restore", pids))
+    assert (said["restored"], said["already_there"]) == (1, 1)
+    assert set(await _library(client, f.owner)) == {pids[1]}  # the newer copy
+
+
+async def test_erased_for_good_is_gone(client, db_session, f):
+    photos = await _photos(db_session, f.owner, 2)
+    await _post(client, f.owner, "delete", photos)
+    await db_session.delete(photos[0])
+    await db_session.commit()
+    said = _said(await _post(client, f.owner, "restore", photos))
+    assert (said["restored"], said["gone"]) == (1, 1)
+    left = select(func.count()).select_from(Photo).where(Photo.deleted_at.is_(None))
+    assert await db_session.scalar(left) == 1
+
+
+async def test_a_diary_of_somebody_elses_is_no_business_of_theirs(client, db_session, f):
+    """A photo id of a stranger's diary answers like one that never was."""
+    stranger = await make_user(db_session)
+    await make_diary(db_session, stranger)
+    theirs = await _photos(db_session, stranger)
+    await _post(client, stranger, "delete", theirs)
+    never = [uuid.uuid4()]
+    assert _said(await _post(client, f.owner, "restore", theirs)) == _said(
+        await _post(client, f.owner, "restore", never)
+    )
