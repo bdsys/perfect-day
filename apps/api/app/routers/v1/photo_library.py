@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime
+from datetime import time as clock_time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -24,6 +25,7 @@ from app.services import photo_library as library
 from app.services import photo_shares as shares
 from app.services.erasing import erases_at, erasing_since
 from app.services.find_entries import SEARCH_MAX_CHARS, entries_near, search_words
+from app.services.photo_ingest import photo_zone, zone_named
 from app.services.photo_limits import attached_counts
 from app.services.read_only import read_only_ids_for_owners
 from app.services.sharing import managed_diaries
@@ -34,6 +36,12 @@ router = APIRouter(tags=["photo-library"])
 
 class PhotosIn(BaseModel):
     photo_ids: list[uuid.UUID] = Field(min_length=1, max_length=library.MAX_AT_ONCE)
+
+
+class DateIn(PhotosIn, InputModel):
+    day: date
+    time: clock_time | None = None  # each keeps its own
+    time_zone: str | None = Field(default=None, max_length=64)  # the browser's
 
 
 class SendIn(BaseModel):
@@ -50,6 +58,14 @@ class NearIn(InputModel):
     near: date | None = None  # the day most of the photos are of
     # In the body, never the address, which is logged: what somebody looks for is private.
     words: Annotated[str, StringConstraints(max_length=SEARCH_MAX_CHARS)] = ""
+
+
+class PhotoEntryOut(BaseModel):
+    id: uuid.UUID
+    title: str | None
+    entry_date: date
+    entry_end_date: date | None
+    diary_name: str | None  # None: they are only tagged in it
 
 
 class EntryPlaceOut(BaseModel):
@@ -88,6 +104,47 @@ async def delete_several(
     await db.commit()  # so the worker sees the photos gone
     for entry_id in entry_ids:
         queue_location_refresh(entry_id)
+
+
+@router.post("/photos/date", status_code=status.HTTP_204_NO_CONTENT)
+async def change_dates(
+    body: DateIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    # The page shows each photo on the day it was where the browser is.
+    zone = zone_named(body.time_zone) or await photo_zone(db, user.id) or UTC
+    await library.change_date(db, user, body.photo_ids, body.day, body.time, zone)
+    await db.commit()
+
+
+@router.post("/photos/own-date", status_code=status.HTTP_204_NO_CONTENT)
+async def own_dates(
+    body: PhotosIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    await library.own_date(db, user, body.photo_ids)
+    await db.commit()
+
+
+@router.get("/photos/{photo_id}/entries", response_model=list[PhotoEntryOut])
+async def entries_of_photo(
+    photo_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[PhotoEntryOut]:
+    """Never a word about an entry they can't open."""
+    return [
+        PhotoEntryOut(
+            id=entry.id,
+            title=entry.title,
+            entry_date=entry.entry_date,
+            entry_end_date=entry.entry_end_date,
+            diary_name=diary_name,
+        )
+        for entry, diary_name in await library.entries_of(db, user.id, photo_id)
+    ]
 
 
 @router.get("/photos/deleted", response_model=list[DeletedPhotoOut])

@@ -77,6 +77,11 @@ export function formatGB(bytes: number): string {
   return `${gb < 10 ? Math.floor(gb * 10) / 10 : Math.floor(gb)} GB`
 }
 
+/** One photo: "2.4 MB", "85 KB". */
+export function formatFileSize(bytes: number): string {
+  return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`
+}
+
 /** "You use 0.4 GB of 1 GB, about 180 photos." */
 export function storageUse({ used_bytes, limit_bytes, photos }: PhotoStorage): string {
   const count = photos < 20 ? `${photos} ${photos === 1 ? 'photo' : 'photos'}` : `about ${Math.round(photos / 10) * 10} photos`

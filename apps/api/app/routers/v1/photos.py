@@ -36,7 +36,7 @@ from app.services.photo_ingest import (
     ingest_photo,
     photo_zone,
 )
-from app.services.photo_library import delete_photos, on_entries
+from app.services.photo_library import delete_photos, on_any_entry, on_entries
 from app.services.photo_limits import ensure_photo_room
 from app.services.photos import (
     MAX_BYTES,
@@ -84,6 +84,9 @@ class LibraryPhotoOut(PhotoOut):
     # "Just for us".
     entries: int = 0
     just_us: bool = False
+    loose: bool = True  # on no entry at all, also none that they can't open
+    date_changed: bool = False  # by them; then own_taken_at is what the photo itself says
+    own_taken_at: datetime | None = None
 
 
 class UploadedPhotoOut(PhotoOut):
@@ -310,11 +313,19 @@ async def list_user_photos(
         q = q.order_by(Photo.taken_at.is_(None), gap.asc(), Photo.created_at.desc())
     rows = (await db.execute(q)).scalars().all()
     on = await on_entries(db, user.id)
+    used = await on_any_entry(db, user.id)
     out = []
     for p in rows:
         entries, just_us = on.get(p.id, (0, False))
         out.append(
-            LibraryPhotoOut(**_photo_out(p).model_dump(), entries=entries, just_us=just_us)
+            LibraryPhotoOut(
+                **_photo_out(p).model_dump(),
+                entries=entries,
+                just_us=just_us,
+                loose=p.id not in used,
+                date_changed=p.date_changed,
+                own_taken_at=p.own_taken_at,
+            )
         )
     return out
 

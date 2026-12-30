@@ -356,6 +356,21 @@ export type PhotoKind = 'full' | 'thumb' | 'screen' | 'deleted'
 export interface LibraryPhoto extends Photo {
   entries: number
   just_us: boolean
+  /** On no entry at all, also none that you can't open. */
+  loose: boolean
+  /** By you; then `own_taken_at` is what the photo itself says. */
+  date_changed: boolean
+  own_taken_at: string | null
+}
+
+/** An entry that one of your photos is on. */
+export interface PhotoEntry {
+  id: string
+  title: string | null
+  entry_date: string
+  entry_end_date: string | null
+  /** null: you are only tagged in it. */
+  diary_name: string | null
 }
 
 export interface DeletedPhoto extends Photo {
@@ -1748,6 +1763,20 @@ export const api = {
     /** All of them, or none. */
     async deleteAll(photoIds: string[]): Promise<void> {
       return apiFetch('/v1/photos/delete', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds }) })
+    },
+    /** All of them to a day, or none. Without a time ("20:30") each keeps its own. */
+    async setDate(photoIds: string[], day: string, time: string | null): Promise<void> {
+      // The page shows each photo on the day it was here.
+      const time_zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      return apiFetch('/v1/photos/date', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds, day, time, time_zone }) })
+    },
+    /** What the photos themselves say again. */
+    async ownDate(photoIds: string[]): Promise<void> {
+      return apiFetch('/v1/photos/own-date', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds }) })
+    },
+    /** Those that you can open. */
+    async entriesOf(photoId: string): Promise<PhotoEntry[]> {
+      return apiFetch(`/v1/photos/${photoId}/entries`)
     },
     /** Newest deleted first. */
     async deleted(): Promise<DeletedPhoto[]> {

@@ -20,13 +20,15 @@ interface Props {
   press?: (id: string) => TileHandlers
   /** Their pictures come from Recently deleted. */
   deleted?: boolean
+  /** How many of them go on paper; all of them if it isn't given. */
+  print?: number
 }
 
 /** One day of photos: on an entry's picker (row 146) and on the Photos page (row 156). */
-export function PhotoDayGroup({ day, name: given, photos, ticked, word, wordDisabled, onWord, isDisabled, onPhoto, press, deleted }: Props) {
+export function PhotoDayGroup({ day, name: given, photos, ticked, word, wordDisabled, onWord, isDisabled, onPhoto, press, deleted, print = photos.length }: Props) {
   const name = given ?? (day === null ? 'No date' : formatDate(day))
   return (
-    <div role="group" aria-label={name} className="photo-day">
+    <div role="group" aria-label={name} className={`photo-day${print === 0 ? ' no-print' : ''}`}>
       <div className="photo-day-head">
         <h4>{name}</h4>
         <button type="button" className="talk-link" aria-label={`${word}: ${name}`} disabled={wordDisabled} onClick={onWord}>
@@ -35,7 +37,7 @@ export function PhotoDayGroup({ day, name: given, photos, ticked, word, wordDisa
       </div>
       <ul className="photo-grid">
         {photos.map((p, i) => (
-          <li key={p.id} data-photo-id={p.id}>
+          <li key={p.id} data-photo-id={p.id} className={i < print ? undefined : 'no-print'}>
             <button
               type="button"
               className="photo-tick"
@@ -45,7 +47,7 @@ export function PhotoDayGroup({ day, name: given, photos, ticked, word, wordDisa
               onClick={() => onPhoto(p.id)}
               {...press?.(p.id)}
             >
-              <PhotoThumbnail photoId={p.id} alt="" className="thumbnail" deleted={deleted} />
+              <PhotoThumbnail photoId={p.id} alt="" className="thumbnail" deleted={deleted} print={i < print} />
             </button>
           </li>
         ))}

@@ -43,7 +43,7 @@ const storage = (over: Partial<PhotoStorage> = {}): PhotoStorage => ({
 
 function photo(id: string): LibraryPhoto {
   return { id, mime_type: 'image/jpeg', bytes: 1, taken_at: null, lat: null, lon: null, source: 'upload',
-    finalized_at: '', created_at: '', deleted_at: null, has_thumbnail: true, entries: 0, just_us: false }
+    finalized_at: '', created_at: '', deleted_at: null, has_thumbnail: true, entries: 0, just_us: false, loose: false, date_changed: false, own_taken_at: null }
 }
 const file = (n: string, size = 1) => {
   const f = new File(['x'], n, { type: 'image/jpeg' })

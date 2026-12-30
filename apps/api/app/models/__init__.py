@@ -1225,7 +1225,13 @@ class Photo(TimestampMixin, SoftDeleteMixin, Base):
     s3_key: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
     mime_type: Mapped[str | None] = mapped_column(Text)
     bytes: Mapped[int | None] = mapped_column(BigInteger)  # noqa: A003  # shadows builtin intentionally
+    # The date everything uses. Changed by its owner (row 156)? Then the photo's own, or that it
+    # has none, is in own_taken_at.
     taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    own_taken_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    date_changed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     lat: Mapped[float | None] = mapped_column(Numeric(9, 6))
     lon: Mapped[float | None] = mapped_column(Numeric(9, 6))
     source: Mapped[str] = mapped_column(String(20), nullable=False)

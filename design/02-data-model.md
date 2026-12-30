@@ -288,6 +288,7 @@ Notices are never stored: the bell and the counts are worked out on each read fr
 - `mime_type` text
 - `bytes` bigint
 - `taken_at` timestamptz NULL  *(EXIF. A file that doesn't name its time zone, in an offset or by the GPS time beside its clock, is read in the diary's zone when the photo is for a diary, else in the person's saved zone, else as UTC. Rows from before that (2026-12-27) were read as UTC, and nothing marks them. A photo's `fingerprint` never depends on the zone.)*
+- `own_taken_at` timestamptz NULL, `date_changed` boolean NOT NULL DEFAULT false  *(migration 0085, row 156: the owner may change `taken_at`, which stays the date everything uses; then these keep what the photo itself says, NULL if nothing. The stored file is never changed.)*
 - `lat` numeric(9,6) NULL
 - `lon` numeric(9,6) NULL
 - `source` text NOT NULL  *(`google_photos | upload | guest | shared`: `guest` came through a party or photo-request link, `shared` from another parent)*

@@ -24,7 +24,7 @@ const friends = api.friends.list as jest.Mock
 const photo = (id: string, day: string | null, over: Partial<LibraryPhoto> = {}): LibraryPhoto => ({
   id, mime_type: 'image/jpeg', bytes: 1, taken_at: day && new Date(`${day}T12:00:00`).toISOString(),
   lat: null, lon: null, source: 'upload', finalized_at: '', created_at: '', deleted_at: null, has_thumbnail: true,
-  entries: 0, just_us: false, ...over,
+  entries: 0, just_us: false, loose: false, date_changed: false, own_taken_at: null, ...over,
 })
 const TWO = [photo('a', '2026-12-14'), photo('b', '2026-12-14')]
 const place = (over = {}) => ({
