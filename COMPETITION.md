@@ -179,7 +179,7 @@ Status key: `—` not started · `🗺` planned / in backlog · `🔨` in progre
 
 | # | Feature | Status | Notes |
 |---|---|---|---|
-| X-1 | PDF export (entry / range / full diary) | 🗺 | Breadcrumb route in `design/09-poc-scope.md`. Puppeteer or WeasyPrint. See also tracker row 159, a whole diary with its photos. |
+| X-1 | PDF export (entry / range / full diary) | 🗺 | Breadcrumb route in `design/09-poc-scope.md`. Puppeteer or WeasyPrint. "Download my data" (tracker row 159, live 2026-12-30) already gives everybody their diaries and photos, as JSON, CSV and zips, on every plan. |
 | X-2 | Social sharing with OG previews | 🗺 | Breadcrumb route exists. Next.js SSR renders OG cards. |
 | X-3 | Printed photo books | 🗺 | Blurb/Lulu/Mixbook API. Real revenue; discount % is a tier perk. |
 | X-4 | JPG/PNG single-entry image export | 🗺 | For Instagram-style sharing. Subset of X-1. |
