@@ -20,6 +20,9 @@ Photos that other people added to your diaries have no time or place. Those are 
 
 Not in it
 - What is in Recently deleted. Restore it first if you want it.
+- Photos that guests or friends sent you and that still wait in your Photo inbox. Add them to
+  a diary first if you want them.
+- Your reactions, gifts, party answers and tags in other people's diaries.
 - Your comments on entries that you can't open any more.
 - The email addresses of people you share with, and the guests of calendar events.
 - What guests wrote about food and allergies. We delete that 30 days after a party.

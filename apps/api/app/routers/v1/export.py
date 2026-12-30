@@ -7,27 +7,34 @@ docs/superpowers/specs/2026-12-30-data-export-design.md.
 
 from __future__ import annotations
 
+import asyncio
+import struct
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from urllib.parse import quote
 
 import structlog
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import get_current_user_within_grace
+from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.security import verify_password
 from app.core.text import InputModel
-from app.middleware.rate_limit import EXPORT_LIMIT, limiter
-from app.models import AuditLog, User
+from app.middleware.rate_limit import EXPORT_LIMIT, SIGN_IN_AGAIN_LIMIT, limiter
+from app.models import AuditLog, SocialIdentity, User
+from app.routers.v1.auth import check_google_token
 from app.services import download_ticket as tickets
-from app.services import zip_stream
+from app.services import signed_in_again, zip_stream
 from app.services.avatar import load_avatar
 from app.services.email import outbox, templates
 from app.services.export import csv_files, files, read_me
@@ -46,11 +53,22 @@ DATA_NAME = "Perfect Day data.zip"
 
 class ExportOut(Overview):
     deletes_on: datetime | None  # when the account is erased, if it is being closed
+    sign_in_with: Literal["password", "google"]  # what /export/sign-in-again asks for
+
+
+class AgainIn(InputModel):
+    password: str = Field("", max_length=1000)
+    id_token: str = Field("", max_length=10_000)
+
+
+class AgainOut(BaseModel):
+    proof: str  # sent along with each ticket, for 15 minutes
 
 
 class TicketIn(InputModel):
     part: Part
     choices: Choices = Choices()
+    proof: str = Field("", max_length=100)
 
 
 class TicketOut(BaseModel):
@@ -88,7 +106,42 @@ async def what_there_is(
         diaries=found.diaries,
         other=found.other,
         deletes_on=user.hard_delete_after if user.deleted_at else None,
+        sign_in_with="google" if user.password_hash is None else "password",
     )
+
+
+@router.post("/export/sign-in-again", response_model=AgainOut)
+@limiter.limit(SIGN_IN_AGAIN_LIMIT)
+async def sign_in_again(
+    request: Request,
+    body: AgainIn,
+    user: User = Depends(get_current_user_within_grace),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> AgainOut:
+    """The password, and only without one Google: a computer is often signed in to Google
+    already. Refusals are 403, because the web app takes 401 for an expired session."""
+    if user.password_hash is not None:
+        if not await run_in_threadpool(verify_password, body.password, user.password_hash):
+            raise _refusal(403, "wrong_password", "That password isn't right.")
+    elif not body.id_token:
+        raise _refusal(403, "wrong_password", "Sign in with Google.")
+    else:
+        try:
+            info = await asyncio.to_thread(
+                check_google_token, body.id_token, get_settings().google_client_id
+            )
+        except Exception:
+            raise _refusal(403, "google_failed", "Google sign-in failed.")
+        own = await db.scalar(
+            select(SocialIdentity.id).where(
+                SocialIdentity.user_id == user.id,
+                SocialIdentity.provider == "google",
+                SocialIdentity.provider_user_id == info["sub"],
+            )
+        )
+        if own is None:
+            raise _refusal(403, "other_google_account", "That is another Google account.")
+    return AgainOut(proof=await signed_in_again.make(user))
 
 
 @router.post("/export/ticket", response_model=TicketOut)
@@ -99,6 +152,8 @@ async def ask_for_a_file(
     user: User = Depends(get_current_user_within_grace),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TicketOut:
+    if not await signed_in_again.holds(user, body.proof):
+        raise _refusal(403, "sign_in_again", "Sign in again first.")
     if body.part.kind == "data":
         if not (body.choices.as_json or body.choices.as_csv):
             raise _refusal(422, "nothing_chosen", "Choose JSON or CSV.")
@@ -121,7 +176,7 @@ def _picture(user: User) -> list[SmallFile]:
         return []
     try:
         jpeg = load_avatar(user.avatar_s3_key, user.avatar_dek_ciphertext, user.id)
-    except ClientError, InvalidTag, ValueError:
+    except BotoCoreError, ClientError, InvalidTag, ValueError, struct.error:
         said = "Your profile picture couldn't be read, so it isn't in this file.\r\n"
         return [SmallFile("Profile picture left out.txt", said.encode())]
     return [SmallFile("Profile picture.jpg", jpeg)]

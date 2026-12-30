@@ -19,6 +19,7 @@ from app.services.export.contents import (
     OwnCommentX,
     PhotoX,
 )
+from app.services.viewer_entry import ViewerWeather
 
 AT = datetime(2026, 12, 14, 20, 0, 5, tzinfo=UTC)
 
@@ -40,7 +41,10 @@ def _export(text: str = "Swings") -> Export:
         place=None,
         lat=-47.5,
         lon=None,
-        weather={"condition": "Sunny", "temperature_max_c": -3.5},
+        weather=[
+            ViewerWeather(date="2026-12-14", condition="Sunny", temperature_max_c=-3.5),
+            ViewerWeather(date="2026-12-15", condition="Rain"),
+        ],
         tagged=["Eve", "Pat"],
         photo_ids=[photo],
         events=[],
@@ -113,7 +117,10 @@ def test_nothing_somebody_typed_runs_as_a_formula(start):
         assert _rows(export, name)[0]["text"] == "'" + start
     # Our own numbers stay numbers.
     (row,) = _rows(export, "entries")
-    assert (row["lat"], row["weather_temperature_max_c"]) == ("-47.5", "-3.5")
+    assert row["lat"] == "-47.5"
+    first, second = _rows(export, "weather")
+    assert (first["entry_id"], first["temperature_max_c"]) == (row["id"], "-3.5")
+    assert (second["date"], second["condition"]) == ("2026-12-15", "Rain")
 
 
 def test_the_files_fit_together():

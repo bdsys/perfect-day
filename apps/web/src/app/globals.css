@@ -987,6 +987,9 @@ input:focus {
 .export-files { list-style: none; padding: 0; margin: 0; }
 .export-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
 .export-file-name { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.export-again { margin-top: 1rem; }
+.export-again h3 { font-size: 1rem; font-weight: 600; }
+.export-again .export-note { margin: 0.25rem 0 0.75rem; }
 .export-not { padding-left: 1.2rem; margin: 0; }
 .export-not li + li { margin-top: 0.4rem; }
 .profile-section h2 { font-size: 1.05rem; font-weight: 600; margin-bottom: 0.75rem; }

@@ -530,6 +530,7 @@ export interface ExportFile {
 }
 export interface ExportOverview {
   deletes_on: string | null
+  sign_in_with: 'password' | 'google'
   diaries: { id: string; name: string; entries: number; photos: number; files: ExportFile[] }[]
   other: { photos: number; files: ExportFile[] }
 }
@@ -1790,9 +1791,13 @@ export const api = {
     async overview(drafts: boolean): Promise<ExportOverview> {
       return apiFetch(`/v1/export?drafts=${drafts}`)
     },
+    /** Asked for before a download. The proof goes with each ticket, for 15 minutes. */
+    async signInAgain(what: { password: string } | { id_token: string }): Promise<{ proof: string }> {
+      return apiFetch('/v1/export/sign-in-again', { method: 'POST', body: JSON.stringify(what) })
+    },
     /** For one file; sent back in a form by `fetchFile`, once. */
-    async ticket(part: ExportPart, choices: ExportChoices): Promise<{ ticket: string }> {
-      return apiFetch('/v1/export/ticket', { method: 'POST', body: JSON.stringify({ part, choices }) })
+    async ticket(part: ExportPart, choices: ExportChoices, proof: string): Promise<{ ticket: string }> {
+      return apiFetch('/v1/export/ticket', { method: 'POST', body: JSON.stringify({ part, choices, proof }) })
     },
     /** `onProblem`: the answer wasn't a file. Nothing says when it was. */
     fetchFile(ticket: string, onProblem: () => void): void {

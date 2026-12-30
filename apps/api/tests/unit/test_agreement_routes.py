@@ -79,6 +79,7 @@ GET /v1/integrations
 DELETE /v1/integrations/google
 POST /v1/developer-messages
 GET /v1/export
+POST /v1/export/sign-in-again
 POST /v1/export/ticket
 """
 

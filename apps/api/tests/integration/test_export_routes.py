@@ -4,21 +4,30 @@ from __future__ import annotations
 
 import io
 import json
+import struct
 import uuid
 import zipfile
 from datetime import UTC, datetime, timedelta
+from types import MethodType
+from unittest.mock import patch
 
 import pytest
+from botocore.exceptions import EndpointConnectionError
 from sqlalchemy import select, update
 
-from app.models import AuditLog, EmailOutbox, User
-from app.services import zip_stream
+from app.core.dependencies import get_redis
+from app.core.security import hash_password
+from app.middleware.rate_limit import limiter
+from app.models import AuditLog, EmailOutbox, SocialIdentity, User
+from app.services import signed_in_again, zip_stream
 from tests.fixtures.factories import make_entry_photo
 from tests.integration.photo_helpers import another, jpeg_with_exif, upload_photo
 from tests.integration.talk_helpers import auth, make_family
 
 pytestmark = pytest.mark.usefixtures("photos_bucket")
 DATA = {"kind": "data"}
+RIGHT = "Right-1234"  # noqa: S105
+TOKEN = "from-google"  # noqa: S105
 
 
 @pytest.fixture
@@ -33,10 +42,19 @@ async def _page(client, who, **params):
     return await client.get("/v1/export", headers=auth(who), params=params)
 
 
-async def _ticket(client, who, part, **choices):
-    return await client.post(
-        "/v1/export/ticket", json={"part": part, "choices": choices}, headers=auth(who)
-    )
+async def _ticket(client, who, part, proof=None, **choices):
+    proof = await signed_in_again.make(who) if proof is None else proof
+    body = {"part": part, "choices": choices, "proof": proof}
+    return await client.post("/v1/export/ticket", json=body, headers=auth(who))
+
+
+async def _again(client, who, **what):
+    return await client.post("/v1/export/sign-in-again", json=what, headers=auth(who))
+
+
+def _google(sub: str):
+    info = {"sub": sub, "email": "x@example.com", "email_verified": True}
+    return patch("app.routers.v1.auth.google_id_token.verify_oauth2_token", return_value=info)
 
 
 async def _file(client, ticket: str):
@@ -169,10 +187,12 @@ async def test_one_at_a_time_and_two_for_everybody(client, f):
     assert _why(await _ticket(client, f.owner, DATA)) == "409 download_running"
     await zip_stream.end_turn(turn)
     ticket = (await _ticket(client, f.owner, DATA)).json()["ticket"]
-    for _ in range(2):
-        assert await zip_stream.take_turn(uuid.uuid4(), shared=2)
+    others = [await zip_stream.take_turn(uuid.uuid4(), shared=2) for _ in range(2)]
+    assert None not in others
     assert _why(await _ticket(client, f.owner, DATA)) == "409 exports_busy"
     assert _why(await _file(client, ticket)) == "409 exports_busy"
+    for other in others:
+        await zip_stream.end_turn(other)
     # Photos from the Photos page aren't held up by it.
     assert not await zip_stream.is_running(f.owner.id)
 
@@ -221,3 +241,102 @@ async def test_the_profile_picture(client, f):
     assert z.read("Profile picture.jpg")[:2] == b"\xff\xd8"
     z, _ = await _zip(client, f.owner, DATA, account=False)
     assert "Profile picture.jpg" not in z.namelist()
+
+
+async def test_the_password_again_opens_the_downloads(client, db_session, f):
+    f.owner.password_hash = hash_password(RIGHT)
+    await db_session.commit()
+    assert (await _page(client, f.owner)).json()["sign_in_with"] == "password"
+    assert _why(await _again(client, f.owner, password=RIGHT + "x")) == "403 wrong_password"
+    r = await _again(client, f.owner, password=RIGHT)
+    assert r.status_code == 200, r.text
+    proof = r.json()["proof"]
+    for _ in range(2):  # several files, one sign-in
+        assert (await _ticket(client, f.owner, DATA, proof=proof)).status_code == 200
+
+
+async def test_no_ticket_without_signing_in_again(client, f):
+    hers = await signed_in_again.make(f.mary)
+    for proof in ("", "made up", hers):
+        assert _why(await _ticket(client, f.owner, DATA, proof=proof)) == "403 sign_in_again"
+    r = await client.post("/v1/export/ticket", json={"part": DATA}, headers=auth(f.owner))
+    assert _why(r) == "403 sign_in_again"
+
+
+async def test_signing_in_again_runs_out(client, f):
+    proof = await signed_in_again.make(f.owner)
+    assert 0 < await get_redis().ttl(signed_in_again._key(proof)) <= 15 * 60
+    assert proof not in signed_in_again._key(proof)
+    assert await signed_in_again.holds(f.owner, proof)
+    f.owner.session_version += 1  # signed out everywhere
+    assert not await signed_in_again.holds(f.owner, proof)
+
+
+async def test_with_google_when_there_is_no_password(client, db_session, f):
+    f.owner.password_hash = None
+    db_session.add(SocialIdentity(user_id=f.owner.id, provider="google", provider_user_id="own"))
+    db_session.add(SocialIdentity(user_id=f.mary.id, provider="google", provider_user_id="hers"))
+    await db_session.commit()
+    assert (await _page(client, f.owner)).json()["sign_in_with"] == "google"
+    for sub in ("hers", "nobody"):
+        with _google(sub):
+            r = await _again(client, f.owner, id_token=TOKEN)
+        assert _why(r) == "403 other_google_account"
+    with _google("own"):
+        r = await _again(client, f.owner, id_token=TOKEN)
+    assert (await _ticket(client, f.owner, DATA, proof=r.json()["proof"])).status_code == 200
+    with patch(
+        "app.routers.v1.auth.google_id_token.verify_oauth2_token", side_effect=ValueError("bad")
+    ):
+        assert _why(await _again(client, f.owner, id_token=TOKEN)) == "403 google_failed"
+    assert _why(await _again(client, f.owner, password="")) == "403 wrong_password"
+
+
+async def test_google_does_not_stand_in_for_a_password(client, db_session, f):
+    """A computer that is signed in to Google would open it with one click."""
+    f.owner.password_hash = hash_password(RIGHT)
+    db_session.add(SocialIdentity(user_id=f.owner.id, provider="google", provider_user_id="own"))
+    await db_session.commit()
+    with _google("own"):
+        assert _why(await _again(client, f.owner, id_token=TOKEN)) == "403 wrong_password"
+
+
+async def test_signing_in_again_while_the_account_is_being_closed(client, db_session, f):
+    f.owner.password_hash = hash_password(RIGHT)
+    f.owner.deleted_at = datetime.now(UTC)
+    f.owner.hard_delete_after = datetime.now(UTC) + timedelta(days=7)
+    await db_session.commit()
+    proof = (await _again(client, f.owner, password=RIGHT)).json()["proof"]
+    assert (await _ticket(client, f.owner, DATA, proof=proof)).status_code == 200
+
+
+async def test_passwords_cannot_be_guessed_here(client, f, monkeypatch):
+    real = MethodType(type(limiter)._check_request_limit, limiter)
+    monkeypatch.setattr(limiter, "_check_request_limit", real)  # the client fixture stubs it
+    limiter.reset()
+    seen = [(await _again(client, f.owner, password=f"No-{n}")).status_code for n in range(11)]
+    limiter.reset()
+    assert seen == [403] * 10 + [429]
+
+
+@pytest.mark.parametrize(
+    "wrong", [EndpointConnectionError(endpoint_url="http://store"), struct.error("cut off")]
+)
+async def test_a_picture_that_cannot_be_read_does_not_stop_the_words(
+    client, db_session, f, monkeypatch, wrong
+):
+    f.owner.avatar_s3_key, f.owner.avatar_dek_ciphertext = "a", b"b"
+    await db_session.commit()
+
+    def fail(*_):
+        raise wrong
+
+    monkeypatch.setattr("app.routers.v1.export.load_avatar", fail)
+    z, _ = await _zip(client, f.owner, DATA, diary_ids=[str(f.diary.id)])
+    assert {"data.json", "Profile picture left out.txt"} <= set(z.namelist())
+
+
+async def test_the_read_me_names_what_is_left_behind(client, f):
+    z, _ = await _zip(client, f.owner, DATA)
+    said = z.read("Read me.txt").decode("utf-8-sig")
+    assert "Photo inbox" in said and "in other people's diaries" in said

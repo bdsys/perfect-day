@@ -110,7 +110,8 @@ Perfect Day data.zip             Emma's diary 2026.zip
 ## Keeping it safe
 
 - It uses the way of row 156: a ticket that works once, for five minutes, sent in a form and never in an address, and ended by "Sign out of all devices".
-- **An email after the first download of a day** (call), if the address is confirmed: "A copy of your Perfect Day data was downloaded. If this wasn't you, sign out of all devices and change your password." Nothing from the diary is in it. It doesn't ask for the password again: people who sign in with Google have none.
+- **An email after the first download of a day** (call), if the address is confirmed: "A copy of your Perfect Day data was downloaded. If this wasn't you, sign out of all devices and change your password." Nothing from the diary is in it.
+- **Signing in again before a download** (Andrew, 2026-12-30: yes, before the release): with the password, or with Google for somebody who has none. It lasts 15 minutes, for the page that asked, so several files need it once; a reload asks again. Google doesn't stand in for a password that exists, because a computer is often signed in to Google. Ten tries in ten minutes. It helps against somebody who picks up a signed-in device, not against somebody who can also use its saved passwords or its Google account.
 - `audit_log` gets a row with the time, not what was chosen. Logs get counts only.
 
 ## Not slowing the app down

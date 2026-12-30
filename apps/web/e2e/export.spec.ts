@@ -27,13 +27,20 @@ function unzip(body: Buffer): Record<string, Buffer> {
   return found
 }
 
-async function download(page: Page, name: string): Promise<Record<string, Buffer>> {
+async function download(page: Page, name: string, first = false): Promise<Record<string, Buffer>> {
   const [file] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: `Download ${name}` }).click(),
+    first ? again(page, name, password) : page.getByRole('button', { name: `Download ${name}` }).click(),
   ])
   expect(file.suggestedFilename()).toBe(name)
   return unzip(fs.readFileSync(await file.path()))
+}
+
+/** Before the first file, and again after a reload. */
+async function again(page: Page, name: string, word: string) {
+  await page.getByRole('button', { name: `Download ${name}` }).click()
+  await page.getByLabel('Password').fill(word)
+  await page.getByRole('button', { name: 'Continue' }).click()
 }
 
 async function signIn(page: Page, email: string) {
@@ -67,7 +74,9 @@ test('the data and the photos, also while the account is being closed', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
 
   await page.getByRole('checkbox', { name: 'CSV' }).check()
-  const data = await download(page, 'Perfect Day data.zip')
+  await again(page, 'Perfect Day data.zip', 'not it')
+  await expect(page.getByText('That password isn’t right.')).toBeVisible()
+  const data = await download(page, 'Perfect Day data.zip', true)
   const all = JSON.parse(data['data.json'].toString())
   expect(all.account.email).toBe(email)
   expect(all.diaries[0].entries[0]).toMatchObject({ day: '2026-12-14', title: 'Swings', text: 'So high!', status: 'draft' })
@@ -90,8 +99,8 @@ test('the data and the photos, also while the account is being closed', async ({
   const day = (await goes.textContent())!.slice(0, -1)
   await page.getByRole('link', { name: 'Download my data' }).click()
   await expect(page.getByText(`${day}. Downloading doesn’t change that.`)).toBeVisible()
-  const again = await download(page, 'Perfect Day data.zip')
-  expect(JSON.parse(again['data.json'].toString()).diaries[0].name).toBe('Zoë’s Diary')
+  const last = await download(page, 'Perfect Day data.zip', true)
+  expect(JSON.parse(last['data.json'].toString()).diaries[0].name).toBe('Zoë’s Diary')
   // A reload stays on the page; any other page still says the account is going, on the same day.
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Download my data' })).toBeVisible()

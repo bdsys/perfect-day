@@ -4,7 +4,15 @@ import { api, ApiError, type ExportOverview } from '@/lib/api'
 
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
-  api: { dataExport: { overview: jest.fn(), ticket: jest.fn(), fetchFile: jest.fn() } },
+  api: { dataExport: { overview: jest.fn(), signInAgain: jest.fn(), ticket: jest.fn(), fetchFile: jest.fn() } },
+}))
+let mockCredential: (token: string) => void
+jest.mock('@/components/GoogleSignInButton', () => ({
+  __esModule: true,
+  default: ({ onCredential }: { onCredential: (t: string) => void }) => {
+    mockCredential = onCredential
+    return <div data-testid="google" />
+  },
 }))
 jest.mock('@/components/AppHeader', () => ({ __esModule: true, default: () => <header data-testid="app-header" /> }))
 let mockAuth: { user: { id: string } | null; loading: boolean; pendingDeletion: boolean }
@@ -27,6 +35,7 @@ const EMMA = {
 const LEO = { id: 'd2', name: 'Leo’s Diary', entries: 1, photos: 0, files: [] }
 const page = (over: Partial<ExportOverview> = {}): ExportOverview => ({
   deletes_on: null,
+  sign_in_with: 'password',
   diaries: [EMMA, LEO],
   other: { photos: 13, files: [file('Your other photos.zip', { kind: 'photos', diary_id: null, first: null, until: null }, 25_000_000)] },
   ...over,
@@ -37,6 +46,7 @@ beforeEach(() => {
   mockAuth = { user: { id: 'u1' }, loading: false, pendingDeletion: false }
   x.overview.mockResolvedValue(page())
   x.ticket.mockResolvedValue({ ticket: 'T' })
+  x.signInAgain.mockResolvedValue({ proof: 'P' })
 })
 
 const show = async () => {
@@ -51,8 +61,17 @@ const files = () => {
   const list = screen.queryByRole('list', { name: 'Your files' })
   return list ? within(list).getAllByRole('listitem').map((li) => li.querySelector('.export-file-name')!.textContent) : []
 }
+const press = async (name: string) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+}
+const password = async (word = 'secret') => {
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: word } })
+  await press('Continue')
+}
+/** Presses Download, and signs in again if the page asks. */
 const download = async (name: string) => {
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: `Download ${name}` })) })
+  await press(`Download ${name}`)
+  if (screen.queryByLabelText('Password')) await password()
 }
 
 it('starts with everything but CSV', async () => {
@@ -73,11 +92,12 @@ it('sends what is ticked, and says where to look', async () => {
   expect(x.ticket).toHaveBeenCalledWith(
     { kind: 'data' },
     { diary_ids: ['d1'], other_photos: true, account: false, drafts: true, as_json: true, as_csv: true },
+    'P',
   )
   expect(x.fetchFile).toHaveBeenCalledWith('T', expect.any(Function))
   expect(screen.getByRole('status')).toHaveTextContent('Perfect Day data.zip has started. Look in your browser’s downloads.')
   await download('Emma’s Diary 2026.zip')
-  expect(x.ticket).toHaveBeenLastCalledWith(EMMA.files[1].part, expect.anything())
+  expect(x.ticket).toHaveBeenLastCalledWith(EMMA.files[1].part, expect.anything(), 'P')
 })
 
 it('without JSON and CSV there is no data file', async () => {
@@ -129,6 +149,70 @@ it('takes it back when no file came', async () => {
   await act(async () => { x.fetchFile.mock.calls[0][1]() })
   expect(screen.getByRole('status')).toBeEmptyDOMElement()
   expect(screen.getByRole('alert')).toHaveTextContent('The download didn’t start.')
+})
+
+it('asks for the password first, once for several files', async () => {
+  await show()
+  expect(screen.queryByLabelText('Password')).toBeNull()
+  await press('Download Perfect Day data.zip')
+  expect(x.ticket).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('Password')).toHaveFocus()
+  await password()
+  expect(x.signInAgain).toHaveBeenCalledWith({ password: 'secret' })
+  expect(x.fetchFile).toHaveBeenCalledTimes(1) // the file they had pressed
+  await press('Download Emma’s Diary 2025.zip')
+  expect(screen.queryByLabelText('Password')).toBeNull()
+  expect(x.fetchFile).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  [403, 'wrong_password', 'That password isn’t right.'],
+  [429, 'rate_limited', 'Too many tries. Wait ten minutes and try again.'],
+  [500, 'x', 'That didn’t work. Try again.'],
+])('a sign-in that fails: %s %s', async (status, code, words) => {
+  x.signInAgain.mockRejectedValueOnce(new ApiError(status, code, code))
+  await show()
+  await press('Download Perfect Day data.zip')
+  await password('nope')
+  expect(screen.getByRole('alert')).toHaveTextContent(words)
+  expect(screen.getByLabelText('Password')).toHaveValue('')
+  expect(x.ticket).not.toHaveBeenCalled()
+  await password()
+  expect(x.fetchFile).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('asks again when the fifteen minutes are over', async () => {
+  await show()
+  await download('Perfect Day data.zip')
+  x.ticket.mockRejectedValueOnce(new ApiError(403, 'sign_in_again', 'sign_in_again'))
+  await press('Download Emma’s Diary 2025.zip')
+  expect(screen.queryByRole('alert')).toBeNull()
+  await password()
+  expect(x.ticket).toHaveBeenLastCalledWith(EMMA.files[0].part, expect.anything(), 'P')
+  expect(x.fetchFile).toHaveBeenCalledTimes(2)
+})
+
+it('with Google when they have no password', async () => {
+  x.overview.mockResolvedValue(page({ sign_in_with: 'google' }))
+  x.signInAgain.mockRejectedValueOnce(new ApiError(403, 'other_google_account', 'other_google_account'))
+  await show()
+  await press('Download Perfect Day data.zip')
+  expect(screen.queryByLabelText('Password')).toBeNull()
+  await act(async () => { mockCredential('g1') })
+  expect(screen.getByRole('alert')).toHaveTextContent('That is another Google account. Use the one you sign in to Perfect Day with.')
+  await act(async () => { mockCredential('g2') })
+  expect(x.signInAgain).toHaveBeenLastCalledWith({ id_token: 'g2' })
+  expect(x.fetchFile).toHaveBeenCalledTimes(1)
+  expect(screen.queryByTestId('google')).toBeNull()
+})
+
+it('Cancel starts nothing', async () => {
+  await show()
+  await press('Download Perfect Day data.zip')
+  await press('Cancel')
+  expect(screen.queryByLabelText('Password')).toBeNull()
+  expect(x.signInAgain).not.toHaveBeenCalled()
 })
 
 it('says what is left out', async () => {

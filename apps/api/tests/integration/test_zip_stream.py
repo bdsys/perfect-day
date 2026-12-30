@@ -3,6 +3,7 @@ ticket a browser fetches it with (rows 156 and 159)."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import uuid
 import zipfile
@@ -94,13 +95,15 @@ async def test_only_so_many_at_once_for_everybody():
     one, two, three = (uuid.uuid4() for _ in range(3))
     first = await zs.take_turn(one, shared=2)
     assert first and not await zs.all_busy(2)
-    assert await zs.take_turn(two, shared=2)
+    second = await zs.take_turn(two, shared=2)
+    assert second
     assert await zs.all_busy(2)
     assert await zs.take_turn(three, shared=2) is None
     assert not await zs.is_running(three)  # so they can still download photos
     assert await zs.take_turn(three)
     await zs.end_turn(first)
     assert not await zs.all_busy(2)
+    await zs.end_turn(second)  # the places are the same for the next test
 
 
 async def test_a_ticket_is_for_one_thing(db_session):
@@ -126,3 +129,18 @@ async def test_who_is_closing_their_account(db_session):
     sam.hard_delete_after = now - timedelta(minutes=1)
     await db_session.commit()
     assert await tickets.use(db_session, ticket, Pears, closing=True) is None
+
+
+async def test_a_paused_download_does_not_keep_everybody_waiting(monkeypatch):
+    monkeypatch.setattr(zs, "TURN_SECONDS", 1)
+    monkeypatch.setattr(zs, "SHARED_SECONDS", 1)
+    who = uuid.uuid4()
+    turn = await zs.take_turn(who, shared=1)
+    parts = zs.zip_parts(turn, [zs.SmallFile("a.txt", b"a"), zs.SmallFile("b.txt", b"b")])
+    await anext(parts)
+    assert await zs.all_busy(1)
+    await asyncio.sleep(3)
+    assert not await zs.all_busy(1)
+    assert await zs.is_running(who)  # their own turn lasts as long as the download
+    assert [p async for p in parts]  # and it goes on
+    assert not await zs.is_running(who)

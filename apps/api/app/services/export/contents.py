@@ -22,6 +22,7 @@ from sqlalchemy import ColumnElement, and_, exists, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.arrays import among
 from app.models import (
     AgreementAcceptance,
     AutoCreationRule,
@@ -48,6 +49,7 @@ from app.services.friends import friends_of
 from app.services.photo_ingest import photo_zone
 from app.services.photo_library import _in_diary, _known_to, in_library
 from app.services.profile import member_name
+from app.services.viewer_entry import ViewerWeather
 from app.services.zip_stream import ENDING
 
 GIF_PAGE = "https://klipy.com/gifs/"
@@ -144,7 +146,7 @@ class EntryX(BaseModel):
     place: str | None
     lat: float | None
     lon: float | None
-    weather: dict[str, Any] | None
+    weather: list[ViewerWeather]  # one for each day
     tagged: list[str]
     photo_ids: list[uuid.UUID]
     events: list[EventX]
@@ -303,7 +305,7 @@ async def first_days(
         select(EntryPhoto.photo_id, func.min(Entry.entry_date))
         .join(Entry, Entry.id == EntryPhoto.entry_id)
         .join(Diary, Diary.id == Entry.diary_id)
-        .where(EntryPhoto.photo_id.in_(ids), owned(user_id), Entry.deleted_at.is_(None))
+        .where(among(EntryPhoto.photo_id, ids), owned(user_id), Entry.deleted_at.is_(None))
         .group_by(EntryPhoto.photo_id)
     )
     return {photo_id: day for photo_id, day in rows}
@@ -389,7 +391,7 @@ async def _account(db: AsyncSession, user: User) -> AccountX:
 
 
 async def _names(db: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
-    people = await db.scalars(select(User).where(User.id.in_(ids)))
+    people = await db.scalars(select(User).where(among(User.id, ids)))
     return {person.id: _name(person) for person in people}
 
 
@@ -416,14 +418,14 @@ async def _entries(
     for m in await db.scalars(
         select(CommentMention)
         .join(EntryComment, EntryComment.id == CommentMention.comment_id)
-        .where(EntryComment.entry_id.in_(ids))
+        .where(among(EntryComment.entry_id, ids))
         .order_by(CommentMention.name)
     ):
         mentions[m.comment_id].append(m.name)
     for c, by in await db.execute(
         select(EntryComment, User)
         .join(User, User.id == EntryComment.user_id)
-        .where(EntryComment.entry_id.in_(ids))
+        .where(among(EntryComment.entry_id, ids))
         .order_by(EntryComment.created_at, EntryComment.id)
     ):
         comments[c.entry_id].append(
@@ -439,14 +441,21 @@ async def _entries(
     for r, by in await db.execute(
         select(EntryReaction, User)
         .join(User, User.id == EntryReaction.user_id)
-        .where(EntryReaction.entry_id.in_(ids))
+        .where(among(EntryReaction.entry_id, ids))
         .order_by(EntryReaction.reacted_at, EntryReaction.user_id)
     ):
         reactions[r.entry_id].append(ReactionX(by=_name(by), kind=r.kind, at=r.reacted_at))
     makers = await _names(db, {e.created_by_user_id for e in entries if e.created_by_user_id})
 
     def one(e: Entry) -> EntryX:
-        weather = next((x.payload for x in e.enrichments if x.kind == "weather"), None)
+        weather = [
+            ViewerWeather.model_validate(
+                {"date": f"{x.captured_for_at:%Y-%m-%d}" if x.captured_for_at else None}
+                | x.payload
+            )
+            for x in e.enrichments
+            if x.kind == "weather"
+        ]
         photos = [
             ep.photo_id
             for ep in e.entry_photos
@@ -470,7 +479,7 @@ async def _entries(
             place=e.location_name,
             lat=_float(e.lat),
             lon=_float(e.lon),
-            weather=weather,
+            weather=sorted(weather, key=lambda w: w.date or ""),
             tagged=[_name(t.user) for t in e.tag_rows],
             photo_ids=photos,
             events=[_event(v) for v in sorted(e.events, key=_when)],
@@ -592,6 +601,17 @@ async def _invitations(db: AsyncSession, diary_id: uuid.UUID) -> list[Invitation
     ]
 
 
+def _without_addresses(condition: Any) -> Any:
+    """A rule can be about who is invited to an event: that is somebody's email address."""
+    if isinstance(condition, list):
+        return [_without_addresses(one) for one in condition]
+    if not isinstance(condition, dict):
+        return condition
+    if condition.get("field") == "attendee_email":
+        return condition | {"value": "(an email address, left out)"}
+    return {key: _without_addresses(value) for key, value in condition.items()}
+
+
 async def _diary(db: AsyncSession, diary: Diary, drafts: bool, photo_ids: set[uuid.UUID]) -> DiaryX:
     people = await db.execute(
         select(User, DiaryPermission.role)
@@ -626,7 +646,7 @@ async def _diary(db: AsyncSession, diary: Diary, drafts: bool, photo_ids: set[uu
                 name=r.name,
                 on=r.enabled,
                 made_by=r.source,
-                condition=r.condition,
+                condition=_without_addresses(r.condition),
                 options=r.options,
                 created_at=r.created_at,
             )
@@ -701,7 +721,7 @@ async def build(db: AsyncSession, user: User, choices: Choices) -> Export:
     )
     photo_ids: set[uuid.UUID] = set()
     diaries = [await _diary(db, diary, choices.drafts, photo_ids) for diary in list(mine)]
-    wanted: ColumnElement[bool] = Photo.id.in_(photo_ids)
+    wanted: ColumnElement[bool] = among(Photo.id, photo_ids)
     if choices.other_photos:
         wanted = or_(wanted, other_photos(user.id, choices.drafts))
     return Export(

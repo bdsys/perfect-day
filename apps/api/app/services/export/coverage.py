@@ -70,7 +70,7 @@ IN: dict[str, set[str]] = {
         "tz_override",
     },
     "events": {"occurred_at", "ends_at", "source", "payload"},
-    "enrichments": {"kind", "payload", "source"},
+    "enrichments": {"kind", "payload", "source", "captured_for_at"},
     "entry_photos": {"entry_id", "photo_id"},
     "entry_tags": {"user_id"},
     "entry_reactions": {"user_id", "kind", "reacted_at"},
@@ -210,7 +210,7 @@ OUT_COLUMNS: dict[str, dict[str, str]] = {
         "external_id": _OURS,
         "rules_evaluated_at": _OURS,
     },
-    "enrichments": {**_ROW, "entry_id": _ID, "captured_for_at": _OURS, "fetched_at": _OURS},
+    "enrichments": {**_ROW, "entry_id": _ID, "fetched_at": _OURS},
     "entry_photos": {"added_at": _OURS, "added_by_user_id": _OURS, "position": _OURS},
     "entry_tags": {
         "entry_id": _ID,

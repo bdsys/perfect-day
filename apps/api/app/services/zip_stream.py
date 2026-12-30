@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import secrets
 import struct
+import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import suppress
@@ -29,6 +30,9 @@ from app.services.photos import make_save_copy, read_object
 
 # A download that stopped without a word gives its turn back after this long.
 TURN_SECONDS = 60
+# One of the places for everybody is given up after this, though the download goes on: a slow
+# or paused one costs the server little, and nobody can keep the others waiting with it.
+SHARED_SECONDS = 600
 PIECE = 256 * 1024
 LEFT_OUT = "Photos left out.txt"
 ENDING = {
@@ -87,10 +91,14 @@ async def end_turn(turn: Turn) -> None:
 
 async def _keep_turn(turn: Turn) -> None:
     """For as long as the download is open, also while the browser takes nothing."""
+    own, *shared = turn.keys
+    began = time.monotonic()
     while True:
         await asyncio.sleep(TURN_SECONDS / 3)
+        if time.monotonic() - began > SHARED_SECONDS:
+            shared = []  # it runs out by itself
         with suppress(RedisError):
-            for key in turn.keys:
+            for key in (own, *shared):
                 if await get_redis().get(key) == turn.token:
                     await get_redis().expire(key, TURN_SECONDS)
 

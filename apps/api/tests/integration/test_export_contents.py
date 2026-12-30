@@ -9,7 +9,7 @@ import json
 from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import text, update
 
 from app.models import (
     AutoCreationRule,
@@ -32,6 +32,13 @@ from tests.fixtures.factories import make_entry, make_entry_photo, make_event, m
 from tests.integration.talk_helpers import comment, make_family, react, share
 
 TAKEN = datetime(2026, 12, 14, 20, 0, 5, tzinfo=UTC)
+RULE = {
+    "op": "AND",
+    "children": [
+        {"field": "title", "op": "contains", "value": "party"},
+        {"field": "attendee_email", "op": "contains", "value": "gran@example.com"},
+    ],
+}
 
 
 @pytest.fixture
@@ -186,14 +193,18 @@ async def test_the_rest_of_a_diary(db_session, f):
     )
     db_session.add_all(
         [
-            Enrichment(
-                entry_id=f.entry.id,
-                kind="weather",
-                payload={"condition": "Sunny"},
-                fetched_at=TAKEN,
+            *(
+                Enrichment(
+                    entry_id=f.entry.id,
+                    kind="weather",
+                    payload={"condition": sky},
+                    captured_for_at=datetime(2026, 7, day, tzinfo=UTC),
+                    fetched_at=TAKEN,
+                )
+                for day, sky in ((2, "Rain"), (1, "Sunny"))
             ),
             EntryTag(entry_id=f.entry.id, user_id=f.eve.id, tagged_by_user_id=f.owner.id),
-            AutoCreationRule(diary_id=f.diary.id, name="Parties", condition={"a": 1}, options={}),
+            AutoCreationRule(diary_id=f.diary.id, name="Parties", condition=RULE, options={}),
         ]
     )
     gifts = WishList(diary_id=f.diary.id, title="Turning 3", list_date=date(2027, 5, 1))
@@ -230,14 +241,18 @@ async def test_the_rest_of_a_diary(db_session, f):
     assert {(p.name, p.role) for p in d.people} == {("Mary", "viewer"), ("Ana", "editor")}
     assert [r.name for r in d.rules] == ["Parties"]
     entry = next(x for x in d.entries if x.id == f.entry.id)
-    assert (entry.tagged, entry.weather) == (["Eve"], {"condition": "Sunny"})
+    assert entry.tagged == ["Eve"]
+    assert [(w.date, w.condition) for w in entry.weather] == [
+        ("2026-07-01", "Sunny"),
+        ("2026-07-02", "Rain"),
+    ]
     (event,) = entry.events
     assert (event.title, event.notes, event.place) == ("Park", "Bring snacks", "1 Maple St")
     assert d.wish_lists[0].gifts[0].claimed_by == ["Mary"]
     (answer,) = d.invitations[0].answers
     assert (answer.name, answer.answer, answer.adults, answer.children) == ("Pat", "yes", 1, 2)
     text = e.model_dump_json()
-    for left_out in ("Peanut", "guest@example.com", "Guesty", "hash-1"):
+    for left_out in ("Peanut", "guest@example.com", "gran@example.com", "Guesty", "hash-1"):
         assert left_out not in text
 
 
@@ -277,3 +292,27 @@ async def test_the_same_in_two_diaries(db_session, f):
     (p,) = e.photos  # once, under one name, whichever file it is in
     one = await _export(db_session, f.owner, [other])
     assert one.photos[0].file == p.file
+
+
+async def test_more_photos_than_a_query_may_have_parameters(db_session):
+    """Postgres takes 32,767. A Family account can hold more photos than that."""
+    f = await make_family(db_session)
+    many = {"n": 33_000, "who": f.mary.id, "entry": f.entry.id}
+    await db_session.execute(
+        text(
+            "INSERT INTO photos (id, user_id, s3_key, mime_type, bytes, source, dek_ciphertext)"
+            " SELECT gen_random_uuid(), :who, 'many/' || n, 'image/jpeg', 1, 'upload', 'x'"
+            " FROM generate_series(1, :n) n"
+        ),
+        many,
+    )
+    await db_session.execute(
+        text(
+            "INSERT INTO entry_photos (entry_id, photo_id)"
+            " SELECT :entry, id FROM photos WHERE s3_key LIKE 'many/%'"
+        ),
+        many,
+    )
+    await db_session.commit()
+    e = await _export(db_session, f.owner, [f.diary])
+    assert len(e.photos) == 33_000

@@ -28,6 +28,7 @@ NAMES: dict[type[BaseModel], str] = {
     c.PersonX: "people",
     c.RuleX: "rules",
     c.EntryX: "entries",
+    ViewerWeather: "weather",
     c.EventX: "events",
     c.CommentX: "comments",
     c.ReactionX: "reactions",
@@ -92,8 +93,6 @@ def _columns(model: type[BaseModel], above: list[str]) -> list[str]:
     inner = {field for field, _ in _inside(model)}
     names = [field for field in model.model_fields if field not in inner]
     if model is c.EntryX:
-        at = names.index("weather")
-        names[at : at + 1] = [f"weather_{field}" for field in ViewerWeather.model_fields]
         names.remove("photo_ids")  # entry_photos.csv
     return [*above, *names]
 
@@ -115,7 +114,6 @@ def _collect(thing: BaseModel, above: dict[str, Any], rows: Rows) -> None:
         for one in value if isinstance(value, list) else [value] if value else []:
             row = {**above, **{f: getattr(one, f) for f in inner.model_fields}}
             if isinstance(one, c.EntryX):
-                row |= {f"weather_{k}": v for k, v in (one.weather or {}).items()}
                 rows["entry_photos"] += [
                     {"entry_id": one.id, "photo_id": photo} for photo in one.photo_ids
                 ]

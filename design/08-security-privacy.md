@@ -438,8 +438,9 @@ Design: `docs/superpowers/specs/2026-12-30-data-export-design.md`. What is in it
 - **Never:** another person's email address, the guests of a calendar event, a party guest's food note, a key, a hash or a link that opens something, a photo's fingerprint.
 - **The way out:** a ticket that works once, for five minutes, for one file, sent in a form and never in an address; "Sign out of all devices" ends it. The zip is made while it is sent, one photo at a time in memory, never on disk.
 - **Who can:** also an account in its last 7 days and one that hasn't agreed to the newest terms (`get_current_user_within_grace`), on `/export` alone. Not an account deleted in the admin panel.
-- **Afterwards:** an `audit_log` row `data.export` without what was chosen, and at most one email a day if the address is confirmed. It doesn't ask for the password.
-- **Load:** one download for each person and two of these for everybody at a time.
+- **Afterwards:** an `audit_log` row `data.export` without what was chosen, and at most one email a day if the address is confirmed.
+- **First, sign in again** (Andrew, 2026-12-30): the password, or Google for somebody without one. The page holds the proof for 15 minutes; signing out everywhere ends it (`services/signed_in_again.py`). The 200-photo download on the Photos page doesn't ask.
+- **Load:** one download for each person and two of these for everybody at a time. A slow or paused one gives its place back after ten minutes and goes on.
 
 ## GDPR/CCPA posture
 

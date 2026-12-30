@@ -28,7 +28,6 @@ from sqlalchemy import (
     ColumnElement,
     DateTime,
     Text,
-    any_,
     cast,
     delete,
     exists,
@@ -39,11 +38,12 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.admin import status_store
+from app.core.arrays import among
 from app.models import (
     AutoCreationRule,
     DeveloperMessage,
@@ -120,13 +120,8 @@ class Kind:
         return self.undo if isinstance(self.undo, dict) else {GONE: self.undo}
 
 
-def _among(column: Any, ids: Iterable[uuid.UUID]) -> ColumnElement[bool]:
-    """One array, not one parameter for each id: there can be more than a query may have."""
-    return column == any_(cast(list(ids), ARRAY(UUID(as_uuid=True))))
-
-
 async def _ids(db: AsyncSession, column: Any, ids: Ids, *where: ColumnElement[bool]) -> Ids:
-    return set(await db.scalars(select(column).where(_among(column, ids), *where)))
+    return set(await db.scalars(select(column).where(among(column, ids), *where)))
 
 
 def _rows(label: str, model: Any, *, setting: bool = False) -> Kind:
@@ -134,7 +129,7 @@ def _rows(label: str, model: Any, *, setting: bool = False) -> Kind:
 
     async def undo(db: AsyncSession, ids: Ids, now: datetime) -> None:
         await db.execute(
-            delete(model).where(_among(model.id, ids)).execution_options(synchronize_session=False)
+            delete(model).where(among(model.id, ids)).execution_options(synchronize_session=False)
         )
 
     return Kind(label, lambda db, ids: _ids(db, model.id, ids), undo, setting, erased=True)
@@ -153,7 +148,7 @@ def _pairs(
 
     async def undo(db: AsyncSession, ids: Ids, now: datetime) -> None:
         await db.execute(
-            delete(model).where(_among(this, ids)).execution_options(synchronize_session=False)
+            delete(model).where(among(this, ids)).execution_options(synchronize_session=False)
         )
 
     return Kind(label, lambda db, ids: _ids(db, this, ids), undo, setting, erased=True)
@@ -174,7 +169,7 @@ def _friends() -> Kind:
         await end_pairs(db, ids, now)
         # What they told each other about, as `friends.unfriend` does.
         await db.execute(
-            delete(sent).where(_among(pair, ids)).execution_options(synchronize_session=False)
+            delete(sent).where(among(pair, ids)).execution_options(synchronize_session=False)
         )
 
     return replace(pairs, undo=undo)
@@ -189,7 +184,7 @@ def _values(
         values = {k: now if v is _NOW else v for k, v in off.items()}
         await db.execute(
             update(model)
-            .where(_among(model.id, ids), there)
+            .where(among(model.id, ids), there)
             .values(**values)
             .execution_options(synchronize_session=False)
         )
@@ -208,7 +203,7 @@ async def _new_passwords(db: AsyncSession, ids: Ids, now: datetime) -> None:
 
     await db.execute(
         update(User)
-        .where(_among(User.id, ids), User.password_hash.is_not(None))
+        .where(among(User.id, ids), User.password_hash.is_not(None))
         .values(password_hash=hash_password(secrets.token_urlsafe(32)))
         .execution_options(synchronize_session=False)
     )
@@ -232,7 +227,7 @@ async def _dead_links(db: AsyncSession, ids: Ids, now: datetime) -> None:
 async def _calendars_off(db: AsyncSession, ids: Ids, now: datetime) -> None:
     diaries = await db.scalars(
         update(DiaryCalendarFilter)
-        .where(_among(DiaryCalendarFilter.id, ids), DiaryCalendarFilter.enabled.is_(True))
+        .where(among(DiaryCalendarFilter.id, ids), DiaryCalendarFilter.enabled.is_(True))
         .values(enabled=False, problem=None, sync_token=None)
         .returning(DiaryCalendarFilter.diary_id)
         .execution_options(synchronize_session=False)
@@ -280,7 +275,7 @@ async def _hide_guest_photos(db: AsyncSession, ids: Ids, now: datetime) -> None:
 
     await db.execute(
         update(GuestPhoto)
-        .where(_among(GuestPhoto.id, ids), GuestPhoto.status.in_(PENDING_STATUSES))
+        .where(among(GuestPhoto.id, ids), GuestPhoto.status.in_(PENDING_STATUSES))
         .values(status="failed")
         .execution_options(synchronize_session=False)
     )
@@ -288,7 +283,7 @@ async def _hide_guest_photos(db: AsyncSession, ids: Ids, now: datetime) -> None:
 
 async def _take_down_pictures(db: AsyncSession, ids: Ids, now: datetime) -> None:
     """Their owner's initial shows instead. The pictures stay among the ones they keep."""
-    keys = select(UserAvatar.s3_key).where(_among(UserAvatar.id, ids))
+    keys = select(UserAvatar.s3_key).where(among(UserAvatar.id, ids))
     await db.execute(
         update(User)
         .where(User.avatar_s3_key.in_(keys))
@@ -302,7 +297,7 @@ async def _hide_pictures(db: AsyncSession, ids: Ids, now: datetime) -> None:
     await _take_down_pictures(db, ids, now)
     await db.execute(
         update(UserAvatar)
-        .where(_among(UserAvatar.id, ids))
+        .where(among(UserAvatar.id, ids))
         .values(missing_since=now)
         .execution_options(synchronize_session=False)
     )
@@ -319,7 +314,7 @@ def _hide_entries(**to: Any) -> Undo:
     async def undo(db: AsyncSession, ids: Ids, now: datetime) -> None:
         await db.execute(
             update(Entry)
-            .where(_among(Entry.id, ids), Entry.status == PUBLISHED)
+            .where(among(Entry.id, ids), Entry.status == PUBLISHED)
             .values(**to)
             .execution_options(synchronize_session=False)
         )
@@ -345,7 +340,7 @@ async def _only_look(db: AsyncSession, ids: Ids, now: datetime) -> None:
     for model, where in _EDITORS:
         await db.execute(
             update(model)
-            .where(_among(model.id, ids), *where)
+            .where(among(model.id, ids), *where)
             .values(role=VIEWER)
             .execution_options(synchronize_session=False)
         )
@@ -701,7 +696,7 @@ async def preview(db: AsyncSession, plan: SmallPlan) -> tuple[dict[str, int], li
         if name == "password":
             who = await db.execute(
                 select(User.display_name, User.email)
-                .where(_among(User.id, there))
+                .where(among(User.id, there))
                 .order_by(User.email)
             )
             lines += [f"    must choose a new one: {n or 'no name'}, {e}" for n, e in who]
