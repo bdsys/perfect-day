@@ -131,8 +131,8 @@ export default function ProfilePage() {
 
   // Opened in a new tab: the switch arrives after the browser has already looked for #gifs.
   useEffect(() => {
-    if (user && window.location.hash === '#gifs') document.getElementById('gifs')?.scrollIntoView()
-  }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (user && !authLoading && window.location.hash === '#gifs') document.getElementById('gifs')?.scrollIntoView()
+  }, [user?.id, authLoading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!user) return

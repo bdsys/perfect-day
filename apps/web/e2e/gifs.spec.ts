@@ -94,6 +94,8 @@ test('a GIF is sent, and shows for others by itself, or when tapped if they pref
   const gifs = m.page.getByRole('switch', { name: 'Show GIFs automatically' })
   await expect(gifs).toBeChecked()
   await expect(gifs).toBeInViewport() // the link leads to the switch, not to the top of Profile
+  await m.page.reload() // as in a new tab: the switch comes later than the page
+  await expect(gifs).toBeInViewport()
   await gifs.click()
   await expect(gifs).not.toBeChecked()
   await expect(gifs).toBeEnabled()

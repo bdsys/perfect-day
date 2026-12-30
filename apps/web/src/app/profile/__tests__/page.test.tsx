@@ -36,8 +36,9 @@ jest.mock('@/lib/feed-summary', () => ({
 }))
 const mockLogout = jest.fn()
 let mockUser: Record<string, unknown> | null
+let mockLoading = false
 jest.mock('@/lib/auth-context', () => ({
-  useAuth: () => ({ user: mockUser, loading: false, avatarUrl: null, refreshUser: mockRefreshUser, logout: mockLogout }),
+  useAuth: () => ({ user: mockUser, loading: mockLoading, avatarUrl: null, refreshUser: mockRefreshUser, logout: mockLogout }),
 }))
 const mockReplace = jest.fn()
 let mockSearch = ''
@@ -718,6 +719,18 @@ describe('GIFs (row 158)', () => {
     await renderPage()
     await act(async () => { fireEvent.click(gifs()) })
     expect(mockRefreshUser).toHaveBeenCalledWith(saved)
+  })
+
+  it('opened there in a new tab, it waits for the page to be more than "Loading…"', async () => {
+    const scroll = jest.fn()
+    Element.prototype.scrollIntoView = scroll
+    window.location.hash = '#gifs'
+    mockLoading = true // the account arrives a moment before this is over
+    const { rerender } = render(<ProfilePage />)
+    mockLoading = false
+    await act(async () => { rerender(<ProfilePage />) })
+    expect(scroll).toHaveBeenCalledTimes(1)
+    window.location.hash = ''
   })
 
   it.each([['#gifs', 1], ['', 0]])('opened at "%s" in a new tab, it goes to the switch %i times', async (hash, times) => {
