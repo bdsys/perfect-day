@@ -400,3 +400,14 @@ async def test_editor_in_free_owner_diary_acts_as_viewer(client, db_session):
     # Off Family the editor acts as a viewer: cannot attach, nor learn that the draft exists.
     r = await _attach(client, editor, entry["id"], await _new_photo(client, editor))
     assert r.status_code == 404, r.text
+
+
+async def test_a_deleted_photo_gives_its_place_on_the_entry_back(client):
+    """Free: one photo on an entry. After deleting it, another one fits."""
+    auth, entry = await _setup(client, "place-back")
+    old, new = await _new_photo(client, auth), await _new_photo(client, auth)
+    assert (await _attach(client, auth, entry["id"], old)).status_code == 201
+    assert (await _attach(client, auth, entry["id"], new)).status_code == 403
+    assert (await client.delete(f"/v1/photos/{old}", headers=auth)).status_code == 204
+    r = await _attach(client, auth, entry["id"], new)
+    assert r.status_code == 201, r.text

@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Entry, EntryPhoto, User
+from app.models import Entry, EntryPhoto, Photo, User
 from app.services.tier import limits_for, tier_limit_error
 
 
@@ -33,7 +33,11 @@ async def _attached(db: AsyncSession, entry_id: uuid.UUID) -> int:
     return int(
         (
             await db.execute(
-                select(func.count()).select_from(EntryPhoto).where(EntryPhoto.entry_id == entry_id)
+                select(func.count())
+                .select_from(EntryPhoto)
+                .join(Photo, Photo.id == EntryPhoto.photo_id)
+                # A deleted photo keeps its link until it is erased, but not its place.
+                .where(EntryPhoto.entry_id == entry_id, Photo.deleted_at.is_(None))
             )
         ).scalar_one()
     )
