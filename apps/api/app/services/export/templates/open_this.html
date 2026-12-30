@@ -82,7 +82,8 @@ article { background: var(--surface); border: 1px solid var(--border); border-ra
 {% endfor %}
 <footer class="muted">
 <p>Made by Perfect Day. This page works without the internet.</p>
-{% if weather %}<p>Location and weather: <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo</a></p>{% endif %}
+{% if geonames %}<p>Place names: <a href="https://www.geonames.org/" rel="noopener noreferrer">GeoNames</a></p>{% endif %}
+{% if open_meteo %}<p>Location and weather: <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo</a></p>{% endif %}
 </footer>
 </main>
 </body>

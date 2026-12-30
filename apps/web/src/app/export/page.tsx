@@ -212,6 +212,10 @@ export default function ExportPage() {
               )}
               <p>One at a time. If a download breaks off, start that file again.</p>
               <p>These files hold your photos, where they were taken, and private entries. Keep them somewhere safe.</p>
+              <p>
+                Giving a file to somebody else? They can read everything in it
+                {drafts ? ', also your drafts and “Just for us” entries. Untick those first.' : '.'} Your own photos still say where they were taken.
+              </p>
             </section>
 
             <section className="card profile-section" aria-labelledby="not-h">

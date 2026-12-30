@@ -211,3 +211,30 @@ async def test_no_page_of_somebody_elses_diary(db_session, f):
     assert await whole_file(db_session, f.mary, part, True) == []
     others = await whole_file(db_session, f.owner, Part(kind="photos"), True)
     assert all(isinstance(x, PhotoFile) for x in others)
+
+
+async def test_the_photos_in_the_order_of_the_app(db_session, f):
+    made = [await _photo(db_session, f.owner, f.entry, day=D(2026, 3, d)) for d in (9, 2, 5)]
+    part = Part(kind="diary", diary_id=f.diary.id)
+    page, *_ = await whole_file(db_session, f.owner, part, True)
+    html = page.data.decode()
+    at = [html.index(made[n].id.hex[:8]) for n in (1, 2, 0)]
+    assert at == sorted(at)
+    data = await build(db_session, f.owner, Choices(diary_ids=[f.diary.id]))
+    assert data.diaries[0].entries[0].photo_ids == [made[n].id for n in (1, 2, 0)]
+
+
+async def test_the_size_counts_the_jpeg_beside_a_heic(db_session, f):
+    heic = await _photo(db_session, f.owner, f.entry, mime_type="image/heic")
+    hers = await _photo(db_session, f.mary, f.entry, mime_type="image/heic")
+    await _photo(db_session, f.owner, f.entry)
+    heic.display_s3_key = hers.display_s3_key = None
+    await db_session.commit()
+
+    async def size():
+        return (await overview(db_session, f.owner, True)).diaries[0].files[0].bytes
+
+    assert await size() == 30
+    heic.display_s3_key, hers.display_s3_key = "a", "b"
+    await db_session.commit()
+    assert await size() == 30 + files.LOOK_BYTES  # hers is one clean JPEG

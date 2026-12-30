@@ -9,16 +9,16 @@ from __future__ import annotations
 import math
 import uuid
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import UTC, date, datetime, tzinfo
 from itertools import groupby
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, FileSystemLoader
 
 from app.services.export.contents import CommentX, EntryX, ReactionX
+from app.services.photo_ingest import zone_named
 from app.services.viewer_entry import ViewerWeather
 from app.services.zip_stream import SmallFile
 
@@ -32,6 +32,7 @@ _PAGES = Environment(
 _MARKS = {"draft": "Draft", "just_us": "Just for us"}
 # As apps/web/src/lib/talk.ts REACTIONS.
 _REACTIONS = {"like": "👍", "love": "❤️", "laugh": "😂", "cry": "😢", "yay": "🎉"}
+_NOBODY = ("Perfect Day", "Someone")
 _NOT_IN_BROWSERS = (".heic", ".heif")
 
 
@@ -43,10 +44,15 @@ def _short(day: date) -> str:
     return f"{day:%b} {day.day}"
 
 
-def _at(at: datetime, zone: ZoneInfo) -> str:
+def _zone(*names: str | None) -> tzinfo:
+    """The first that this computer knows. The app takes older names that it may not."""
+    return next((zone for name in names if (zone := zone_named(name))), UTC)
+
+
+def _at(at: datetime, zone: tzinfo) -> str:
     here = at.astimezone(zone)
     clock = f"{here.hour % 12 or 12}:{here:%M %p}"
-    return f"{_short(here)}, {here.year} at {clock}"
+    return f"{_short(here)}, {here.year} at {clock}{' (UTC)' if zone is UTC else ''}"
 
 
 def _and(names: Sequence[str]) -> str:
@@ -81,17 +87,26 @@ def _reactions(reactions: Sequence[ReactionX]) -> list[str]:
     ]
 
 
-def _comment(c: CommentX, zone: ZoneInfo) -> dict[str, Any]:
+def _comment(c: CommentX, zone: tzinfo) -> dict[str, Any]:
     return {"by": c.by, "at": _at(c.at, zone), "text": c.text, "gif": c.gif}
 
 
+def _place(e: EntryX) -> str | None:
+    """As apps/web/src/components/EntryPlace.tsx placeLine says it."""
+    if not e.place or e.place_from != "photo":
+        return e.place
+    far = "; closest location found, further than 25 km away" if e.place_far else ""
+    return f"{e.place} (From a photo{far})"
+
+
 def _entry(e: EntryX, shown: Mapping[uuid.UUID, str], unit: str, zone: str) -> dict[str, Any]:
-    here = ZoneInfo(e.time_zone or zone)
+    here = _zone(e.time_zone, zone)
     about = [
-        e.place,
+        _place(e),
         f"With {_and(e.tagged)}" if e.tagged else None,
         *_weather(e.weather, unit),
-        f"Written by {e.made_by}",
+        # Not who wrote the words: the AI may have, or somebody changed what it wrote.
+        f"Added by {e.made_by}" if e.made_by not in _NOBODY else None,
     ]
     return {
         "mark": _MARKS.get(e.status),
@@ -139,6 +154,7 @@ def write(
         whole=whole,
         months=months,
         photos=any(p in shown for e in entries for p in e.photo_ids),
-        weather=any(_weather(e.weather, unit) for e in entries),
+        geonames=any(e.place and e.place_from == "photo" for e in entries),
+        open_meteo=any(e.place or _weather(e.weather, unit) for e in entries),
     )
     return SmallFile(NAME, html.encode())

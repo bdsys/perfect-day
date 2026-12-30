@@ -48,6 +48,7 @@ from app.services.export.choices import Choices
 from app.services.friends import friends_of
 from app.services.photo_ingest import photo_zone
 from app.services.photo_library import _in_diary, _known_to, in_library
+from app.services.photo_order import photos_in_order
 from app.services.profile import member_name
 from app.services.viewer_entry import ViewerWeather
 from app.services.zip_stream import ENDING
@@ -144,6 +145,8 @@ class EntryX(BaseModel):
     published_at: datetime | None
     time_zone: str | None  # None: the diary's
     place: str | None
+    place_from: Literal["parent", "photo", "event", "home"] | None
+    place_far: bool  # the nearest town we know, over 25 km from the photo
     lat: float | None
     lon: float | None
     weather: list[ViewerWeather]  # one for each day
@@ -463,11 +466,7 @@ async def entries_of(
             for x in e.enrichments
             if x.kind == "weather"
         ]
-        photos = [
-            ep.photo_id
-            for ep in e.entry_photos
-            if ep.photo.deleted_at is None and ep.photo.dek_ciphertext is not None
-        ]
+        photos = [p.id for p in photos_in_order(e) if p.dek_ciphertext is not None]
         maker = makers.get(e.created_by_user_id) if e.created_by_user_id else None
         made_by = "Perfect Day" if e.created_by == "auto" else maker or "Someone"
         return EntryX(
@@ -483,6 +482,8 @@ async def entries_of(
             published_at=e.published_at,
             time_zone=e.tz_override,
             place=e.location_name,
+            place_from=e.location_source,  # type: ignore[arg-type]  # as the table allows
+            place_far=e.location_far,
             lat=_float(e.lat),
             lon=_float(e.lon),
             weather=sorted(weather, key=lambda w: w.date or ""),

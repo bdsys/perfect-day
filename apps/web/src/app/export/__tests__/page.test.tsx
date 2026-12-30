@@ -225,6 +225,17 @@ it('Cancel starts nothing', async () => {
   expect(x.signInAgain).not.toHaveBeenCalled()
 })
 
+it('warns before a file is passed on, by what is in it', async () => {
+  await show()
+  expect(screen.getByText(/^Giving a file to somebody else\?/)).toHaveTextContent(
+    'Giving a file to somebody else? They can read everything in it, also your drafts and “Just for us” entries. Untick those first. Your own photos still say where they were taken.',
+  )
+  await tick(/Drafts/)
+  expect(screen.getByText(/^Giving a file to somebody else\?/)).toHaveTextContent(
+    'Giving a file to somebody else? They can read everything in it. Your own photos still say where they were taken.',
+  )
+})
+
 it('says what is left out', async () => {
   await show()
   expect(screen.getByText(/Recently deleted/)).toBeInTheDocument()

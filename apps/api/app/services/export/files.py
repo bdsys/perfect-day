@@ -18,7 +18,7 @@ from itertools import groupby
 from typing import Literal
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -40,6 +40,8 @@ from app.services.zip_stream import PhotoFile, SmallFile
 
 PART_BYTES = 500_000_000
 OTHER = "Your other photos"
+# About what the JPEG of ours beside a HEIC photo takes; its size isn't kept anywhere.
+LOOK_BYTES = 1_000_000
 
 
 class Part(BaseModel):
@@ -137,15 +139,20 @@ async def overview(db: AsyncSession, user: User, drafts: bool) -> Overview:
     }
     days: dict[uuid.UUID, dict[date, int]] = defaultdict(lambda: defaultdict(int))
     photos: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
-    for diary_id, day, photo_id, size in await db.execute(
-        select(Entry.diary_id, Entry.entry_date, Photo.id, Photo.bytes)
+    with_a_look = and_(
+        Photo.user_id == user.id,
+        Photo.mime_type.in_(("image/heic", "image/heif")),
+        Photo.display_s3_key.is_not(None),
+    )
+    for diary_id, day, photo_id, size, look in await db.execute(
+        select(Entry.diary_id, Entry.entry_date, Photo.id, Photo.bytes, with_a_look)
         .join(EntryPhoto, EntryPhoto.entry_id == Entry.id)
         .join(Photo, Photo.id == EntryPhoto.photo_id)
         .where(Entry.diary_id.in_([d.id for d in mine]), entries_in(drafts), READABLE)
         .distinct()
     ):
         photos[diary_id].add(photo_id)
-        days[diary_id][day] += size or 0
+        days[diary_id][day] += (size or 0) + (LOOK_BYTES if look else 0)
     # Also a day without photos: its entry is on the page to read.
     for diary_id, day in await db.execute(
         select(Entry.diary_id, Entry.entry_date)

@@ -15,6 +15,8 @@ from app.services.viewer_entry import ViewerWeather
 
 AT = datetime(2026, 12, 15, 4, 30, tzinfo=UTC)  # the evening before in Seattle
 
+SEATTLE = "America/Los_Angeles"
+
 
 def _entry(**kw) -> EntryX:
     return EntryX(
@@ -31,6 +33,8 @@ def _entry(**kw) -> EntryX:
             "published_at": AT,
             "time_zone": None,
             "place": None,
+            "place_from": None,
+            "place_far": False,
             "lat": None,
             "lon": None,
             "weather": [],
@@ -44,10 +48,12 @@ def _entry(**kw) -> EntryX:
     )
 
 
-def _page(*entries: EntryX, name="Nora's Diary", shown=None, unit="F", whole=True) -> str:
+def _page(
+    *entries: EntryX, name="Nora's Diary", shown=None, unit="F", whole=True, zone=SEATTLE
+) -> str:
     made = page_to_read.write(
         name=name,
-        time_zone="America/Los_Angeles",
+        time_zone=zone,
         entries=list(entries),
         shown=shown or {},
         unit=unit,
@@ -88,6 +94,7 @@ def test_an_entry_as_it_reads():
     html = _page(
         _entry(
             place="Maple Park",
+            place_from="parent",
             tagged=["Eve", "Pat"],
             weather=[
                 ViewerWeather(condition="Sunny", temperature_min_c=-0.5, temperature_max_c=20.5)
@@ -197,3 +204,35 @@ def test_a_link_to_each_month_and_what_isnt_here():
 @pytest.mark.parametrize(("n", "said"), [(1, "1 entry"), (2, "2 entries")])
 def test_how_many(n, said):
     assert re.search(rf"\b{said}\b", _words(_page(*[_entry() for _ in range(n)])))
+
+
+def test_a_zone_this_computer_does_not_know():
+    """The app takes older names, "Asia/Calcutta" among them, that a server may not have."""
+    comment = CommentX(id=uuid.uuid4(), by="Mary", at=AT, text="Hi", gif=None, mentions=[])
+    lost = _entry(comments=[comment], time_zone="Not/There")
+    assert "Dec 14, 2026 at 8:30 PM" in _words(_page(lost))  # then the diary's
+    assert "Dec 15, 2026 at 4:30 AM (UTC)" in _words(_page(lost, zone="Not/There"))
+
+
+@pytest.mark.parametrize(
+    ("made_by", "said"), [("Sam", "Added by Sam"), ("Perfect Day", None), ("Someone", None)]
+)
+def test_who_added_it_not_who_wrote_it(made_by, said):
+    words = _words(_page(_entry(made_by=made_by)))
+    assert "Written by" not in words
+    assert (said in words) if said else ("Added by" not in words)
+
+
+def test_a_place_with_what_the_app_says_of_it_and_its_credits():
+    far = _page(_entry(place="Everett, Washington", place_from="photo", place_far=True))
+    assert (
+        "Everett, Washington (From a photo; closest location found, further than 25 km away)"
+        in _words(far)
+    )
+    assert "https://www.geonames.org/" in far and "https://open-meteo.com/" in far
+    near = _page(_entry(place="Everett, Washington", place_from="photo"))
+    assert "Everett, Washington (From a photo)" in _words(near)
+    typed = _page(_entry(place="Grandma's", place_from="parent"))
+    assert "From a photo" not in typed and "geonames" not in typed
+    assert "https://open-meteo.com/" in typed
+    assert "open-meteo" not in _page(_entry())
