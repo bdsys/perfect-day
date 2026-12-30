@@ -20,7 +20,7 @@ interface Props<T extends Pickable> extends Omit<TextareaHTMLAttributes<HTMLText
   onPick: (person: T) => void
 }
 
-/** A text box where "@ka" offers people (rows 148 and 150). Picking one writes their name. Enter in
+/** A text box where "@ka" offers people (rows 148 and 151). Picking one writes their name. Enter in
  *  the text never picks: a tag opens the entry to somebody, so it takes a deliberate choice. */
 export function MentionBox<T extends Pickable>({ label, people, value, onChange, onPick, ...rest }: Props<T>) {
   const box = useRef<HTMLTextAreaElement>(null)

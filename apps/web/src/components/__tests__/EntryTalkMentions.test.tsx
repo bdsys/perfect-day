@@ -13,9 +13,9 @@ const talk = api.talk as jest.Mocked<typeof api.talk>
 const kate: Mentionable = { id: 'k', name: 'Kate', opens: false }
 const eve: Mentionable = { id: 'e', name: 'Eve', opens: true }
 const said = (body: string, mentions: string[] = []): TalkComment => ({
-  id: `c-${body}`, author: { id: 's', name: 'Sam', avatar: { kind: 'initial' } }, body, mentions, created_at: new Date().toISOString(), can_delete: false,
+  id: `c-${body}`, author: { id: 's', name: 'Sam', avatar: { kind: 'initial' } }, body, mentions, gif_slug: null, created_at: new Date().toISOString(), can_delete: false,
 })
-const loaded = (comments: TalkComment[] = []): Talk => ({ diary_name: 'Nora’s Diary', guests: [], reactions: [], comments, has_earlier: false })
+const loaded = (comments: TalkComment[] = []): Talk => ({ diary_name: 'Nora’s Diary', guests: [], reactions: [], comments, has_earlier: false, gif_key: null })
 const box = () => screen.getByRole('textbox', { name: 'Write a comment' })
 const type = async (text: string) => {
   await act(async () => { fireEvent.change(box(), { target: { value: text, selectionStart: text.length } }) })

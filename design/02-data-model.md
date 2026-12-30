@@ -223,11 +223,12 @@ INDEX on (`diary_id`, `entry_date`) for timeline. Timeline order: `entry_date` D
 *(row 122, migration 0045)*
 - `id` UUID PK
 - `entry_id` UUID FK → entries ON DELETE CASCADE, `user_id` UUID FK → users ON DELETE CASCADE
-- `body` text NOT NULL  *(plain text, up to 2,000 characters; not encrypted by the app, like entry text. Never in an AI prompt or a log line)*
+- `body` text NOT NULL  *(plain text, up to 2,000 characters; empty when there is only a GIF; not encrypted by the app, like entry text. Never in an AI prompt or a log line)*
+- `gif_slug` text NULL  *(row 149, migration 0081: a GIF's short name at KLIPY, without the ending search adds. Never an address or a file: the browser asks KLIPY for it on a tap)*
 - `created_at` timestamptz NOT NULL
 
 ### `comment_mentions`
-*(row 150, migration 0080)*
+*(row 151, migration 0080)*
 - `comment_id` UUID FK → entry_comments ON DELETE CASCADE, `user_id` UUID FK → users ON DELETE CASCADE; the two are the PK
 - `name` text NOT NULL  *(as it was written: a comment is never edited, and its words keep the old name)*
 

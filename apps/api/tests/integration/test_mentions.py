@@ -1,4 +1,4 @@
-"""Row 150: @ in comments. Whom somebody is offered, what a mention opens, and who is told."""
+"""Row 151: @ in comments. Whom somebody is offered, what a mention opens, and who is told."""
 
 from __future__ import annotations
 

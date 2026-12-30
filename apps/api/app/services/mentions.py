@@ -1,4 +1,4 @@
-"""@ in comments (row 150): whom a person may mention, and whom that tags in the entry.
+"""@ in comments (row 151): whom a person may mention, and whom that tags in the entry.
 Functions here do not commit. Design: docs/superpowers/specs/2026-12-28-tag-names-design.md.
 """
 

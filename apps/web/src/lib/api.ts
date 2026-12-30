@@ -611,15 +611,18 @@ export interface Reaction {
 export interface TalkComment {
   id: string
   author: Person
+  /** Empty when there is only a GIF. */
   body: string
-  /** Names in it that were picked with @, as they were written (row 150). */
+  /** A GIF's short name at KLIPY (row 149). */
+  gif_slug: string | null
+  /** Names in it that were picked with @, as they were written (row 151). */
   mentions: string[]
   created_at: string
   /** Your own, or you own the diary. */
   can_delete: boolean
 }
 
-/** Somebody to pick with @ in a comment (row 150). */
+/** Somebody to pick with @ in a comment (row 151). */
 export interface Mentionable {
   id: string
   name: string
@@ -660,6 +663,8 @@ export interface Talk {
   /** Oldest first. */
   comments: TalkComment[]
   has_earlier: boolean
+  /** What the browser shows KLIPY; null: no GIFs (row 149). */
+  gif_key: string | null
   /** You may change who is tagged in the entry. */
   can_tag?: boolean
 }
@@ -1862,9 +1867,9 @@ export const api = {
     async unreact(entryId: string): Promise<Reaction[]> {
       return apiFetch(`/v1/entries/${entryId}/reaction`, { method: 'DELETE' })
     },
-    async comment(entryId: string, body: string, picked: Mentionable[] = []): Promise<TalkComment> {
+    async comment(entryId: string, body: string, picked: Mentionable[] = [], gifSlug?: string): Promise<TalkComment> {
       const mentions = picked.map(({ id, opens }) => ({ user_id: id, opens }))
-      return apiFetch(`/v1/entries/${entryId}/comments`, { method: 'POST', body: JSON.stringify({ body, mentions }) })
+      return apiFetch(`/v1/entries/${entryId}/comments`, { method: 'POST', body: JSON.stringify({ body, mentions, gif_slug: gifSlug }) })
     },
     async mentionable(entryId: string): Promise<Mentionable[]> {
       return apiFetch(`/v1/entries/${entryId}/mentionable`)

@@ -1,4 +1,4 @@
-# @ in comments: implementation plan (row 150, part 2)
+# @ in comments: implementation plan (row 151, part 2)
 
 **Goal:** pick somebody with @ in a comment: their name is highlighted, their bell tells them, and an editor's pick from outside is tagged in the entry.
 
