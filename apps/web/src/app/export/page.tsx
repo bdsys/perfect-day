@@ -87,7 +87,7 @@ export default function ExportPage() {
 
   return (
     <>
-      {pendingDeletion ? <div className="container export-brand"><BrandLink /></div> : <AppHeader />}
+      {pendingDeletion ? <header className="container export-brand"><BrandLink /></header> : <AppHeader />}
       <main className="container export-page">
         <h1>Download my data</h1>
         {found?.deletes_on && (
