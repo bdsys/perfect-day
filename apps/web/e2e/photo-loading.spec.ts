@@ -106,17 +106,17 @@ test('17 years of photos: going to 2010 loads only the pictures there', async ({
   expect((await goTo.boundingBox())!.x).toBe(left) // it stays where it was
 
   await goTo.selectOption('2010-06')
-  await expect(tile('y2010-0')).toBeInViewport({ ratio: 1 })
-  await expect(tile('y2010-0').locator('img')).toBeVisible()
-  // Its first day is below the bar, not under it.
+  await expect(tile('y2010-9')).toBeInViewport({ ratio: 1 })
+  await expect(tile('y2010-9').locator('img')).toBeVisible()
+  // Its first day, the newest, is below the bar, not under it.
   const bar = (await goTo.boundingBox())!
-  expect((await page.getByRole('group', { name: /June 1, 2010/ }).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height)
+  expect((await page.getByRole('group', { name: /June 10, 2010/ }).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height)
   await expect(goTo).toHaveValue('2010-06')
   await page.waitForTimeout(500)
   expect(asked.some((id) => /^y20(1[2-9]|2[0-4])-/.test(id))).toBe(false) // the years between
   expect(asked.length).toBeLessThan(120)
 
-  await tile('y2010-0').click()
+  await tile('y2010-9').click()
   await expect(page.getByText('2 selected')).toBeVisible()
   await page.mouse.wheel(0, -1500)
   await expect(goTo).toHaveValue('2011-06')
