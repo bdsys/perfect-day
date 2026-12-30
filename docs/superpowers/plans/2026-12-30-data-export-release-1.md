@@ -38,8 +38,8 @@
 
 **Interfaces, produces:**
 - `download_ticket.make(user: User, what: BaseModel) -> str`; `download_ticket.use(db, ticket: str, kind: type[T], *, closing: bool = False) -> tuple[User, T] | None` (`closing`: an account in its 7 days may too)
-- `zip_stream.PhotoFile(name, at, key, wrapped_dek, user_id, clean: bool = False, mime: str | None = None)`; `zip_stream.TextFile(name: str, data: bytes)`
-- `zip_stream.zip_parts(turn: Turn, files: Sequence[TextFile | PhotoFile], done: Callable[[int], None] | None = None) -> AsyncIterator[bytes]` (`done` gets the bytes sent, only when it finished)
+- `zip_stream.PhotoFile(name, at, key, wrapped_dek, user_id, clean: bool = False, mime: str | None = None)`; `zip_stream.SmallFile(name: str, data: bytes)`
+- `zip_stream.zip_parts(turn: Turn, files: Sequence[SmallFile | PhotoFile], done: Callable[[int], None] | None = None) -> AsyncIterator[bytes]` (`done` gets the bytes sent, only when it finished)
 - `zip_stream.take_turn(user_id, *, shared: int | None = None) -> Turn | None`, `is_running(user_id) -> bool`, `all_busy(shared: int) -> bool`; `Turn` holds the Redis keys and is renewed and ended by `zip_parts`
 
 - [ ] Tests first: `test_text_files_come_before_photos`, `test_a_clean_photo_has_no_exif` (JPEG with GPS in, `piexif`-free check that no GPS or `DateTimeOriginal` is left, and that a HEIC comes out as JPEG), `test_no_more_than_two_shared_turns` (third `take_turn(..., shared=2)` is None; after one ends it isn't), `test_a_ticket_for_photos_is_no_ticket_for_an_export`
@@ -64,7 +64,7 @@
 
 **Files:** Create `export/csv_files.py`, `export/read_me.py`. Test: `tests/unit/test_export_csv.py`.
 
-**Interfaces:** consumes `Export`. Produces `csv_files.files(export: Export) -> list[TextFile]` (`csv/<name>.csv`), `read_me.text(choices) -> TextFile`.
+**Interfaces:** consumes `Export`. Produces `csv_files.files(export: Export) -> list[SmallFile]` (`csv/<name>.csv`), `read_me.text(choices) -> SmallFile`.
 
 - [ ] Tests first: a comment `=1+1`, `+1`, `-1`, `@x`, tab and return get `'` in front and a number column doesn't; the file starts with the UTF-8 mark; quotes, commas and line breaks come back the same through `csv.reader`; `entries.id` joins `comments.entry_id` and `entry_photos.entry_id`; every list in `Export` has a CSV (fails when a new list has none)
 - [ ] See them fail; build; pass; commit

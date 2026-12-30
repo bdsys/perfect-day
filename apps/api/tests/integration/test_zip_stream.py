@@ -55,7 +55,7 @@ async def test_words_and_photos_in_one_file(client, db_session):
     sent = []
     z = await _zip(
         sam,
-        [zs.TextFile("data.json", words.encode()), await _file(client, db_session, sam, body)],
+        [zs.SmallFile("data.json", words.encode()), await _file(client, db_session, sam, body)],
         done=sent.append,
     )
     assert z.namelist() == ["data.json", "a.jpg"]
@@ -84,7 +84,7 @@ async def test_a_file_that_breaks_off_isnt_counted(client, db_session):
     sam = await make_user(db_session)
     sent: list[int] = []
     turn = await zs.take_turn(sam.id)
-    parts = zs.zip_parts(turn, [zs.TextFile("a.txt", b"a" * 10)], sent.append)
+    parts = zs.zip_parts(turn, [zs.SmallFile("a.txt", b"a" * 10)], sent.append)
     await anext(parts)
     await parts.aclose()
     assert sent == [] and not await zs.is_running(sam.id)

@@ -96,7 +96,7 @@ async def _keep_turn(turn: Turn) -> None:
 
 
 @dataclass(frozen=True)
-class TextFile:
+class SmallFile:
     name: str
     data: bytes
 
@@ -183,7 +183,7 @@ def _add(z: ZipFile, name: str, at: datetime | None, data: bytes, *, shrink: boo
 
 async def zip_parts(
     turn: Turn,
-    files: Sequence[TextFile | PhotoFile],
+    files: Sequence[SmallFile | PhotoFile],
     done: Callable[[int], None] | None = None,
 ) -> AsyncIterator[bytes]:
     """The zip file, piece by piece. *done* is told its size, once all of it was sent."""
@@ -192,7 +192,7 @@ async def zip_parts(
     try:
         with ZipFile(pipe, "w") as z:  # type: ignore[call-overload]  # all that it uses
             for file in files:
-                if isinstance(file, TextFile):
+                if isinstance(file, SmallFile):
                     now = datetime.now()
                     await run_in_threadpool(_add, z, file.name, now, file.data, shrink=True)
                 else:
