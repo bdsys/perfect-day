@@ -77,8 +77,9 @@ export function formatGB(bytes: number): string {
   return `${gb < 10 ? Math.floor(gb * 10) / 10 : Math.floor(gb)} GB`
 }
 
-/** One photo: "2.4 MB", "85 KB". */
+/** One photo or a few: "2.4 MB", "85 KB", "1.3 GB". */
 export function formatFileSize(bytes: number): string {
+  if (bytes >= GB) return `${(bytes / GB).toFixed(1)} GB`
   return bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`
 }
 

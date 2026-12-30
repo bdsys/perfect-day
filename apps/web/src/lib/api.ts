@@ -1774,6 +1774,27 @@ export const api = {
     async ownDate(photoIds: string[]): Promise<void> {
       return apiFetch('/v1/photos/own-date', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds }) })
     },
+    /** For one zip file of the originals; sent back in a form by `fetchZip`, once. */
+    async downloadTicket(photoIds: string[]): Promise<{ ticket: string }> {
+      const time_zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      return apiFetch('/v1/photos/download', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds, time_zone }) })
+    },
+    /** The browser fetches the file itself, so it can be larger than its memory. A form and
+     *  not an address, because addresses are logged. The page stays: the answer is a file. */
+    fetchZip(ticket: string): void {
+      const form = document.createElement('form')
+      form.method = 'POST'
+      form.action = `${API_BASE}/v1/photos/download/file`
+      form.hidden = true
+      const field = document.createElement('input')
+      field.type = 'hidden'
+      field.name = 'ticket'
+      field.value = ticket
+      form.append(field)
+      document.body.append(form)
+      form.submit()
+      form.remove()
+    },
     /** Those that you can open. */
     async entriesOf(photoId: string): Promise<PhotoEntry[]> {
       return apiFetch(`/v1/photos/${photoId}/entries`)
@@ -2497,6 +2518,9 @@ export const api = {
       kind === 'deleted'
         ? apiFetchBlob(`/v1/photos/deleted/${photoId}/thumb`, PICTURE_LIMIT_MS.small)
         : apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`, PICTURE_LIMIT_MS[kind === 'thumb' ? 'small' : 'big']),
+
+    /** The file as you uploaded it, with the date and place in it. Your own photos only. */
+    original: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}?kind=original`, PICTURE_LIMIT_MS.original),
 
     /** Full size, to save: without location or camera data, whoever asks. */
     copy: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}/copy`, PICTURE_LIMIT_MS.original),
