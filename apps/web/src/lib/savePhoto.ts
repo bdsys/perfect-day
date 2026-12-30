@@ -6,6 +6,8 @@ const EXTENSIONS: Record<string, string> = {
   'image/webp': 'webp',
   'image/gif': 'gif',
   'image/avif': 'avif',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
 }
 
 /** "photo-2026-12-20.jpg": the day at most, never whose diary it came from. */
@@ -19,11 +21,14 @@ export function photoFile(blob: Blob, day?: string | null): File {
  * "Save Image" (into Photos) while a download lands in Files. Android's sheet only lists
  * apps to send to, and a download there shows up in the gallery.
  */
-export function savesByShareSheet(file: File): boolean {
+export function savesByShareSheet(...files: File[]): boolean {
+  return isAppleTouch() && typeof navigator.share === 'function' && !!navigator.canShare?.({ files })
+}
+
+export function isAppleTouch(): boolean {
   const { userAgent, maxTouchPoints } = navigator
   // An iPad says it is a Mac; no Mac has a touch screen.
-  const apple = /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
-  return apple && typeof navigator.share === 'function' && !!navigator.canShare?.({ files: [file] })
+  return /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
 }
 
 export function downloadFile(file: File) {

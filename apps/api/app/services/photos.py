@@ -537,3 +537,21 @@ def stream_object(key: str):
     """Return botocore StreamingBody for *key*. Caller is responsible for closing."""
     from app.core.dependencies import get_s3
     return get_s3().get_object(Bucket=_bucket(), Key=key)["Body"]
+
+
+def read_object(key: str, dek: bytes, purpose: bytes) -> bytes:
+    """One stored photo object, decrypted whole. Blocking: run it in an executor."""
+    s3_body = stream_object(key)
+
+    def exact_read(n: int) -> bytes:
+        buf = b""
+        while len(buf) < n:
+            chunk = s3_body.read(n - len(buf))
+            if not chunk:
+                break
+            buf += chunk
+        return buf
+
+    from app.core.photo_crypto import iter_decrypt_stream
+
+    return b"".join(iter_decrypt_stream(exact_read, dek, purpose))

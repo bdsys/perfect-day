@@ -11,6 +11,7 @@ import { useStable } from '../lib/useStable'
 import { AddLibraryPhotos, type AddedPhotos } from './AddLibraryPhotos'
 import { ChangeDate } from './ChangeDate'
 import { DeletePhotos } from './DeletePhotos'
+import { DownloadPhotos } from './DownloadPhotos'
 import { GoToMonth } from './GoToMonth'
 import { PhotoDayGroup } from './PhotoDayGroup'
 import { PhotoDetails } from './PhotoDetails'
@@ -90,8 +91,13 @@ export function PhotoLibrary({ photos, reload }: Props) {
   const paper = printing ? printedDays(months, at) : null
   const [openId, setOpenId] = useState<string | null>(null)
   const [ticks, setTicks] = useState<ReadonlySet<string> | null>(null) // null: not selecting
-  const [asking, setAsking] = useState<'delete' | 'add' | 'send' | 'date' | null>(null)
-  const [done, setDone] = useState<ReactNode>(null)
+  const [asking, setAsking] = useState<'delete' | 'add' | 'send' | 'date' | 'download' | null>(null)
+  const [done, setSaid] = useState<ReactNode>(null)
+  const [failed, setFailed] = useState(false)
+  const setDone = (said: ReactNode) => {
+    setSaid(said)
+    setFailed(false)
+  }
   // New entries that got no photo yet. Kept here, so that going back and trying again uses
   // the same one and doesn't leave an empty draft behind.
   const [made, setMade] = useState<ReadonlyMap<string, string>>(new Map())
@@ -191,7 +197,7 @@ export function PhotoLibrary({ photos, reload }: Props) {
       </div>
       {done && !selecting && (
         <div className="photo-add-bar photo-lib-bar">
-          <p role="status" className="success-message">
+          <p key={String(failed)} role={failed ? 'alert' : 'status'} className={failed ? 'error-message' : 'success-message'}>
             {done}
           </p>
           <div className="photo-lib-actions">
@@ -222,6 +228,8 @@ export function PhotoLibrary({ photos, reload }: Props) {
             />
           ) : asking === 'date' ? (
             <ChangeDate photos={chosen} onBack={() => setAsking(null)} onChanged={(said) => void finished(said)} />
+          ) : asking === 'download' ? (
+            <DownloadPhotos photos={chosen} onBack={() => setAsking(null)} onDone={(said) => { end(); setDone(said) }} onProblem={(said) => { setDone(said); setFailed(true) }} />
           ) : asking === 'send' ? (
             <SendLibraryPhotos photos={chosen} onBack={() => setAsking(null)} onSent={(said) => void finished(said)} />
           ) : (
@@ -233,6 +241,9 @@ export function PhotoLibrary({ photos, reload }: Props) {
                 </button>
                 <button type="button" className="btn btn-secondary" disabled={chosen.length === 0} onClick={() => setAsking('send')}>
                   Send
+                </button>
+                <button type="button" className="btn btn-secondary" disabled={chosen.length === 0} onClick={() => setAsking('download')}>
+                  Download
                 </button>
                 <button type="button" className="btn btn-secondary" disabled={chosen.length === 0} onClick={() => setAsking('date')}>
                   Change date

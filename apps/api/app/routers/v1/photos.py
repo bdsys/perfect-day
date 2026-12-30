@@ -42,6 +42,7 @@ from app.services.photos import (
     MAX_BYTES,
     make_save_copy,
     make_screen_jpeg,
+    read_object,
     stream_object,
     strip_location,
     what_makes_a_photo,
@@ -389,22 +390,6 @@ async def _readable_photo(photo_id: uuid.UUID, user: User, db: AsyncSession) -> 
 _NOT_KEPT = {"Cache-Control": "private, no-store"}
 
 
-def _read_object(key: str, dek: bytes, purpose: bytes) -> bytes:
-    """One stored photo object, decrypted whole. Blocking: run it in an executor."""
-    s3_body = stream_object(key)
-
-    def exact_read(n: int) -> bytes:
-        buf = b""
-        while len(buf) < n:
-            chunk = s3_body.read(n - len(buf))
-            if not chunk:
-                break
-            buf += chunk
-        return buf
-
-    return b"".join(iter_decrypt_stream(exact_read, dek, purpose))
-
-
 PhotoKind = Literal["full", "thumb", "original", "screen"]
 
 
@@ -444,13 +429,13 @@ async def photo_response(photo: Photo, kind: PhotoKind, user: User) -> Response:
 
     if purpose == PURPOSE_THUMB:
         # Small enough to read whole: one trip to a worker thread, not one per piece.
-        data = await run_in_threadpool(_read_object, key, dek, purpose)
+        data = await run_in_threadpool(read_object, key, dek, purpose)
         return Response(data, media_type=media_type, headers=_NOT_KEPT)
 
     if kind == "screen":
         # Re-made small and without metadata, for the uploader too (row 121).
         loop = asyncio.get_event_loop()
-        data = await loop.run_in_executor(None, _read_object, key, dek, purpose)
+        data = await loop.run_in_executor(None, read_object, key, dek, purpose)
         try:
             data = await loop.run_in_executor(None, make_screen_jpeg, data)
         except ValueError:
@@ -463,7 +448,7 @@ async def photo_response(photo: Photo, kind: PhotoKind, user: User) -> Response:
         # page hold that: pressing and holding the picture saves what is on it (Andrew,
         # 2026-12-24). `original` gives the uploader the file as stored.
         loop = asyncio.get_event_loop()
-        data = await loop.run_in_executor(None, _read_object, key, dek, purpose)
+        data = await loop.run_in_executor(None, read_object, key, dek, purpose)
         try:
             data = await loop.run_in_executor(
                 None, lambda: strip_location(data, photo.mime_type or "")
@@ -705,7 +690,7 @@ async def get_photo_copy(
     key, mime = photo.s3_key, photo.mime_type or "image/jpeg"
 
     def make() -> tuple[bytes, str]:
-        return make_save_copy(_read_object(key, dek, PURPOSE_FULL), mime)
+        return make_save_copy(read_object(key, dek, PURPOSE_FULL), mime)
 
     try:
         data, media_type = await asyncio.get_running_loop().run_in_executor(None, make)

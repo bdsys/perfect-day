@@ -9,12 +9,12 @@ from types import SimpleNamespace
 
 import pytest
 import structlog
-from slowapi.middleware import SlowAPIMiddleware
 from structlog.testing import capture_logs
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.main import create_app
+from app.middleware.rate_limit import RateLimitMiddleware
 
 
 @pytest.fixture(autouse=True)
@@ -26,7 +26,7 @@ def fresh_photo_log(monkeypatch):
 @pytest.fixture
 def app(monkeypatch):
     app = create_app()
-    app.add_middleware(SlowAPIMiddleware)  # left out when ENV=test
+    app.add_middleware(RateLimitMiddleware)  # left out when ENV=test
     monkeypatch.setattr(
         "app.middleware.rate_limit.limiter._check_request_limit",
         lambda request, *a, **k: setattr(request.state, "view_rate_limit", None),
