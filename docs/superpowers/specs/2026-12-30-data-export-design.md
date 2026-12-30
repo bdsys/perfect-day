@@ -1,6 +1,6 @@
 # Download my data (row 159)
 
-Status: **draft, waiting for Andrew.** "Andrew" marks what he decided; "call" marks what Claude filled in.
+Status: **approved by Andrew, 2026-12-30.** Not built yet. "Andrew" marks what he decided; "call" marks what Claude filled in.
 
 ## Why
 
