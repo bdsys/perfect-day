@@ -61,6 +61,8 @@ class ProfilePatch(InputModel):
     # Row 127: the weekly round-up email, and the zone its Saturday 09:00 is read in (IANA name).
     notify_roundup: bool | None = None
     time_zone: str | None = None
+    # Row 158: whether GIFs in comments load by themselves.
+    show_gifs: bool | None = None
 
     @field_validator("avatar_icon")
     @classmethod
@@ -90,6 +92,13 @@ class ProfilePatch(InputModel):
     def _notices_not_null(cls, v: object) -> object:
         if v is None:
             raise ValueError("a notice setting cannot be null")
+        return v
+
+    @field_validator("show_gifs", mode="before")
+    @classmethod
+    def _gifs_not_null(cls, v: object) -> object:
+        if v is None:
+            raise ValueError("show_gifs cannot be null")
         return v
 
     @field_validator("time_zone")
@@ -275,6 +284,8 @@ async def patch_me(
         user.notify_diary = body.notify_diary
     if body.notify_roundup is not None:
         user.notify_roundup = body.notify_roundup
+    if body.show_gifs is not None:
+        user.show_gifs = body.show_gifs
     if body.time_zone is not None:
         # The preferences row may not exist yet: create it, or update it, in one statement.
         await db.execute(

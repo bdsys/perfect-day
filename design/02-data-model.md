@@ -48,6 +48,7 @@ users ──┬──< social_identities
 - `ai_agreed_at` timestamptz NULL  *(when the account agreed to the AI, tracker row 112, migration 0039; set by email sign-up or `POST /v1/auth/ai-agreement`. NULL for Google sign-ups and accounts from before row 112 until they agree: no AI call is made for a diary whose owner has none)*
 - `ai_agreement_version` text NULL  *(the `AI_TERMS_VERSION` agreed to, `app/core/ai_agreement.py`; also the date the "What we do with AI" page last changed. Both columns say since when the AI may be used: accepting a later change moves them only if that change had stopped the AI)*
 - `agreed_change` integer NULL  *(row 133, migration 0071: the newest change to the terms, the privacy policy or the AI agreement the account accepted, a number from `CHANGES` in `app/core/agreement.py`. NULL until it next agrees; `accepted_version()` then works it out from `ai_agreement_version`)*
+- `show_gifs` boolean NOT NULL DEFAULT true  *(row 158, migration 0084: whether GIFs in comments load by themselves; KLIPY then sees this person's internet address)*
 - `notify_comments`, `notify_reactions` boolean NOT NULL DEFAULT true  *(row 122, migration 0045: whether the bell and the Diaries page tell this person about comments, and about reactions)*
 - `notify_diary` boolean NOT NULL DEFAULT true  *(row 128, migration 0052: "Diary notifications", whether the bell tells this person about new drafts)*
 - `bell_seen_at` timestamptz NULL  *(row 122: when they last opened the bell. It only moves forward.)*

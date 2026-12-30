@@ -210,3 +210,10 @@ describe('formatTermsDate', () => {
     expect(formatTermsDate('2027-01-05')).toBe('5 January 2027')
   })
 })
+
+it('says that GIFs show by themselves, what KLIPY then sees, and where to turn that off (row 158)', () => {
+  const all = AI_SECTIONS.flatMap((x) => x.answer).join(' ')
+  expect(all).toContain('the internet address and browser of anyone a GIF is shown to')
+  expect(all).toContain('Show GIFs automatically')
+  expect(all).not.toMatch(/taps Show GIF|unless you search or tap/)
+})

@@ -687,6 +687,31 @@ describe('Notices (row 122)', () => {
   })
 })
 
+describe('GIFs (row 158)', () => {
+  const gifs = () => screen.getByRole('switch', { name: 'Show GIFs automatically' })
+
+  it('shows what is saved and saves only its own', async () => {
+    mockUser = { ...mockUser, show_gifs: true }
+    await renderPage()
+    expect(gifs()).toBeChecked()
+    expect(gifs().closest('section')).toHaveAttribute('id', 'gifs') // the line under comments leads here
+    await act(async () => { fireEvent.click(gifs()) })
+    expect(a.auth.updateProfile.mock.calls).toEqual([[{ show_gifs: false }]])
+    expect(mockRefreshUser).toHaveBeenCalled()
+    expect(gifs()).not.toBeChecked()
+    expect(screen.getByText('GIFs in comments come from KLIPY, which sees the internet address and browser of whoever one is shown to. Off means a GIF waits until you tap it.')).toBeInTheDocument()
+  })
+
+  it('goes back and says so when it was not saved', async () => {
+    mockUser = { ...mockUser, show_gifs: true }
+    a.auth.updateProfile.mockRejectedValue(new Error('down'))
+    await renderPage()
+    await act(async () => { fireEvent.click(gifs()) })
+    expect(gifs()).toBeChecked()
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save that. Try again.")
+  })
+})
+
 describe('Diary notifications switch (row 128)', () => {
   const diary = () => screen.getByRole('switch', { name: 'Diary notifications' })
 

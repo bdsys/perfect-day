@@ -60,6 +60,8 @@ class UserProfile(BaseModel):
     # Row 127: the weekly round-up, and the zone its Saturday 09:00 is read in (None until set).
     notify_roundup: bool = True
     time_zone: str | None = None
+    # Row 158: whether GIFs in comments load by themselves.
+    show_gifs: bool = True
     # R23: unconfirmed and a confirm link is out (unused, unexpired), so "we sent a link"
     # is true. Accounts from before row 127 were never sent one.
     confirm_pending: bool = False
@@ -136,6 +138,7 @@ def user_profile(
         notify_reactions=user.notify_reactions,
         notify_diary=user.notify_diary,
         notify_roundup=user.notify_roundup,
+        show_gifs=user.show_gifs,
         time_zone=time_zone,
         confirm_pending=confirm_pending,
     )
