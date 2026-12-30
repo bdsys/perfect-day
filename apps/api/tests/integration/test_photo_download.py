@@ -75,6 +75,8 @@ async def test_the_files_as_they_were_uploaded(client, f):  # noqa: F811
     assert sorted(z.read(n) for n in z.namelist()) == sorted(files)  # place and time are in them
     assert z.infolist()[0].date_time == (2026, 12, 14, 20, 30, 4)  # zip counts in twos
     assert all(i.compress_type == zipfile.ZIP_STORED for i in z.infolist())
+    # Sizes are in front of each photo: some programs can't open the file otherwise.
+    assert not any(i.flag_bits & 0x08 for i in z.infolist())
 
 
 async def test_a_changed_date_is_in_the_name_not_in_the_file(client, db_session, f):  # noqa: F811

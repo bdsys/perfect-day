@@ -133,25 +133,43 @@ async def files_of(
 
 
 class _Pipe:
-    """What ZipFile writes, to be taken out and sent as it goes."""
+    """What ZipFile writes, to be taken out and sent as it goes. It can go back to what isn't
+    taken yet, which is how a photo's size gets in front of it."""
 
     def __init__(self) -> None:
         self.parts: list[bytes] = []
+        self.sent = 0  # where the first part starts
         self.size = 0
+        self.at = 0
 
     def write(self, data: bytes) -> int:
-        self.parts.append(data)
-        self.size += len(data)
+        if self.at == self.size:
+            self.parts.append(data)
+            self.size += len(data)
+        else:
+            start = self.sent
+            for n, part in enumerate(self.parts):
+                if start == self.at and len(part) == len(data):
+                    self.parts[n] = data
+                    break
+                start += len(part)
+            else:
+                raise ValueError("only a whole part can be written again")
+        self.at += len(data)
         return len(data)
 
     def tell(self) -> int:
-        return self.size
+        return self.at
+
+    def seek(self, to: int) -> int:
+        self.at = to
+        return to
 
     def flush(self) -> None:
         pass
 
     def take(self) -> Iterator[bytes]:
-        parts, self.parts = self.parts, []
+        parts, self.parts, self.sent = self.parts, [], self.size
         for part in parts:
             for i in range(0, len(part), PIECE):
                 yield part[i : i + PIECE]
@@ -183,7 +201,7 @@ async def zip_parts(
     photos are already."""
     pipe, left_out, renewed = _Pipe(), [], time.monotonic()
     try:
-        with ZipFile(pipe, "w") as z:  # type: ignore[call-overload]  # it only writes and tells
+        with ZipFile(pipe, "w") as z:  # type: ignore[call-overload]  # all that it uses
             for file in files:
                 data = await run_in_threadpool(_original, file)
                 if data is None:
