@@ -1,7 +1,9 @@
 """Which entries of someone's own diaries have comments or reactions they haven't seen (row 155).
 
 The note on the Diaries page is the sum of these, so the two always agree. An entry's are
-seen when its owner opens the entry; opening the diary changes nothing. The bell
+seen when its owner opens the entry; opening the diary changes nothing. "Seen" goes up to the
+newest thing that was shown, never to the present: a comment's time is when saving it began,
+so one still being saved while the page loads would count as seen without being shown. The bell
 (services/bell.py) keeps its own time. Only a diary's owner has any.
 Design: docs/superpowers/specs/2026-12-29-new-on-entries-design.md
 """
@@ -11,7 +13,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +30,13 @@ class NewTalkOut(BaseModel):
     entry_end_date: date | None
     comments: int = 0
     reactions: int = 0
+    at: datetime = Field(exclude=True)  # of the newest thing said
+
+
+async def last_reaction_at(db: AsyncSession, entry_id: uuid.UUID) -> datetime | None:
+    return await db.scalar(
+        select(func.max(EntryReaction.reacted_at)).where(EntryReaction.entry_id == entry_id)
+    )
 
 
 async def new_on_own_entries(
@@ -36,7 +45,6 @@ async def new_on_own_entries(
     """The entries with something new to *owner* in their diaries, or in one of them; the
     newest thing said comes first. Kinds they turned off count 0."""
     found: dict[uuid.UUID, NewTalkOut] = {}
-    newest: dict[uuid.UUID, datetime] = {}
     kinds = (
         ("comments", owner.notify_comments, EntryComment, EntryComment.created_at),
         ("reactions", owner.notify_reactions, EntryReaction, EntryReaction.reacted_at),
@@ -82,11 +90,12 @@ async def new_on_own_entries(
                     title=title,
                     entry_date=start,
                     entry_end_date=end,
+                    at=last,
                 ),
             )
             setattr(line, field, count)
-            newest[id_] = max(last, newest.get(id_, last))
-    return sorted(found.values(), key=lambda e: (newest[e.entry_id], e.entry_id), reverse=True)
+            line.at = max(line.at, last)
+    return sorted(found.values(), key=lambda e: (e.at, e.entry_id), reverse=True)
 
 
 async def mark_entry_talk_seen(

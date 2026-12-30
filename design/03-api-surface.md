@@ -116,7 +116,7 @@ For everyone who can read a published entry, its owner included. A draft, an ent
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/entries/{id}/talk` | `{diary_name, reactions: [{kind, name, mine}], comments: [{id, author: {id, name, avatar}, body, created_at, can_delete}], has_earlier, as_of}`. The latest 50 comments, oldest first; `?before=` (the oldest comment shown) for earlier ones. 400 `invalid_cursor`. |
-| POST | `/v1/entries/{id}/talk/seen` | Body `{up_to}` (the talk's `as_of`, which only the diary's owner gets): what was said on this entry up to then is seen (row 155). Anyone else: nothing is stored. 204. |
+| POST | `/v1/entries/{id}/talk/seen` | Body `{up_to}` (the talk's `as_of`: the time of the newest thing it shows, only for the diary's owner): what was said on this entry up to then is seen (row 155). Anyone else: nothing is stored. 204. |
 | GET | `/v1/diaries/{id}/talk/new` | `{as_of, entries: [{entry_id, diary_id, title, entry_date, entry_end_date, comments, reactions}]}`: the entries with something the owner hasn't seen, the newest thing said first. Empty for anyone else in the diary. |
 | POST | `/v1/diaries/{id}/talk/seen` | Body `{up_to}` (the list's `as_of`): "Mark all as seen". 204. |
 | PUT | `/v1/entries/{id}/reaction` | Body `{kind}`: `like`, `love`, `laugh`, `cry` or `yay`. One per person; another kind replaces it. Returns the reactions. 409 `display_name_required`. |

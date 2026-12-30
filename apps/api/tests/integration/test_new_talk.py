@@ -98,6 +98,28 @@ async def test_a_comment_after_the_page_loaded_stays_new(client, db_session, f):
     assert await _new(client, f.owner, f.diary) == [("Swings at Maple Park", 1, 0)]
 
 
+@pytest.mark.parametrize("said", [comment, react])
+@pytest.mark.parametrize("what", ["entries", "diaries"])
+async def test_one_still_being_saved_while_the_page_loads_stays_new(
+    client, db_session, f, what, said
+):
+    """Its time is when saving began, so it can be from before the page was loaded."""
+    await comment(db_session, f.entry, f.mary, at=ago(hours=1))
+    path = f"{what}/{f.entry.id if what == 'entries' else f.diary.id}"
+    page = f"/v1/{path}/talk" + ("/new" if what == "diaries" else "")
+    r = await client.get(page, headers=auth(f.owner))
+    await said(db_session, f.entry, f.ana, at=ago(seconds=30))
+    await _seen(client, f.owner, path, r.json()["as_of"])
+    new = await _new(client, f.owner, f.diary)
+    assert new == [("Swings at Maple Park", int(said is comment), int(said is react))]
+
+
+async def test_nothing_said_yet_has_no_time(client, f):
+    for page in (f"entries/{f.entry.id}/talk", f"diaries/{f.diary.id}/talk/new"):
+        r = await client.get(f"/v1/{page}", headers=auth(f.owner))
+        assert r.json()["as_of"] is None
+
+
 @pytest.mark.parametrize("what", ["entries", "diaries"])
 async def test_the_time_never_goes_back_and_never_ahead(client, db_session, f, what):
     path = f"{what}/{f.entry.id if what == 'entries' else f.diary.id}"

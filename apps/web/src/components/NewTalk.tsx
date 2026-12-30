@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { api, type NewTalk, type NewTalkEntry } from '@/lib/api'
 import { formatDateRange } from '@/lib/date'
@@ -22,30 +22,24 @@ export interface News {
  */
 export function useNewTalk(diaryId: string | null): News {
   const [loaded, setLoaded] = useState<{ of: string; found: NewTalk } | null>(null)
+  // Counts the questions: an older, slower answer must not undo a newer one.
+  const asked = useRef(0)
+
+  const ask = useCallback(async (of: string) => {
+    const mine = ++asked.current
+    try {
+      const found = await api.talk.newIn(of)
+      if (mine === asked.current) setLoaded({ of, found })
+    } catch {}
+  }, [])
 
   useEffect(() => {
-    if (diaryId === null) return
-    let live = true
-    api.talk.newIn(diaryId).then(
-      (found) => {
-        if (live) setLoaded({ of: diaryId, found })
-      },
-      () => {},
-    )
-    return () => {
-      live = false
-    }
-  }, [diaryId])
-
-  const askAgain = (of: string) =>
-    api.talk.newIn(of).then(
-      (found) => setLoaded((cur) => (cur?.of === of ? { of, found } : cur)),
-      () => {},
-    )
+    if (diaryId !== null) void Promise.resolve().then(() => ask(diaryId))
+  }, [diaryId, ask])
 
   // Back on the page: an entry may have been opened in another tab, or somebody said more.
   useOnReturn(() => {
-    if (diaryId !== null) void askAgain(diaryId)
+    if (diaryId !== null) void ask(diaryId)
   })
 
   const found = loaded !== null && loaded.of === diaryId ? loaded.found : null
@@ -54,10 +48,10 @@ export function useNewTalk(diaryId: string | null): News {
     entries,
     byEntry: Object.fromEntries(entries.map((e) => [e.entry_id, e])),
     markAll: async () => {
-      if (found === null || diaryId === null) return
+      if (diaryId === null || !found?.as_of) return
       await api.talk.allSeen(diaryId, found.as_of)
       setLoaded({ of: diaryId, found: { ...found, entries: [] } })
-      await askAgain(diaryId)
+      await ask(diaryId)
     },
   }
 }

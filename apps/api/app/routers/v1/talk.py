@@ -26,6 +26,7 @@ from app.services.entry_access import can_see, is_finished, may_edit
 from app.services.mentions import MAX_MENTIONS, mention, mentionable, mentions_in
 from app.services.new_talk import (
     NewTalkOut,
+    last_reaction_at,
     mark_all_talk_seen,
     mark_entry_talk_seen,
     new_on_own_entries,
@@ -76,7 +77,7 @@ class SeenIn(BaseModel):
 
 
 class NewOut(BaseModel):
-    as_of: datetime  # send back to "Mark all as seen"
+    as_of: datetime | None  # send back to "Mark all as seen"; None: nothing new
     entries: list[NewTalkOut]
 
 
@@ -165,13 +166,18 @@ async def get_talk(
     """Who reacted, and the newest comments. `before` is the oldest comment already shown."""
     entry_id, diary, inside, editing = target
     owns_it = diary.owner_user_id == user.id
-    as_of = datetime.now(UTC) if owns_it and before is None else None  # before anything is read
+    # Before the reactions are read, so that every one up to it is shown.
+    reacted_at = await last_reaction_at(db, entry_id) if owns_it and before is None else None
     older_than = None
     if before is not None:
         gone = HTTPException(status_code=400, detail="invalid_cursor")
         older_than = await _comment_or(db, entry_id, before, gone)
     comments, has_earlier = await comments_page(db, entry_id, before=older_than)
     mentions = await mentions_in(db, [c.id for c, _ in comments])
+    as_of = None
+    if owns_it and before is None:
+        shown = [c.created_at for c, _ in comments[-1:]] + ([reacted_at] if reacted_at else [])
+        as_of = max(shown, default=None)
     return TalkOut(
         diary_name=diary.name if inside else None,
         guests=(await guests(db, [entry_id], diary, user))[entry_id],
@@ -205,10 +211,10 @@ async def list_new(
 ) -> NewOut:
     """Which entries have comments or reactions the diary's owner hasn't seen (row 155).
     None for anyone else in it."""
-    as_of = datetime.now(UTC)
     diary, _ = await _get_diary_or_404(diary_id, user, db)
     mine = diary.owner_user_id == user.id
-    return NewOut(as_of=as_of, entries=await new_on_own_entries(db, user, diary_id) if mine else [])
+    entries = await new_on_own_entries(db, user, diary_id) if mine else []
+    return NewOut(as_of=entries[0].at if entries else None, entries=entries)
 
 
 @own_diary.post("/seen", status_code=status.HTTP_204_NO_CONTENT)

@@ -97,3 +97,42 @@ it('looks again when you come back to the tab', async () => {
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
   expect(lines()).toHaveLength(1)
 })
+
+const comeBack = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+
+it('shows them when you come back after the first try failed', async () => {
+  newIn.mockRejectedValue(new Error('down'))
+  await show()
+  answer(entry('a'))
+  await comeBack()
+  expect(lines()).toHaveLength(1)
+})
+
+it('an older, slower answer does not bring back what was just marked as seen', async () => {
+  answer(entry('a'))
+  await show()
+  let late: (found: unknown) => void = () => {}
+  newIn.mockReturnValue(new Promise((resolve) => { late = resolve }))
+  await comeBack()
+  allSeen.mockResolvedValue(undefined)
+  answer()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Mark all as seen' })))
+  expect(box()).toBeNull()
+  await act(async () => late({ as_of: '2026-12-29T10:00:00Z', entries: [entry('a')] }))
+  expect(box()).toBeNull()
+})
+
+it('one asked for before the save, and answered during it, does not either', async () => {
+  answer(entry('a'))
+  await show()
+  let saved: () => void = () => {}
+  allSeen.mockReturnValue(new Promise<void>((resolve) => { saved = resolve }))
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Mark all as seen' })))
+  let late: (found: unknown) => void = () => {}
+  newIn.mockReturnValueOnce(new Promise((resolve) => { late = resolve }))
+  await comeBack()
+  newIn.mockRejectedValue(new Error('down'))
+  await act(async () => saved())
+  await act(async () => late({ as_of: '2026-12-29T10:00:00Z', entries: [entry('a')] }))
+  expect(box()).toBeNull()
+})

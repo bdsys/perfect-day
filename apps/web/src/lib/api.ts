@@ -682,8 +682,8 @@ export interface NewTalkEntry {
 }
 
 export interface NewTalk {
-  /** Send back to `talk.allSeen`: anything said later stays new. */
-  as_of: string
+  /** Send back to `talk.allSeen`: anything said later stays new. Null when nothing is new. */
+  as_of: string | null
   /** The newest thing said comes first. */
   entries: NewTalkEntry[]
 }
