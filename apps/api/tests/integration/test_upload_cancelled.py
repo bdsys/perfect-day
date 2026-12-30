@@ -11,10 +11,10 @@ from datetime import UTC, datetime
 
 import pytest
 import structlog
-from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import func, select
 from structlog.testing import capture_logs
 
+from app.middleware.rate_limit import RateLimitMiddleware
 from app.models import GuestPhoto, Photo, UserAvatar
 from tests.integration.party_helpers import _owner
 from tests.integration.photo_helpers import read_fixture, register_and_login
@@ -32,7 +32,7 @@ def prod_app(client):
     from app.main import create_app
 
     app = create_app()
-    app.add_middleware(SlowAPIMiddleware)
+    app.add_middleware(RateLimitMiddleware)
     return app
 
 

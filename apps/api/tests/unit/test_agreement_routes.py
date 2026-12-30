@@ -21,6 +21,7 @@ from app.core.auth import (
 # Nobody signs in to these: guests, links from an email, signing in and out.
 NO_ACCOUNT = """
 GET /healthz
+POST /v1/photos/download/file
 GET /readyz
 POST /v1/auth/register
 GET /v1/auth/sign-in-notice
@@ -234,6 +235,7 @@ GET /v1/photos/deleted/{photo_id}/thumb
 POST /v1/photos/restore
 POST /v1/photos/date
 POST /v1/photos/own-date
+POST /v1/photos/download
 GET /v1/photos/{photo_id}/entries
 POST /v1/photos/send
 POST /v1/photo-entries

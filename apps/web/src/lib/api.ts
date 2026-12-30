@@ -1,3 +1,4 @@
+import { postForFile } from './postForFile'
 import type { Theme } from './theme'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
@@ -1774,6 +1775,15 @@ export const api = {
     async ownDate(photoIds: string[]): Promise<void> {
       return apiFetch('/v1/photos/own-date', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds }) })
     },
+    /** For one zip file of the originals; sent back in a form by `fetchZip`, once. */
+    async downloadTicket(photoIds: string[]): Promise<{ ticket: string }> {
+      const time_zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      return apiFetch('/v1/photos/download', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds, time_zone }) })
+    },
+    /** `onProblem`: the answer wasn't a file. Nothing says when it was. */
+    fetchZip(ticket: string, onProblem: () => void): void {
+      postForFile(`${API_BASE}/v1/photos/download/file`, { ticket }, onProblem)
+    },
     /** Those that you can open. */
     async entriesOf(photoId: string): Promise<PhotoEntry[]> {
       return apiFetch(`/v1/photos/${photoId}/entries`)
@@ -2497,6 +2507,9 @@ export const api = {
       kind === 'deleted'
         ? apiFetchBlob(`/v1/photos/deleted/${photoId}/thumb`, PICTURE_LIMIT_MS.small)
         : apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`, PICTURE_LIMIT_MS[kind === 'thumb' ? 'small' : 'big']),
+
+    /** The file as you uploaded it, with the date and place in it. Your own photos only. */
+    original: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}?kind=original`, PICTURE_LIMIT_MS.original),
 
     /** Full size, to save: without location or camera data, whoever asks. */
     copy: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}/copy`, PICTURE_LIMIT_MS.original),

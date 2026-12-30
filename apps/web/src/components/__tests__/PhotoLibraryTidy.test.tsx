@@ -17,7 +17,7 @@ jest.mock('../../lib/printing', () => ({ usePrinting: () => mockPrinting }))
 jest.mock('../../lib/usePhotoBlob', () => ({ usePhotoBlob: () => ({ src: null, error: false }) }))
 jest.mock('../../lib/api', () => ({
   ...jest.requireActual('../../lib/api'),
-  api: { photoLibrary: { setDate: jest.fn(), ownDate: jest.fn(), entriesOf: jest.fn() } },
+  api: { photoLibrary: { setDate: jest.fn(), ownDate: jest.fn(), entriesOf: jest.fn(), downloadTicket: jest.fn(), fetchZip: jest.fn() } },
 }))
 const setDate = api.photoLibrary.setDate as jest.Mock
 const entriesOf = api.photoLibrary.entriesOf as jest.Mock
@@ -116,6 +116,22 @@ describe('changing the date of several', () => {
     expect(reload).toHaveBeenCalledTimes(1)
     expect(screen.queryByText(/selected/)).toBeNull()
   })
+})
+
+it('downloads the ticked ones, and says so', async () => {
+  ;(api.photoLibrary.downloadTicket as jest.Mock).mockResolvedValue({ ticket: 't' })
+  show()
+  await press('Select')
+  await tap('zoo')
+  await tap('none')
+  await press('Download')
+  await press('Download 2 photos')
+  expect(api.photoLibrary.downloadTicket).toHaveBeenCalledWith(['zoo', 'none'])
+  expect(screen.getByRole('status')).toHaveTextContent('Your zip file is on its way')
+  expect(reload).not.toHaveBeenCalled() // nothing changed
+  act(() => (api.photoLibrary.fetchZip as jest.Mock).mock.calls[0][1]())
+  expect(screen.getByRole('alert')).toHaveTextContent('The download didn’t start.')
+  expect(screen.queryByRole('status')).toBeNull()
 })
 
 describe('details of an open photo', () => {

@@ -3,6 +3,7 @@ import {
   limitColor, formatResetDate, diaryLimitNote, limitMessage, readOnlyBanner,
   PHOTO_LIMIT_NOTE, BACKFILL_LIMIT_NOTE, peopleCounter, peopleLimitNote,
   STORAGE_FULL_NOTE, formatGB, storageUse,
+  formatFileSize,
 } from '../plan'
 
 describe('limitColor', () => {
@@ -159,4 +160,8 @@ describe('sharing copy', () => {
     const editor = new ApiError(403, 'tier_limit', 'tier_limit', { source: 'editor' })
     expect(limitMessage(editor)).toBe('Editors are on the Family plan.')
   })
+})
+
+it.each([[900, '1 KB'], [85_000, '85 KB'], [2_430_000, '2.4 MB'], [1_250_000_000, '1.3 GB']])('a file of %i bytes is %s', (bytes, said) => {
+  expect(formatFileSize(bytes)).toBe(said)
 })
