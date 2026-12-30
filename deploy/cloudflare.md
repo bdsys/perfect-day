@@ -365,7 +365,7 @@ Guests send photos from an invitation or an "Ask for photos" link. Same paths, n
 
 ## Web Analytics stays off pages with a secret in the address (row 81)
 
-Cloudflare Web Analytics adds a small script ("beacon") to pages to measure how fast they load. It must not run on a page whose address holds a secret. The Free plan allows 0 Web Analytics rules, so the exclusion is a Configuration Rule (Rules > Configuration Rules, zone `andrewlass.com`, phase `http_config_settings`). It is the zone's only configuration rule.
+Cloudflare Web Analytics adds a small script ("beacon") to pages to measure how fast they load. It must not run on a page whose address holds a secret. The Free plan allows 0 Web Analytics rules, so the exclusion is a Configuration Rule (Rules > Configuration Rules, zone `andrewlass.com`, phase `http_config_settings`). The zone has one other configuration rule (§ Email hiding).
 
 - **Description:** Perfect Day: no Web Analytics on pages with a secret in the path (private links, emailed confirm/reset/restore links)
 - **Expression:**
@@ -388,6 +388,15 @@ curl -s -A "$UA" -H "Accept: text/html" https://perfectday.andrewlass.com/login 
 `/unsubscribe` stays measured: its secret is in the query string, and Web Analytics records no query strings.
 
 The edge rule only works on a fresh page load. After sign-in the app reaches these pages by a full page load (`SECRET_PATH` in `apps/web/src/lib/nextPath.ts`), so the beacon already running on `/login` never reports them. A new page with a secret in its path must be added in three places: this rule's expression, `SECRET_PATH`, and `headers()` in `apps/web/next.config.js`. Privacy record: `design/08-security-privacy.md` § Performance data.
+
+## Email hiding: off on the AI page only
+
+Cloudflare's Email Address Obfuscation is on for the zone (Andrew, 2026-12-29: keep addresses from bots). It rewrites addresses in the HTML, and on `/ai` that made React report error 418 on every load (tracker row 154). A second rule in the same phase, `http_config_settings`, turns it off there:
+
+- **When:** `(http.host eq "perfectday.andrewlass.com" and http.request.uri.path eq "/ai")`
+- **Action:** `set_config` with `email_obfuscation: false`.
+
+**Check:** `curl -s https://perfectday.andrewlass.com/ai | grep -c __cf_email__` prints 0, and the same for `/privacy` prints 1 or more. **Undo:** delete the rule.
 
 ## robots.txt and sitemap.xml
 
