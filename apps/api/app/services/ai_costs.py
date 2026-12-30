@@ -37,6 +37,7 @@ class Price:
 
 # Model id (no date suffix) → price per million tokens.
 PRICES: dict[str, Price] = {
+    "claude-opus-5-6": Price(Decimal("4"), Decimal("5"), Decimal("0.20"), Decimal("20")),
     "claude-opus-5-5": Price(Decimal("4"), Decimal("5"), Decimal("0.20"), Decimal("20")),
     "claude-opus-5": Price(Decimal("5"), Decimal("6.25"), Decimal("0.50"), Decimal("25")),
     "claude-sonnet-5-5": Price(Decimal("2"), Decimal("2.50"), Decimal("0.10"), Decimal("10")),

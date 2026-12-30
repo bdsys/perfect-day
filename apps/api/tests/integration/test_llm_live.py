@@ -74,12 +74,18 @@ async def db(engine) -> AsyncSession:
 
 
 async def _make_diary(db: AsyncSession):
+    from app.core.agreement import latest_version
+    from app.core.ai_agreement import AI_TERMS_VERSION
     from app.models import Diary, User
 
     user = User(
         email="live-test@example.com",
         password_hash="x",  # noqa: S106
         subscription_tier="free",
+        # Nothing goes to the AI for an owner who has not agreed (rows 112, 133).
+        ai_agreed_at=datetime.now(UTC),
+        ai_agreement_version=AI_TERMS_VERSION,
+        agreed_change=latest_version(),
     )
     db.add(user)
     await db.flush()
