@@ -10,4 +10,4 @@ An older version, or none, means the terms were never accepted. Moving this date
 again: the changes that do are listed in app/core/agreement.py (row 133).
 """
 
-AI_TERMS_VERSION = "2026-12-28"
+AI_TERMS_VERSION = "2026-12-30"
