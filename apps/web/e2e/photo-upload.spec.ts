@@ -1,4 +1,5 @@
 import { test, expect, request as playwrightRequest } from "@playwright/test";
+import { deletePhoto } from "./deletePhoto";
 import path from "node:path";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -291,18 +292,7 @@ test.describe("Photo library (/photos)", () => {
     // re-renders that might reorder the grid between getAttribute and click.
     const targetItem = page.locator(`li[data-photo-id="${targetId}"]`);
 
-    // Stub window.confirm to always return true — avoids any race between
-    // registering a dialog event handler and the synchronous confirm() call
-    // in the delete onClick handler.
-    await page.evaluate(() => {
-      window.confirm = () => true;
-    });
-
-    // Hover to reveal the action button, wait for it to be visible, then delete.
-    await targetItem.hover();
-    const deleteBtn = targetItem.getByRole("button", { name: "Delete photo" });
-    await expect(deleteBtn).toBeVisible();
-    await deleteBtn.click();
+    await deletePhoto(targetItem);
 
     // Assert that *this specific photo* is gone, not just that the count changed.
     await expect(targetItem).toHaveCount(0, { timeout: 15_000 });

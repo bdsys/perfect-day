@@ -1,0 +1,194 @@
+"""The Photos page (row 156): several photos at once, and the deleted ones.
+
+Included before `photos.py`, whose `/photos/{photo_id}` would take these paths for a photo.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth import get_current_user
+from app.core.database import get_db
+from app.core.text import InputModel
+from app.models import Photo, User
+from app.routers.v1.photos import PhotoOut, _photo_out, photo_response
+from app.services import photo_library as library
+from app.services import photo_shares as shares
+from app.services.erasing import erases_at, erasing_since
+from app.services.find_entries import SEARCH_MAX_CHARS, entries_near, search_words
+from app.services.photo_limits import attached_counts
+from app.services.read_only import read_only_ids_for_owners
+from app.services.sharing import managed_diaries
+from app.services.tier import limits_for
+
+router = APIRouter(tags=["photo-library"])
+
+
+class PhotosIn(BaseModel):
+    photo_ids: list[uuid.UUID] = Field(min_length=1, max_length=library.MAX_AT_ONCE)
+
+
+class SendIn(BaseModel):
+    photo_ids: list[uuid.UUID] = Field(min_length=1, max_length=shares.MAX_PHOTOS)
+    friend_id: uuid.UUID
+
+
+class SentOut(BaseModel):
+    sent: int
+    already: int  # in their box before this
+
+
+class NearIn(InputModel):
+    near: date | None = None  # the day most of the photos are of
+    # In the body, never the address, which is logged: what somebody looks for is private.
+    words: Annotated[str, StringConstraints(max_length=SEARCH_MAX_CHARS)] = ""
+
+
+class EntryPlaceOut(BaseModel):
+    id: uuid.UUID
+    title: str | None
+    entry_date: date
+    entry_end_date: date | None
+    diary_id: uuid.UUID
+    diary_name: str
+    room: int | None  # how many more photos it takes; None: no limit
+
+
+class DiaryPlaceOut(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class PlacesOut(BaseModel):
+    entries: list[EntryPlaceOut]
+    diaries: list[DiaryPlaceOut]  # where a new entry can be made
+
+
+class DeletedPhotoOut(PhotoOut):
+    erases_at: datetime
+
+
+@router.post("/photos/delete", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_several(
+    body: PhotosIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    from app.workers.tasks import queue_location_refresh
+
+    entry_ids = await library.delete_photos(db, user, body.photo_ids)
+    await db.commit()  # so the worker sees the photos gone
+    for entry_id in entry_ids:
+        queue_location_refresh(entry_id)
+
+
+@router.get("/photos/deleted", response_model=list[DeletedPhotoOut])
+async def list_deleted(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[DeletedPhotoOut]:
+    since = await erasing_since(db)
+    return [
+        DeletedPhotoOut(**_photo_out(p).model_dump(), erases_at=erases_at(p.deleted_at, since))
+        for p in await library.deleted_photos(db, user.id)
+        if p.deleted_at is not None
+    ]
+
+
+@router.get("/photos/deleted/{photo_id}/thumb")
+async def deleted_picture(
+    photo_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> Response:
+    """The small picture, for the person whose photo it is and nobody else."""
+    photo = await db.scalar(
+        select(Photo).where(
+            Photo.id == photo_id, library.in_library(user.id), Photo.deleted_at.is_not(None)
+        )
+    )
+    if photo is None:
+        raise HTTPException(status_code=404, detail="not_found")
+    return await photo_response(photo, "thumb", user)
+
+
+@router.post("/photos/restore", response_model=library.RestoredOut)
+async def restore_several(
+    body: PhotosIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> library.RestoredOut:
+    from app.workers.tasks import queue_location_refresh
+
+    try:
+        done = await library.restore_photos(db, user, body.photo_ids)
+        await db.commit()
+    except IntegrityError:
+        # The same photo was being uploaded again at this very moment. Trying again finds it.
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="try_again") from None
+    for entry_id in done.entry_ids:
+        queue_location_refresh(entry_id)
+    return done.out
+
+
+ENTRIES_SHOWN = 20
+
+
+@router.post("/photo-entries", response_model=PlacesOut)
+async def entries_to_add_to(
+    body: NearIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> PlacesOut:
+    """Entries, and diaries for a new one, that take photos from this person now."""
+    managed = await managed_diaries(db, user.id)
+    closed = await read_only_ids_for_owners(db, {d.owner_user_id: tier for d, tier in managed})
+    diaries = {d.id: (d, tier) for d, tier in managed if d.id not in closed}
+    entries = await entries_near(
+        db, list(diaries), body.near, search_words(body.words), ENTRIES_SHOWN
+    )
+    on = await attached_counts(db, [e.id for e in entries])
+    out = []
+    for e in entries:
+        diary, tier = diaries[e.diary_id]
+        limit = limits_for(tier).photos_per_entry
+        out.append(
+            EntryPlaceOut(
+                id=e.id,
+                title=e.title,
+                entry_date=e.entry_date,
+                entry_end_date=e.entry_end_date,
+                diary_id=diary.id,
+                diary_name=diary.name,
+                room=None if limit is None else max(0, limit - on.get(e.id, 0)),
+            )
+        )
+    named = sorted((d for d, _ in diaries.values()), key=lambda d: (d.created_at, d.id))
+    return PlacesOut(entries=out, diaries=[DiaryPlaceOut(id=d.id, name=d.name) for d in named])
+
+
+@router.post("/photos/send", response_model=SentOut)
+async def send_to_friend(
+    body: SendIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SentOut:
+    if len(set(body.photo_ids)) != len(body.photo_ids):
+        raise HTTPException(status_code=422, detail="duplicate_photo")
+    await library.hold_live(db, user, body.photo_ids)
+    received = await shares.send_from_library(
+        db, body.photo_ids, user, body.friend_id, datetime.now(tz=UTC)
+    )
+    await db.commit()
+    for received_id in received:
+        shares.queue_shared_photo(received_id)
+    return SentOut(sent=len(received), already=len(body.photo_ids) - len(received))

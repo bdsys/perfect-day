@@ -131,7 +131,7 @@ export const AI_SECTIONS: AiSection[] = [
     question: 'What happens to what you delete?',
     answer: [
       'Starting in December 2026, a photo you delete and an entry in your trash are erased for good 30 days after you delete them. Anything deleted before this started is kept for 30 days from that day.',
-      'You can restore an entry until then. A deleted photo leaves your library and your entries at once, and you can’t bring it back yourself.',
+      'You can restore both until then. A deleted photo leaves your library and every entry it’s on at once, and only you see it, under “Recently deleted”.',
       'Photos you sent to someone are their own copies, and stay with them. Our encrypted backups can hold what you deleted for about 4 more months, until they expire.',
     ],
   },

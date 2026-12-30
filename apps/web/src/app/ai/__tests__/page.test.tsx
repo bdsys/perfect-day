@@ -169,6 +169,12 @@ describe('email, before it ships (row 127)', () => {
     expect(AGREEMENT_TEXT).toContain('[Terms of service](/terms) and [Privacy policy](/privacy)')
   })
 
+  it('says a deleted photo can be restored, as the privacy policy does (row 156)', () => {
+    const said = AI_SECTIONS.flatMap((s) => s.answer).join(' ')
+    expect(said).toContain('You can restore both until then.')
+    expect(said).not.toContain('can’t bring it back')
+  })
+
   it('the terms version is the release date', () => {
     expect(AI_TERMS_VERSION).toBe('2026-12-30')
   })

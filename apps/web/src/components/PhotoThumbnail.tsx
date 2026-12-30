@@ -8,17 +8,19 @@ interface PhotoThumbnailProps {
   alt: string;
   onClick?: () => void;
   className?: string;
+  /** In Recently deleted: only its owner can still see it. */
+  deleted?: boolean;
 }
 
 /**
  * A small picture, asked for only when it is near the screen: a library of 150 used to ask
  * for all of them at once. Until it arrives its box holds the place, so nothing moves.
  */
-export function PhotoThumbnail({ photoId, alt, onClick, className }: PhotoThumbnailProps) {
+export function PhotoThumbnail({ photoId, alt, onClick, className, deleted }: PhotoThumbnailProps) {
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const printing = usePrinting();
-  const { src, error } = usePhotoBlob(photoId, "thumb", near || printing);
+  const { src, error } = usePhotoBlob(photoId, deleted ? "deleted" : "thumb", near || printing);
   const loading = !src && !error;
 
   useEffect(() => {

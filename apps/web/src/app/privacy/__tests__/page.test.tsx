@@ -103,7 +103,7 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('Until then you can undo it by signing in, or with the link we email you, and again the day before, if your address is confirmed.')
     expect(text()).toContain('erased 30 days after you delete it')
     // PR #252 erases these after 30 days: change the text and this line together.
-    expect(text()).toContain('A deleted entry stays in the trash for 30 days, and you can restore it until then. After 30 days, deleted entries and deleted photos are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.')
+    expect(text()).toContain('A deleted entry or photo is kept for 30 days, and you can restore it until then. Only you see a photo you deleted. After 30 days, both are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.')
     expect(text()).toContain('within about 4 months')
     // Row 67: services/deletion_records.py keeps exactly this.
     expect(text()).toContain('we keep random ID numbers, what kind of thing it was and the dates, and nothing that was in it.')
@@ -112,6 +112,10 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     // Row 141: services/taken_back.py ends the restored password.
     expect(text()).toContain('neither the old nor the new one works then, and you choose another with “Forgot password”')
     expect(text()).toContain('Other changes made after that backup, such as new text, would be as they were in the backup.')
+  })
+
+  it('says whose sent photos the diary’s owner hears about (row 156)', () => {
+    expect(text()).toContain('sends photos from one of its entries to a friend from outside it, the diary’s owner is told; not when they send photos they added themselves from their own photo library.')
   })
 
   it('says a photo somebody saved is out of our reach', () => {

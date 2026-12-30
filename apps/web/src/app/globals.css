@@ -864,6 +864,18 @@ input:focus {
 }
 .photo-more { margin-top: 1rem; }
 .photo-add-bar .btn { justify-content: center; min-height: 44px; text-align: center; }
+/* The Photos page (row 156): a long press selects, so the browser's own picture menu and
+   dragging the picture stay out of its way. */
+.photo-lib .photo-tick { -webkit-touch-callout: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.photo-lib .photo-tick .thumbnail { pointer-events: none; }
+.photo-lib-tools { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin-top: 1rem; min-height: 44px; }
+.photo-lib-bar { max-height: 70vh; overflow-y: auto; }
+.photo-lib-bar p { margin: 0; }
+.photo-lib-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.photo-lib-bar [role='group'] { display: grid; gap: 0.75rem; }
+.photo-places { display: grid; gap: 0.5rem; list-style: none; margin: 0; padding: 0; }
+.photo-places .btn { display: block; text-align: left; width: 100%; }
+.photo-places small { color: var(--text-muted); display: block; }
 /* In reach however far down the photos go. */
 .photo-add-bar {
   background: var(--surface);

@@ -1,11 +1,11 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
-import { api, ApiError, type Entry, type Photo } from "../lib/api";
-import { formatDate } from "../lib/date";
+import { api, type Entry, type Photo } from "../lib/api";
+import { attachPhotos, inTime } from "../lib/attachPhotos";
 import { daysAtFirst, isEntryDay, photoDays, showMore } from "../lib/photoDays";
 import { PHOTO_LIMIT_NOTE, limitMessage } from "../lib/plan";
 import LimitNote from "./LimitNote";
-import { PhotoThumbnail } from "./PhotoThumbnail";
+import { PhotoDayGroup } from "./PhotoDayGroup";
 
 interface Props {
   entry: Entry;
@@ -15,16 +15,6 @@ interface Props {
   onChanged: (entry: Entry) => void;
   /** Adding didn't all go well, and the picker says how. */
   onProblem?: () => void;
-}
-
-/** How long one photo may take. Sending it again is safe, so a request that hangs is given up. */
-const LIMIT_MS = 20_000;
-
-function inTime<T>(work: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new DOMException("It took too long.", "TimeoutError")), LIMIT_MS);
-    work.then(resolve, reject).finally(() => clearTimeout(timer));
-  });
 }
 
 const count = (n: number) => `${n} photo${n === 1 ? "" : "s"}`;
@@ -63,22 +53,7 @@ export function LibraryPicker({ entry, photos, room, onChanged, onProblem }: Pro
     addingRef.current = true;
     setAdding(true);
     setProblem(null);
-    const added: string[] = [];
-    const missing: string[] = [];
-    let failure: unknown = null;
-    for (const id of chosen) {
-      try {
-        await inTime(api.photos.attachToEntry(entry.id, id));
-        added.push(id);
-      } catch (e) {
-        if (e instanceof ApiError && e.code === "photo_not_found") {
-          missing.push(id);
-          continue;
-        }
-        failure = e;
-        break;
-      }
-    }
+    const { added, missing, failure } = await attachPhotos(entry.id, chosen);
     const said: string[] = [];
     if (missing.length > 0) said.push(`${count(missing.length)} ${missing.length === 1 ? "is" : "are"} no longer in your library.`);
     if (failure) {
@@ -120,49 +95,28 @@ export function LibraryPicker({ entry, photos, room, onChanged, onProblem }: Pro
         )
       )}
       {inView.map(({ day, photos: ofDay }) => {
-        const name = day === null ? "No date" : formatDate(day);
         const some = ofDay.some((p) => isChosen.has(p.id));
         const open = ofDay.filter((p) => !isChosen.has(p.id));
         const clears = some && (open.length === 0 || roomLeft === 0);
-        const word = clears ? "Clear" : "Select all";
         return (
-          <div key={day ?? "none"} role="group" aria-label={name} className="photo-day">
-            <div className="photo-day-head">
-              <h4>{name}</h4>
-              <button
-                type="button"
-                className="talk-link"
-                aria-label={`${word}: ${name}`}
-                disabled={adding || (!clears && roomLeft === 0)}
-                onClick={() => {
-                  const ids = new Set(ofDay.map((p) => p.id));
-                  setTicks(
-                    clears
-                      ? new Set(chosen.filter((id) => !ids.has(id)))
-                      : new Set([...chosen, ...open.slice(0, roomLeft).map((p) => p.id)]),
-                  );
-                }}
-              >
-                {word}
-              </button>
-            </div>
-            <ul className="photo-grid">
-              {ofDay.map((p, i) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    className="photo-tick"
-                    aria-pressed={isChosen.has(p.id)}
-                    aria-label={`Photo ${i + 1} of ${ofDay.length}, ${name}`}
-                    disabled={adding || (roomLeft === 0 && !isChosen.has(p.id))}
-                    onClick={() => toggle(p.id)}
-                  >
-                    <PhotoThumbnail photoId={p.id} alt="" className="thumbnail" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <PhotoDayGroup
+            key={day ?? "none"}
+            day={day}
+            photos={ofDay}
+            ticked={isChosen}
+            word={clears ? "Clear" : "Select all"}
+            wordDisabled={adding || (!clears && roomLeft === 0)}
+            onWord={() => {
+              const ids = new Set(ofDay.map((p) => p.id));
+              setTicks(
+                clears
+                  ? new Set(chosen.filter((id) => !ids.has(id)))
+                  : new Set([...chosen, ...open.slice(0, roomLeft).map((p) => p.id)]),
+              );
+            }}
+            isDisabled={(id) => adding || (roomLeft === 0 && !isChosen.has(id))}
+            onPhoto={toggle}
+          />
         );
       })}
       {inView.length < days.length && (

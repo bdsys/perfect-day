@@ -54,7 +54,7 @@ def _on_live_entry(
     )
 
 
-async def _use(
+async def in_use(
     db: AsyncSession, user_id: uuid.UUID, *where: ColumnElement[bool]
 ) -> tuple[int, int]:
     """(bytes, photos) counted toward *user_id*, among the photos matching *where*."""
@@ -83,7 +83,7 @@ async def _use(
 
 
 async def storage_out(db: AsyncSession, user: User) -> StorageOut:
-    used, photos = await _use(db, user.id)
+    used, photos = await in_use(db, user.id)
     limit = limits_for(user.subscription_tier).storage_bytes
     return StorageOut(
         used_bytes=used,
@@ -96,7 +96,7 @@ async def storage_out(db: AsyncSession, user: User) -> StorageOut:
 
 async def counts_toward(db: AsyncSession, photo_id: uuid.UUID, user_id: uuid.UUID) -> bool:
     """Whether the photo is already part of what *user_id* uses."""
-    return (await _use(db, user_id, Photo.id == photo_id))[1] > 0
+    return (await in_use(db, user_id, Photo.id == photo_id))[1] > 0
 
 
 async def ensure_storage_room(
@@ -118,7 +118,7 @@ async def ensure_storage_room(
             )
         ).scalar_one()
     limit = limits_for(tier).storage_bytes
-    used, _ = await _use(db, payer.id)
+    used, _ = await in_use(db, payer.id)
     if used + adding > limit:
         raise tier_limit_error(
             source="storage", limit=limit, current=used, needed=used + adding

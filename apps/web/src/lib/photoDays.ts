@@ -2,9 +2,9 @@ import type { Photo } from './api'
 import { datesInZone } from './date'
 
 /** The library photos of one day, or those without a date (`day` is null). */
-export interface PhotoDay {
+export interface PhotoDay<P extends Photo = Photo> {
   day: string | null
-  photos: Photo[]
+  photos: P[]
 }
 
 const MORE_PHOTOS = 24
@@ -23,8 +23,21 @@ function daysAway(day: string, start: string, end: string | null): number {
  * to the day it was here, not in UTC. Within a day, in the order they were taken.
  */
 export function photoDays(photos: Photo[], start: string, end: string | null): PhotoDay[] {
-  const byDay = new Map<string, Photo[]>()
-  const undated: Photo[] = []
+  const { byDay, undated } = grouped(photos)
+  const days = byDay.sort((a, b) => daysAway(a.day!, start, end) - daysAway(b.day!, start, end) || a.day!.localeCompare(b.day!))
+  return [...days, ...undated]
+}
+
+/** The whole library by day (row 156): the newest day first, photos without a date last. */
+export function libraryDays<P extends Photo>(photos: P[]): PhotoDay<P>[] {
+  const { byDay, undated } = grouped(photos)
+  return [...byDay.sort((a, b) => b.day!.localeCompare(a.day!)), ...undated]
+}
+
+/** Each day's photos in the order they were taken, and those without a date in one group. */
+function grouped<P extends Photo>(photos: P[]): { byDay: PhotoDay<P>[]; undated: PhotoDay<P>[] } {
+  const byDay = new Map<string, P[]>()
+  const undated: P[] = []
   const dayOf = datesInZone()
   for (const p of photos) {
     if (!p.taken_at) {
@@ -36,10 +49,10 @@ export function photoDays(photos: Photo[], start: string, end: string | null): P
     if (same) same.push(p)
     else byDay.set(day, [p])
   }
-  const days: PhotoDay[] = [...byDay]
-    .sort(([a], [b]) => daysAway(a, start, end) - daysAway(b, start, end) || a.localeCompare(b))
-    .map(([day, of]) => ({ day, photos: of.sort((a, b) => Date.parse(a.taken_at!) - Date.parse(b.taken_at!)) }))
-  return undated.length > 0 ? [...days, { day: null, photos: undated }] : days
+  return {
+    byDay: [...byDay].map(([day, of]) => ({ day, photos: of.sort((a, b) => Date.parse(a.taken_at!) - Date.parse(b.taken_at!)) })),
+    undated: undated.length > 0 ? [{ day: null, photos: undated }] : [],
+  }
 }
 
 export function isEntryDay(day: string | null, start: string, end: string | null): boolean {
