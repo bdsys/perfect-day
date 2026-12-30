@@ -56,7 +56,10 @@ test('ticked photos as a zip file, and one by itself', async ({ page }) => {
   expect(page.url()).toMatch(/\/photos$/)
 
   // A ticket that isn't good any more: the page stays, and says so.
-  await page.route('**/v1/photos/download', (r) => r.request().method() === 'OPTIONS' ? r.continue() : r.fulfill({ json: { ticket: 'used' }, headers: { 'Access-Control-Allow-Origin': '*' } }))
+  await page.route('**/v1/photos/download', async (r) => {
+    if (r.request().method() !== 'POST') return r.continue()
+    await r.fulfill({ response: await r.fetch(), json: { ticket: 'used' } })
+  })
   await button(page, 'Select').click()
   await tile(ids[0]).click()
   await tile(ids[1]).click()
