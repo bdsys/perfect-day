@@ -38,7 +38,7 @@ class PhotosIn(BaseModel):
     photo_ids: list[uuid.UUID] = Field(min_length=1, max_length=library.MAX_AT_ONCE)
 
 
-class DateIn(PhotosIn):
+class DateIn(PhotosIn, InputModel):
     day: date
     time: clock_time | None = None  # each keeps its own
     time_zone: str | None = Field(default=None, max_length=64)  # the browser's

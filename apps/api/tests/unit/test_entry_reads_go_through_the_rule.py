@@ -101,6 +101,10 @@ NO_NEED: dict[str, set[str]] = {
     "the person's own photo": {
         "services/photo_library.py delete_photos",
     },
+    # Andrew, 2026-12-30: else tidying up would take it out of somebody else's diary.
+    "it gives away only that their own photo is on some entry, never which": {
+        "services/photo_library.py on_any_entry",
+    },
     "the admin panel and command line, for the person who runs Perfect Day": {
         "admin/action_routes.py _get_entry",
         "admin/action_routes.py entries_list",
