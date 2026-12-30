@@ -60,7 +60,8 @@ beforeEach(() => {
 describe('by day', () => {
   it('the newest day first, in the order they were taken, and "No date" last', () => {
     show([...PHOTOS, { ...photo('late', '2026-12-14'), taken_at: new Date('2026-12-14T20:00:00').toISOString() }])
-    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
+    // Not the years in "Go to", which are groups too.
+    expect(screen.getAllByRole('group').filter((g) => g.tagName !== 'OPTGROUP').map((g) => g.getAttribute('aria-label'))).toEqual([
       expect.stringContaining('December 14'), expect.stringContaining('December 1,'), 'No date',
     ])
     expect(shown()).toEqual(['b', 'a', 'late', 'old', 'none'])
