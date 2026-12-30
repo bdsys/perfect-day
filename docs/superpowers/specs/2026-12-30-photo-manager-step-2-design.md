@@ -1,6 +1,6 @@
 # Photo manager, step two (row 156)
 
-Status: **approved by Andrew, 2026-12-30.** First release built 2026-12-30, not released; downloading isn't built. "Andrew" marks what he decided; "call" marks what Claude filled in. Step one: `2026-12-29-photo-manager-design.md`.
+Status: **approved by Andrew, 2026-12-30.** First release live 2026-12-30 (#363). "Andrew" marks what he decided; "call" marks what Claude filled in. Step one: `2026-12-29-photo-manager-design.md`.
 
 ## Why
 
