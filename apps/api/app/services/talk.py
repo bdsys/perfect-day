@@ -48,6 +48,7 @@ class TalkOut(BaseModel):
     has_earlier: bool
     gif_key: str | None  # for KLIPY; None: GIFs are off
     can_tag: bool  # the caller may change who is tagged in the entry
+    as_of: datetime | None  # the diary's owner sends it back to `/talk/seen` (row 155)
 
 
 class TalkCounts(BaseModel):

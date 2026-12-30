@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import AppHeader from '@/components/AppHeader'
 import { useParams, useRouter } from 'next/navigation'
-import { api, ApiError, type Diary, type Entry, type Integration, type ScanRun, type ScanConfig, type BackfillRun } from '@/lib/api'
+import { api, ApiError, type Diary, type Entry, type Integration, type ScanRun, type ScanConfig, type BackfillRun, type NewTalkEntry } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
 import { EntrySearch, forgetSearch, rememberedSearch } from '@/components/EntrySearch'
@@ -16,6 +16,7 @@ import { STATUS_LABELS, stillThere } from '@/lib/entryAudience'
 import { useOnReturn } from '@/lib/useOnReturn'
 import { navigateTo } from '@/lib/navigate'
 import { countsLine } from '@/lib/talk'
+import { NewTalkBox, NewTalkTags, useNewTalk } from '@/components/NewTalk'
 import { useResetOnBfcacheRestore } from '@/lib/useResetOnBfcacheRestore'
 import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
@@ -33,7 +34,7 @@ const AI_STATUS_POLL_MS = 3000
 // Row 100: how often to look for new drafts when the AI isn't writing (a scan can add some).
 const DRAFT_SUMMARY_IDLE_MS = 30000
 
-function EntryCard({ entry, aiStalled, showStatus }: { entry: Entry; aiStalled: boolean; showStatus: boolean }) {
+function EntryCard({ entry, news, aiStalled, showStatus }: { entry: Entry; news?: NewTalkEntry; aiStalled: boolean; showStatus: boolean }) {
   const preview = entry.body_markdown?.slice(0, 120) ?? ''
   const firstEventSummary = !entry.body_markdown && entry.events?.length > 0 ? entry.events[0].summary : null
   return (
@@ -63,6 +64,7 @@ function EntryCard({ entry, aiStalled, showStatus }: { entry: Entry; aiStalled: 
           {entry.talk && countsLine(entry.talk) && (
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{countsLine(entry.talk)}</span>
           )}
+          {news && <NewTalkTags entry={news} />}
         </div>
       </div>
     </Link>
@@ -162,17 +164,18 @@ export default function DiaryDetailPage() {
       .finally(() => setLoading(false))
   }, [user, diaryId, statusFilter, draftsAsked])
 
-  // Now open: on someone else's diary its entries are no longer new (row 121), on your own
-  // what others said isn't (row 122). Whose it is is known only once it has loaded. Only
-  // the first is in the header's count. If this fails, only a count stays up.
+  // Now open: on someone else's diary its entries are no longer new (row 121). On your own,
+  // what others said stays new until you open that entry (row 155). Whose it is is known
+  // only once it has loaded. If this fails, only a count stays up.
   const openedAs = diary === null ? null : diary.role === 'owner' ? 'owner' : 'member'
   useEffect(() => {
-    if (openedAs === null) return
-    api.diaries.entriesSeen(diaryId).then(() => (openedAs === 'member' ? refreshCount() : null)).catch(() => {})
+    if (openedAs !== 'member') return
+    api.diaries.entriesSeen(diaryId).then(refreshCount).catch(() => {})
   }, [openedAs, diaryId, refreshCount])
 
   // Your own diary only (P-1): from diaries shared with you, the Feed shows it.
   const onThisDay = useOnThisDay(openedAs === 'owner' ? diaryId : null)
+  const news = useNewTalk(openedAs === 'owner' ? diaryId : null)
 
   // The API returns one page at a time; a full page means there may be more.
   function showFirstPage(page: Entry[]) {
@@ -894,6 +897,8 @@ export default function DiaryDetailPage() {
           </button>
         )}
 
+        <NewTalkBox news={news} />
+
         <ComingUp diaryId={diaryId} />
 
         {!isViewer && statusFilter !== 'draft' && (draftSummary.newDrafts > 0 || draftSummary.writing > 0) && (
@@ -968,7 +973,7 @@ export default function DiaryDetailPage() {
             )}
           </div>
         ) : (
-          entries.map((e) => <EntryCard key={e.id} entry={e} aiStalled={aiFailures >= MAX_POLL_FAILURES} showStatus={!isViewer} />)
+          entries.map((e) => <EntryCard key={e.id} entry={e} news={news.byEntry[e.id]} aiStalled={aiFailures >= MAX_POLL_FAILURES} showStatus={!isViewer} />)
         )}
 
         {hasMoreEntries && (

@@ -6,7 +6,7 @@ import { showComments } from '@/lib/talk'
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
   api: {
-    talk: { get: jest.fn(), react: jest.fn(), unreact: jest.fn(), comment: jest.fn(), deleteComment: jest.fn() },
+    talk: { get: jest.fn(), seen: jest.fn(), react: jest.fn(), unreact: jest.fn(), comment: jest.fn(), deleteComment: jest.fn() },
     auth: { updateProfile: jest.fn() },
     people: { avatar: jest.fn() },
   },
@@ -458,5 +458,25 @@ describe('with somebody tagged from outside the diary (row 148)', () => {
     rerender(<EntryTalk entryId="e1" alwaysOpen tagged="k" />)
     expect(await screen.findByText(/Kate, who is tagged/)).toBeInTheDocument()
     expect(box()).toHaveValue('Half a')
+  })
+})
+
+describe('what the diary’s owner has seen (row 155)', () => {
+  it('on the entry’s own page, once the comments are on screen', async () => {
+    talk.get.mockResolvedValue(loaded({ comments: [said('c1', 'Ana', 'So high!')], as_of: '2026-12-29T10:00:00Z' }))
+    talk.seen.mockRejectedValue(new Error('down')) // the marks stay; nothing to tell here
+    await act(async () => { render(<EntryTalk entryId="e1" alwaysOpen />) })
+    expect(screen.getByText('So high!')).toBeInTheDocument()
+    expect(talk.seen).toHaveBeenCalledTimes(1)
+    expect(talk.seen).toHaveBeenCalledWith('e1', '2026-12-29T10:00:00Z')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says nothing for anyone else, or when the comments did not load', async () => {
+    talk.get.mockResolvedValue(loaded({ as_of: null }))
+    await act(async () => { render(<EntryTalk entryId="e1" alwaysOpen />) })
+    talk.get.mockRejectedValue(new Error('down'))
+    await act(async () => { render(<EntryTalk entryId="e2" alwaysOpen />) })
+    expect(talk.seen).not.toHaveBeenCalled()
   })
 })

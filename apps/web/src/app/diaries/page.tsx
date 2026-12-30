@@ -13,7 +13,7 @@ import { PeoplePictures, PersonAvatar } from '@/components/PersonAvatar'
 import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
 import { diaryLimitNote, formatResetDate, peopleCounter } from '@/lib/plan'
-import { plural } from '@/lib/talk'
+import { newTalkParts, plural } from '@/lib/talk'
 
 function GoogleStatusBanner() {
   const searchParams = useSearchParams()
@@ -54,10 +54,9 @@ function planDetails(plan: MyPlan) {
   return details
 }
 
-/** A diary of yours: that you own it, who sees it, what they said since you last opened it. */
+/** A diary of yours: that you own it, who sees it, what they said that you haven't seen. */
 function OwnCard({ diary: d, plan }: { diary: Diary; plan: MyPlan | null }) {
-  const comments = d.new_comments ?? 0
-  const reactions = d.new_reactions ?? 0
+  const news = newTalkParts({ comments: d.new_comments ?? 0, reactions: d.new_reactions ?? 0 })
   const people = d.people != null && d.people.used > 0 ? ` · ${peopleCounter(d.people.used, d.people.limit)}` : ''
   return (
     <div className="diary-item">
@@ -67,10 +66,9 @@ function OwnCard({ diary: d, plan }: { diary: Diary; plan: MyPlan | null }) {
           <strong>{d.name}</strong>
           <small>{`You own this${people}`}</small>
           {plan?.read_only_diary_ids.includes(d.id) && <small>Read-only on the {plan.plan_name} plan</small>}
-          {(comments > 0 || reactions > 0) && (
+          {news.length > 0 && (
             <span className="diary-card-tags">
-              {comments > 0 && <span className="new-tag">{plural(comments, 'new comment')}</span>}
-              {reactions > 0 && <span className="new-tag">{plural(reactions, 'reaction')}</span>}
+              {news.map((part) => <span key={part} className="new-tag">{part}</span>)}
             </span>
           )}
         </span>

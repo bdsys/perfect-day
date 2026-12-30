@@ -104,7 +104,7 @@ test('family reacts and comments; the bell tells the right people', async ({ bro
   const oPage = await openSignedIn(browser, emails.owner, /\/diaries$/)
   await expect(bell(oPage)).toHaveAccessibleName('Notices, 2 new', { timeout: 10_000 })
   await expect(oPage.getByText('1 new comment')).toBeVisible()
-  await expect(oPage.getByText('1 reaction')).toBeVisible()
+  await expect(oPage.getByText('1 new reaction')).toBeVisible()
   await bell(oPage).click()
   await expect(bellList(oPage).getByText("Grandma Jo reacted ❤️ to 'Swings at the park'")).toBeVisible()
   await expect(bell(oPage)).toHaveAccessibleName('Notices')

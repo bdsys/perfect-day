@@ -244,8 +244,8 @@ describe('what others said on your diaries (row 122)', () => {
   const own = (over: object) => ({ id: 'd1', name: 'Leo’s Diary', role: 'owner', owner_name: 'Me', ...over })
 
   it.each([
-    [{ new_comments: 2, new_reactions: 1 }, ['2 new comments', '1 reaction']],
-    [{ new_comments: 1, new_reactions: 3 }, ['1 new comment', '3 reactions']],
+    [{ new_comments: 2, new_reactions: 1 }, ['2 new comments', '1 new reaction']],
+    [{ new_comments: 1, new_reactions: 3 }, ['1 new comment', '3 new reactions']],
     [{ new_comments: 0, new_reactions: 0 }, []],
     [{}, []],
   ])('%j', async (over, tags) => {

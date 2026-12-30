@@ -120,7 +120,7 @@ encrypted under its own key, like `photos`.
 - `owned_since` timestamptz NOT NULL  *(when the current owner got the diary: creation, or the hand-over at an account deletion)*
 - `handover_to_user_id` UUID FK → users NULL, ON DELETE SET NULL  *(the member the owner chose to receive this diary when their account is hard-deleted; cleared on restore, on Decline, and when that member is removed. NULL means the diary is deleted with the account.)*
 - `name_rule_made_at` timestamptz NULL  *(set when the diary's name rule is made, and by migration 0027 on every diary that already had a rule. Never cleared, so a name rule the owner deleted is not made again. See `auto_creation_rules`.)*
-- `talk_seen_at` timestamptz NULL  *(row 122, migration 0045: when the owner last opened the diary; the counts on its card are from after this)*
+- `talk_seen_at` timestamptz NULL  *(row 122, migration 0045: what others said up to here is seen by the owner. Until row 155 it moved when they opened the diary; now only "Mark all as seen" moves it, and `entry_talk_views` has each entry's own time.)*
 
 App-layer check: per-user diary count vs tier (free=1, plus=2, family=4).
 
@@ -143,6 +143,12 @@ Display URLs: `perfectday.andrewlass.com/d/{slug}/entries/{entry_date}`. Interna
 *(row 100, migration 0033)* When a person last opened a diary's Draft list: a draft the AI finished, or someone else made, after this is new to them.
 - `user_id` UUID FK → users, `diary_id` UUID FK → diaries, both ON DELETE CASCADE; together the PK
 - `seen_at` timestamptz NOT NULL
+
+### `entry_talk_views`
+*(row 155, migration 0082)* When a diary's owner last opened one of its entries: comments and reactions by others after this, and after `diaries.talk_seen_at` and `owned_since`, are marked as new on it. Only the owner has rows, and nobody else sees them.
+- `user_id` UUID FK → users, `entry_id` UUID FK → entries, both ON DELETE CASCADE; together the PK
+- `seen_at` timestamptz NOT NULL  *(only moves forward)*
+- INDEX `ix_entry_talk_views_entry_id` (`entry_id`)
 
 ### `invitations`
 - `id` UUID PK

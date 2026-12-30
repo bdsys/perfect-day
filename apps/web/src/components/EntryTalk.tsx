@@ -119,10 +119,12 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
       setTalk(all)
       setReactions(all.reactions)
       if (!all.has_earlier) setCount(all.comments.length)
+      // The diary's owner, on the entry's own page: no longer new. If it fails, the marks stay.
+      if (alwaysOpen && all.as_of) api.talk.seen(entryId, all.as_of).catch(() => {})
     } catch {
       setLoadFailed(true)
     }
-  }, [entryId])
+  }, [entryId, alwaysOpen])
 
   useEffect(() => {
     if (alwaysOpen) void Promise.resolve().then(load)

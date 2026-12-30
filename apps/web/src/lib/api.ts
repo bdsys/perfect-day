@@ -588,7 +588,7 @@ export interface Diary {
   deletion_notice?: DeletionNotice | null
   /** Owner and editors only; null when no photo from a guest is waiting. */
   guest_photos?: GuestPhotosWaiting | null
-  /** Owner only (row 122): by others, since you last opened the diary. */
+  /** Owner only (row 122): by others, on entries you haven't opened since (row 155). */
   new_comments?: number | null
   new_reactions?: number | null
 }
@@ -667,6 +667,25 @@ export interface Talk {
   gif_key: string | null
   /** You may change who is tagged in the entry. */
   can_tag?: boolean
+  /** Only for the diary's owner: send back to `talk.seen` (row 155). */
+  as_of?: string | null
+}
+
+/** An entry of your own diary with comments or reactions you haven't seen (row 155). */
+export interface NewTalkEntry {
+  entry_id: string
+  title: string | null
+  entry_date: string
+  entry_end_date: string | null
+  comments: number
+  reactions: number
+}
+
+export interface NewTalk {
+  /** Send back to `talk.allSeen`: anything said later stays new. */
+  as_of: string
+  /** The newest thing said comes first. */
+  entries: NewTalkEntry[]
 }
 
 export interface TalkCounts {
@@ -1861,6 +1880,17 @@ export const api = {
     async get(entryId: string, before?: string): Promise<Talk> {
       return apiFetch(`/v1/entries/${entryId}/talk${before ? `?before=${encodeURIComponent(before)}` : ''}`)
     },
+    /** The entry's comments are on screen, as they were at `upTo` (their `as_of`). */
+    async seen(entryId: string, upTo: string): Promise<void> {
+      return apiFetch(`/v1/entries/${entryId}/talk/seen`, { method: 'POST', body: JSON.stringify({ up_to: upTo }) })
+    },
+    /** Your own diary: which entries have something new. */
+    async newIn(diaryId: string): Promise<NewTalk> {
+      return apiFetch(`/v1/diaries/${diaryId}/talk/new`)
+    },
+    async allSeen(diaryId: string, upTo: string): Promise<void> {
+      return apiFetch(`/v1/diaries/${diaryId}/talk/seen`, { method: 'POST', body: JSON.stringify({ up_to: upTo }) })
+    },
     async react(entryId: string, kind: ReactionKind): Promise<Reaction[]> {
       return apiFetch(`/v1/entries/${entryId}/reaction`, { method: 'PUT', body: JSON.stringify({ kind }) })
     },
@@ -1887,7 +1917,7 @@ export const api = {
   },
 
   diaries: {
-    /** You opened this diary: its entries, or on your own what others said, are no longer new. */
+    /** You opened this diary, which someone shares with you: its entries are no longer new. */
     async entriesSeen(id: string): Promise<void> {
       return apiFetch(`/v1/diaries/${id}/entries/seen`, { method: 'POST' })
     },

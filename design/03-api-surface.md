@@ -105,7 +105,7 @@ Entries of the diaries other people share with the caller. Own diaries are never
 |---|---|---|
 | GET | `/v1/feed` | Published entries, newest published first. `?cursor=&limit=` (1 to 30, default 10). Returns `{entries, next_cursor, as_of, new_entry_ids, has_shared_diaries}`; `new_entry_ids` comes with the first page only. An entry holds its diary's name, the owner (`{id, name, avatar}`), dates, title, text, photo ids, `reactions` and `comment_count` (row 122): no places, events, AI details or drafts. 400 `invalid_cursor`. |
 | POST | `/v1/feed/seen` | Body `{up_to}` (the first page's `as_of`): everything published up to then is seen. 204. |
-| POST | `/v1/diaries/{id}/entries/seen` | The caller opened this diary. A member: only its entries are seen. The owner: what others said on it is (row 122). 204. |
+| POST | `/v1/diaries/{id}/entries/seen` | The caller opened this diary. A member: only its entries are seen. For the owner nothing changes (row 155). 204. |
 | GET | `/v1/feed/summary` | `{new_entries, new_notices, home, own_diaries}`: the header's counter, the number on the bell (row 122), where signing in lands (`/feed` for someone who owns no diary and has one shared with them, else `/diaries`) and the diaries they own. |
 | GET | `/v1/people/{id}/avatar` | Someone's profile picture as `image/jpeg` (`private, no-store`). See [08-security-privacy.md](08-security-privacy.md) § Diary sharing for who can load whose; anyone else gets a 404. |
 
@@ -115,7 +115,10 @@ For everyone who can read a published entry, its owner included. A draft, an ent
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/v1/entries/{id}/talk` | `{diary_name, reactions: [{kind, name, mine}], comments: [{id, author: {id, name, avatar}, body, created_at, can_delete}], has_earlier}`. The latest 50 comments, oldest first; `?before=` (the oldest comment shown) for earlier ones. 400 `invalid_cursor`. |
+| GET | `/v1/entries/{id}/talk` | `{diary_name, reactions: [{kind, name, mine}], comments: [{id, author: {id, name, avatar}, body, created_at, can_delete}], has_earlier, as_of}`. The latest 50 comments, oldest first; `?before=` (the oldest comment shown) for earlier ones. 400 `invalid_cursor`. |
+| POST | `/v1/entries/{id}/talk/seen` | Body `{up_to}` (the talk's `as_of`, which only the diary's owner gets): what was said on this entry up to then is seen (row 155). Anyone else: nothing is stored. 204. |
+| GET | `/v1/diaries/{id}/talk/new` | `{as_of, entries: [{entry_id, diary_id, title, entry_date, entry_end_date, comments, reactions}]}`: the entries with something the owner hasn't seen, the newest thing said first. Empty for anyone else in the diary. |
+| POST | `/v1/diaries/{id}/talk/seen` | Body `{up_to}` (the list's `as_of`): "Mark all as seen". 204. |
 | PUT | `/v1/entries/{id}/reaction` | Body `{kind}`: `like`, `love`, `laugh`, `cry` or `yay`. One per person; another kind replaces it. Returns the reactions. 409 `display_name_required`. |
 | DELETE | `/v1/entries/{id}/reaction` | Take the caller's reaction back. Returns the reactions. |
 | POST | `/v1/entries/{id}/comments` | Body `{body}`, 1 to 2,000 characters of plain text. 201 with the comment. 409 `display_name_required`; 429 over 10 a minute, across entries. |

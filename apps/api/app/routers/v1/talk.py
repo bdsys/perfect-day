@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +24,12 @@ from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import lock_live_entry
 from app.services.entry_access import can_see, is_finished, may_edit
 from app.services.mentions import MAX_MENTIONS, mention, mentionable, mentions_in
+from app.services.new_talk import (
+    NewTalkOut,
+    mark_all_talk_seen,
+    mark_entry_talk_seen,
+    new_on_own_entries,
+)
 from app.services.profile import member_name, need_a_name
 from app.services.tagged_entry import diary_of_tagged, guests
 from app.services.talk import (
@@ -37,6 +44,7 @@ from app.services.talk import (
 )
 
 router = APIRouter(prefix="/entries/{entry_id}", tags=["talk"])
+own_diary = APIRouter(prefix="/diaries/{diary_id}/talk", tags=["talk"])
 
 
 def _clean_body(body: str) -> str:
@@ -56,6 +64,20 @@ def _clean_slug(slug: str | None) -> str | None:
     if re.search(r"--k[A-Za-z0-9]{8}$", slug):
         raise ValueError("send the plain name, without the ending from search")
     return slug
+
+
+class SeenIn(BaseModel):
+    up_to: AwareDatetime
+
+    @property
+    def until(self) -> datetime:
+        """Never ahead: what is said later stays new."""
+        return min(self.up_to, datetime.now(UTC))
+
+
+class NewOut(BaseModel):
+    as_of: datetime  # send back to "Mark all as seen"
+    entries: list[NewTalkOut]
 
 
 class ReactionIn(BaseModel):
@@ -142,6 +164,8 @@ async def get_talk(
 ) -> TalkOut:
     """Who reacted, and the newest comments. `before` is the oldest comment already shown."""
     entry_id, diary, inside, editing = target
+    owns_it = diary.owner_user_id == user.id
+    as_of = datetime.now(UTC) if owns_it and before is None else None  # before anything is read
     older_than = None
     if before is not None:
         gone = HTTPException(status_code=400, detail="invalid_cursor")
@@ -156,7 +180,48 @@ async def get_talk(
         has_earlier=has_earlier,
         gif_key=get_settings().klipy_app_key or None,
         can_tag=editing,
+        as_of=as_of,
     )
+
+
+@router.post("/talk/seen", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_seen(
+    body: SeenIn,
+    target: Target = Depends(_finished_entry),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The diary's owner has this entry's comments on screen, as they were at `up_to` (the
+    talk's `as_of`). Nothing is kept about anyone else."""
+    if target.diary.owner_user_id == user.id:
+        await mark_entry_talk_seen(db, user.id, target.entry_id, body.until)
+
+
+@own_diary.get("/new", response_model=NewOut)
+async def list_new(
+    diary_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> NewOut:
+    """Which entries have comments or reactions the diary's owner hasn't seen (row 155).
+    None for anyone else in it."""
+    as_of = datetime.now(UTC)
+    diary, _ = await _get_diary_or_404(diary_id, user, db)
+    mine = diary.owner_user_id == user.id
+    return NewOut(as_of=as_of, entries=await new_on_own_entries(db, user, diary_id) if mine else [])
+
+
+@own_diary.post("/seen", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_all_seen(
+    diary_id: uuid.UUID,
+    body: SeenIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    """The button "Mark all as seen": everything said up to `up_to` (the list's `as_of`)."""
+    diary, _ = await _get_diary_or_404(diary_id, user, db)
+    if diary.owner_user_id == user.id:
+        await mark_all_talk_seen(db, diary_id, body.until)
 
 
 @router.put("/reaction", response_model=list[ReactionOut])

@@ -17,7 +17,7 @@ from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.models import Diary, DiaryPermission, Entry, EntryPhoto, User
 from app.routers.v1.diaries import _get_diary_or_404
-from app.services.bell import mark_own_diary_seen, new_notices
+from app.services.bell import new_notices
 from app.services.child_age import entry_child_age
 from app.services.entry_access import JUST_US
 from app.services.feed import (
@@ -215,13 +215,11 @@ async def mark_diary_seen(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """The caller opened this diary. The page calls this once the diary has loaded, because
-    only then is it on screen. A member has seen its entries; its owner, what others said
-    about them (row 122)."""
+    only then is it on screen. A member has seen its entries. For its owner nothing changes:
+    what others said stays new until they open that entry (row 155)."""
     diary, _ = await _get_diary_or_404(diary_id, user, db)
     now = datetime.now(UTC)
-    if diary.owner_user_id == user.id:
-        await mark_own_diary_seen(db, diary_id, now)
-    else:
+    if diary.owner_user_id != user.id:
         await mark_seen(db, user.id, up_to=now, diary_id=diary_id)
         await record_look(db, user.id, {diary.id: diary.timezone}, now)
 
