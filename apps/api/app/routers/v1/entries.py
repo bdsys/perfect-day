@@ -53,6 +53,7 @@ from app.services.tags import add_tags, people_in, remove_tag, taggable
 from app.services.talk import TalkCounts, talk_counts
 from app.services.tier import tier_limit_error
 from app.services.viewer_entry import ViewerEntryOut, viewer_entry
+from app.services.who_can_see import WhoCanSeeOut, who_can_see
 from app.workers.twins import collapse as collapse_twins
 from app.workers.tz_utils import entry_dates_from_events
 
@@ -793,6 +794,19 @@ async def patch_entry(
     return out
 
 
+@router.get("/entries/{entry_id}/who-can-see", response_model=WhoCanSeeOut)
+async def get_who_can_see(
+    entry_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> WhoCanSeeOut:
+    """For those who can edit the entry (row 152). To anybody else there is no such list."""
+    entry, diary, role = await _get_entry_or_404(entry_id, user, db)
+    if not may_edit(role):
+        raise HTTPException(status_code=404, detail="not_found")
+    return await who_can_see(db, entry, diary, user, datetime.now(tz=UTC))
+
+
 class TagIn(BaseModel):
     user_id: uuid.UUID  # in the body: addresses end up in logs
 
@@ -831,11 +845,17 @@ async def untag(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Anyone who can edit the entry takes any tag off; a tagged person, their own. Also in a
-    diary that is read-only now: closing an entry always works."""
+    diary that is read-only now, and in the trash, from where the entry would come back open:
+    closing it always works. `not_tagged`: there is no such tag, so it is closed already."""
     if body.user_id != user.id:
-        await _get_entry_or_404(entry_id, user, db, require_editor=True)
+        diary_id = await db.scalar(select(Entry.diary_id).where(Entry.id == entry_id))
+        if diary_id is None:
+            raise HTTPException(status_code=404, detail="not_found")
+        _, role = await _get_diary_or_404(diary_id, user, db)
+        if not may_edit(role):
+            await _get_entry_or_404(entry_id, user, db, require_editor=True)
     if not await remove_tag(db, entry_id, body.user_id):
-        raise HTTPException(status_code=404, detail="not_found")
+        raise HTTPException(status_code=404, detail="not_tagged")
 
 
 @router.post("/entries/{entry_id}/publish", response_model=EntryOut)

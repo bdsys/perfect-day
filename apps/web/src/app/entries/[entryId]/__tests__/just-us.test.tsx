@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import EntryDetailPage from '../page'
-import { api, ApiError, type Entry } from '@/lib/api'
+import { api, ApiError, type Entry, type WhoCanSeeList } from '@/lib/api'
 import { CONFIRM_EVERYONE, CONFIRM_PRIVATE } from '@/lib/entryAudience'
 
 jest.mock('@/components/EntryTalk', () => ({
@@ -18,7 +18,7 @@ jest.mock('@/lib/api', () => {
   return {
     ...actual,
     api: {
-      entries: { get: jest.fn(), publish: jest.fn(), setAudience: jest.fn(), unpublish: jest.fn() },
+      entries: { get: jest.fn(), publish: jest.fn(), setAudience: jest.fn(), unpublish: jest.fn(), whoCanSee: jest.fn() },
       // A plain function, so resetAllMocks keeps it answering.
       diaries: { looked: () => Promise.resolve() },
     },
@@ -47,11 +47,21 @@ let confirmed: jest.SpyInstance
 
 async function show(first: Entry) {
   entries.get.mockResolvedValue(first)
+  entries.whoCanSee.mockResolvedValue(seenBy(first.status))
   render(<EntryDetailPage />)
   await screen.findByText('Body')
 }
 const button = (name: string) => screen.getByRole('button', { name })
 const click = async (el: HTMLElement) => act(async () => { fireEvent.click(el) })
+/** The list, opened, for an entry that is *status* now. */
+const openList = async (status: Entry['status']) => {
+  entries.whoCanSee.mockResolvedValue(seenBy(status))
+  await click(screen.getByRole('button', { name: /^Who can see this/ }))
+}
+const seenBy = (status: Entry['status']): WhoCanSeeList => ({
+  status, owner: { id: 'u1', name: 'Sam', avatar: { kind: 'initial' } }, people: status === 'published' ? 3 : null,
+  members: null, others: 1, invited: 0, outside: [], sent: [],
+})
 const comeBack = async () => act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
 
 beforeEach(() => {
@@ -63,10 +73,12 @@ it('Publish is for everyone, in one tap, unless "Just for us" is ticked', async 
   await show(entry('draft'))
   expect(screen.getByLabelText('Just for us')).not.toBeChecked()
   entries.publish.mockResolvedValue(entry('published'))
+  entries.whoCanSee.mockResolvedValue(seenBy('published'))
   await click(button('Publish'))
   expect(entries.publish).toHaveBeenCalledWith('e1', 'everyone', undefined)
   expect(confirmed).not.toHaveBeenCalled()
-  expect(screen.getByText('Everyone in this diary can see this entry.')).toBeInTheDocument()
+  expect(button('Who can see this: 3 people')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Just for us')).toBeNull()
   expect(screen.getByText('talk, private: false')).toBeInTheDocument()
 })
 
@@ -75,6 +87,7 @@ it('ticked, the button and a line say who will see it', async () => {
   await click(screen.getByLabelText('Just for us'))
   expect(screen.getByText('Only you and the people who can edit this diary will see it.')).toBeInTheDocument()
   entries.publish.mockResolvedValue(entry('just_us'))
+  entries.whoCanSee.mockResolvedValue(seenBy('just_us'))
   await click(button('Publish just for us'))
   expect(entries.publish).toHaveBeenCalledWith('e1', 'us', undefined)
   expect(screen.getByText('Just for us')).toHaveClass('status-badge')
@@ -94,12 +107,14 @@ it.each([
   ['just_us', 'Share with everyone', CONFIRM_EVERYONE, 'everyone', 'published'],
 ] as const)('from %s: "%s" asks first', async (from, label, question, audience, to) => {
   await show(entry(from))
+  await openList(from)
   confirmed.mockReturnValueOnce(false)
   await click(button(label))
   expect(confirmed).toHaveBeenCalledWith(question)
   expect(entries.setAudience).not.toHaveBeenCalled()
 
   entries.setAudience.mockResolvedValue(entry(to))
+  entries.whoCanSee.mockResolvedValue(seenBy(to))
   await click(button(label))
   expect(entries.setAudience).toHaveBeenCalledWith('e1', audience)
   expect(screen.queryByRole('button', { name: label })).toBeNull()
@@ -107,6 +122,7 @@ it.each([
 
 it('says so when it could not be changed', async () => {
   await show(entry('published'))
+  await openList('published')
   entries.setAudience.mockRejectedValue(new Error('down'))
   await click(button('Make it just for us'))
   expect(screen.getByText('That was not changed. Try again.')).toBeInTheDocument()
@@ -115,7 +131,8 @@ it('says so when it could not be changed', async () => {
 
 it('a viewer is shown none of this', async () => {
   await show(entry('published', { can_edit: false }))
-  expect(screen.queryByText(/can see this entry/)).toBeNull()
+  expect(screen.queryByText(/can see this/)).toBeNull()
+  expect(entries.whoCanSee).not.toHaveBeenCalled()
   expect(screen.queryByText('Just for us')).toBeNull()
 })
 
@@ -140,6 +157,7 @@ it('Unpublish on a page the other parent has overtaken shows what it is now', as
   entries.unpublish.mockRejectedValue(new ApiError(409, 'just_us'))
   entries.get.mockResolvedValue(entry('just_us'))
   await click(button('Unpublish'))
+  await openList('just_us')
   expect(screen.getByText(/can’t go back to a draft/)).toBeInTheDocument()
   expect(button('Share with everyone')).toBeInTheDocument()
 })

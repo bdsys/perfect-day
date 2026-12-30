@@ -27,6 +27,11 @@ export function formatShortDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
+/** A day ("2026-03-14") as "Mar 14, 2026", the way the browser writes it. */
+export function formatDay(d: string): string {
+  return new Date(d + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
 /** A list's date ("2026-03-14") as "Sat 14 Mar". UTC, so the day never shifts with the browser's zone. */
 export function formatListDate(isoDate: string): string {
   const parts = new Intl.DateTimeFormat('en-GB', {

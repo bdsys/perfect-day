@@ -5,6 +5,7 @@ import { api, ApiError, type Entry, type OwnerPlan, type PhotoImport } from '@/l
 
 const mockLooked = jest.fn<Promise<void>, [string]>(() => Promise.resolve())
 jest.mock('@/lib/navigate', () => ({ navigateTo: jest.fn() }))
+jest.mock('@/components/WhoCanSee', () => ({ WhoCanSee: () => null }))
 jest.mock('@/components/EntryTalk', () => ({
   EntryTalk: ({ entryId, alwaysOpen }: { entryId: string; alwaysOpen?: boolean }) => <p>{`talk ${entryId} ${alwaysOpen}`}</p>,
 }))

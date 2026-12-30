@@ -94,6 +94,8 @@ POST /v1/diaries/{diary_id}/members
 GET /v1/diaries/{diary_id}/permissions
 PATCH /v1/diaries/{diary_id}/permissions/{user_id}
 DELETE /v1/diaries/{diary_id}/permissions/{user_id}
+GET /v1/diaries/{diary_id}/outside
+POST /v1/diaries/{diary_id}/outside/remove
 POST /v1/diaries/{diary_id}/handover/decline
 GET /v1/friends
 POST /v1/friends/remove
@@ -187,6 +189,7 @@ PUT /v1/special-days/skip
 GET /v1/people/{user_id}/avatar
 GET /v1/entries/{entry_id}/talk
 GET /v1/entries/{entry_id}/taggable
+GET /v1/entries/{entry_id}/who-can-see
 GET /v1/entries/{entry_id}/mentionable
 POST /v1/entries/{entry_id}/tags
 POST /v1/entries/{entry_id}/tags/remove

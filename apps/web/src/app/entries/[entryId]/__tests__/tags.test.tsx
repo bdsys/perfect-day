@@ -13,6 +13,9 @@ jest.mock('@/components/AppHeader', () => ({
 }))
 jest.mock('@/components/AddPhotos', () => ({ AddPhotos: () => null }))
 jest.mock('@/components/GooglePhotosPick', () => ({ GooglePhotosPick: () => null }))
+jest.mock('@/components/WhoCanSee', () => ({
+  WhoCanSee: ({ tags }: { tags: { name: string }[] }) => <p>{`who sees, tagged: ${tags.map((p) => p.name)}`}</p>,
+}))
 jest.mock('@/components/PhotoImportNotice', () => ({ PhotoImportNotice: () => null }))
 jest.mock('@/components/PhotoThumbnail', () => ({ PhotoThumbnail: () => <span data-testid="thumb" /> }))
 const mockLooked = jest.fn((id: string) => Promise.resolve(id))
@@ -67,13 +70,13 @@ beforeEach(() => {
 
 it('a tag from the line shows at once, also beside who can see the entry and to the comments', async () => {
   await show(entry())
-  expect(screen.getByText('Everyone in this diary can see this entry.')).toBeInTheDocument()
+  expect(screen.getByText('who sees, tagged:')).toBeInTheDocument()
   entries.tag.mockResolvedValue([kate])
   entries.get.mockResolvedValue(entry({ tags: [kate], guests: ['Kate'] }))
   await click(button('Tag someone'))
   await click(button('Kate'))
   expect(screen.getByText('With Kate')).toBeInTheDocument()
-  expect(screen.getByText('Everyone in this diary can see this entry, and so can Kate, who is tagged.')).toBeInTheDocument()
+  expect(screen.getByText('who sees, tagged: Kate')).toBeInTheDocument()
   expect(screen.getByText('talk, tagged: k')).toBeInTheDocument()
 })
 
@@ -146,6 +149,7 @@ describe('for a tagged friend outside the diary', () => {
     expect(screen.getByText('With Eve and Kate')).toBeInTheDocument()
     expect(mockLooked).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: /Tag someone|Edit|Delete/ })).toBeNull()
+    expect(screen.queryByText(/who sees/)).toBeNull()
   })
 
   it('removing the tag goes back to the Feed', async () => {

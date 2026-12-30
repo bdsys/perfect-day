@@ -77,7 +77,7 @@ test('a friend picked with @ gets the published entry, and loses it with the tag
   await expect(kates.getByText(/not.found/i)).toBeVisible()
 
   await page.getByRole('button', { name: 'Publish', exact: true }).click()
-  await expect(page.getByText('Everyone in this diary can see this entry, and so can Kate, who is tagged.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Who can see this: 2 people, 1 from outside the diary' })).toBeVisible()
   await expect(page.getByText(/Kate, who is tagged, sees the comments too\./)).toBeVisible()
 
   await page.goto(`/diaries/${diaryId}`)
@@ -196,23 +196,29 @@ test('deleting the comment that tagged somebody says they can still open the ent
   const stays = 'Kate is still tagged, and can still open this entry.'
   await sam.post(`/v1/entries/${entryId}/comments`, { body: 'Ask Kate', mentions: [{ user_id: kateId, opens: true }] })
   await signIn(page, sam.email)
-  const tags = page.getByRole('group', { name: 'Tag someone' })
-  const tagged = tags.getByRole('button', { name: 'Kate', exact: true })
+  const list = page.getByRole('group', { name: 'Who can see this' })
+  const remove = list.getByRole('button', { name: 'Remove Kate' })
 
-  // Where an editor's Feed leads to: the entry, with its tags open.
+  // Where an editor's Feed leads to: the entry, with the list of who can see it open.
   await page.goto(`/entries/${entryId}#tags`)
-  await expect(tagged).toHaveAttribute('aria-pressed', 'true')
+  await expect(remove).toBeVisible()
 
   // On the entry itself.
   await page.goto('/feed')
   await page.goto(`/entries/${entryId}`)
   await page.getByRole('listitem').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(page.getByText(stays)).toBeVisible()
-  await expect(tags).toHaveCount(0)
+  await expect(list).toHaveCount(0)
   await page.getByRole('button', { name: 'Change who is tagged' }).click()
-  await expect(tagged).toBeInViewport()
-  await tagged.click()
+  await expect(remove).toBeInViewport()
+  // The line it leads to isn't under the header.
+  const line = page.getByRole('button', { name: /^Who can see this/ })
+  expect((await line.boundingBox())!.y).toBeGreaterThanOrEqual((await page.locator('.app-header').boundingBox())!.height)
+  await remove.click()
   await expect(page.getByText(stays)).toHaveCount(0)
-  expect(asks).toEqual([`Delete this comment? This cannot be undone. ${stays}`])
+  expect(asks).toEqual([
+    `Delete this comment? This cannot be undone. ${stays}`,
+    'Kate will no longer be able to open this entry. Anything they saved stays with them.',
+  ])
   await expect(kate.get(`/v1/entries/${entryId}`)).rejects.toThrow('404')
 })

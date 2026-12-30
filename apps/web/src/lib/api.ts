@@ -631,6 +631,29 @@ export interface Mentionable {
 }
 
 /** An entry's reactions and comments (row 122). */
+/** Who can see an entry (row 152), for those who can edit it. */
+export interface WhoCanSeeList {
+  status: EntryStatus
+  owner: Person
+  /** Who can open it now, you included; null unless it is published. */
+  people: number | null
+  /** The owner only; an editor gets `others`, a number. */
+  members: { person: Person; can_edit: boolean }[] | null
+  /** In the diary, besides its owner and you. */
+  others: number
+  invited: number
+  /** Tagged, and not in the diary: they see this one entry. */
+  outside: { person: Person; tagged_by: string | null; by_you: boolean; can_see_now: boolean }[]
+  /** Photos that left it. With a share_id: a link nobody has opened, which can be turned off. */
+  sent: { name: string | null; photos: number; share_id: string | null }[]
+}
+
+/** Somebody from outside a diary who is tagged in it (row 152), for its owner. */
+export interface Outsider {
+  person: Person
+  entries: { entry_id: string; title: string | null; entry_date: string; can_see_now: boolean }[]
+}
+
 export interface Talk {
   /** Null for a friend tagged in the entry who isn't in its diary (row 148). */
   diary_name: string | null
@@ -1497,6 +1520,14 @@ export const api = {
   },
 
   sharing: {
+    /** Row 152: who from outside is tagged in the diary. The owner only. */
+    async outside(diaryId: string): Promise<Outsider[]> {
+      return apiFetch(`/v1/diaries/${diaryId}/outside`)
+    },
+    /** Takes their tag off every entry of it. */
+    async removeOutside(diaryId: string, userId: string): Promise<void> {
+      return apiFetch(`/v1/diaries/${diaryId}/outside/remove`, { method: 'POST', body: JSON.stringify({ user_id: userId }) })
+    },
     async invite(diaryId: string, email: string, role: string): Promise<Invitation> {
       return apiFetch(`/v1/diaries/${diaryId}/invitations`, {
         method: 'POST',
@@ -2024,6 +2055,9 @@ export const api = {
     /** Row 148: your friends, the lately tagged first. */
     async taggable(id: string): Promise<Person[]> {
       return apiFetch(`/v1/entries/${id}/taggable`)
+    },
+    async whoCanSee(id: string): Promise<WhoCanSeeList> {
+      return apiFetch(`/v1/entries/${id}/who-can-see`)
     },
     /** Everyone tagged in it now. Who goes in the body: addresses are logged. */
     async tag(id: string, userId: string): Promise<Person[]> {

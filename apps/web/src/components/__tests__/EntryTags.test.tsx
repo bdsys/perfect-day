@@ -1,7 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { EntryTags } from '@/components/EntryTags'
 import { api, ApiError, type Person } from '@/lib/api'
-import { showTags } from '@/lib/talk'
 
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
@@ -92,7 +91,7 @@ it.each([
 })
 
 it('counts a tag that is gone already as taken off', async () => {
-  entries.untag.mockRejectedValue(refused('not_found', 404))
+  entries.untag.mockRejectedValue(refused('not_tagged', 404))
   show({ tags: [kate] })
   await click(button('Tag someone'))
   await click(button('Kate'))
@@ -124,21 +123,4 @@ it('lets the tagged person take their own tag off, after asking', async () => {
   await click(button('Remove my tag'))
   expect(entries.untag).toHaveBeenCalledWith('e1', kate.id)
   expect(onChange).toHaveBeenCalledWith([sam])
-})
-
-it('opens when it is led to, from this page or from the Feed', async () => {
-  Element.prototype.scrollIntoView = jest.fn()
-  const { unmount } = show({ tags: [kate] })
-  await act(async () => {})
-  expect(button('Tag someone')).toHaveAttribute('aria-expanded', 'false')
-  await act(async () => showTags('e1'))
-  expect(button('Tag someone')).toHaveAttribute('aria-expanded', 'true')
-  expect(button('Tag someone')).toHaveFocus()
-  expect(button('Kate')).toHaveAttribute('aria-pressed', 'true')
-  unmount()
-  window.location.hash = '#tags'
-  show({ tags: [kate] })
-  await act(async () => {})
-  expect(button('Tag someone')).toHaveAttribute('aria-expanded', 'true')
-  window.location.hash = ''
 })
