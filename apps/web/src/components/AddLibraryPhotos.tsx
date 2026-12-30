@@ -113,6 +113,8 @@ export function AddLibraryPhotos({ photos, made, onMade, onBack, onAdded, onSome
         <>
           <input
             type="search"
+            className="entry-search"
+            autoComplete="off"
             aria-label="Find an entry"
             placeholder="Find an entry"
             maxLength={200}

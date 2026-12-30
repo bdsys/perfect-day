@@ -96,7 +96,6 @@ export default function DeletedPhotosPage() {
       <main className="container" style={{ paddingTop: '1.5rem' }}>
         <h1>Recently deleted</h1>
         {notLoaded && <p role="alert">Couldn’t load them. Reload the page to try again.</p>}
-        {said && <p role="status" className="success-message">{said}</p>}
         {photos?.length === 0 && <p>Nothing here. A deleted photo stays here for 30 days.</p>}
         {photos && photos.length > 0 && (
           <p style={{ color: 'var(--text-muted)' }}>Only you see these. Tap the photos you want back. After 30 days they’re erased for good.</p>
@@ -116,19 +115,24 @@ export default function DeletedPhotosPage() {
                 word={clears ? 'Clear' : 'Select all'}
                 wordDisabled={busy}
                 onWord={() => {
+                  setSaid('')
                   const ids = new Set(ofDay.map((p) => p.id))
                   setTicks(clears ? new Set(chosen.filter((id) => !ids.has(id))) : new Set([...chosen, ...ids]))
                 }}
                 isDisabled={() => busy}
-                onPhoto={(id) => setTicks(isChosen.has(id) ? new Set(chosen.filter((c) => c !== id)) : new Set([...chosen, id]))}
+                onPhoto={(id) => {
+                  setSaid('')
+                  setTicks(isChosen.has(id) ? new Set(chosen.filter((c) => c !== id)) : new Set([...chosen, id]))
+                }}
                 deleted
               />
             )
           })}
         </div>
-        {(error || chosen.length > 0) && (
+        {(error || said || chosen.length > 0) && (
           <div className="photo-add-bar">
             {error && <p role="alert">{error}</p>}
+            {said && <p role="status" className="success-message">{said}</p>}
             {chosen.length > 0 && (
               <button type="button" className="btn btn-primary" disabled={busy || chosen.length > 200} onClick={() => void restore()}>
                 {busy ? 'Restoring…' : chosen.length > 200 ? 'You can restore 200 at a time' : chosen.length === 1 ? 'Restore photo' : `Restore ${chosen.length} photos`}

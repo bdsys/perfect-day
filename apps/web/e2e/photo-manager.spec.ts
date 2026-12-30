@@ -99,6 +99,7 @@ test('forty photos: select, delete, restore, add to an entry and send', async ({
   expect(await overflow(page)).toBe(0)
   await button(page, 'Delete 5 photos').click()
   await expect(page.getByRole('status')).toContainText('Deleted 5 photos.')
+  await expect(page.getByRole('status')).toBeInViewport({ ratio: 1 })
   await expect(tile(page, ids[0])).toHaveCount(0)
   await page.getByRole('status').getByRole('link', { name: 'Recently deleted' }).click()
   await expect(page.locator('li[data-photo-id]')).toHaveCount(5)

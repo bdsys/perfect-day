@@ -82,11 +82,6 @@ export function PhotoLibrary({ photos, reload }: Props) {
           </button>
         )}
       </div>
-      {done && (
-        <p role="status" className="success-message">
-          {done}
-        </p>
-      )}
       {photos.length === 0 && <p>No photos yet.</p>}
       <div className="photo-lib">
         {days.slice(0, shown).map(({ day, photos: ofDay }) => {
@@ -115,6 +110,18 @@ export function PhotoLibrary({ photos, reload }: Props) {
         <button type="button" className="btn btn-secondary photo-more" onClick={() => setDaysShown(showMore(days, shown))}>
           Show more
         </button>
+      )}
+      {done && !selecting && (
+        <div className="photo-add-bar photo-lib-bar">
+          <p role="status" className="success-message">
+            {done}
+          </p>
+          <div className="photo-lib-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => setDone(null)}>
+              Close
+            </button>
+          </div>
+        </div>
       )}
       {selecting && (
         <div className="photo-add-bar photo-lib-bar">

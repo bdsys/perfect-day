@@ -240,6 +240,17 @@ it('a new entry that got no photo is used again, also after going back', async (
   expect(screen.getByRole('status')).toHaveTextContent('Added 1 photo to the new entry.')
 })
 
+it('says what was done at the bottom, in sight however far down you are, until it is closed', async () => {
+  show()
+  await press('Select')
+  await tap('a')
+  await press('Delete')
+  await press('Delete photo')
+  expect(screen.getByRole('status').closest('.photo-add-bar')).not.toBeNull()
+  await press('Close')
+  expect(screen.queryByRole('status')).toBeNull()
+})
+
 describe('deleting', () => {
   async function ask(photos: LibraryPhoto[]) {
     const shownWith = show(photos)

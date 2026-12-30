@@ -66,6 +66,7 @@ it.each([
   await tap('new')
   await press('Restore photo')
   expect(screen.getByRole('status')).toHaveTextContent(said)
+  expect(screen.getByRole('status').closest('.photo-add-bar')).not.toBeNull()
 })
 
 it('without room nothing is restored, and it says why', async () => {
