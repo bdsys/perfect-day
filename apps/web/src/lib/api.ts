@@ -347,7 +347,42 @@ export interface UserProfile {
   restored_from?: string | null
 }
 
-export type PhotoKind = 'full' | 'thumb' | 'screen'
+/** `deleted`: the small picture of one in Recently deleted. */
+export type PhotoKind = 'full' | 'thumb' | 'screen' | 'deleted'
+
+/** Of the entries you can open: how many a photo is on, and whether one is "Just for us". */
+export interface LibraryPhoto extends Photo {
+  entries: number
+  just_us: boolean
+}
+
+export interface DeletedPhoto extends Photo {
+  erases_at: string
+}
+
+export interface RestoredPhotos {
+  restored: number
+  /** Uploaded again since: the copy in the library stays the one. */
+  already_there: number
+  gone: number
+  /** Restored, but not back on an entry they were on. */
+  left_off: number
+}
+
+export interface PhotoPlaces {
+  entries: {
+    id: string
+    title: string | null
+    entry_date: string
+    entry_end_date: string | null
+    diary_id: string
+    diary_name: string
+    /** How many more photos it takes; null: no limit. */
+    room: number | null
+  }[]
+  /** Where a new entry can be made. */
+  diaries: { id: string; name: string }[]
+}
 
 /** On an entry, someone with view-only access is sent only the id (services/viewer_entry.py). */
 export type Photo = {
@@ -1701,6 +1736,30 @@ export const api = {
     },
   },
 
+  /** The Photos page: several of your own photos at once, and the deleted ones (row 156). */
+  photoLibrary: {
+    /** All of them, or none. */
+    async deleteAll(photoIds: string[]): Promise<void> {
+      return apiFetch('/v1/photos/delete', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds }) })
+    },
+    /** Newest deleted first. */
+    async deleted(): Promise<DeletedPhoto[]> {
+      return apiFetch('/v1/photos/deleted')
+    },
+    async restore(photoIds: string[]): Promise<RestoredPhotos> {
+      return apiFetch('/v1/photos/restore', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds }) })
+    },
+    /** Entries that take your photos, nearest to a day first. What you look for goes in the
+     *  body: addresses are logged. */
+    async places(near: string | null, words: string): Promise<PhotoPlaces> {
+      return apiFetch('/v1/photo-entries', { method: 'POST', body: JSON.stringify({ near, words }) })
+    },
+    /** Their own copies, at once. */
+    async send(photoIds: string[], friendId: string): Promise<{ sent: number; already: number }> {
+      return apiFetch('/v1/photos/send', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds, friend_id: friendId }) })
+    },
+  },
+
   photoInbox: {
     /** Everything waiting, or one diary's guest photos. Newest first. */
     async list(diaryId?: string): Promise<PhotoInbox> {
@@ -2399,7 +2458,9 @@ export const api = {
 
     /** `screen`: at most 1280 px, for the Feed. */
     get: (photoId: string, kind: PhotoKind = 'full'): Promise<Blob> =>
-      apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`, PICTURE_LIMIT_MS[kind === 'thumb' ? 'small' : 'big']),
+      kind === 'deleted'
+        ? apiFetchBlob(`/v1/photos/deleted/${photoId}/thumb`, PICTURE_LIMIT_MS.small)
+        : apiFetchBlob(`/v1/photos/${photoId}?kind=${kind}`, PICTURE_LIMIT_MS[kind === 'thumb' ? 'small' : 'big']),
 
     /** Full size, to save: without location or camera data, whoever asks. */
     copy: (photoId: string): Promise<Blob> => apiFetchBlob(`/v1/photos/${photoId}/copy`, PICTURE_LIMIT_MS.original),
@@ -2407,8 +2468,8 @@ export const api = {
     delete: (photoId: string) =>
       apiFetch<void>(`/v1/photos/${photoId}`, { method: 'DELETE' }),
 
-    listForUser: (near?: string): Promise<Photo[]> =>
-      apiFetch<Photo[]>(near ? `/v1/photos?near=${encodeURIComponent(near)}` : '/v1/photos'),
+    listForUser: (near?: string): Promise<LibraryPhoto[]> =>
+      apiFetch<LibraryPhoto[]>(near ? `/v1/photos?near=${encodeURIComponent(near)}` : '/v1/photos'),
 
     attachToEntry: (entryId: string, photoId: string, position?: number) =>
       apiFetch<AttachedPhoto>(`/v1/entries/${entryId}/photos`, {

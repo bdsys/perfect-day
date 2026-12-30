@@ -154,8 +154,8 @@ async def sender_can_send(db: AsyncSession, share: PhotoShare) -> bool:
     """
     from app.routers.v1.diaries import _get_diary_or_404
 
-    if share.created_by_user_id is None:
-        return False
+    if share.created_by_user_id is None or share.diary_id is None:
+        return False  # a share of no diary never had a link
     sender = await db.get(User, share.created_by_user_id)
     if sender is None or deletion_state(sender) != "active":
         return False
@@ -273,7 +273,7 @@ async def sender_name(db: AsyncSession, share: PhotoShare) -> str | None:
         name = ((sender.display_name if sender else None) or "").strip()
         if name:
             return name
-    return await shared_by_name(db, share.diary_id)
+    return await shared_by_name(db, share.diary_id) if share.diary_id is not None else None
 
 
 async def item_count(db: AsyncSession, share: PhotoShare) -> int:
@@ -393,8 +393,41 @@ async def send_to_friend(
     db.add(share)
     await db.flush()
     add_items(db, share, new)
+    return share, await _hand_to_friend(db, share, new, friend, now)
+
+
+async def send_from_library(
+    db: AsyncSession, photo_ids: list[uuid.UUID], sender: User, friend_id: uuid.UUID, now: datetime
+) -> list[uuid.UUID]:
+    """The sender's own photos, straight into a friend's box: the received-photo ids. One that
+    is in the box already isn't sent twice. The caller has checked that they are the sender's
+    and holds them. Does not commit."""
+    friend = await pick_friend(db, sender, friend_id)
+    await _lock_recipient(db, friend)
+    there = set(
+        await db.scalars(
+            select(ReceivedPhoto.source_photo_id).where(
+                ReceivedPhoto.user_id == friend.id,
+                ReceivedPhoto.source_photo_id.in_(photo_ids),
+                ReceivedPhoto.status.in_(("processing", "ready")),
+            )
+        )
+    )
+    new = [photo_id for photo_id in photo_ids if photo_id not in there]
+    if not new:
+        return []
+    share = PhotoShare(created_by_user_id=sender.id, expires_at=now + timedelta(days=SHARE_DAYS))
+    db.add(share)
+    await db.flush()
+    add_items(db, share, new)
+    return await _hand_to_friend(db, share, new, friend, now)
+
+
+async def _hand_to_friend(
+    db: AsyncSession, share: PhotoShare, photo_ids: list[uuid.UUID], friend: User, now: datetime
+) -> list[uuid.UUID]:
     try:
-        return share, await _hand_over(db, share, new, friend, now)
+        return await _hand_over(db, share, photo_ids, friend, now)
     except HTTPException:
         # Their box or their plan's storage. Which one, and what plan, is theirs to know.
         raise _conflict("friend_box_full") from None

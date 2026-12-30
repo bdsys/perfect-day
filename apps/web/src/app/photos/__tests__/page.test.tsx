@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import UserPhotosPage from '../page'
-import { api, ApiError, type Photo, type PhotoStorage } from '@/lib/api'
+import { api, ApiError, type LibraryPhoto, type Photo, type PhotoStorage } from '@/lib/api'
 
 // Row 104: the Photos page takes several photos from one pick, like an entry's "Add photos".
 
@@ -41,9 +41,9 @@ const storage = (over: Partial<PhotoStorage> = {}): PhotoStorage => ({
   used_bytes: 400_000_000, limit_bytes: 3_000_000_000, photos: 183, near_full: false, full: false, ...over,
 })
 
-function photo(id: string): Photo {
+function photo(id: string): LibraryPhoto {
   return { id, mime_type: 'image/jpeg', bytes: 1, taken_at: null, lat: null, lon: null, source: 'upload',
-    finalized_at: '', created_at: '', deleted_at: null, has_thumbnail: true }
+    finalized_at: '', created_at: '', deleted_at: null, has_thumbnail: true, entries: 0, just_us: false }
 }
 const file = (n: string, size = 1) => {
   const f = new File(['x'], n, { type: 'image/jpeg' })
@@ -275,20 +275,5 @@ describe("coming back from Google's connect screen (row 110 review)", () => {
     mockSearch = new URLSearchParams('google=connected')
     await renderPage()
     expect(await screen.findByText('Google Photos connected. You can add photos from Google Photos now.')).toBeInTheDocument()
-  })
-})
-
-describe('deleting a photo', () => {
-  it('says it leaves the entries too, that it can’t be undone, and when it is erased', async () => {
-    listForUser.mockResolvedValue([photo('p1')])
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false)
-    await renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete photo' }))
-    const said = confirm.mock.calls[0][0]
-    expect(said).toMatch(/every entry it’s on/)
-    expect(said).toMatch(/can’t undo this/)
-    expect(said).toMatch(/for good after 30 days/)
-    expect(api.photos.delete).not.toHaveBeenCalled()
-    confirm.mockRestore()
   })
 })

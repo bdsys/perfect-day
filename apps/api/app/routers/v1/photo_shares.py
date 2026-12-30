@@ -135,7 +135,7 @@ async def turn_off_photo_share(
     share = (
         await db.execute(select(PhotoShare).where(PhotoShare.id == share_id))
     ).scalar_one_or_none()
-    if share is None:
+    if share is None or share.diary_id is None:  # sent from a library: there is no link
         raise HTTPException(status_code=404, detail="not_found")
     _, role = await _get_diary_or_404(share.diary_id, user, db)
     if not may_edit(role):  # links are never shown to them: say nothing about this one

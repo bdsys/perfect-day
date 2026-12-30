@@ -1,6 +1,6 @@
 # Photo manager: the Photos page, step 1 (row 156)
 
-Status: **waiting for Andrew's approval.** He chose way A, two steps, on 2026-12-29.
+Status: **approved by Andrew on 2026-12-29**, with way A (two steps) and the four calls at the end. Built in #358, not live.
 
 ## Why
 - "Make /photos looks and feel more like the interface for adding photos to an entry." "Make it a more fully featured photo management tool. Since that is the one place a user can manage photos for their entire account." (Andrew, 2026-12-29)

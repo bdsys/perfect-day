@@ -228,6 +228,12 @@ POST /v1/photos
 GET /v1/photos
 GET /v1/photos/{photo_id}
 DELETE /v1/photos/{photo_id}
+POST /v1/photos/delete
+GET /v1/photos/deleted
+GET /v1/photos/deleted/{photo_id}/thumb
+POST /v1/photos/restore
+POST /v1/photos/send
+POST /v1/photo-entries
 POST /v1/entries/{entry_id}/photos
 GET /v1/entries/{entry_id}/photo-storage
 DELETE /v1/entries/{entry_id}/photos/{photo_id}

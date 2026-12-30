@@ -1,18 +1,16 @@
 "use client";
 import { Suspense, useEffect, useRef, useState } from "react";
 import AppHeader from "@/components/AppHeader";
-import { api, Photo, type PhotoStorage } from "@/lib/api";
+import { api, type LibraryPhoto, type PhotoStorage } from "@/lib/api";
 import LimitNote from "@/components/LimitNote";
 import { STORAGE_FULL_NOTE, STORAGE_NEAR_FULL_NOTE, storageUse } from "@/lib/plan";
-import { PhotoThumbnail } from "@/components/PhotoThumbnail";
+import { PhotoLibrary } from "@/components/PhotoLibrary";
 import { UploadQueueList } from "@/components/UploadQueueList";
 import { usePhotoUploadQueue } from "@/lib/usePhotoUploadQueue";
-import { PhotoLightbox } from "@/components/PhotoLightbox";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { GooglePhotosPick } from "@/components/GooglePhotosPick";
 import { PhotoImportNotice } from "@/components/PhotoImportNotice";
-import { dateInZone } from "@/lib/date";
 import { googleStatusMessage } from "@/lib/googleStatus";
 
 /** Google sends the browser back here after "Connect Google Photos" (row 110): say how it went. */
@@ -34,10 +32,8 @@ function GoogleStatusBanner() {
 }
 
 export default function UserPhotosPage() {
-  const [photos, setPhotos] = useState<Photo[]>([]);
-  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [photos, setPhotos] = useState<LibraryPhoto[] | null>(null); // null: not loaded yet
   const [error, setError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
   // Google Photos into the library (row 110), wired as on an entry.
   const [noticeKey, setNoticeKey] = useState(0);
   const [pickerOpening, setPickerOpening] = useState(false);
@@ -86,18 +82,6 @@ export default function UserPhotosPage() {
     };
   }, [signedIn, photos]);
 
-  const inputRef = useRef<HTMLInputElement>(null);
-  // Several photos from one pick (row 104), three at a time; the library reloads once when they're done.
-  const { items, addFiles, retry } = usePhotoUploadQueue({
-    onSettled: async () => {
-      try {
-        setPhotos(await api.photos.listForUser());
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Failed to refresh photos");
-      }
-    },
-  });
-
   async function reloadLibrary() {
     try {
       setPhotos(await api.photos.listForUser());
@@ -105,6 +89,12 @@ export default function UserPhotosPage() {
       setError(e instanceof Error ? e.message : "Failed to refresh photos");
     }
   }
+
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Several photos from one pick (row 104), three at a time; the library reloads once when they're done.
+  const { items, addFiles, retry } = usePhotoUploadQueue({
+    onSettled: reloadLibrary,
+  });
 
   function handleFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const input = e.target;
@@ -114,8 +104,6 @@ export default function UserPhotosPage() {
   }
 
   if (!user) return null;
-
-  const openTaken = openIndex === null ? null : photos[openIndex]?.taken_at;
 
   return (
     <>
@@ -163,53 +151,7 @@ export default function UserPhotosPage() {
           }}
         />
         <UploadQueueList items={items} onRetry={retry} />
-        <ul className="photo-grid">
-          {photos.map((p, i) => (
-            <li key={p.id} data-photo-id={p.id}>
-              <PhotoThumbnail
-                photoId={p.id}
-                alt=""
-                onClick={() => setOpenIndex(i)}
-                className="thumbnail"
-              />
-              <button
-                type="button"
-                className="thumbnail-action"
-                aria-label="Delete photo"
-                disabled={deleting}
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  if (!window.confirm("Delete this photo? It goes from your library and from every entry it’s on, and you can’t undo this. We erase it for good after 30 days.")) return;
-                  setError(null);
-                  setDeleting(true);
-                  try {
-                    await api.photos.delete(p.id);
-                    setPhotos(prev => prev.filter(x => x.id !== p.id));
-                    const refreshed = await api.photos.listForUser();
-                    setPhotos(refreshed);
-                    setOpenIndex(prev => prev !== null && prev >= refreshed.length ? null : prev);
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : "Failed to delete photo");
-                  } finally {
-                    setDeleting(false);
-                  }
-                }}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-        {openIndex !== null && (
-          <PhotoLightbox
-            photoIds={photos.map((p) => p.id)}
-            index={openIndex}
-            onIndexChange={setOpenIndex}
-            onClose={() => setOpenIndex(null)}
-            // Named after the day it was here, not in UTC.
-            day={openTaken && dateInZone(openTaken)}
-          />
-        )}
+        {photos && <PhotoLibrary photos={photos} reload={reloadLibrary} />}
       </main>
     </>
   );

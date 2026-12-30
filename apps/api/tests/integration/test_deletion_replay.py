@@ -275,6 +275,25 @@ async def test_an_entry_taken_out_of_the_trash_survives_a_restore(client, backup
     assert (await get(Entry, eid)).deleted_at is None
 
 
+async def test_a_restored_photo_stays_restored(client, backup):
+    """Deleted before that night, and put back after it (row 156)."""
+    h = await person(client, "ana")
+    pid = await upload_photo(client, h, jpeg_with_exif())
+    did = await _new_diary(client, h)
+    await _entry_with_photo(client, h, did, pid)
+    assert (await client.delete(f"/v1/photos/{pid}", headers=h)).status_code == 204
+    backup.night()
+    r = await client.post("/v1/photos/restore", json={"photo_ids": [pid]}, headers=h)
+    assert r.json()["restored"] == 1, r.text
+
+    await backup.restore()
+    await weeks_later()
+
+    assert (await get(Photo, pid)).deleted_at is None
+    r = await client.get(f"/v1/photos/{pid}", params={"kind": "original"}, headers=h)
+    assert r.status_code == 200
+
+
 async def test_an_erased_photo_is_erased_again(client, backup):
     h = await person(client, "ana")
     gone, stays = [

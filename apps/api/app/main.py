@@ -88,6 +88,7 @@ def create_app() -> FastAPI:
         people,
         photo_imports,
         photo_inbox,
+        photo_library,
         photo_requests,
         photo_shares,
         photos,
@@ -136,6 +137,7 @@ def create_app() -> FastAPI:
     app.include_router(integrations.router, prefix="/v1")
     app.include_router(rules.router, prefix="/v1")
     app.include_router(scan.router, prefix="/v1")
+    app.include_router(photo_library.router, prefix="/v1")  # before photos
     app.include_router(photos.router, prefix="/v1")
     app.include_router(photo_imports.router, prefix="/v1")
     app.include_router(geocode.router, prefix="/v1")

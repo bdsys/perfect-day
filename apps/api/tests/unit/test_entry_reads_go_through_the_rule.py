@@ -30,6 +30,8 @@ THE_RULE = {
     "feed_places",
     "_tagged_outside",
     "_readable_entry",
+    "_known_to",
+    "_photo_links",
     "_new_entries",
     "_readable",
     "_comments",
@@ -52,6 +54,8 @@ NO_NEED: dict[str, set[str]] = {
         "routers/v1/draft_review.py waiting_drafts",
         "services/ai_draft_jobs.py diary_ai_statuses",
         "services/guest_photos.py add_to_entry",
+        "services/find_entries.py entries_near",
+        "services/photo_limits.py attached_counts",
         "services/new_drafts.py _news_at",
         "services/new_drafts.py new_drafts",
         "services/photo_shares.py add_received",
@@ -95,7 +99,7 @@ NO_NEED: dict[str, set[str]] = {
         "services/tags.py end_tags_in_diary",
     },
     "the person's own photo": {
-        "routers/v1/photos.py delete_photo",
+        "services/photo_library.py delete_photos",
     },
     "the admin panel and command line, for the person who runs Perfect Day": {
         "admin/action_routes.py _get_entry",

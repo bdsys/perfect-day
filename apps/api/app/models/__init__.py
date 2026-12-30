@@ -877,13 +877,14 @@ class PhotoShare(TimestampMixin, Base):
     """Photos sent from an entry to one other parent through a sign-in-first link (row 72).
 
     The link works for a week and for one claim; the photos are copied to the claimer then.
+    Sent to a friend from the sender's library (row 156), it is of no diary and no entry.
     """
 
     __tablename__ = "photo_shares"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    diary_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE"), nullable=False
+    diary_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("diaries.id", ondelete="CASCADE")
     )
     entry_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("entries.id", ondelete="SET NULL")
