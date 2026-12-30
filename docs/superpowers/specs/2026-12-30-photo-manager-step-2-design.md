@@ -63,6 +63,7 @@ All · Not on an entry (22) · No date (11)
 - `LibraryPhotoOut` gets whether the photo is on any live entry, beside the count of those the person can open.
 - Migration: keep the camera's date beside `photos.taken_at`, which stays the date everything uses. Additive.
 - Changing dates: own, live photos only, 200 at most, all or none; days and times are read in the person's zone, as `photo_zone` does.
+- As built: not a link but a form with the secret inside, so it is in no address at all.
 - Download: a link that works once, for 5 minutes, made after the usual sign-in check; the address must not reach a log. The server decrypts and sends one photo at a time, without compressing and without writing to disk; one download per person at a time. It must not hold a database connection while it sends.
 - A photo that can't be read is left out and named in a text file in the zip, not silently missing.
 
