@@ -50,9 +50,10 @@ from app.core.telemetry_scrub import (
     ALLOWED_HOST_METRIC_ATTRIBUTES,
     ALLOWED_METRIC_ATTRIBUTES,
     ALLOWED_SERVER_METRIC_ATTRIBUTES,
+    ALLOWED_UPLOAD_METRIC_ATTRIBUTES,
     ScrubbingSpanExporter,
 )
-from app.services import ai_metrics
+from app.services import ai_metrics, upload_metrics
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -253,6 +254,12 @@ def _views() -> list[View]:
             aggregation=ExplicitBucketHistogramAggregation(ai_metrics.DURATION_BUCKETS),
         )
     )
+    views.append(
+        View(
+            meter_name=upload_metrics.UPLOAD_METER,
+            attribute_keys=set(ALLOWED_UPLOAD_METRIC_ATTRIBUTES),
+        )
+    )
     return views
 
 
@@ -309,6 +316,8 @@ def setup_telemetry(
         return False
     # Which AI calls this process makes: rule suggestions in the API, drafts in the worker.
     ai_metrics.prime_ai_metrics(_AI_KINDS.get(service_name, ()))
+    if service_name == "api":  # the only one that takes uploads
+        upload_metrics.prime_upload_metrics()
     return True
 
 

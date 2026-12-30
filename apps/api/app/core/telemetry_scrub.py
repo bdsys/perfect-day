@@ -98,6 +98,8 @@ ALLOWED_CELERY_METRIC_ATTRIBUTES: frozenset[str] = frozenset({"task"})
 ALLOWED_AI_METRIC_ATTRIBUTES: frozenset[str] = frozenset(
     {"provider", "model", "outcome", "kind", "direction"}
 )
+# Photo upload tries (app/services/upload_metrics.py): no person, diary, link or photo.
+ALLOWED_UPLOAD_METRIC_ATTRIBUTES: frozenset[str] = frozenset({"sender", "outcome"})
 
 _STATEMENT_KEYS = frozenset({"db.statement", "db.query.text"})
 # service.instance.id: a random id per process (telemetry.py), so the worker's prefork
