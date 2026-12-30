@@ -32,10 +32,12 @@ interface Props {
   onBack: () => void
   /** What to say about it. */
   onChanged: (said: string) => void
+  /** While it is being saved, going back would look like it wasn't. */
+  onBusy?: (busy: boolean) => void
 }
 
 /** Another day for photos, or the one they came with (row 156). */
-export function ChangeDate({ photos, onBack, onChanged }: Props) {
+export function ChangeDate({ photos, onBack, onChanged, onBusy }: Props) {
   const one = photos.length === 1 ? photos[0] : null
   const days = new Set(photos.map((p) => p.taken_at && dateInZone(p.taken_at)))
   const dayNow = (days.size === 1 && [...days][0]) || ''
@@ -53,6 +55,7 @@ export function ChangeDate({ photos, onBack, onChanged }: Props) {
 
   async function go(change: () => Promise<void>, said: string) {
     setBusy(true)
+    onBusy?.(true)
     setError('')
     try {
       await change()
@@ -60,6 +63,8 @@ export function ChangeDate({ photos, onBack, onChanged }: Props) {
       setError(problem(e))
       setBusy(false)
       return
+    } finally {
+      onBusy?.(false)
     }
     onChanged(said)
   }

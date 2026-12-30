@@ -65,7 +65,7 @@ class PhotoEntryOut(BaseModel):
     title: str | None
     entry_date: date
     entry_end_date: date | None
-    diary_name: str
+    diary_name: str | None  # None: they are only tagged in it
 
 
 class EntryPlaceOut(BaseModel):
@@ -141,9 +141,9 @@ async def entries_of_photo(
             title=entry.title,
             entry_date=entry.entry_date,
             entry_end_date=entry.entry_end_date,
-            diary_name=diary.name,
+            diary_name=diary_name,
         )
-        for entry, diary in await library.entries_of(db, user.id, photo_id)
+        for entry, diary_name in await library.entries_of(db, user.id, photo_id)
     ]
 
 

@@ -369,7 +369,8 @@ export interface PhotoEntry {
   title: string | null
   entry_date: string
   entry_end_date: string | null
-  diary_name: string
+  /** null: you are only tagged in it. */
+  diary_name: string | null
 }
 
 export interface DeletedPhoto extends Photo {

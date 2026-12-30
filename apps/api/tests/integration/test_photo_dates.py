@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from sqlalchemy import select, update
 
-from app.models import DiaryPermission, Entry, Photo
+from app.models import DiaryPermission, Entry, EntryTag, Photo
 from tests.fixtures.factories import make_entry, make_entry_photo
 from tests.integration.talk_helpers import auth
 from tests.integration.test_photo_library import (  # noqa: F401  # fixtures
@@ -101,6 +101,23 @@ async def test_the_entries_a_photo_is_on_newest_first(client, db_session, f):  #
     ]
     r = await client.get(f"/v1/photos/{photo.id}/entries", headers=auth(f.uma))
     assert r.status_code == 404  # she can open the entry, but it isn't her photo
+
+
+async def test_a_friend_who_is_only_tagged_is_not_told_whose_diary(client, db_session, f):  # noqa: F811
+    entry = await make_entry(db_session, f.diary, status="published")
+    (photo,) = await _photos(db_session, f.mary, 1, entry)
+
+    async def names() -> list[str | None]:
+        r = await client.get(f"/v1/photos/{photo.id}/entries", headers=auth(f.mary))
+        return [e["diary_name"] for e in r.json()]
+
+    assert await names() == [f.diary.name]
+    await db_session.execute(
+        DiaryPermission.__table__.delete().where(DiaryPermission.user_id == f.mary.id)
+    )
+    db_session.add(EntryTag(entry_id=entry.id, user_id=f.mary.id))
+    await db_session.commit()
+    assert await names() == [None]
 
 
 # --- Changing the date --------------------------------------------------------------------

@@ -38,6 +38,7 @@ function Panel({ photo, onChanged, onClose }: Props & { onClose: () => void }) {
   const [changing, setChanging] = useState(false)
   const [said, setSaid] = useState('')
   const box = useRef<HTMLDivElement>(null)
+  const saving = useRef(false)
 
   useEffect(() => {
     box.current?.focus()
@@ -49,8 +50,10 @@ function Panel({ photo, onChanged, onClose }: Props & { onClose: () => void }) {
     return () => { gone = true }
   }, [photo.id])
 
-  function back() {
-    setChanging(false)
+  // What was pressed goes away or is switched off, and the focus with it: keep it in here.
+  function change(now: boolean) {
+    setSaid('')
+    setChanging(now)
     box.current?.focus()
   }
 
@@ -58,7 +61,9 @@ function Panel({ photo, onChanged, onClose }: Props & { onClose: () => void }) {
   function onKeyDown(e: KeyboardEvent) {
     if (!['ArrowLeft', 'ArrowRight', 'Escape'].includes(e.key)) return
     e.stopPropagation()
-    if (e.key === 'Escape') (changing ? back : onClose)()
+    if (e.key !== 'Escape' || saving.current) return
+    if (changing) change(false)
+    else onClose()
   }
 
   const at = photo.taken_at
@@ -75,10 +80,14 @@ function Panel({ photo, onChanged, onClose }: Props & { onClose: () => void }) {
       {changing ? (
         <ChangeDate
           photos={[photo]}
-          onBack={back}
+          onBack={() => change(false)}
+          onBusy={(busy) => {
+            saving.current = busy
+            if (busy) box.current?.focus()
+          }}
           onChanged={(now) => {
+            change(false)
             setSaid(now)
-            back()
             onChanged(now)
           }}
         />
@@ -95,13 +104,13 @@ function Panel({ photo, onChanged, onClose }: Props & { onClose: () => void }) {
               {entries.map((e) => (
                 <li key={e.id}>
                   <Link href={`/entries/${e.id}`}>{e.title ?? 'Untitled'}</Link>
-                  <small>{formatDateRange(e.entry_date, e.entry_end_date)} · {e.diary_name}</small>
+                  <small>{formatDateRange(e.entry_date, e.entry_end_date)}{e.diary_name && ` · ${e.diary_name}`}</small>
                 </li>
               ))}
             </ul>
           )}
           <div className="photo-lib-actions">
-            <button type="button" className="btn btn-secondary" onClick={() => { setSaid(''); setChanging(true) }}>
+            <button type="button" className="btn btn-secondary" onClick={() => change(true)}>
               Change date
             </button>
             <button type="button" className="btn btn-secondary" onClick={onClose}>

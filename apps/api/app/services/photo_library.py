@@ -42,18 +42,22 @@ def in_library(user_id: uuid.UUID) -> ColumnElement[bool]:
     )
 
 
-def _known_to(user_id: uuid.UUID) -> ColumnElement[bool]:
-    """For a query with Entry and Diary: a live entry that this person can open."""
-    member = or_(
+def _in_diary(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """For a query with Diary: it is theirs, or shared with them."""
+    return or_(
         Diary.owner_user_id == user_id,
         exists()
         .where(DiaryPermission.diary_id == Diary.id, DiaryPermission.user_id == user_id)
         .correlate(Diary),
     )
+
+
+def _known_to(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """For a query with Entry and Diary: a live entry that this person can open."""
     return and_(
         Entry.deleted_at.is_(None),
         Diary.deleted_at.is_(None),
-        or_(and_(member, seen_by_member(user_id)), tagged_in(user_id)),
+        or_(and_(_in_diary(user_id), seen_by_member(user_id)), tagged_in(user_id)),
     )
 
 
@@ -87,21 +91,22 @@ async def on_any_entry(db: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
 
 async def entries_of(
     db: AsyncSession, user_id: uuid.UUID, photo_id: uuid.UUID
-) -> list[tuple[Entry, Diary]]:
-    """The entries that a photo of theirs is on and that they can open, newest first."""
+) -> list[tuple[Entry, str | None]]:
+    """The entries that a photo of theirs is on and that they can open, newest first, with the
+    diary's name: None for somebody who is only tagged, who is never told it (row 148)."""
     live = select(Photo.id).where(
         Photo.id == photo_id, in_library(user_id), Photo.deleted_at.is_(None)
     )
     if await db.scalar(live) is None:
         raise HTTPException(status_code=404, detail="not_found")
     rows = await db.execute(
-        select(Entry, Diary)
+        select(Entry, Diary.name, _in_diary(user_id))
         .join(EntryPhoto, EntryPhoto.entry_id == Entry.id)
         .join(Diary, Diary.id == Entry.diary_id)
         .where(EntryPhoto.photo_id == photo_id, _known_to(user_id))
         .order_by(Entry.entry_date.desc(), Entry.id)
     )
-    return [(entry, diary) for entry, diary in rows]
+    return [(entry, name if inside else None) for entry, name, inside in rows]
 
 
 async def _hold(db: AsyncSession, user_id: uuid.UUID, ids: Collection[uuid.UUID]) -> list[Photo]:

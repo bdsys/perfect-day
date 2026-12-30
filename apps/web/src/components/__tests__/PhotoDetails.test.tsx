@@ -8,6 +8,7 @@ jest.mock('../../lib/api', () => ({
   ...jest.requireActual('../../lib/api'),
   api: { photoLibrary: { entriesOf: jest.fn(), setDate: jest.fn(), ownDate: jest.fn() } },
 }))
+const setDate = api.photoLibrary.setDate as jest.Mock
 const entriesOf = api.photoLibrary.entriesOf as jest.Mock
 
 const photo = (over: Partial<LibraryPhoto> = {}): LibraryPhoto => ({
@@ -27,7 +28,7 @@ beforeEach(() => {
   jest.resetAllMocks()
   entriesOf.mockResolvedValue([
     { id: 'e1', title: 'Zoo', entry_date: '2026-12-14', entry_end_date: null, diary_name: 'Nora' },
-    { id: 'e2', title: null, entry_date: '2026-12-15', entry_end_date: null, diary_name: 'Nora' },
+    { id: 'e2', title: null, entry_date: '2026-12-15', entry_end_date: null, diary_name: null },
   ])
 })
 
@@ -39,6 +40,10 @@ it('asks for nothing until it is opened; then its date, size and entries', async
   expect(panel).toHaveTextContent('Monday, December 14, 2026')
   expect(panel).toHaveTextContent('8:30')
   expect(panel).toHaveTextContent('2.4 MB')
+  // A friend who is only tagged isn't told whose diary it is.
+  expect([...panel.querySelectorAll('small')].map((el) => el.textContent)).toEqual([
+    'Monday, December 14, 2026 · Nora', 'Tuesday, December 15, 2026',
+  ])
   const links = within(panel).getAllByRole('link')
   expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
     ['Zoo', '/entries/e1'], ['Untitled', '/entries/e2'],
@@ -95,4 +100,38 @@ it('arrow keys, swipes and taps in it stay in it; Escape closes one thing at a t
   expect(screen.getByRole('button', { name: 'Details' })).toHaveFocus()
   await act(async () => { fireEvent.keyDown(document.activeElement!, { key: 'Escape' }) })
   expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+const key = (name: string) => act(async () => { fireEvent.keyDown(document.activeElement!, { key: name }) })
+
+it('right after "Change date" the keys are still its own', async () => {
+  render(box(photo()))
+  await press('Details')
+  screen.getByRole('button', { name: 'Change date' }).focus()
+  await press('Change date')
+  await key('ArrowRight')
+  await key('Escape')
+  expect(onIndex).not.toHaveBeenCalled()
+  expect(onClose).not.toHaveBeenCalled()
+  expect(screen.queryByLabelText('Day')).toBeNull()
+})
+
+it('Escape while it is being saved does nothing, and a failure is still said', async () => {
+  let fail = () => {}
+  setDate.mockReturnValue(new Promise((_, no) => { fail = () => no(new Error('offline')) }))
+  render(box(photo()))
+  await press('Details')
+  await press('Change date')
+  fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2010-06-03' } })
+  screen.getByRole('button', { name: 'Change date' }).focus()
+  await press('Change date')
+  await key('Escape')
+  expect(screen.getByLabelText('Day')).toBeInTheDocument()
+  await act(async () => fail())
+  expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t change the date. Try again.')
+  await key('ArrowRight')
+  expect(onIndex).not.toHaveBeenCalled()
+  await key('Escape')
+  expect(screen.queryByLabelText('Day')).toBeNull()
+  expect(onClose).not.toHaveBeenCalled()
 })

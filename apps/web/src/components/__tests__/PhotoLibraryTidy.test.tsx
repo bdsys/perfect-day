@@ -74,6 +74,14 @@ describe('filters', () => {
     expect(shown()).toEqual(['zoo', 'loose', 'none'])
   })
 
+  it('and an old filter doesn’t come back by itself with the next such photo', async () => {
+    const again = show()
+    await press('No date (1)')
+    again([PHOTOS[0], PHOTOS[1], photo('none', '2010-06-03')])
+    again([...PHOTOS, photo('new', null)])
+    expect(shown()).toEqual(['zoo', 'loose', 'none', 'new'])
+  })
+
   it('unticks what it hides, so that nothing is deleted unseen', async () => {
     show()
     await press('Select')
@@ -124,6 +132,16 @@ describe('details of an open photo', () => {
     expect(screen.getByRole('dialog', { name: 'Photo' })).toBeInTheDocument() // still open, now among all
     expect(screen.getAllByText('Moved to Thursday, June 3, 2010.').length).toBeGreaterThan(0)
   })
+})
+
+it('a photo that leaves the filter closes, and doesn’t open again by itself', async () => {
+  const again = show([...PHOTOS, photo('none2', null)])
+  await press('No date (2)')
+  await tap('none')
+  again([PHOTOS[0], PHOTOS[1], photo('none', '2010-06-03'), photo('none2', null)])
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await press('All')
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 describe('large libraries', () => {

@@ -79,6 +79,7 @@ export function PhotoLibrary({ photos, reload }: Props) {
   const undated = photos.filter(PASSES.undated).length
   // The last one was dealt with: all of them again.
   const filter = (wanted === 'loose' && !loose) || (wanted === 'undated' && !undated) ? 'all' : wanted
+  if (filter !== wanted) setWanted(filter) // or the old one would be back with the next such photo
   const days = useMemo(() => libraryDays(photos.filter(PASSES[filter])), [photos, filter])
   const all = useMemo(() => days.flatMap((d) => d.photos.map((p) => ({ photo: p, day: d.day }))), [days])
   const months = useMemo(() => libraryMonths(days), [days])
@@ -137,6 +138,7 @@ export function PhotoLibrary({ photos, reload }: Props) {
   }
 
   const openAt = all.findIndex((a) => a.photo.id === openId)
+  if (openId !== null && openAt < 0) setOpenId(null) // or it would open again when it is back
   return (
     <>
       <p className="photo-lib-deleted">
