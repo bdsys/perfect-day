@@ -11,14 +11,13 @@ from datetime import time as clock_time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user
-from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.text import InputModel
 from app.middleware.rate_limit import PHOTO_DOWNLOAD_LIMIT, limiter
@@ -140,6 +139,12 @@ async def own_dates(
     await db.commit()
 
 
+_DOWNLOAD_RUNNING = HTTPException(
+    status_code=409,
+    detail={"code": "download_running", "message": "Another download is running."},
+)
+
+
 @router.post("/photos/download", response_model=TicketOut)
 @limiter.limit(PHOTO_DOWNLOAD_LIMIT)
 async def ask_for_download(
@@ -150,13 +155,10 @@ async def ask_for_download(
 ) -> TicketOut:
     await library.hold_live(db, user, body.photo_ids)
     if await downloads.is_running(user.id):
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "download_running", "message": "Another download is running."},
-        )
+        raise _DOWNLOAD_RUNNING
     zone = zone_named(body.time_zone) or await photo_zone(db, user.id)
     name = zone.key if zone else "UTC"
-    return TicketOut(ticket=await downloads.make_ticket(user.id, body.photo_ids, name))
+    return TicketOut(ticket=await downloads.make_ticket(user, body.photo_ids, name))
 
 
 @router.post("/photos/download/file", response_model=None)
@@ -164,27 +166,22 @@ async def download_file(
     ticket: str = Form("", max_length=100),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Response:
-    """The zip file, for whoever has the ticket. The browser goes here itself, so a problem
-    is said on the Photos page."""
-
-    def back(why: str) -> Response:
-        web = get_settings().web_base_url
-        return RedirectResponse(f"{web}/photos?download={why}", status.HTTP_303_SEE_OTHER)
-
-    found = await downloads.use_ticket(ticket)
-    if found is None:
-        return back("expired")
-    user_id, ids, zone_name = found
-    zone = zone_named(zone_name) or UTC
-    files = await downloads.files_of(db, user_id, ids, zone)
-    if not files:
-        return back("expired")
-    turn = await downloads.take_turn(user_id)
+    """The zip file, for whoever has the ticket. A hidden frame on the Photos page asks for it,
+    and only notices whether the answer is a file."""
+    found = await downloads.use_ticket(db, ticket)
+    zone = (zone_named(found.zone) if found else None) or UTC
+    files = await downloads.files_of(db, found.user_id, found.photo_ids, zone) if found else []
+    if found is None or not files:
+        raise HTTPException(
+            status_code=410,
+            detail={"code": "download_expired", "message": "Ask for the download again."},
+        )
+    turn = await downloads.take_turn(found.user_id)
     if turn is None:
-        return back("busy")
+        raise _DOWNLOAD_RUNNING
     name = f"Perfect Day photos {datetime.now(tz=zone):%Y-%m-%d}.zip"
     return StreamingResponse(
-        downloads.zip_parts(user_id, turn, files),
+        downloads.zip_parts(found.user_id, turn, files),
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="{name}"',

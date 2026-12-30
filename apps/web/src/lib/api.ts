@@ -1,3 +1,4 @@
+import { postForFile } from './postForFile'
 import type { Theme } from './theme'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
@@ -1779,21 +1780,9 @@ export const api = {
       const time_zone = Intl.DateTimeFormat().resolvedOptions().timeZone
       return apiFetch('/v1/photos/download', { method: 'POST', body: JSON.stringify({ photo_ids: photoIds, time_zone }) })
     },
-    /** The browser fetches the file itself, so it can be larger than its memory. A form and
-     *  not an address, because addresses are logged. The page stays: the answer is a file. */
-    fetchZip(ticket: string): void {
-      const form = document.createElement('form')
-      form.method = 'POST'
-      form.action = `${API_BASE}/v1/photos/download/file`
-      form.hidden = true
-      const field = document.createElement('input')
-      field.type = 'hidden'
-      field.name = 'ticket'
-      field.value = ticket
-      form.append(field)
-      document.body.append(form)
-      form.submit()
-      form.remove()
+    /** `onProblem`: the answer wasn't a file. Nothing says when it was. */
+    fetchZip(ticket: string, onProblem: () => void): void {
+      postForFile(`${API_BASE}/v1/photos/download/file`, { ticket }, onProblem)
     },
     /** Those that you can open. */
     async entriesOf(photoId: string): Promise<PhotoEntry[]> {

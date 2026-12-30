@@ -19,7 +19,8 @@ const photo = (id: string, over: Partial<LibraryPhoto> = {}): LibraryPhoto => ({
 })
 const onBack = jest.fn()
 const onDone = jest.fn()
-const show = (...photos: LibraryPhoto[]) => render(<DownloadPhotos photos={photos} onBack={onBack} onDone={onDone} />)
+const onProblem = jest.fn()
+const show = (...photos: LibraryPhoto[]) => render(<DownloadPhotos photos={photos} onBack={onBack} onDone={onDone} onProblem={onProblem} />)
 const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
 
 const share = jest.fn()
@@ -60,7 +61,10 @@ it('several: a zip file, fetched with a ticket', async () => {
   expect(screen.queryByText(/HEIC/)).toBeNull()
   await press('Download 2 photos')
   expect(downloadTicket).toHaveBeenCalledWith(['a', 'b'])
-  expect(fetchZip).toHaveBeenCalledWith('secret')
+  expect(fetchZip).toHaveBeenCalledWith('secret', expect.any(Function))
+  expect(onProblem).not.toHaveBeenCalled()
+  fetchZip.mock.calls[0][1]() // an answer that wasn’t a file, after all
+  expect(onProblem).toHaveBeenCalledWith('The download didn’t start. Tick the photos and try again.')
   expect(onDone).toHaveBeenCalledWith('Your zip file is on its way: look in your downloads.')
 })
 
@@ -133,11 +137,17 @@ describe('on an iPhone', () => {
   it('a zip file is there too, and is all there is for more than 20', async () => {
     const { unmount } = show(photo('a'), photo('b'))
     await press('Download as a zip file')
-    expect(fetchZip).toHaveBeenCalledWith('secret')
+    expect(fetchZip).toHaveBeenCalledWith('secret', expect.any(Function))
     unmount()
     show(...Array.from({ length: 21 }, (_, i) => photo(`p${i}`)))
     expect(screen.queryByRole('button', { name: 'Save to Photos' })).toBeNull()
-    expect(screen.getByText('Up to 20 at a time can go straight to Photos. A zip file goes to Files.')).toBeInTheDocument()
+    expect(screen.getByText('Up to 20 photos and 200 MB at a time can go straight to Photos. A zip file goes to Files.')).toBeInTheDocument()
+  })
+
+  it('not straight to Photos when they are too much for its memory', () => {
+    show(...Array.from({ length: 5 }, (_, i) => photo(`p${i}`, { bytes: 45_000_000 })))
+    expect(screen.queryByRole('button', { name: 'Save to Photos' })).toBeNull()
+    expect(screen.getByText('Up to 20 photos and 200 MB at a time can go straight to Photos. A zip file goes to Files.')).toBeInTheDocument()
   })
 
   it('a sheet that won’t take them: the zip file is left', async () => {

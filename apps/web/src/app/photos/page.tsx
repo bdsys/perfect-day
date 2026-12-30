@@ -12,7 +12,6 @@ import { useAuth } from "@/lib/auth-context";
 import { GooglePhotosPick } from "@/components/GooglePhotosPick";
 import { PhotoImportNotice } from "@/components/PhotoImportNotice";
 import { googleStatusMessage } from "@/lib/googleStatus";
-import { downloadProblem } from "@/lib/downloads";
 
 /** Google sends the browser back here after "Connect Google Photos" (row 110): say how it went. */
 function GoogleStatusBanner() {
@@ -30,11 +29,6 @@ function GoogleStatusBanner() {
       {msg.text}
     </p>
   );
-}
-
-function DownloadBanner() {
-  const said = downloadProblem(useSearchParams().get("download"));
-  return said && <p className="error-message" style={{ marginBottom: "1rem" }}>{said}</p>;
 }
 
 export default function UserPhotosPage() {
@@ -118,7 +112,6 @@ export default function UserPhotosPage() {
         <h1>Photo library</h1>
         <Suspense>
           <GoogleStatusBanner />
-          <DownloadBanner />
         </Suspense>
         {error && <p role="alert">{error}</p>}
         {/* Google Photos right next to Upload photos (Andrew, 2026-12-15, row 110). */}

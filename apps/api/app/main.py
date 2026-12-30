@@ -4,7 +4,6 @@ from fastapi import FastAPI
 from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
 
 from app.core.config import get_settings
 from app.core.errors import (
@@ -15,7 +14,7 @@ from app.core.errors import (
 from app.core.logging import configure_logging
 from app.core.telemetry import instrument_app, setup_telemetry
 from app.middleware.public_headers import PublicHeadersMiddleware
-from app.middleware.rate_limit import limiter, rate_limited
+from app.middleware.rate_limit import RateLimitMiddleware, limiter, rate_limited
 from app.middleware.request_id import RequestIDMiddleware
 from app.routers import health
 
@@ -41,7 +40,7 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestIDMiddleware)
     app.add_middleware(PublicHeadersMiddleware)
     if settings.env != "test":
-        app.add_middleware(SlowAPIMiddleware)
+        app.add_middleware(RateLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

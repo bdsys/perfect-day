@@ -11,13 +11,13 @@ Design: docs/superpowers/specs/2026-12-30-photo-manager-step-2-design.md § Down
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
-import json
 import secrets
 import struct
-import time
 import uuid
 from collections.abc import AsyncIterator, Iterator, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
 from zipfile import ZipFile, ZipInfo
@@ -25,6 +25,8 @@ from zipfile import ZipFile, ZipInfo
 import anyio
 from botocore.exceptions import ClientError
 from cryptography.exceptions import InvalidTag
+from pydantic import BaseModel
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -59,20 +61,32 @@ def _turn_key(user_id: uuid.UUID) -> str:
     return f"photo-download:turn:{user_id}"
 
 
-async def make_ticket(user_id: uuid.UUID, ids: Sequence[uuid.UUID], zone: str) -> str:
+class Ticket(BaseModel):
+    user_id: uuid.UUID
+    session_version: int  # as in an access token: signing out everywhere ends it
+    photo_ids: list[uuid.UUID]
+    zone: str  # to name the photos in
+
+
+async def make_ticket(user: User, ids: Sequence[uuid.UUID], zone: str) -> str:
     ticket = secrets.token_urlsafe(32)
-    what = {"user": str(user_id), "photos": [str(i) for i in ids], "zone": zone}
-    await get_redis().set(_ticket_key(ticket), json.dumps(what), ex=TICKET_SECONDS)
+    what = Ticket(
+        user_id=user.id, session_version=user.session_version, photo_ids=list(ids), zone=zone
+    )
+    await get_redis().set(_ticket_key(ticket), what.model_dump_json(), ex=TICKET_SECONDS)
     return ticket
 
 
-async def use_ticket(ticket: str) -> tuple[uuid.UUID, list[uuid.UUID], str] | None:
-    """Whose it is, their photos, and the zone to name them in. The second time: None."""
+async def use_ticket(db: AsyncSession, ticket: str) -> Ticket | None:
+    """None the second time, and once they signed out everywhere or closed the account."""
     found = await get_redis().getdel(_ticket_key(ticket))
     if found is None:
         return None
-    what = json.loads(found)
-    return uuid.UUID(what["user"]), [uuid.UUID(i) for i in what["photos"]], what["zone"]
+    what = Ticket.model_validate_json(found)
+    user = await db.get(User, what.user_id)
+    if user is None or user.deleted_at or user.session_version != what.session_version:
+        return None
+    return what
 
 
 async def is_running(user_id: uuid.UUID) -> bool:
@@ -91,27 +105,35 @@ async def _end_turn(user_id: uuid.UUID, turn: str) -> None:
         await get_redis().delete(_turn_key(user_id))
 
 
+async def _keep_turn(user_id: uuid.UUID, turn: str) -> None:
+    """For as long as the download is open, also while the browser takes nothing."""
+    while True:
+        await asyncio.sleep(TURN_SECONDS / 3)
+        with suppress(RedisError):
+            if await get_redis().get(_turn_key(user_id)) == turn:
+                await get_redis().expire(_turn_key(user_id), TURN_SECONDS)
+
+
 @dataclass(frozen=True)
 class PhotoFile:
     name: str
     at: datetime | None  # where the person is
     key: str
-    dek: bytes
+    wrapped_dek: bytes
+    user_id: uuid.UUID
 
 
 async def files_of(
     db: AsyncSession, user_id: uuid.UUID, ids: Sequence[uuid.UUID], zone: tzinfo
 ) -> list[PhotoFile]:
-    """Those that are still in the library of an account that is still open, oldest first."""
+    """Those that are still in their library, oldest first."""
     photos = await db.scalars(
         select(Photo)
-        .join(User, User.id == Photo.user_id)
         .where(
             Photo.id.in_(ids),
             in_library(user_id),
             Photo.deleted_at.is_(None),
             Photo.dek_ciphertext.is_not(None),
-            User.deleted_at.is_(None),
         )
         .order_by(Photo.taken_at.nulls_last(), Photo.created_at, Photo.id)
     )
@@ -127,8 +149,7 @@ async def files_of(
             n += 1
             name = f"{stem} ({n}).{ending}"
         taken.add(name)
-        dek = unwrap_dek(photo.dek_ciphertext, user_id)
-        files.append(PhotoFile(name=name, at=at, key=photo.s3_key, dek=dek))
+        files.append(PhotoFile(name, at, photo.s3_key, photo.dek_ciphertext, user_id))
     return files
 
 
@@ -179,7 +200,7 @@ def _original(file: PhotoFile) -> bytes | None:
     """None if this one can't be read. A store that doesn't answer is something else: then
     nothing can, and the download breaks off instead of looking whole."""
     try:
-        return read_object(file.key, file.dek, PURPOSE_FULL)
+        return read_object(file.key, unwrap_dek(file.wrapped_dek, file.user_id), PURPOSE_FULL)
     except (ValueError, InvalidTag, struct.error):
         return None
     except ClientError as e:
@@ -199,7 +220,8 @@ async def zip_parts(
 ) -> AsyncIterator[bytes]:
     """The zip file, piece by piece, with one photo at a time in memory. Not compressed:
     photos are already."""
-    pipe, left_out, renewed = _Pipe(), [], time.monotonic()
+    pipe, left_out = _Pipe(), []
+    keeping = asyncio.create_task(_keep_turn(user_id, turn))
     try:
         with ZipFile(pipe, "w") as z:  # type: ignore[call-overload]  # all that it uses
             for file in files:
@@ -211,15 +233,13 @@ async def zip_parts(
                 del data
                 for piece in pipe.take():
                     yield piece
-                    if time.monotonic() - renewed > TURN_SECONDS / 3:
-                        await get_redis().expire(_turn_key(user_id), TURN_SECONDS)
-                        renewed = time.monotonic()
             if left_out:
                 said = "These photos couldn't be read, so they aren't in this file:"
                 z.writestr(LEFT_OUT, "\r\n".join([said, *left_out, ""]))
         for piece in pipe.take():
             yield piece
     finally:
+        keeping.cancel()
         # Also when the browser gave up, which cancels whatever is awaited here.
         with anyio.CancelScope(shield=True):
             await _end_turn(user_id, turn)

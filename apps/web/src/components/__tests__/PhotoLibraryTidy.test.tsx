@@ -129,6 +129,9 @@ it('downloads the ticked ones, and says so', async () => {
   expect(api.photoLibrary.downloadTicket).toHaveBeenCalledWith(['zoo', 'none'])
   expect(screen.getByRole('status')).toHaveTextContent('Your zip file is on its way')
   expect(reload).not.toHaveBeenCalled() // nothing changed
+  act(() => (api.photoLibrary.fetchZip as jest.Mock).mock.calls[0][1]())
+  expect(screen.getByRole('alert')).toHaveTextContent('The download didn’t start.')
+  expect(screen.queryByRole('status')).toBeNull()
 })
 
 describe('details of an open photo', () => {

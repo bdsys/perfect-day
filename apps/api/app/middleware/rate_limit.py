@@ -6,7 +6,9 @@ import time
 from fastapi import Request, Response
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import _find_route_handler, _should_exempt, sync_check_limits
 from slowapi.util import get_remote_address
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config import get_settings
 
@@ -74,3 +76,25 @@ def rate_limited(request: Request, exc: RateLimitExceeded) -> Response:
         )
         response.headers["Retry-After"] = str(max(1, math.ceil(resets_at - time.time())))
     return response
+
+
+class RateLimitMiddleware:
+    """slowapi's SlowAPIMiddleware (0.1.x), without its way of ending answers: that one finishes
+    an answer that broke off as if it were whole, so a cut-off file looked downloaded. slowapi's
+    other one, SlowAPIASGIMiddleware, sends the headers again with every piece of a file.
+    Neither adds rate-limit headers here: they are off in every limiter."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            app = scope["app"]
+            each = app.state.limiter
+            handler = _find_route_handler(app.routes, scope)
+            if each.enabled and not _should_exempt(each, handler):
+                refused, _ = sync_check_limits(each, Request(scope), handler, app)
+                if refused is not None:
+                    await refused(scope, receive, send)
+                    return
+        await self.app(scope, receive, send)

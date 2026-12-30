@@ -5,11 +5,11 @@ Design: docs/superpowers/specs/2026-12-30-photo-manager-step-2-design.md § Down
 
 from __future__ import annotations
 
+import asyncio
 import io
 import uuid
 import zipfile
 from datetime import UTC, datetime
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from botocore.exceptions import EndpointConnectionError
@@ -50,11 +50,7 @@ async def _zip(client, who, ids) -> zipfile.ZipFile:
 
 
 def _why(r) -> str:
-    """Back on the Photos page, with the reason: this is a page of its own for the browser."""
-    assert r.status_code == 303, r.text
-    to = urlsplit(r.headers["location"])
-    assert to.path == "/photos"
-    return parse_qs(to.query)["download"][0]
+    return f"{r.status_code} {r.json()['detail']['code']}"
 
 
 async def _upload(client, who, n: int, **exif) -> tuple[list[str], list[bytes]]:
@@ -101,9 +97,9 @@ async def test_a_ticket_works_once(client, f):  # noqa: F811
     ids, _ = await _upload(client, f.owner, 1)
     ticket = (await _ticket(client, f.owner, ids)).json()["ticket"]
     assert (await _file(client, ticket)).status_code == 200
-    assert _why(await _file(client, ticket)) == "expired"
-    assert _why(await _file(client, "made-up")) == "expired"
-    assert _why(await client.post("/v1/photos/download/file")) == "expired"
+    assert _why(await _file(client, ticket)) == "410 download_expired"
+    assert _why(await _file(client, "made-up")) == "410 download_expired"
+    assert _why(await client.post("/v1/photos/download/file")) == "410 download_expired"
     assert (await client.get("/v1/photos/download/file")).status_code != 200
 
 
@@ -137,7 +133,7 @@ async def test_deleted_or_account_closed_before_it_starts(client, db_session, f)
         update(User).where(User.id == f.owner.id).values(deleted_at=datetime.now(UTC))
     )
     await db_session.commit()
-    assert _why(await _file(client, tickets[1])) == "expired"
+    assert _why(await _file(client, tickets[1])) == "410 download_expired"
 
 
 async def test_one_that_cannot_be_read_is_named(client, db_session, f, s3_client, photos_bucket):  # noqa: F811
@@ -172,7 +168,7 @@ async def test_one_at_a_time_for_each_person(client, db_session, f):  # noqa: F8
     assert first is not None and await dl.take_turn(f.owner.id) is None
     r = await _ticket(client, f.owner, ids)
     assert (r.status_code, r.json()["detail"]["code"]) == (409, "download_running")
-    assert _why(await _file(client, ticket)) == "busy"
+    assert _why(await _file(client, ticket)) == "409 download_running"
     assert (await dl.take_turn(f.mary.id)) is not None  # not hers
 
     # Closed half way, as when the browser gives up: the turn is free again.
@@ -181,3 +177,41 @@ async def test_one_at_a_time_for_each_person(client, db_session, f):  # noqa: F8
     assert await anext(parts)
     await parts.aclose()
     assert await dl.take_turn(f.owner.id) is not None
+
+
+async def test_a_paused_download_keeps_its_turn(client, db_session, f, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(dl, "TURN_SECONDS", 1)
+    ids, _ = await _upload(client, f.owner, 1)
+    files = await dl.files_of(db_session, f.owner.id, [uuid.UUID(ids[0])], UTC)
+    turn = await dl.take_turn(f.owner.id)
+    parts = dl.zip_parts(f.owner.id, turn, files)
+    await anext(parts)
+    await asyncio.sleep(1.6)  # nobody asks for more
+    assert await dl.take_turn(f.owner.id) is None
+    # A turn that went to another download isn't kept alive by this one.
+    await get_redis().set(dl._turn_key(f.owner.id), "another", ex=1)
+    await asyncio.sleep(1.3)
+    assert await dl.take_turn(f.owner.id) is not None
+    await parts.aclose()
+
+
+async def test_a_photo_with_a_broken_key_is_named_too(client, db_session, f):  # noqa: F811
+    ids, _ = await _upload(client, f.owner, 2)
+    await db_session.execute(
+        update(Photo).where(Photo.id == uuid.UUID(ids[0])).values(dek_ciphertext=b"\x09broken")
+    )
+    await db_session.commit()
+    names = (await _zip(client, f.owner, ids)).namelist()
+    assert len(names) == 2 and names[-1] == "Photos left out.txt"
+
+
+async def test_signed_out_everywhere_ends_a_ticket(client, db_session, f):  # noqa: F811
+    ids, _ = await _upload(client, f.owner, 1)
+    ticket = (await _ticket(client, f.owner, ids)).json()["ticket"]
+    await db_session.execute(
+        update(User)
+        .where(User.id == f.owner.id)
+        .values(session_version=User.session_version + 1)
+    )
+    await db_session.commit()
+    assert _why(await _file(client, ticket)) == "410 download_expired"

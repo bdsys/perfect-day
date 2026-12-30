@@ -277,12 +277,3 @@ describe("coming back from Google's connect screen (row 110 review)", () => {
     expect(await screen.findByText('Google Photos connected. You can add photos from Google Photos now.')).toBeInTheDocument()
   })
 })
-
-it.each([
-  ['expired', 'That download didn’t start. Tick the photos and try again.'],
-  ['busy', 'Another download of yours is still running. Try again when it is done.'],
-])('says so when the browser came back without its zip file: %s', async (why, said) => {
-  mockSearch = new URLSearchParams(`download=${why}`)
-  await renderPage()
-  expect(await screen.findByText(said)).toBeInTheDocument()
-})

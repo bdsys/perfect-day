@@ -55,6 +55,16 @@ test('ticked photos as a zip file, and one by itself', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('Your zip file is on its way: look in your downloads.')
   expect(page.url()).toMatch(/\/photos$/)
 
+  // A ticket that isn't good any more: the page stays, and says so.
+  await page.route('**/v1/photos/download', (r) => r.request().method() === 'OPTIONS' ? r.continue() : r.fulfill({ json: { ticket: 'used' }, headers: { 'Access-Control-Allow-Origin': '*' } }))
+  await button(page, 'Select').click()
+  await tile(ids[0]).click()
+  await tile(ids[1]).click()
+  await button(page, 'Download').click()
+  await button(page, 'Download 2 photos').click()
+  await expect(page.locator('.photo-lib-bar').getByRole('alert')).toHaveText('The download didn’t start. Tick the photos and try again.')
+  expect(page.url()).toMatch(/\/photos$/)
+
   await button(page, 'Select').click()
   await tile(ids[2]).click()
   await button(page, 'Download').click()
