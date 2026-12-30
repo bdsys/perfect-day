@@ -60,24 +60,105 @@ beforeEach(() => {
 describe('by day', () => {
   it('the newest day first, in the order they were taken, and "No date" last', () => {
     show([...PHOTOS, { ...photo('late', '2026-12-14'), taken_at: new Date('2026-12-14T20:00:00').toISOString() }])
-    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
+    // Not the years in "Go to", which are groups too.
+    expect(screen.getAllByRole('group').filter((g) => g.tagName !== 'OPTGROUP').map((g) => g.getAttribute('aria-label'))).toEqual([
       expect.stringContaining('December 14'), expect.stringContaining('December 1,'), 'No date',
     ])
     expect(shown()).toEqual(['b', 'a', 'late', 'old', 'none'])
-  })
-
-  it('"Show more" adds days, not half a day', async () => {
-    show([...Array.from({ length: 30 }, (_, i) => photo(`n${i}`, '2026-12-14')), photo('old', '2026-12-01')])
-    expect(shown()).toHaveLength(30)
-    await press('Show more')
-    expect(shown()).toHaveLength(31)
-    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
   })
 
   it('an empty library says so and offers nothing to select', () => {
     show([])
     expect(screen.getByText('No photos yet.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Select' })).toBeNull()
+  })
+})
+
+describe('going back in time (Andrew, 2026-12-30)', () => {
+  const LONG = [photo('new', '2026-12-14'), photo('b12', '2012-08-03'), photo('a10', '2010-06-02'), photo('b10', '2010-06-20'), photo('none', null)]
+  const box = () => screen.getByRole('combobox', { name: 'Go to' })
+  const went = jest.fn()
+  // What jsdom can't do: how far down the page each month starts.
+  let scrolled = 0
+  const TOPS: Record<string, number> = { '2027-01': 200, '2026-12': 200, '2012-08': 1000, '2010-06': 2000, none: 2300 }
+  beforeEach(() => {
+    scrolled = 0
+    HTMLElement.prototype.scrollIntoView = function () { went(this.dataset.month) }
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { top: (TOPS[this.dataset.month ?? ''] ?? 0) - scrolled } as DOMRect
+    })
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2800 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+  })
+  afterEach(() => jest.restoreAllMocks())
+  const scroll = (y: number) => act(async () => {
+    scrolled = y
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: y })
+    fireEvent.scroll(window)
+  })
+
+  it('lists the months that have photos, by year, with how many', () => {
+    show(LONG)
+    expect(within(box()).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'December 2026 (1)', 'August 2012 (1)', 'June 2010 (2)', 'No date (1)',
+    ])
+    expect(within(box()).getAllByRole('group').map((g) => g.getAttribute('label'))).toEqual(['2026', '2012', '2010'])
+    expect(shown()).toHaveLength(5) // all of them: nothing waits behind "Show more"
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+  })
+
+  it('goes there, and ticks stay ticked', async () => {
+    show(LONG)
+    await press('Select')
+    await tap('new')
+    await act(async () => { fireEvent.change(box(), { target: { value: '2010-06' } }) })
+    expect(went).toHaveBeenLastCalledWith('2010-06')
+    await tap('a10')
+    expect(ticked()).toEqual(['new', 'a10'])
+  })
+
+  it('says which month you are looking at', async () => {
+    show(LONG)
+    expect(box()).toHaveValue('2026-12')
+    await scroll(1100)
+    expect(box()).toHaveValue('2012-08')
+    await scroll(0)
+    expect(box()).toHaveValue('2026-12')
+  })
+
+  it('a month at the very end can’t reach the top, and still is the one you chose', async () => {
+    show(LONG)
+    await act(async () => { fireEvent.change(box(), { target: { value: 'none' } }) })
+    await scroll(2000)
+    expect(box()).toHaveValue('none')
+    await scroll(1500)
+    expect(box()).toHaveValue('2012-08')
+  })
+
+  it('looks again when the photos change', async () => {
+    const { again } = show(LONG)
+    await scroll(1100)
+    expect(box()).toHaveValue('2012-08')
+    again(LONG.filter((p) => p.id !== 'b12')) // the only one of that month
+    await act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
+    expect(box()).toHaveValue('2026-12') // 2010 starts further down
+    await scroll(0)
+    again([photo('newest', '2027-01-05'), ...LONG])
+    await act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
+    expect(box()).toHaveValue('2027-01')
+  })
+
+  it('Tab goes on with that month’s photos, not back to the newest', async () => {
+    show(LONG)
+    await act(async () => { fireEvent.change(box(), { target: { value: '2012-08' } }) })
+    box().focus()
+    fireEvent.keyDown(box(), { key: 'Tab' })
+    expect(document.activeElement).toHaveAccessibleName(/^Select all: .*August 3, 2012/)
+  })
+
+  it('isn’t there for a single month', () => {
+    show([photo('a', '2026-12-14'), photo('b', '2026-12-01')])
+    expect(screen.queryByRole('combobox')).toBeNull()
   })
 })
 

@@ -79,3 +79,47 @@ test('Ctrl+P on a big library waits for the pictures further down', async ({ pag
   await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number[] }).printed), { timeout: 15_000 })
     .toEqual([COUNT])
 })
+
+test('17 years of photos: going to 2010 loads only the pictures there', async ({ page }) => {
+  // 40 a year, all in June: 680.
+  const years = Array.from({ length: 17 }, (_, y) => 2026 - y)
+  const long = years.flatMap((y) => Array.from({ length: 40 }, (_, i) => ({
+    ...photos[0], id: `y${y}-${i}`, entries: 0, just_us: false, taken_at: `${y}-06-${String(1 + (i % 10)).padStart(2, '0')}T12:${String(i).padStart(2, '0')}:00Z`,
+  })))
+  const asked: string[] = []
+  await page.route(`${API}/v1/**`, (r) => r.fulfill(json([])))
+  await page.route(`${API}/v1/auth/refresh`, (r) => r.fulfill(json({ access_token: 't' })))
+  await page.route(`${API}/v1/auth/me`, (r) =>
+    r.fulfill(json({ ai_agreed_at: AGREED_AT, id: 'u', email: 'p@example.com', display_name: null })))
+  await page.route(`${API}/v1/photos`, (r) => r.fulfill(json(long)))
+  await page.route(`${API}/v1/photos/*?kind=*`, (r) => {
+    asked.push(new URL(r.request().url()).pathname.split('/').pop()!)
+    return r.fulfill({ status: 200, contentType: 'image/png', body: PNG })
+  })
+  await page.goto('/photos')
+  const tile = (id: string) => page.locator(`li[data-photo-id="${id}"] button`)
+  const goTo = page.getByRole('combobox', { name: 'Go to' })
+  await expect(tile('y2026-9').locator('img')).toBeVisible()
+  const left = (await goTo.boundingBox())!.x
+  await page.getByRole('button', { name: 'Select', exact: true }).click()
+  await tile('y2026-9').click()
+  expect((await goTo.boundingBox())!.x).toBe(left) // it stays where it was
+
+  await goTo.selectOption('2010-06')
+  await expect(tile('y2010-9')).toBeInViewport({ ratio: 1 })
+  await expect(tile('y2010-9').locator('img')).toBeVisible()
+  // Its first day, the newest, is below the bar, not under it.
+  const bar = (await goTo.boundingBox())!
+  expect((await page.getByRole('group', { name: /June 10, 2010/ }).boundingBox())!.y).toBeGreaterThanOrEqual(bar.y + bar.height)
+  await expect(goTo).toHaveValue('2010-06')
+  await page.waitForTimeout(500)
+  expect(asked.some((id) => /^y20(1[2-9]|2[0-4])-/.test(id))).toBe(false) // the years between
+  expect(asked.length).toBeLessThan(120)
+
+  await tile('y2010-9').click()
+  await expect(page.getByText('2 selected')).toBeVisible()
+  await page.mouse.wheel(0, -1500)
+  await expect(goTo).toHaveValue('2011-06')
+  await expect(goTo).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+})

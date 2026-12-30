@@ -103,7 +103,7 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('Until then you can undo it by signing in, or with the link we email you, and again the day before, if your address is confirmed.')
     expect(text()).toContain('erased 30 days after you delete it')
     // PR #252 erases these after 30 days: change the text and this line together.
-    expect(text()).toContain('A deleted entry or photo is kept for 30 days, and you can restore it until then. Only you see a photo you deleted. After 30 days, both are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.')
+    expect(text()).toContain('A deleted entry or photo is kept for 30 days, and you can restore it until then. Only you see a photo you deleted. When you delete photos that are on entries in somebody else’s diary, its owner is told how many, and from which entry. After 30 days, both are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.')
     expect(text()).toContain('within about 4 months')
     // Row 67: services/deletion_records.py keeps exactly this.
     expect(text()).toContain('we keep random ID numbers, what kind of thing it was and the dates, and nothing that was in it.')
@@ -116,6 +116,10 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
 
   it('says whose sent photos the diary’s owner hears about (row 156)', () => {
     expect(text()).toContain('sends photos from one of its entries to a friend from outside it, the diary’s owner is told; not when they send photos they added themselves from their own photo library.')
+  })
+
+  it('says that the diary’s owner hears about deleted photos (row 156)', () => {
+    expect(text()).toContain('When you delete photos that are on entries in somebody else’s diary, its owner is told how many, and from which entry.')
   })
 
   it('says a photo somebody saved is out of our reach', () => {

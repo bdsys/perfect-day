@@ -48,6 +48,13 @@ export function newTalkParts({ reactions, comments }: TalkCounts): string[] {
   ]
 }
 
+/** The last whole day before photos deleted at *iso* are erased for good: "January 28". */
+function restorableUntil(iso: string): string {
+  const day = new Date(iso)
+  day.setDate(day.getDate() + 29)
+  return day.toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
+}
+
 /** One line of the bell. Never what the comment or the draft says. */
 export function noticeText(n: Notice): string {
   if (n.kind === 'drafts') return `${plural(n.drafts, 'new draft')} to look at in ${n.diary_name}`
@@ -70,6 +77,12 @@ export function noticeText(n: Notice): string {
   if (n.kind === 'photos_sent') {
     return `${n.names[0]} sent ${n.names[1]} ${photos} from ${n.entry_id ? entry : 'an entry that was deleted'}`
   }
+  if (n.kind === 'photos_deleted') {
+    const one = n.photos === 1
+    const where = n.entry_id ? entry : `${plural(n.entries ?? 0, 'entry', 'entries')} in ${n.diary_name}`
+    const gone = `${n.names[0]} deleted ${photos} that ${one ? 'was' : 'were'} on ${where}`
+    return n.can_come_back ? `${gone}. Only ${n.names[0]} can restore ${one ? 'it' : 'them'}, until ${restorableUntil(n.at)}.` : gone
+  }
   const more = n.names.length - 2
   const who = more > 0 ? `${n.names[0]}, ${n.names[1]} and ${plural(more, 'other')}` : listNames(n.names)
   if (n.kind === 'comment') return `${who} commented on ${entry}`
@@ -88,8 +101,8 @@ export function noticeHref(n: Notice): string {
   if (n.kind === 'special_day') return n.diary_id ? `/diaries/${n.diary_id}` : '/diaries'
   if (n.kind === 'photos') return '/photo-inbox'
   if (n.kind === 'wish_list' || n.kind === 'party') return n.page_path!
-  if (n.kind === 'photos_sent' && !n.entry_id) return `/diaries/${n.diary_id}`
-  if (n.kind === 'tagged' || n.kind === 'tagged_friend' || n.kind === 'photos_sent') return `/entries/${n.entry_id}`
+  if ((n.kind === 'photos_sent' || n.kind === 'photos_deleted') && !n.entry_id) return `/diaries/${n.diary_id}`
+  if (n.kind === 'tagged' || n.kind === 'tagged_friend' || n.kind === 'photos_sent' || n.kind === 'photos_deleted') return `/entries/${n.entry_id}`
   return n.kind === 'drafts' ? `/diaries/${n.diary_id}/review` : `/entries/${n.entry_id}#comments`
 }
 

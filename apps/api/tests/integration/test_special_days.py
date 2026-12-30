@@ -360,6 +360,8 @@ async def test_the_bells_line(client, f, at):
         "diary_name": "Nora's Diary",
         "drafts": 0,
         "photos": 0,
+        "entries": 0,
+        "can_come_back": False,
         "page_title": None,
         "page_path": None,
         "special_day": {

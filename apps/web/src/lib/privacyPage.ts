@@ -10,7 +10,7 @@
  */
 import { AI_PAGE_TITLE, CHANGES_URL, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
-export const PRIVACY_VERSION = '2026-12-29'
+export const PRIVACY_VERSION = '2026-12-30'
 
 export const PRIVACY_PAGE_TITLE = 'Privacy policy'
 
@@ -107,7 +107,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       'You can delete entries, photos, diaries and your account in the app, or ask us by email.',
       '- An account is erased 7 days after you delete it. Until then you can undo it by signing in, or with the link we email you, and again the day before, if your address is confirmed. A diary you chose to hand to someone else stays with them, and so do your photos in other people’s diaries.',
       '- A diary is erased 30 days after you delete it.',
-      '- A deleted entry or photo is kept for 30 days, and you can restore it until then. Only you see a photo you deleted. After 30 days, both are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.',
+      '- A deleted entry or photo is kept for 30 days, and you can restore it until then. Only you see a photo you deleted. When you delete photos that are on entries in somebody else’s diary, its owner is told how many, and from which entry. After 30 days, both are erased for good. Anything deleted before this started in December 2026 gets 30 days from that day.',
       '- Deleted data leaves our backups within about 4 months.',
       '- When you delete your account, a diary, an entry, a photo, a comment, a reaction, a wish list, a party or a profile picture, remove a friend, take a tag off an entry, stop sharing with someone, make someone view-only, hide an entry again, turn off a link or a calendar, disconnect Google, hand over a diary or change your password, we keep random ID numbers, what kind of thing it was and the dates, and nothing that was in it. If we ever have to restore a backup, that list lets us do it again. If you changed your password after that backup, neither the old nor the new one works then, and you choose another with “Forgot password”. Other changes made after that backup, such as new text, would be as they were in the backup. We keep the list for as long as Perfect Day runs.',
       '- Disconnecting Google ends our access. Entries already made from your calendar stay until you delete them.',

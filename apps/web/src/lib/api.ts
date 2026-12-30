@@ -809,7 +809,7 @@ export interface SpecialDayGroup {
 
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'mentioned' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend' | 'photos' | 'photos_sent' | 'wish_list' | 'party'
+  kind: 'comment' | 'also_commented' | 'mentioned' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend' | 'photos' | 'photos_sent' | 'photos_deleted' | 'wish_list' | 'party'
   /** Null when the line is about the diary, not one entry. */
   entry_id: string | null
   entry_title: string | null
@@ -821,8 +821,12 @@ export interface Notice {
   drafts: number
   /** For "special_day". `is_today`: the line stays for the days after. */
   special_day?: { name: string; childs: boolean; date: string; is_today: boolean } | null
-  /** How many were sent, for "photos" and "photos_sent". */
+  /** How many, for "photos", "photos_sent" and "photos_deleted". */
   photos?: number
+  /** On how many of your entries they were, for "photos_deleted". */
+  entries?: number
+  /** For "photos_deleted": restored, they come back to the entries too. */
+  can_come_back?: boolean
   /** The page a friend sent you, for "wish_list" and "party". */
   page_title?: string | null
   page_path?: string | null
