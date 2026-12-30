@@ -97,10 +97,16 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
     fireEvent.scroll(window)
   })
 
-  const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
+  // It looks once where it is when it opens. Wait for that: here nothing scrolls by itself, so
+  // on a busy computer that look came after "Go to" and undid it. A browser has scrolled by then.
+  const open = async (photos: LibraryPhoto[]) => {
+    const shown = show(photos)
+    await act(async () => { await new Promise((r) => requestAnimationFrame(r)) })
+    return shown
+  }
 
-  it('lists the months that have photos, by year, with how many', () => {
-    show(LONG)
+  it('lists the months that have photos, by year, with how many', async () => {
+    await open(LONG)
     expect(within(box()).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'December 2026 (1)', 'August 2012 (1)', 'June 2010 (2)', 'No date (1)',
     ])
@@ -110,7 +116,7 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
   })
 
   it('goes there, and ticks stay ticked', async () => {
-    show(LONG)
+    await open(LONG)
     await press('Select')
     await tap('new')
     await act(async () => { fireEvent.change(box(), { target: { value: '2010-06' } }) })
@@ -120,7 +126,7 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
   })
 
   it('says which month you are looking at', async () => {
-    show(LONG)
+    await open(LONG)
     expect(box()).toHaveValue('2026-12')
     await scroll(1100)
     expect(box()).toHaveValue('2012-08')
@@ -129,8 +135,7 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
   })
 
   it('a month at the very end can’t reach the top, and still is the one you chose', async () => {
-    show(LONG)
-    await frame() // its look at the page when it opens; a browser has scrolled before the next one
+    await open(LONG)
     await act(async () => { fireEvent.change(box(), { target: { value: 'none' } }) })
     await scroll(2000)
     expect(box()).toHaveValue('none')
@@ -139,7 +144,7 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
   })
 
   it('looks again when the photos change', async () => {
-    const { again } = show(LONG)
+    const { again } = await open(LONG)
     await scroll(1100)
     expect(box()).toHaveValue('2012-08')
     again(LONG.filter((p) => p.id !== 'b12')) // the only one of that month
@@ -152,15 +157,15 @@ describe('going back in time (Andrew, 2026-12-30)', () => {
   })
 
   it('Tab goes on with that month’s photos, not back to the newest', async () => {
-    show(LONG)
+    await open(LONG)
     await act(async () => { fireEvent.change(box(), { target: { value: '2012-08' } }) })
     box().focus()
     fireEvent.keyDown(box(), { key: 'Tab' })
     expect(document.activeElement).toHaveAccessibleName(/^Select all: .*August 3, 2012/)
   })
 
-  it('isn’t there for a single month', () => {
-    show([photo('a', '2026-12-14'), photo('b', '2026-12-01')])
+  it('isn’t there for a single month', async () => {
+    await open([photo('a', '2026-12-14'), photo('b', '2026-12-01')])
     expect(screen.queryByRole('combobox')).toBeNull()
   })
 })
