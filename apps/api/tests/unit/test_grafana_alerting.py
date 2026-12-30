@@ -104,6 +104,8 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         **dict.fromkeys(NUC_HEALTH, "email"),
         "pd-real-visitor-failing": "email",
         "pd-ai-failing": "email",
+        "pd-uploads-failing": "email",
+        "pd-guest-uploads-failing": "email",
     }
     assert rules["pd-website-down"]["for"] == rules["pd-api-down"]["for"] == "5m"
     # Missing data means trouble for checks and host numbers; for traffic it means a quiet night.
@@ -123,9 +125,14 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         "pd-real-visitor-failing": "OK",
         # No AI calls in an hour is a quiet hour (row 135).
         "pd-ai-failing": "OK",
+        # So is an hour with no uploads.
+        "pd-uploads-failing": "OK",
+        "pd-guest-uploads-failing": "OK",
     }
-    # Each email links where to look: At a glance, or Overview's AI row for the AI's rule.
-    dashboards = {"pd-ai-failing": "/d/pd-overview"}
+    # Each email links where to look: At a glance, or Overview's row for AI and for uploads.
+    dashboards = dict.fromkeys(
+        ("pd-ai-failing", "pd-uploads-failing", "pd-guest-uploads-failing"), "/d/pd-overview"
+    )
     for uid, rule in rules.items():
         assert rule["condition"] == "C"
         assert {q["refId"] for q in rule["data"]} == {"A", "C"}
@@ -192,6 +199,32 @@ def test_the_numbers_the_backup_and_deploy_rules_read_are_written_by_the_nuc() -
     for uid in ("pd-backup-problem", "pd-deploy-failed"):
         for name in re.findall(r"pd_[a-z_]+", _query(uid)):
             assert f'"{name}"' in written, name
+
+
+def test_failed_uploads_email_at_six_tries_and_over_a_fifth() -> None:
+    """Andrew, 2026-12-30: for people signed in the app sends a cut-off photo again 5 times,
+    so 6 failed tries is one photo that never got through. 3 of 313, as that day, is no
+    email."""
+    failed = 'pd_photo_uploads_total{sender="account",outcome=~"cut_off|error"}'
+    tries = 'pd_photo_uploads_total{sender="account"}'
+    assert _query("pd-uploads-failing") == (
+        f"(sum(increase({failed}[1h])) / sum(increase({tries}[1h])) "
+        f"and round(sum(increase({failed}[1h]))) >= 6) or vector(0)"
+    )
+    assert _threshold("pd-uploads-failing") == ("gt", 0.2)
+    queue = (ROOT / "apps" / "web" / "src" / "lib" / "photoUploadQueue.ts").read_text()
+    pauses = re.search(r"RETRY_PAUSES_MS = \[([^\]]+)\]", queue)
+    assert pauses and len(pauses[1].split(",")) == 5, "retries changed: is 6 still right?"
+
+
+def test_two_failed_guest_uploads_in_an_hour_are_an_email() -> None:
+    """Andrew, 2026-12-30: the guest page does not send a cut-off photo again, so each failure
+    can be a lost photo, whatever the share. One is often a guest closing the page."""
+    failed = 'pd_photo_uploads_total{sender="guest",outcome=~"cut_off|error"}'
+    assert _query("pd-guest-uploads-failing") == (
+        f"round(sum(increase({failed}[1h]))) or vector(0)"
+    )
+    assert _threshold("pd-guest-uploads-failing") == ("gt", 1)
 
 
 def test_the_worker_rule_watches_a_task_beat_runs_every_five_minutes() -> None:

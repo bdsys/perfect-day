@@ -316,6 +316,7 @@ Design: `docs/superpowers/specs/2026-12-21-row-81-performance-monitoring-design.
   - Each library's own name and version (`opentelemetry.instrumentation.fastapi`, `next.js`); any other instrumentation name becomes `other`, and none keeps attributes.
   - Outside calls: the host (Google, Open-Meteo, the AI providers, the email service, storage), the status and, for storage, the operation and region.
   - Background jobs: the task name, the queue, the outcome and the duration.
+  - Photo uploads: how many tries, by whether an account or a guest sent them and how they ended (stored, cut off, error, refused). No person, diary, link, size or photo (2026-12-30).
   - Errors: the exception type only, never the message.
   - The NUC's processor, memory, swap, disk and memory-pressure numbers, and each app's own process memory and processor time. No per-container or network numbers: the collector has no Docker access and does not share the NUC's network.
   - Server metrics from the database, Caddy and Garage. Families nothing reads are dropped in the collector (request and response body sizes, Garage's internal timings, per-table database counters; design 2026-12-23).

@@ -36,6 +36,7 @@ from app.core.telemetry_scrub import (
     ALLOWED_HOST_METRIC_ATTRIBUTES,
     ALLOWED_METRIC_ATTRIBUTES,
     ALLOWED_SERVER_METRIC_ATTRIBUTES,
+    ALLOWED_UPLOAD_METRIC_ATTRIBUTES,
 )
 from tests.integration.party_helpers import _new_party, _owner, _publish, _token_of
 from tests.integration.sharing_helpers import register
@@ -341,6 +342,8 @@ async def test_nothing_private_leaves_in_a_span(traced: AsyncClient, exported):
                 allowed = ALLOWED_CELERY_METRIC_ATTRIBUTES
             elif scope == "perfectday.ai":  # row 135: our AI call numbers
                 allowed = ALLOWED_AI_METRIC_ATTRIBUTES
+            elif scope == "perfectday.uploads":  # photo upload tries
+                allowed = ALLOWED_UPLOAD_METRIC_ATTRIBUTES
             elif scope.endswith((".fastapi", ".asgi")):
                 allowed = ALLOWED_SERVER_METRIC_ATTRIBUTES
                 servers.add(scope)

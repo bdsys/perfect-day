@@ -4,7 +4,7 @@
 
 **Goal:** a page where a person downloads their data as JSON or CSV and their photos as zips, also while their account is being closed.
 
-**Architecture:** the ticket, the turn and the zip stream of row 156 move out of `photo_download.py` into two shared modules. A new package `app/services/export/` decides what is in the export (`contents.py`), writes it as CSV (`csv_files.py`) and divides the photos over files (`files.py`). One router, one web page. No migration.
+**Architecture:** the ticket, the turn and the zip stream of row 156 move out of `photo_download.py` into two shared modules. A new package `app/services/export/` decides what is in the export (`contents.py`), writes it as CSV (`csv_files.py`) and divides the photos over files (`files.py`). One router, one web page. Migration 0086 lets the email table take the new kind of email.
 
 **Tech Stack:** FastAPI, SQLAlchemy async, Redis, stdlib `csv`, `json`, `zipfile`; Next.js, Jest, Playwright.
 

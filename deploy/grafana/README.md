@@ -57,7 +57,7 @@ before adding it (found 2026-12-23).
 
 | File | What |
 |---|---|
-| `alerting/rules.json` | Five rules, group `perfect-day`, folder Perfect Day (below). |
+| `alerting/rules.json` | Our rules, group `perfect-day`, folder Perfect Day (below). |
 | `alerting/contact-points.json` | `pd-email` (email) and `pd-text` (Grafana IRM, which texts). Addresses and the IRM link are filled in at apply time. |
 | `alerting/policy.json` | Our three routes. The stack's root route (receiver `empty`, which Grafana's own Knowledge-graph rules use) and any other route are kept. |
 | `alerting/mute-timings.json` | `night`: 21:00 to 09:00 `America/Los_Angeles`, on the text route only. |
@@ -87,6 +87,8 @@ that. Andrew's phone number is his own IRM setting, never here.
 | Background work stopped | the 5-minute "diaries due a scan" task has not finished once in 30 minutes: worker, beat or Redis stopped | email |
 | Real visitor check failing | signing in, opening the diary and the entry and seeing its photo has failed from both places for 35 minutes (row 135) | email |
 | AI failing | at least 3 AI calls in the last hour, and more than half did not answer usably (row 135) | email |
+| Photo uploads failing | people signed in: at least 6 photo upload tries in the last hour were cut off or hit an error of ours, and that is over 20% of their tries | email |
+| Guest photo uploads failing | guests on a photo link: 2 or more tries in the last hour were cut off or hit an error of ours, whatever the share, because the guest page does not send them again | email |
 | Uptime target burning fast | the SLO plugin's fast-burn rule for "API answers well": at this rate the 14-day allowance is gone in about a day; at least 10 bad requests | email and text |
 | Uptime target burning slowly | the SLO plugin's slow-burn rule: the allowance is going faster than it should over hours; at least 10 bad requests | email |
 
@@ -134,6 +136,30 @@ Every AI provider call, retries and failures included, goes through `AiMeter`
   without a made-up call, so the p95 tile misses the first call after each restart.
 - Money is exact on the admin panel's AI costs page. Overview's AI row is for speed and
   failures.
+
+## Photo uploads (2026-12-30)
+
+`pd_photo_uploads_total` counts every try to upload a photo, by people signed in and by guests
+on a photo link (`apps/api/app/middleware/upload_count.py`). Labels: `sender` (`account`,
+`guest`) and `outcome`:
+
+- `stored`: saved, or already in their library.
+- `cut_off`: the photo stopped coming (a locked phone, a lost connection, a stall), or a guest's
+  took over 5 minutes. For people signed in, the app sends it again by itself, up to 5 times. The
+  guest page does not: that photo is lost unless the guest picks it again.
+- `error`: a 5xx, our own fault.
+- `refused`: too big, not a photo, no room, signed out, too many at once (a guest's 503 `busy`
+  too). Never part of "failed".
+
+"Failed" is `cut_off` and `error`. At a glance shows it beside the uptime target, and Overview's
+Photo uploads row shows all four. Good to know:
+
+- It counts tries, not photos: one that arrives the second time still adds one failure.
+- An upload that never reaches the NUC (a 525, row 153) is not seen.
+- The app's "did that photo arrive?" after an interruption has no photo in it and is not counted.
+- Every series starts at 0 when the API starts, so the first failure counts.
+- "API answers well" below still counts slow uploads as slow (Andrew, 2026-12-30: keep it, and
+  track both). Silence it before a test that uploads many big photos.
 
 ## Uptime target (row 135)
 
