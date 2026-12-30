@@ -28,13 +28,20 @@ describe('What we do with AI (row 95)', () => {
     )
     expect(screen.getByRole('link', { name: 'how long Anthropic keeps data' })).toHaveAttribute(
       'href',
-      'https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data',
+      'https://privacy.claude.com/en/articles/15425996-data-retention-practices-for-covered-models',
     )
     expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute(
       'href',
       'https://github.com/bdsys/perfect-day/pulls?q=is%3Apr',
     )
     expect(screen.getByRole('link', { name: 'Contact the developers' })).toHaveAttribute('href', '/contact')
+  })
+
+  // Opus 5.6 is a model Anthropic keeps data for; Opus 5.5 was not.
+  it('says Anthropic keeps what it is sent for at least 30 days', () => {
+    render(<AiPage />)
+    expect(screen.getByText(/for at least 30 days and then deletes it/)).toBeInTheDocument()
+    expect(screen.queryByText(/does not keep it by default/)).not.toBeInTheDocument()
   })
 
   it('outside links open safely in a new tab', () => {
@@ -169,7 +176,7 @@ describe('email, before it ships (row 127)', () => {
   })
 
   it('the terms version is the release date', () => {
-    expect(AI_TERMS_VERSION).toBe('2026-12-29')
+    expect(AI_TERMS_VERSION).toBe('2026-12-30')
   })
 
   // Andrew, 2026-12-27: no promise to say it first; the pull requests are where changes are.

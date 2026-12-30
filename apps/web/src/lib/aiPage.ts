@@ -9,7 +9,7 @@
  * apps/api/app/core/ai_agreement.py (a test checks).
  */
 
-export const AI_TERMS_VERSION = '2026-12-29'
+export const AI_TERMS_VERSION = '2026-12-30'
 
 export const AI_PAGE_TITLE = 'What we do with AI'
 
@@ -19,7 +19,7 @@ export const CHANGES_URL = `${GITHUB_URL}/pulls?q=is%3Apr`
 export const ANTHROPIC_DATA_URL =
   'https://platform.claude.com/docs/en/manage-claude/api-and-data-retention'
 export const ANTHROPIC_RETENTION_URL =
-  'https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data'
+  'https://privacy.claude.com/en/articles/15425996-data-retention-practices-for-covered-models'
 export const REPLY_EMAIL = 'pd@bdsys.net'
 
 /** The companies that receive families' data to run the AI. */
@@ -76,7 +76,7 @@ export const AI_SECTIONS: AiSection[] = [
     question: 'Who are our AI partners?',
     answer: [
       `Today we use one: Anthropic’s Claude. No other company receives your diary’s data to run the AI.`,
-      `Anthropic says it does not use what we send to train its models without permission, and does not keep it by default for the models we use. Content its safety systems flag may be kept for up to 2 years. Read [Anthropic’s data use and retention](${ANTHROPIC_DATA_URL}) and [how long Anthropic keeps data](${ANTHROPIC_RETENTION_URL}).`,
+      `Anthropic says it does not use what we send to train its models without permission. It keeps what we send, and what the AI writes back, for at least 30 days and then deletes it. It may keep it longer if the law requires, or for up to 2 years if its safety systems flag it. Read [Anthropic’s data use and retention](${ANTHROPIC_DATA_URL}) and [how long Anthropic keeps data](${ANTHROPIC_RETENTION_URL}).`,
       'We also sometimes test an AI model that runs on our own computer: we send it the events of recently drafted entries, the same facts as above, to compare its drafts with Claude’s. That stays on our own machines, and nothing it writes is saved.',
     ],
   },
