@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
+import { deletePhoto } from './deletePhoto'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixtures/sample.jpg'))
@@ -66,8 +67,7 @@ test('the tab closes halfway, the same photos are picked again, and none is ther
 
   // Deleted, and picked again: the person gets their photo back, not a note.
   for (let left = 2; left >= 0; left--) {
-    page.once('dialog', (d) => void d.accept())
-    await page.getByRole('button', { name: 'Delete photo' }).first().click()
+    await deletePhoto(grid.first())
     await expect(grid).toHaveCount(left)
   }
   await page.reload()

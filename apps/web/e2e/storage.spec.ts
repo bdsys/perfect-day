@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, request as playwrightRequest } from '@playwright/test'
+import { deletePhoto } from './deletePhoto'
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
 const REPO_ROOT = path.resolve(__dirname, '../../..')
@@ -58,8 +59,7 @@ test('a full plan keeps every photo, says so, and takes no more until one is del
   await expect(page.getByRole('alert').filter({ hasText: 'Photo storage is full' })).toBeVisible()
   await expect(page.locator('li[data-photo-id]')).toHaveCount(1)
 
-  page.once('dialog', (d) => void d.accept())
-  await page.getByRole('button', { name: 'Delete photo' }).click()
+  await deletePhoto(page.locator('li[data-photo-id]'))
   await expect(page.locator('li[data-photo-id]')).toHaveCount(0)
   await expect(page.getByText(/^You use 0 GB of /)).toBeVisible()
   await choose.setInputFiles(FIXTURE)

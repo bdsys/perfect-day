@@ -1,0 +1,242 @@
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
+import { PhotoLibrary } from '../PhotoLibrary'
+import { api, ApiError, type LibraryPhoto } from '../../lib/api'
+
+const mockLightbox = jest.fn()
+jest.mock('../PhotoLightbox', () => ({
+  PhotoLightbox: (props: { photoIds: string[]; index: number }) => {
+    mockLightbox(props)
+    return <div role="dialog" aria-label="Photo" />
+  },
+}))
+jest.mock('../PhotoThumbnail', () => ({
+  PhotoThumbnail: ({ photoId }: { photoId: string }) => <span data-testid={`lib-${photoId}`} />,
+}))
+jest.mock('../../lib/api', () => ({
+  ...jest.requireActual('../../lib/api'),
+  api: { photoLibrary: { deleteAll: jest.fn() } },
+}))
+const deleteAll = api.photoLibrary.deleteAll as jest.Mock
+
+const photo = (id: string, day: string | null, over: Partial<LibraryPhoto> = {}): LibraryPhoto => ({
+  id, mime_type: 'image/jpeg', bytes: 1, taken_at: day && new Date(`${day}T12:00:00`).toISOString(),
+  lat: null, lon: null, source: 'upload', finalized_at: '', created_at: '', deleted_at: null, has_thumbnail: true,
+  entries: 0, just_us: false, ...over,
+})
+const PHOTOS = [photo('old', '2026-12-01'), photo('none', null), photo('b', '2026-12-14'), photo('a', '2026-12-14')]
+
+function show(photos = PHOTOS) {
+  const reload = jest.fn().mockResolvedValue(undefined)
+  const { rerender } = render(<PhotoLibrary photos={photos} reload={reload} />)
+  return { reload, again: (next: LibraryPhoto[]) => rerender(<PhotoLibrary photos={next} reload={reload} />) }
+}
+const tile = (id: string) => screen.getByTestId(`lib-${id}`).closest('button')!
+const shown = () => screen.queryAllByTestId(/^lib-/).map((el) => el.dataset.testid!.slice(4))
+const ticked = () => shown().filter((id) => tile(id).getAttribute('aria-pressed') === 'true')
+const press = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+const tap = (id: string) => act(async () => { fireEvent.click(tile(id), { detail: 1 }) })
+/** A finger on the photo for *ms*, then up, then the click the browser makes of it. */
+async function finger(id: string, ms: number, { dx = 0, dy = 0, type = 'touch' } = {}) {
+  const at = (x: number, y: number) => ({ clientX: x, clientY: y, pointerType: type })
+  const send = (name: 'pointerdown' | 'pointermove' | 'pointerup', x: number, y: number) => {
+    // jsdom has no PointerEvent: a plain event with its fields.
+    const e = new Event(name, { bubbles: true })
+    Object.assign(e, at(x, y))
+    fireEvent(tile(id), e)
+  }
+  await act(async () => {
+    send('pointerdown', 50, 50)
+    if (dx || dy) send('pointermove', 50 + dx, 50 + dy)
+    jest.advanceTimersByTime(ms)
+  })
+  await act(async () => { send('pointerup', 50 + dx, 50 + dy) })
+}
+
+beforeEach(() => {
+  jest.resetAllMocks()
+  deleteAll.mockResolvedValue(undefined)
+})
+
+describe('by day', () => {
+  it('the newest day first, in the order they were taken, and "No date" last', () => {
+    show([...PHOTOS, { ...photo('late', '2026-12-14'), taken_at: new Date('2026-12-14T20:00:00').toISOString() }])
+    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual([
+      expect.stringContaining('December 14'), expect.stringContaining('December 1,'), 'No date',
+    ])
+    expect(shown()).toEqual(['b', 'a', 'late', 'old', 'none'])
+  })
+
+  it('"Show more" adds days, not half a day', async () => {
+    show([...Array.from({ length: 30 }, (_, i) => photo(`n${i}`, '2026-12-14')), photo('old', '2026-12-01')])
+    expect(shown()).toHaveLength(30)
+    await press('Show more')
+    expect(shown()).toHaveLength(31)
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
+  })
+
+  it('an empty library says so and offers nothing to select', () => {
+    show([])
+    expect(screen.getByText('No photos yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Select' })).toBeNull()
+  })
+})
+
+describe('opening', () => {
+  it('a tap opens the photo; next and previous follow the page', async () => {
+    show()
+    await tap('old')
+    expect(mockLightbox).toHaveBeenLastCalledWith(
+      expect.objectContaining({ photoIds: ['b', 'a', 'old', 'none'], index: 2, day: '2026-12-01' }))
+  })
+
+  it('one that is deleted in another tab closes it', async () => {
+    const { again } = show()
+    await tap('old')
+    again(PHOTOS.filter((p) => p.id !== 'old'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('selecting', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  it('a long press selects, and does not open it too', async () => {
+    show()
+    await finger('a', 600)
+    await tap('a') // the click that comes with lifting the finger
+    expect(ticked()).toEqual(['a'])
+    expect(mockLightbox).not.toHaveBeenCalled()
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a scroll that starts on a photo', 600, { dy: 40 }],
+    ['a short tap', 200, {}],
+    ['a mouse held down', 600, { type: 'mouse' }],
+  ])('%s selects nothing', async (_, ms, how) => {
+    show()
+    await finger('a', ms, how)
+    expect(screen.queryByText(/selected/)).toBeNull()
+  })
+
+  it('a right click selects, and the browser’s own menu stays away', async () => {
+    show()
+    const menu = createEvent.contextMenu(tile('b'))
+    await act(async () => { fireEvent(tile('b'), menu) })
+    expect(menu.defaultPrevented).toBe(true)
+    expect(ticked()).toEqual(['b'])
+  })
+
+  it('Android sends both for one long press: it is still ticked', async () => {
+    show()
+    await finger('a', 600)
+    await act(async () => { fireEvent.contextMenu(tile('a')) })
+    expect(ticked()).toEqual(['a'])
+  })
+
+  it('after that a tap ticks and unticks, and opens nothing', async () => {
+    show()
+    await press('Select')
+    await tap('a')
+    await tap('old')
+    await tap('a')
+    expect(ticked()).toEqual(['old'])
+    expect(mockLightbox).not.toHaveBeenCalled()
+  })
+
+  it('by keyboard: Select, then Enter on a photo, also right after a long press', async () => {
+    show()
+    await finger('a', 600)
+    await act(async () => { fireEvent.click(tile('b')) }) // a keyboard's click has no count
+    expect(ticked()).toEqual(['b', 'a'])
+  })
+
+  it('a whole day at once, and Clear', async () => {
+    show()
+    const day = screen.getByRole('group', { name: /December 14/ })
+    await act(async () => { fireEvent.click(within(day).getByRole('button', { name: /^Select all/ })) })
+    expect(ticked()).toEqual(['b', 'a'])
+    await act(async () => { fireEvent.click(within(day).getByRole('button', { name: /^Clear/ })) })
+    expect(ticked()).toEqual([])
+  })
+
+  it.each(['Cancel', 'Escape'])('%s ends it, and a tap opens again', async (how) => {
+    show()
+    await press('Select')
+    await tap('a')
+    if (how === 'Cancel') await press('Cancel')
+    else await act(async () => { fireEvent.keyDown(document.body, { key: 'Escape' }) })
+    expect(screen.queryByText(/selected/)).toBeNull()
+    await tap('a')
+    expect(mockLightbox).toHaveBeenCalled()
+  })
+
+  it('a photo that is gone since is not counted', async () => {
+    const { again } = show()
+    await press('Select')
+    await tap('a')
+    await tap('old')
+    again(PHOTOS.filter((p) => p.id !== 'old'))
+    expect(screen.getByText('1 selected')).toBeInTheDocument()
+  })
+})
+
+describe('deleting', () => {
+  async function ask(photos: LibraryPhoto[]) {
+    const shownWith = show(photos)
+    await press('Select')
+    for (const p of photos) await tap(p.id)
+    await press('Delete')
+    return shownWith
+  }
+  const on = (n: number, over = {}) => ({ entries: n, ...over })
+
+  it.each([
+    [[on(0)], 'Delete this photo? You can restore it for 30 days.'],
+    [[on(1)], 'Delete this photo? It is on an entry, and comes off that too. You can restore it for 30 days.'],
+    [[on(2)], 'Delete this photo? It is on 2 entries, and comes off those too. You can restore it for 30 days.'],
+    [[on(0), on(0)], 'Delete 2 photos? You can restore them for 30 days.'],
+    [[on(1), on(0)], 'Delete 2 photos? 1 of them is on an entry, and comes off that too. You can restore them for 30 days.'],
+    [[on(3), on(0)], 'Delete 2 photos? 1 of them is on entries, and comes off those too. You can restore them for 30 days.'],
+    [[on(1), on(2), on(0)], 'Delete 3 photos? 2 of them are on entries, and come off those too. You can restore them for 30 days.'],
+    [[on(1), on(1)], 'Delete 2 photos? They are on entries, and come off those too. You can restore them for 30 days.'],
+  ])('%j: %s', async (which, said) => {
+    await ask(which.map((w, i) => photo(`p${i}`, '2026-12-14', w)))
+    expect(screen.getByRole('group', { name: 'Delete photos' })).toHaveTextContent(said)
+    expect(deleteAll).not.toHaveBeenCalled()
+  })
+
+  it('deletes them in one request, reloads, and says where they went', async () => {
+    const { reload } = await ask([photo('p0', '2026-12-14'), photo('p1', '2026-12-14')])
+    await press('Delete 2 photos')
+    expect(deleteAll.mock.calls).toEqual([[['p0', 'p1']]])
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('status')).toHaveTextContent('Deleted 2 photos. You’ll find them in Recently deleted.')
+    expect(screen.getAllByRole('link', { name: 'Recently deleted' }).at(-1)).toHaveAttribute('href', '/photos/deleted')
+    expect(screen.queryByText(/selected/)).toBeNull()
+  })
+
+  it('"Keep them" changes nothing, and they stay ticked', async () => {
+    await ask([photo('p0', '2026-12-14')])
+    await press('Keep it')
+    expect(deleteAll).not.toHaveBeenCalled()
+    expect(ticked()).toEqual(['p0'])
+  })
+
+  it('when it fails, none are gone and they stay ticked', async () => {
+    deleteAll.mockRejectedValue(new ApiError(500, 'x', 'x'))
+    await ask([photo('p0', '2026-12-14')])
+    await press('Delete photo')
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t delete them. Nothing was deleted: try again.')
+    expect(ticked()).toEqual(['p0'])
+  })
+
+  it('more than 200 says so before anything is sent', async () => {
+    show(Array.from({ length: 201 }, (_, i) => photo(`p${i}`, '2026-12-14')))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Select all/ })) })
+    await press('Delete')
+    expect(screen.getByText('You can delete 200 at a time. Untick 1 to go on.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Delete 20/ })).toBeNull()
+  })
+})

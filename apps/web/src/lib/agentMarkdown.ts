@@ -260,6 +260,7 @@ const ROUTES: Route[] = [
   { pattern: '/contact', kind: 'signed-in', title: 'Contact the developers' },
   { pattern: '/photo-inbox', kind: 'signed-in', title: 'Photo inbox' },
   { pattern: '/photos', kind: 'signed-in', title: 'Photos' },
+  { pattern: '/photos/deleted', kind: 'signed-in', title: 'Recently deleted photos' },
   { pattern: '/profile', kind: 'signed-in', title: 'Profile' },
   { pattern: '/profile/special-days', kind: 'signed-in', title: 'Special days' },
   { pattern: '/profile/friends', kind: 'signed-in', title: 'Friends and family' },

@@ -129,8 +129,9 @@ Admin re-auth: `POST /v1/auth/reauth` verifies password, stores `reauth:{user_id
 
 ```
 Day 0:   deleted_at set. An entry goes to the trash and can be restored; its photos stay
-         in the library. A photo leaves the library and every entry at once, and cannot
-         be restored in the app: the 30 days are only for asking for help.
+         in the library. A photo leaves the library and every entry at once. Until day 30
+         its owner, and nobody else, sees it under Recently deleted and can restore it
+         (row 156): also onto its entries, where they can still edit and there is room.
 Day 30:  Celery erase_deleted() (nightly, 08:20 UTC, before the backup):
            an entry with its events, comments, reactions, weather and AI records;
            a photo's files (all sizes), then its row.

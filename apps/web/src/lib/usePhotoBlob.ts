@@ -38,7 +38,7 @@ export function usePhotoBlob(
       }).catch(() => {
         if (!cancelled) setLoaded({ photoId, src: null, error: true })
       })
-    const giveUp = kind === 'thumb' ? takeTurn(load) : undefined
+    const giveUp = kind === 'thumb' || kind === 'deleted' ? takeTurn(load) : undefined
     if (!giveUp) void load()
     return () => {
       cancelled = true
