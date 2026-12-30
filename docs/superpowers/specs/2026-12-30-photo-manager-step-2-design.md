@@ -1,6 +1,6 @@
 # Photo manager, step two (row 156)
 
-Status: **approved by Andrew, 2026-12-30.** Nothing is built yet. "Andrew" marks what he decided; "call" marks what Claude filled in. Step one: `2026-12-29-photo-manager-design.md`.
+Status: **approved by Andrew, 2026-12-30.** First release built 2026-12-30, not released; downloading isn't built. "Andrew" marks what he decided; "call" marks what Claude filled in. Step one: `2026-12-29-photo-manager-design.md`.
 
 ## Why
 
@@ -23,7 +23,7 @@ All · Not on an entry (22) · No date (11)
 
 ## Details, in full screen
 
-- The date and time, the size of the file, and the entries it is on, as links: title, day and diary. Only entries this person can open; if there are others: "Also on an entry you can't open." (call)
+- The date and time, the size of the file, and the entries it is on, as links: title, day and diary. Only entries this person can open. **Changed while building:** the design said "Also on an entry you can't open" if there are others, but that would tell a viewer about a "Just for us" entry, which step one never does. With no entry to show it always says "Not on an entry you can open."
 - **Change date**, there and for ticked photos.
 - Only in your own library, not when a photo is opened from an entry.
 
@@ -45,7 +45,7 @@ All · Not on an entry (22) · No date (11)
 
 ## Large libraries
 
-- A tick redraws only the days it changes. Goal: under 0.15 s with 1,000 photos on a processor slowed 6 times (0.3 s today).
+- A tick redraws only the days it changes. Goal: under 0.15 s with 1,000 photos on a processor slowed 6 times (0.3 s before). Measured 2026-12-30: about 0.02 s, and 0.1 s with 5,000.
 - Ctrl+P prints up to 100 photos from the month on screen, not the whole library (call).
 
 ## Left out
