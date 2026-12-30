@@ -1,5 +1,6 @@
 import type { Photo } from './api'
 import { datesInZone } from './date'
+import { monthName } from './month'
 
 /** The library photos of one day, or those without a date (`day` is null). */
 export interface PhotoDay<P extends Photo = Photo> {
@@ -32,6 +33,31 @@ export function photoDays(photos: Photo[], start: string, end: string | null): P
 export function libraryDays<P extends Photo>(photos: P[]): PhotoDay<P>[] {
   const { byDay, undated } = grouped(photos)
   return [...byDay.sort((a, b) => b.day!.localeCompare(a.day!)), ...undated]
+}
+
+/** One month of `libraryDays`, or the photos without a date. */
+export interface PhotoMonth<P extends Photo = Photo> {
+  /** "2012-08"; "none" without a date. */
+  key: string
+  year: string | null
+  name: string
+  count: number
+  days: PhotoDay<P>[]
+}
+
+export function libraryMonths<P extends Photo>(days: PhotoDay<P>[]): PhotoMonth<P>[] {
+  const months = new Map<string, PhotoMonth<P>>()
+  for (const d of days) {
+    const key = d.day?.slice(0, 7) ?? 'none'
+    let month = months.get(key)
+    if (!month) {
+      month = { key, year: d.day?.slice(0, 4) ?? null, name: d.day ? monthName(key) : 'No date', count: 0, days: [] }
+      months.set(key, month)
+    }
+    month.count += d.photos.length
+    month.days.push(d)
+  }
+  return [...months.values()]
 }
 
 /** Each day's photos in the order they were taken, and those without a date in one group. */

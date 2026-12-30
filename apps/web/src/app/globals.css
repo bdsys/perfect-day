@@ -868,7 +868,15 @@ input:focus {
    dragging the picture stay out of its way. */
 .photo-lib .photo-tick { -webkit-touch-callout: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .photo-lib .photo-tick .thumbnail { pointer-events: none; }
-.photo-lib-tools { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin-top: 1rem; min-height: 44px; }
+.photo-lib-deleted { margin: 1rem 0 0; }
+/* Right below the header (3.5rem), however far down the photos go. */
+.photo-lib-tools { align-items: center; background: var(--bg); display: flex; flex-direction: row-reverse; gap: 1rem; justify-content: space-between; min-height: 60px; padding: 0.5rem 0; position: sticky; top: 3.5rem; z-index: 4; }
+.photo-lib-tools .btn { flex: none; min-height: 44px; }
+.photo-go-to { align-items: center; display: flex; gap: 0.5rem; min-width: 0; }
+.photo-go-to span { flex: none; }
+.photo-go-to select { min-width: 0; }
+/* The header, the row above, and a little air. */
+.photo-month { scroll-margin-top: 7.25rem; }
 .photo-lib-bar { max-height: 70vh; overflow-y: auto; }
 .photo-lib-bar p { margin: 0; }
 .photo-lib-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
