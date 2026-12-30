@@ -395,13 +395,20 @@ async def _names(db: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     return {person.id: _name(person) for person in people}
 
 
-async def _entries(
-    db: AsyncSession, diary_id: uuid.UUID, drafts: bool, photo_ids: set[uuid.UUID]
+async def entries_of(
+    db: AsyncSession,
+    diary_id: uuid.UUID,
+    drafts: bool,
+    first: date | None = None,
+    until: date | None = None,
 ) -> list[EntryX]:
+    """By day. From *first*, and before *until*."""
+    days = [Entry.entry_date >= first] if first else []
+    days += [Entry.entry_date < until] if until else []
     entries = list(
         await db.scalars(
             select(Entry)
-            .where(Entry.diary_id == diary_id, entries_in(drafts))
+            .where(Entry.diary_id == diary_id, entries_in(drafts), *days)
             .options(
                 selectinload(Entry.events),
                 selectinload(Entry.enrichments),
@@ -461,7 +468,6 @@ async def _entries(
             for ep in e.entry_photos
             if ep.photo.deleted_at is None and ep.photo.dek_ciphertext is not None
         ]
-        photo_ids.update(photos)
         maker = makers.get(e.created_by_user_id) if e.created_by_user_id else None
         made_by = "Perfect Day" if e.created_by == "auto" else maker or "Someone"
         return EntryX(
@@ -624,6 +630,8 @@ async def _diary(db: AsyncSession, diary: Diary, drafts: bool, photo_ids: set[uu
         .where(AutoCreationRule.diary_id == diary.id)
         .order_by(AutoCreationRule.created_at, AutoCreationRule.id)
     )
+    entries = await entries_of(db, diary.id, drafts)
+    photo_ids.update(photo for e in entries for photo in e.photo_ids)
     return DiaryX(
         id=diary.id,
         name=diary.name,
@@ -652,7 +660,7 @@ async def _diary(db: AsyncSession, diary: Diary, drafts: bool, photo_ids: set[uu
             )
             for r in rules
         ],
-        entries=await _entries(db, diary.id, drafts, photo_ids),
+        entries=entries,
         wish_lists=await _wish_lists(db, diary.id),
         invitations=await _invitations(db, diary.id),
     )

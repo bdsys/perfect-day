@@ -1,4 +1,4 @@
-"""The photos in "Download my data", divided over files that aren't too large (row 159).
+"""The diaries and photos in "Download my data", divided over files that aren't too large (row 159).
 
 A download that breaks off starts over, so no file is much over PART_BYTES. A diary that fits
 is one file; a larger one has a file for each year, and a year that is still too large is cut
@@ -12,6 +12,7 @@ import re
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, tzinfo
 from itertools import groupby
 from typing import Literal
@@ -19,11 +20,15 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
+from app.core.photo_crypto import PURPOSE_DISPLAY
 from app.models import Diary, Entry, EntryPhoto, Photo, User
+from app.services.export import page_to_read
 from app.services.export.contents import (
     READABLE,
     entries_in,
+    entries_of,
     export_zone,
     first_days,
     is_clean_copy,
@@ -31,7 +36,7 @@ from app.services.export.contents import (
     owned,
     photo_name,
 )
-from app.services.zip_stream import PhotoFile
+from app.services.zip_stream import PhotoFile, SmallFile
 
 PART_BYTES = 500_000_000
 OTHER = "Your other photos"
@@ -141,6 +146,13 @@ async def overview(db: AsyncSession, user: User, drafts: bool) -> Overview:
     ):
         photos[diary_id].add(photo_id)
         days[diary_id][day] += size or 0
+    # Also a day without photos: its entry is on the page to read.
+    for diary_id, day in await db.execute(
+        select(Entry.diary_id, Entry.entry_date)
+        .where(Entry.diary_id.in_([d.id for d in mine]), entries_in(drafts))
+        .distinct()
+    ):
+        days[diary_id][day] += 0
     zone = await export_zone(db, user.id)
     loose: dict[date, int] = defaultdict(int)
     n = 0
@@ -165,7 +177,7 @@ async def overview(db: AsyncSession, user: User, drafts: bool) -> Overview:
 
 
 async def name_of(db: AsyncSession, user: User, part: Part, drafts: bool) -> str | None:
-    """What the file is called. None if there is no such file: not their diary, or no photos."""
+    """What the file is called. None if there is no such file: not their diary, or nothing in it."""
     found = await overview(db, user, drafts)
     if part.kind == "photos":
         name, there = OTHER, found.other.files
@@ -183,7 +195,9 @@ def _in(part: Part, day: date) -> bool:
     return (part.first is None or part.first <= day) and (part.until is None or day < part.until)
 
 
-async def photo_files(db: AsyncSession, user: User, part: Part, drafts: bool) -> list[PhotoFile]:
+async def _photos(
+    db: AsyncSession, user: User, part: Part, drafts: bool
+) -> list[tuple[Photo, PhotoFile]]:
     """The photos of one file, each once. None from a diary that isn't theirs."""
     zone = await export_zone(db, user.id)
     if part.kind == "diary":
@@ -222,4 +236,49 @@ async def photo_files(db: AsyncSession, user: User, part: Part, drafts: bool) ->
             mime=p.mime_type,
         )
 
-    return sorted((one(p) for p in photos.values()), key=lambda f: f.name)
+    return sorted(((p, one(p)) for p in photos.values()), key=lambda both: both[1].name)
+
+
+async def photo_files(db: AsyncSession, user: User, part: Part, drafts: bool) -> list[PhotoFile]:
+    return [file for _, file in await _photos(db, user, part, drafts)]
+
+
+def _to_look_at(photo: Photo, file: PhotoFile) -> PhotoFile | None:
+    """Few browsers show a HEIC photo: the JPEG we keep of it. Of somebody else's the clean
+    copy is a JPEG already."""
+    if not file.name.endswith((".heic", ".heif")) or photo.display_s3_key is None:
+        return None
+    name = file.name.rsplit(".", 1)[0] + " (to look at).jpg"
+    return replace(
+        file, name=name, key=photo.display_s3_key, mime="image/jpeg", purpose=PURPOSE_DISPLAY
+    )
+
+
+async def whole_file(
+    db: AsyncSession, user: User, part: Part, drafts: bool
+) -> list[SmallFile | PhotoFile]:
+    """What goes in one zip: a diary's has the page to read first. Empty if there is no such
+    diary of theirs."""
+    photos = await _photos(db, user, part, drafts)
+    if part.kind != "diary":
+        return [file for _, file in photos]
+    diary = await db.scalar(select(Diary).where(Diary.id == part.diary_id, owned(user.id)))
+    if diary is None:
+        return []
+    files: list[PhotoFile] = []
+    shown: dict[uuid.UUID, str] = {}
+    for photo, file in photos:
+        copy = _to_look_at(photo, file)
+        files += [file, copy] if copy else [file]
+        shown[photo.id] = (copy or file).name
+    entries = await entries_of(db, diary.id, drafts, part.first, part.until)
+    page = await run_in_threadpool(
+        page_to_read.write,
+        name=diary.name,
+        time_zone=diary.timezone,
+        entries=entries,
+        shown=shown,
+        unit=user.temperature_unit,
+        whole=part.first is None and part.until is None,
+    )
+    return [page, *files]

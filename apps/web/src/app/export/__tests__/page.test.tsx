@@ -83,6 +83,16 @@ it('starts with everything but CSV', async () => {
   expect(screen.getByText('210.0 MB', { selector: 'li:nth-child(2) *' })).toBeInTheDocument()
 })
 
+it('a diary without photos has a small file, and it says how to read a diary', async () => {
+  const files = [file('Leo’s Diary.zip', { kind: 'diary', diary_id: 'd2', first: null, until: null }, 0)] as ExportOverview['other']['files']
+  x.overview.mockResolvedValue(page({ diaries: [{ ...LEO, files }] }))
+  await show()
+  expect(screen.getByText('Leo’s Diary.zip').parentElement).toHaveTextContent('small')
+  expect(screen.getByText(/open “Open this\.html”/)).toBeInTheDocument()
+  await tick(/Leo’s Diary/)
+  expect(screen.queryByText(/open “Open this\.html”/)).toBeNull()
+})
+
 it('sends what is ticked, and says where to look', async () => {
   await show()
   await tick(/Leo’s Diary/)

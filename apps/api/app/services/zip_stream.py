@@ -118,6 +118,7 @@ class PhotoFile:
     user_id: uuid.UUID  # whose photo it is
     clean: bool = False  # somebody else's: without place, camera or time, as Save gives it
     mime: str | None = None
+    purpose: bytes = PURPOSE_FULL  # which of the photo's stored copies *key* is
 
 
 class _Pipe:
@@ -167,7 +168,7 @@ def _photo(file: PhotoFile) -> bytes | None:
     """None if this one can't be read. A store that doesn't answer is something else: then
     nothing can, and the download breaks off instead of looking whole."""
     try:
-        data = read_object(file.key, unwrap_dek(file.wrapped_dek, file.user_id), PURPOSE_FULL)
+        data = read_object(file.key, unwrap_dek(file.wrapped_dek, file.user_id), file.purpose)
         return make_save_copy(data, file.mime or "image/jpeg")[0] if file.clean else data
     except (ValueError, InvalidTag, struct.error):
         return None

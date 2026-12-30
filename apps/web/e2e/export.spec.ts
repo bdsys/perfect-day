@@ -5,6 +5,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import zlib from 'node:zlib'
 import { test, expect, request as playwrightRequest, type Page } from '@playwright/test'
 
@@ -50,7 +51,7 @@ async function signIn(page: Page, email: string) {
   await page.click('button[type=submit]')
 }
 
-test('the data and the photos, also while the account is being closed', async ({ page }) => {
+test('the data and the photos, also while the account is being closed', async ({ page, browser }) => {
   const email = `e2e-export-${Date.now()}@example.com`
   const ctx = await playwrightRequest.newContext()
   const reg = await ctx.post(`${API}/v1/auth/register`, { data: { ai_agreement: true, email, password, display_name: 'Sam' } })
@@ -61,7 +62,11 @@ test('the data and the photos, also while the account is being closed', async ({
     return (await r.json()) as { id: string }
   }
   const diary = await post('/v1/diaries', { name: 'Zoë’s Diary', subject_relation: 'child', timezone: 'America/Los_Angeles' })
-  await post(`/v1/diaries/${diary.id}/entries`, { entry_date: '2026-12-14', title: 'Swings', body_markdown: 'So high!' })
+  const entry = await post(`/v1/diaries/${diary.id}/entries`, {
+    entry_date: '2026-12-14', title: 'Swings', body_markdown: 'So high! <script>document.title = "ran"</script>',
+  })
+  const onIt = await ctx.post(`${API}/v1/photos`, { headers: { ...headers, 'Content-Type': 'image/jpeg' }, data: Buffer.concat([FILE, Buffer.from('2')]) })
+  await post(`/v1/entries/${entry.id}/photos`, { photo_id: ((await onIt.json()) as { id: string }).id })
   const photo = await ctx.post(`${API}/v1/photos`, { headers: { ...headers, 'Content-Type': 'image/jpeg' }, data: FILE })
   expect(photo.ok()).toBe(true)
 
@@ -69,7 +74,7 @@ test('the data and the photos, also while the account is being closed', async ({
   await page.waitForURL(/\/diaries/, { timeout: 15_000 })
   await page.goto('/profile')
   await page.getByRole('link', { name: 'Download my data' }).click()
-  await expect(page.getByText('1 entry, 0 photos')).toBeVisible()
+  await expect(page.getByText('1 entry, 1 photo')).toBeVisible()
   await expect(page.getByText('1 photo, not in a diary of yours')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
 
@@ -79,13 +84,35 @@ test('the data and the photos, also while the account is being closed', async ({
   const data = await download(page, 'Perfect Day data.zip', true)
   const all = JSON.parse(data['data.json'].toString())
   expect(all.account.email).toBe(email)
-  expect(all.diaries[0].entries[0]).toMatchObject({ day: '2026-12-14', title: 'Swings', text: 'So high!', status: 'draft' })
+  expect(all.diaries[0].entries[0]).toMatchObject({ day: '2026-12-14', title: 'Swings', status: 'draft' })
   expect(data['csv/entries.csv'].toString()).toContain('Swings')
   await expect(page.getByText('Perfect Day data.zip has started. Look in your browser’s downloads.')).toBeVisible()
 
   const photos = await download(page, 'Your other photos.zip')
   expect(Object.values(photos)[0].equals(FILE)).toBe(true)
-  expect(Object.keys(photos)).toEqual([`photos/${all.photos[0].file}`])
+  expect(all.photos.map((p: { file: string }) => `photos/${p.file}`)).toContain(Object.keys(photos)[0])
+
+  // The diary to read, unpacked and opened with the network off.
+  const folder = test.info().outputPath('Zoë’s Diary')
+  for (const [name, body] of Object.entries(await download(page, 'Zoë’s Diary.zip'))) {
+    fs.mkdirSync(path.dirname(path.join(folder, name)), { recursive: true })
+    fs.writeFileSync(path.join(folder, name), body)
+  }
+  const offline = await browser.newContext({ offline: true, viewport: { width: 320, height: 740 } })
+  const reader = await offline.newPage()
+  const asked: string[] = []
+  reader.on('request', (r) => asked.push(r.url()))
+  await reader.goto(pathToFileURL(path.join(folder, 'Open this.html')).href)
+  await expect(reader.getByRole('heading', { name: 'Zoë’s Diary' })).toBeVisible()
+  await expect(reader.getByText('So high! <script>document.title = "ran"</script>')).toBeVisible()
+  await expect(reader.getByText('Draft', { exact: true })).toBeVisible()
+  const picture = reader.getByRole('img', { name: 'Photo 1 of 1' })
+  await picture.scrollIntoViewIfNeeded()
+  await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
+  expect(asked.every((url) => url.startsWith('file:'))).toBe(true)
+  expect(await reader.title()).toBe('Zoë’s Diary')
+  expect(await reader.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  await offline.close()
 
   await page.goto('/profile')
   await page.getByRole('button', { name: 'Delete account…' }).click()

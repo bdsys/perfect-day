@@ -525,7 +525,7 @@ export interface ExportPart {
 }
 export interface ExportFile {
   name: string
-  bytes: number | null // null: small
+  bytes: number | null // of its photos; null: the data
   part: ExportPart
 }
 export interface ExportOverview {
