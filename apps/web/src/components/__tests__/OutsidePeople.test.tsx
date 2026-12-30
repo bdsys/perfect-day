@@ -19,8 +19,9 @@ const leo: Outsider = { person: { id: 'l', name: 'Leo', avatar: { kind: 'initial
 
 async function show(people: Outsider[]) {
   sharing.outside.mockResolvedValue(people)
-  render(<OutsidePeople diaryId="d1" />)
+  const page = render(<OutsidePeople diaryId="d1" members="" />)
   await act(async () => {})
+  return page
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
 const click = async (el: HTMLElement) => act(async () => { fireEvent.click(el) })
@@ -85,7 +86,7 @@ it('gone already counts as removed; any other failure says so and keeps them', a
   await click(button('Remove Kate from all'))
   expect(screen.getByRole('alert')).toHaveTextContent('That was not changed. Try again.')
   expect(button('Kate: 3 entries')).toBeInTheDocument()
-  entries.untag.mockRejectedValueOnce(new ApiError(404, 'not_found', 'not_found'))
+  entries.untag.mockRejectedValueOnce(new ApiError(404, 'not_tagged', 'not_tagged'))
   await click(button('Remove Kate from Lake'))
   expect(screen.queryByRole('alert')).toBeNull()
   expect(button('Kate: 2 entries')).toBeInTheDocument()
@@ -100,10 +101,27 @@ it('says who else can see something: whoever has a link', async () => {
 
 it('a failure is said here, and can be tried again', async () => {
   sharing.outside.mockRejectedValueOnce(new Error('offline'))
-  render(<OutsidePeople diaryId="d1" />)
+  render(<OutsidePeople diaryId="d1" members="" />)
   await act(async () => {})
   expect(screen.getByText(/This could not be loaded/)).toBeInTheDocument()
   sharing.outside.mockResolvedValue([leo])
   await click(button('Try again'))
+  expect(button('Leo: 1 entry')).toBeInTheDocument()
+})
+
+it('asks again when somebody joined or left the diary', async () => {
+  const { rerender } = await show([kate, leo])
+  sharing.outside.mockResolvedValue([leo])
+  rerender(<OutsidePeople diaryId="d1" members="k" />)
+  await act(async () => {})
+  expect(screen.queryByText(/Kate/)).toBeNull()
+})
+
+it('a 404 for any other reason isn’t a tag that is gone', async () => {
+  await show([leo])
+  await click(button('Leo: 1 entry'))
+  entries.untag.mockRejectedValue(new ApiError(404, 'not_found', 'not_found'))
+  await click(button('Remove Leo from Lake'))
+  expect(screen.getByRole('alert')).toBeInTheDocument()
   expect(button('Leo: 1 entry')).toBeInTheDocument()
 })

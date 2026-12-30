@@ -123,6 +123,20 @@ describe('SendPhotos', () => {
     expect(onChanged).toHaveBeenCalledTimes(1)
   })
 
+  it('a_new_link_turned_off_elsewhere_is_no_longer_offered', async () => {
+    list.mockResolvedValueOnce([])
+    create.mockResolvedValue(share())
+    render(<SendPhotos entryId="e1" photoIds={ids(1)} readOnly={false} plan={null} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Send photos' }))
+    fireEvent.click(await screen.findByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: 'Make link' }))
+    expect(await screen.findByLabelText('Link')).toBeInTheDocument()
+    list.mockResolvedValue([share({ state: 'off', url_token: null })])
+    act(() => showEntry('e1')) // from "Who can see this"
+    expect(await screen.findByText('Turned off')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Link')).toBeNull()
+  })
+
   it('the_plan_limit_is_said_plainly', async () => {
     create.mockRejectedValue(new ApiError(403, 'tier_limit', 'tier_limit', { source: 'photo_share', limit: 3 }))
     render(<SendPhotos entryId="e1" photoIds={ids(1)} readOnly={false} plan={null} />)

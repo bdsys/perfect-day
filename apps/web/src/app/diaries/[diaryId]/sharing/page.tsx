@@ -375,7 +375,7 @@ export default function SharingPage() {
           </section>
         )}
 
-        {diary && <OutsidePeople diaryId={diaryId} />}
+        {diary && <OutsidePeople diaryId={diaryId} members={members.map((m) => m.user_id).join()} />}
       </div>
     </>
   )

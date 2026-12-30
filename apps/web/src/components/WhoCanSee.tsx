@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
-import { api, ApiError, type Audience, type EntryStatus, type Person, type WhoCanSeeList } from '@/lib/api'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
+import { api, type Audience, type EntryStatus, type Person, type WhoCanSeeList } from '@/lib/api'
 import { CONFIRM_EVERYONE, CONFIRM_PRIVATE } from '@/lib/entryAudience'
-import { onShowTags, plural, showEntry } from '@/lib/talk'
+import { isUntagged } from '@/lib/tags'
+import { onShowEntry, onShowTags, plural, showEntry } from '@/lib/talk'
 
 interface Props {
   entryId: string
@@ -26,7 +27,8 @@ function inShort({ status, people, members, outside }: WhoCanSeeList): string {
     return members?.every((m) => !m.can_edit) ? 'only you' : 'you and the people who can edit this diary'
   }
   if (people === 1) return 'only you'
-  return `${people} people${outside.length > 0 ? `, ${outside.length} from outside the diary` : ''}`
+  const guests = outside.filter((o) => o.can_see_now).length
+  return `${people} people${guests > 0 ? `, ${guests} from outside the diary` : ''}`
 }
 
 /** Row 152: who can see this entry, for its owner and editors, and closing it to somebody. */
@@ -39,24 +41,32 @@ export function WhoCanSee({ entryId, diaryId, status, tags, sends, disabled, onT
   const id = useId()
   const opener = useRef<HTMLButtonElement>(null)
   const asked = useRef(0)
+  const telling = useRef(false)
   const tagged = tags.map((p) => p.id).join()
   // An answer about who it was for before says nothing of who sees it now.
   const list = answer?.status === status ? answer : null
 
-  const load = useCallback(async () => {
+  /** The page and the list beside the photos show the entry as it is now. */
+  function tellPage() {
+    telling.current = true
+    showEntry(entryId)
+    telling.current = false
+  }
+
+  async function load() {
     const mine = ++asked.current
     const got = await api.entries.whoCanSee(entryId).catch(() => null)
     if (mine !== asked.current) return // asked again since
     setAnswer(got)
-    setFailed(got === null)
-    return got
-  }, [entryId])
+    // The other parent changed who it is for meanwhile. Until the page knows, there is no list.
+    setFailed(got?.status !== status)
+    if (got && got.status !== status) tellPage()
+  }
 
-  const reload = useEffectEvent(async () => {
-    const got = await load()
-    if (got && got.status !== status) showEntry(entryId) // the other parent changed it meanwhile
-  })
-  useEffect(() => { void reload() }, [entryId, status, tagged, sends])
+  const reload = useEffectEvent(() => void load())
+  useEffect(() => reload(), [entryId, status, tagged, sends])
+  // A notice about it was tapped: the other parent sent photos, say.
+  useEffect(() => onShowEntry(entryId, () => { if (!telling.current) reload() }), [entryId])
 
   // Led here from a deleted comment: from this page, or from the Feed by "#tags".
   const ledHere = useEffectEvent(() => {
@@ -94,7 +104,7 @@ export function WhoCanSee({ entryId, diaryId, status, tags, sends, disabled, onT
       try {
         await api.entries.untag(entryId, person.id)
       } catch (e: unknown) {
-        if (!(e instanceof ApiError && e.status === 404)) throw e // gone already
+        if (!isUntagged(e)) throw e
       }
       onTags(tags.filter((p) => p.id !== person.id))
     })
@@ -104,12 +114,12 @@ export function WhoCanSee({ entryId, diaryId, status, tags, sends, disabled, onT
     if (!confirm('Turn off this link? It will stop working.')) return
     void change(async () => {
       await api.photoShares.turnOff(shareId)
-      showEntry(entryId) // the list beside the photos
+      tellPage()
     })
   }
 
   const isPrivate = status === 'just_us'
-  const hidden = status === 'published' ? '' : ' · can’t see it now'
+  const NOT_NOW = ' · can’t see it now'
 
   const part = (name: string, title: string, children: React.ReactNode) => (
     <section aria-labelledby={`${id}-${name}`}>
@@ -150,21 +160,24 @@ export function WhoCanSee({ entryId, diaryId, status, tags, sends, disabled, onT
                     {!list.members && <li>{list.owner.name}, whose diary it is</li>}
                     <li>You</li>
                     {list.members?.map((m) => (
-                      <li key={m.person.id}>{m.person.name}{m.can_edit ? ' · can edit' : hidden}</li>
+                      <li key={m.person.id}>{m.person.name}{m.can_edit ? ' · can edit' : status !== 'published' && NOT_NOW}</li>
                     ))}
                     {!list.members && list.others > 0 && <li>{plural(list.others, 'other')}</li>}
                   </ul>
                   {list.invited > 0 && (
-                    <p>{list.invited} more {list.invited === 1 ? 'is' : 'are'} invited, and will see it once they join.</p>
+                    <p>
+                      {list.invited} more {list.invited === 1 ? 'is' : 'are'} invited
+                      {status === 'published' && ', and will see it once they join'}.
+                    </p>
                   )}
                   {list.members && <Link href={`/diaries/${diaryId}/sharing`}>Manage sharing</Link>}
                 </>
               ))}
               {part('outside', 'From outside the diary: this entry only', list.outside.length === 0 ? <p>Nobody.</p> : (
                 <ul>
-                  {list.outside.map(({ person, tagged_by, by_you }) => (
+                  {list.outside.map(({ person, tagged_by, by_you, can_see_now }) => (
                     <li key={person.id}>
-                      <span>{person.name} · tagged{by_you ? ' by you' : tagged_by ? ` by ${tagged_by}` : ''}{hidden}</span>
+                      <span>{person.name} · tagged{by_you ? ' by you' : tagged_by ? ` by ${tagged_by}` : ''}{!can_see_now && NOT_NOW}</span>
                       <button type="button" className="btn btn-secondary" aria-label={`Remove ${person.name}`} disabled={busy} onClick={() => remove(person)}>
                         Remove
                       </button>
@@ -187,19 +200,19 @@ export function WhoCanSee({ entryId, diaryId, status, tags, sends, disabled, onT
                   {list.sent.some((s) => !s.share_id) && <p>They have their own copies, which can’t be taken back.</p>}
                 </>
               ))}
-              {status !== 'draft' && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={disabled}
-                  onClick={() => {
-                    if (confirm(isPrivate ? CONFIRM_EVERYONE : CONFIRM_PRIVATE)) onAudience(isPrivate ? 'everyone' : 'us')
-                  }}
-                >
-                  {isPrivate ? 'Share with everyone' : 'Make it just for us'}
-                </button>
-              )}
             </>
+          )}
+          {status !== 'draft' && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={disabled}
+              onClick={() => {
+                if (confirm(isPrivate ? CONFIRM_EVERYONE : CONFIRM_PRIVATE)) onAudience(isPrivate ? 'everyone' : 'us')
+              }}
+            >
+              {isPrivate ? 'Share with everyone' : 'Make it just for us'}
+            </button>
           )}
           {error && <p className="error-message" role="alert">{error}</p>}
         </div>

@@ -34,7 +34,7 @@ from app.services.sharing import (
 )
 from app.services.tags import end_tags_in_diary
 from app.services.tier import limits_for
-from app.services.who_can_see import OutsiderOut, from_outside
+from app.services.who_can_see import OutsiderOut, from_outside, is_inside
 
 router = APIRouter(prefix="/diaries", tags=["sharing"])
 
@@ -458,8 +458,11 @@ async def remove_outside(
     """Take their tag off every entry of the diary, one in the trash too. They stay a friend.
     Also in a diary that is read-only now: closing always works."""
     diary = await _own_diary(diary_id, user, db)
-    if not await end_tags_in_diary(db, diary.id, body.user_id):
-        raise HTTPException(status_code=404, detail="not_found")
+    # Somebody who joined since keeps every published entry, tag or not.
+    if await is_inside(db, diary, body.user_id) or not await end_tags_in_diary(
+        db, diary.id, body.user_id
+    ):
+        raise HTTPException(status_code=404, detail="not_tagged")
 
 
 class InvitePreviewOut(BaseModel):

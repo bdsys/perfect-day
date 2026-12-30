@@ -640,7 +640,7 @@ export interface WhoCanSeeList {
   others: number
   invited: number
   /** Tagged, and not in the diary: they see this one entry. */
-  outside: { person: Person; tagged_by: string | null; by_you: boolean }[]
+  outside: { person: Person; tagged_by: string | null; by_you: boolean; can_see_now: boolean }[]
   /** Photos that left it. With a share_id: a link nobody has opened, which can be turned off. */
   sent: { name: string | null; photos: number; share_id: string | null }[]
 }

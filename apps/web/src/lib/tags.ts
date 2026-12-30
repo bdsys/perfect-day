@@ -11,3 +11,9 @@ const PROBLEMS: Record<string, string> = {
 export function tagProblem(e: unknown): string | null {
   return e instanceof ApiError ? (PROBLEMS[e.code ?? ''] ?? null) : null
 }
+
+/** Taking a tag off found none: done already. Any other 404 (the entry isn't there, the diary
+ *  is in the trash) may leave a tag behind. */
+export function isUntagged(e: unknown): boolean {
+  return e instanceof ApiError && e.code === 'not_tagged'
+}

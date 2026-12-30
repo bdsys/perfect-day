@@ -211,6 +211,9 @@ test('deleting the comment that tagged somebody says they can still open the ent
   await expect(list).toHaveCount(0)
   await page.getByRole('button', { name: 'Change who is tagged' }).click()
   await expect(remove).toBeInViewport()
+  // The line it leads to isn't under the header.
+  const line = page.getByRole('button', { name: /^Who can see this/ })
+  expect((await line.boundingBox())!.y).toBeGreaterThanOrEqual((await page.locator('.app-header').boundingBox())!.height)
   await remove.click()
   await expect(page.getByText(stays)).toHaveCount(0)
   expect(asks).toEqual([

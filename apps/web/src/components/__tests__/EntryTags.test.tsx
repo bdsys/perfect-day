@@ -91,7 +91,7 @@ it.each([
 })
 
 it('counts a tag that is gone already as taken off', async () => {
-  entries.untag.mockRejectedValue(refused('not_found', 404))
+  entries.untag.mockRejectedValue(refused('not_tagged', 404))
   show({ tags: [kate] })
   await click(button('Tag someone'))
   await click(button('Kate'))

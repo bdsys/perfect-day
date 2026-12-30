@@ -1567,7 +1567,7 @@ section.phone-notices { margin-bottom: 1rem; }
 
 /* Row 152: who can see an entry, and who from outside can see any of a diary. */
 .who-sees { margin-bottom: 1rem; }
-.who-sees > .talk-action { overflow-wrap: anywhere; text-align: left; }
+.who-sees > .talk-action { overflow-wrap: anywhere; scroll-margin-top: 4.5rem; text-align: left; }
 .who-sees .card { margin-top: 0.5rem; }
 .who-sees .card h2 { font-size: 1rem; margin: 0; }
 .who-sees .card section { margin-bottom: 1rem; }

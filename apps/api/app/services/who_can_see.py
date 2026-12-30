@@ -43,6 +43,7 @@ class OutsideOut(BaseModel):
     person: PersonOut
     tagged_by: str | None  # None: not the caller's to know, or their account is gone
     by_you: bool
+    can_see_now: bool  # `entry_access.tagged_in`
 
 
 class SentOut(BaseModel):
@@ -109,7 +110,12 @@ async def _outside(
         u.id: member_name(u) for u in await db.scalars(select(User).where(User.id.in_(makers)))
     }
     return [
-        OutsideOut(person=member_out(person), tagged_by=names.get(by), by_you=by == caller.id)
+        OutsideOut(
+            person=member_out(person),
+            tagged_by=names.get(by),
+            by_you=by == caller.id,
+            can_see_now=entry.status == PUBLISHED and owner.deleted_at is None,
+        )
         for person, by in rows
     ]
 
@@ -126,7 +132,10 @@ async def _sent(
                 PhotoShare.created_at > now - timedelta(days=SHARE_DAYS),
             )
         )
-    photos = func.count(PhotoShareItem.photo_id.distinct())
+    # One erased since has no id any more; the person's copy is still there.
+    photos = func.count(PhotoShareItem.photo_id.distinct()) + func.count().filter(
+        PhotoShareItem.photo_id.is_(None)
+    )
     taken = await db.execute(
         select(User, photos)
         .select_from(PhotoShare)
@@ -175,11 +184,12 @@ async def who_can_see(
             Invitation.expires_at > now,
         )
     )
-    published = entry.status == PUBLISHED
+    # Nor can an owner who is deleting their account open it.
+    can_open = [owner.deleted_at is None, *(o.can_see_now for o in outside)]
     return WhoCanSeeOut(
         status=entry.status,
         owner=member_out(owner),
-        people=1 + len(members) + len(outside) if published else None,
+        people=len(members) + sum(can_open) if entry.status == PUBLISHED else None,
         members=[InDiaryOut(person=member_out(p), can_edit=edits) for p, edits in members]
         if is_owner
         else None,
@@ -200,6 +210,17 @@ class TaggedInOut(BaseModel):
 class OutsiderOut(BaseModel):
     person: PersonOut
     entries: list[TaggedInOut]  # the newest day first
+
+
+async def is_inside(db: AsyncSession, diary: Diary, user_id: uuid.UUID) -> bool:
+    return (
+        await db.scalar(
+            select(DiaryPermission.id).where(
+                DiaryPermission.diary_id == diary.id, DiaryPermission.user_id == user_id
+            )
+        )
+        is not None
+    )
 
 
 async def from_outside(db: AsyncSession, diary: Diary) -> list[OutsiderOut]:

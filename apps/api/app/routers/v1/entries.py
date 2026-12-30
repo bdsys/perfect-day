@@ -845,11 +845,17 @@ async def untag(
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Anyone who can edit the entry takes any tag off; a tagged person, their own. Also in a
-    diary that is read-only now: closing an entry always works."""
+    diary that is read-only now, and in the trash, from where the entry would come back open:
+    closing it always works. `not_tagged`: there is no such tag, so it is closed already."""
     if body.user_id != user.id:
-        await _get_entry_or_404(entry_id, user, db, require_editor=True)
+        diary_id = await db.scalar(select(Entry.diary_id).where(Entry.id == entry_id))
+        if diary_id is None:
+            raise HTTPException(status_code=404, detail="not_found")
+        _, role = await _get_diary_or_404(diary_id, user, db)
+        if not may_edit(role):
+            await _get_entry_or_404(entry_id, user, db, require_editor=True)
     if not await remove_tag(db, entry_id, body.user_id):
-        raise HTTPException(status_code=404, detail="not_found")
+        raise HTTPException(status_code=404, detail="not_tagged")
 
 
 @router.post("/entries/{entry_id}/publish", response_model=EntryOut)

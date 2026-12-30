@@ -76,7 +76,10 @@ export default function SendPhotos({ entryId, photoIds, readOnly, plan, onChange
 
   const load = useCallback(async () => {
     try {
-      setShares(await api.photoShares.list(entryId))
+      const list = await api.photoShares.list(entryId)
+      setShares(list)
+      // Turned off or opened elsewhere: not one to copy any more.
+      setMade((m) => (list.some((s) => s.id === m?.id && s.state !== 'open') ? null : m))
     } catch {
       // The links list is a convenience; sending still works without it.
     }

@@ -2,8 +2,8 @@
 
 import Link from 'next/link'
 import { useId, useState } from 'react'
-import { api, ApiError, type EntryStatus, type Person } from '@/lib/api'
-import { tagProblem } from '@/lib/tags'
+import { api, type EntryStatus, type Person } from '@/lib/api'
+import { isUntagged, tagProblem } from '@/lib/tags'
 import { listNames } from '@/lib/talk'
 
 interface Props {
@@ -69,7 +69,7 @@ export function EntryTags({ entryId, tags, status, canEdit, readOnly, userId, ou
       try {
         await api.entries.untag(entryId, id)
       } catch (e: unknown) {
-        if (!(e instanceof ApiError && e.status === 404)) throw e // gone already
+        if (!isUntagged(e)) throw e
       }
       return tags.filter((p) => p.id !== id)
     })

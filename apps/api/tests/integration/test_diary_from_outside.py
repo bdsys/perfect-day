@@ -127,3 +127,12 @@ async def test_it_works_in_a_diary_that_is_read_only_now(client, db_session, f):
     assert await is_diary_read_only(db_session, f.diary)
     assert list(await listed(client, f)) == ["Eve"]
     assert (await remove(client, f, f.owner, f.eve)).status_code == 204
+
+
+async def test_somebody_who_joined_since_is_not_removed_from_outside(client, db_session, f):
+    """They would keep every published entry, and only lose their tags."""
+    await tag(db_session, f.entry, f.eve, f.owner)
+    await share(db_session, f.diary, f.eve)
+    r = await remove(client, f, f.owner, f.eve)
+    assert (r.status_code, r.json()["error"]["message"]) == (404, "not_tagged")
+    assert await db_session.scalar(select(func.count()).select_from(EntryTag)) == 1

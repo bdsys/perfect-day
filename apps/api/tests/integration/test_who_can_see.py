@@ -12,6 +12,7 @@ from app.models import (
     Entry,
     EntryTag,
     Invitation,
+    Photo,
     PhotoShare,
     PhotoShareItem,
     PublicLink,
@@ -45,9 +46,7 @@ async def f(client, db_session, monkeypatch):
 
 
 async def tag(db, f, who, by=None) -> None:
-    db.add(
-        EntryTag(entry_id=f.entry.id, user_id=who.id, tagged_by_user_id=(by or f.owner).id)
-    )
+    db.add(EntryTag(entry_id=f.entry.id, user_id=who.id, tagged_by_user_id=(by or f.owner).id))
     await db.commit()
 
 
@@ -113,6 +112,7 @@ async def test_the_list_is_who_can_really_open_it(client, db_session, f, status)
     assert out["people"] == (len(can_open) if published else None)
     # Tagged, and not able to see it now: still listed, so that the tag can be taken off.
     assert names(out["outside"]) == ["Eve"]
+    assert out["outside"][0]["can_see_now"] is published
 
 
 async def test_an_editor_whose_owner_left_family_reads_like_the_others(client, db_session, f):
@@ -270,3 +270,48 @@ async def test_it_reads_a_friends_tag_made_by_name(client, db_session, f):
     r = await client.post(f"{url}/remove", json=body, headers=auth(f.uma))
     assert r.status_code == 204
     assert (await seen(client, f, f.owner))["outside"] == []
+
+
+async def test_while_the_owner_deletes_their_account_only_editors_and_readers_count(
+    client, db_session, f
+):
+    await tag(db_session, f, f.eve)
+    now = datetime.now(UTC)
+    await db_session.execute(
+        update(User)
+        .where(User.id == f.owner.id)
+        .values(deleted_at=now, hard_delete_after=now + timedelta(days=7))
+    )
+    await db_session.commit()
+    can_open = 0
+    for person in (f.owner, f.mary, f.ana, f.uma, f.ed, f.eve):
+        r = await client.get(f"/v1/entries/{f.entry.id}", headers=auth(person))
+        can_open += r.status_code == 200
+    out = await seen(client, f, f.uma)
+    assert out["people"] == can_open == 4
+    assert [o["can_see_now"] for o in out["outside"]] == [False]
+
+
+async def test_photos_erased_since_still_count(client, db_session, f):
+    await sent(db_session, f, f.owner, f.eve, f.photos)
+    await db_session.execute(delete(Photo).where(Photo.id == f.photos[0].id))
+    await db_session.commit()
+    assert (await seen(client, f, f.owner))["sent"][0]["photos"] == 3
+
+
+async def test_a_tag_comes_off_an_entry_in_the_trash(client, db_session, f):
+    """Restored, the entry would open to them again."""
+    await tag(db_session, f, f.eve)
+    await db_session.execute(
+        update(Entry).where(Entry.id == f.entry.id).values(deleted_at=datetime.now(UTC))
+    )
+    await db_session.commit()
+
+    async def untag(who):
+        url = f"/v1/entries/{f.entry.id}/tags/remove"
+        return await client.post(url, json={"user_id": str(f.eve.id)}, headers=auth(who))
+
+    assert (await untag(f.mary)).status_code == 404
+    assert (await untag(f.uma)).status_code == 204
+    r = await untag(f.uma)
+    assert (r.status_code, r.json()["error"]["message"]) == (404, "not_tagged")

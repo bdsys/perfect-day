@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { WhoCanSee } from '@/components/WhoCanSee'
 import { api, ApiError, type Person, type WhoCanSeeList } from '@/lib/api'
 import { CONFIRM_EVERYONE, CONFIRM_PRIVATE } from '@/lib/entryAudience'
-import { onShowEntry, showTags } from '@/lib/talk'
+import { onShowEntry, showEntry, showTags } from '@/lib/talk'
 
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
@@ -17,7 +17,7 @@ const [sam, kate, leo, mary, uma] = ['Sam', 'Kate', 'Leo', 'Mary', 'Uma'].map(pe
 const list = (over: Partial<WhoCanSeeList> = {}): WhoCanSeeList => ({
   status: 'published', owner: sam, people: 4, others: 2, invited: 0, sent: [],
   members: [{ person: mary, can_edit: false }, { person: uma, can_edit: true }],
-  outside: [{ person: kate, tagged_by: 'Sam', by_you: true }],
+  outside: [{ person: kate, tagged_by: 'Sam', by_you: true, can_see_now: true }],
   ...over,
 })
 const alone = list({ people: 1, others: 0, members: [], outside: [] })
@@ -85,9 +85,9 @@ it('says who from outside sees only this entry, and who tagged them', async () =
   await show(list({
     people: 6,
     outside: [
-      { person: kate, tagged_by: 'Sam', by_you: true },
-      { person: leo, tagged_by: 'Uma', by_you: false },
-      { person: mary, tagged_by: null, by_you: false },
+      { person: kate, tagged_by: 'Sam', by_you: true, can_see_now: true },
+      { person: leo, tagged_by: 'Uma', by_you: false, can_see_now: true },
+      { person: mary, tagged_by: null, by_you: false, can_see_now: true },
     ],
   }))
   await click(line())
@@ -125,7 +125,7 @@ it('somebody gone already counts as removed; any other failure says so', async (
   await click(button('Remove Kate'))
   expect(screen.getByRole('alert')).toHaveTextContent('That was not changed. Try again.')
   expect(onTags).not.toHaveBeenCalled()
-  entries.untag.mockRejectedValueOnce(new ApiError(404, 'not_found', 'not_found'))
+  entries.untag.mockRejectedValueOnce(new ApiError(404, 'not_tagged', 'not_tagged'))
   await click(button('Remove Kate'))
   expect(onTags).toHaveBeenCalledWith([])
   expect(screen.queryByRole('alert')).toBeNull()
@@ -164,8 +164,9 @@ it.each([
   ['draft', 'Only you and the people who can edit this diary can see it now. The others will once it is published for everyone.'],
   ['just_us', 'Only you and the people who can edit this diary can see it now.'],
 ] as const)('a %s says who can’t see it now', async (status, words) => {
-  await show(list({ status, people: null }))
+  await show(list({ status, people: null, invited: 1, outside: [{ person: kate, tagged_by: 'Sam', by_you: true, can_see_now: false }] }))
   await click(line())
+  expect(part('In the diary').getByText('1 more is invited.')).toBeInTheDocument() // a reader wouldn't see it
   expect(within(panel()).getByText(words)).toBeInTheDocument()
   expect(part('In the diary').getAllByRole('listitem').map((li) => li.textContent)).toEqual([
     'You', 'Mary · can’t see it now', 'Uma · can edit',
@@ -228,10 +229,47 @@ it('an older answer never replaces a newer one', async () => {
 it('the page is told when the other parent changed who it is for meanwhile', async () => {
   const listening = jest.fn()
   const stop = onShowEntry('e1', listening)
-  await show(list({ status: 'just_us', people: null }), { status: 'published' })
+  await show(list())
+  entries.whoCanSee.mockResolvedValue(list({ status: 'just_us', people: null }))
+  await click(line())
   expect(listening).toHaveBeenCalledTimes(1)
-  expect(line()).toHaveTextContent(/^Who can see this$/)
+  // Not "Loading…" for ever when the page can't be asked again.
+  expect(within(panel()).getByText(/This could not be loaded/)).toBeInTheDocument()
+  await click(button('Try again'))
+  expect(listening).toHaveBeenCalledTimes(2)
   stop()
+})
+
+it('asks again when a notice about the entry is tapped, once', async () => {
+  await show(list())
+  entries.whoCanSee.mockClear()
+  entries.whoCanSee.mockResolvedValue(list({ status: 'just_us', people: null })) // tells the page: no loop
+  await act(async () => showEntry('e1'))
+  expect(entries.whoCanSee).toHaveBeenCalledTimes(1)
+})
+
+it('a friend can’t see it while the owner deletes their account', async () => {
+  await show(edits({ people: 3, outside: [{ person: kate, tagged_by: 'Sam', by_you: false, can_see_now: false }] }))
+  expect(line()).toHaveTextContent(/^Who can see this: 3 people$/)
+  await click(line())
+  expect(screen.getByText('Kate · tagged by Sam · can’t see it now')).toBeInTheDocument()
+})
+
+it('who it is for can be changed when the list doesn’t load', async () => {
+  entries.whoCanSee.mockRejectedValue(new Error('offline'))
+  render(element())
+  await click(line())
+  await click(button('Make it just for us'))
+  expect(onAudience).toHaveBeenCalledWith('us')
+})
+
+it('a 404 for any other reason isn’t a tag that is gone', async () => {
+  await show(list())
+  await click(line())
+  entries.untag.mockRejectedValue(new ApiError(404, 'not_found', 'not_found'))
+  await click(button('Remove Kate'))
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+  expect(onTags).not.toHaveBeenCalled()
 })
 
 it('says when it could not be loaded, and tries again', async () => {

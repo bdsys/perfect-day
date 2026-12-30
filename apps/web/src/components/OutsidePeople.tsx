@@ -2,14 +2,21 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, type Outsider } from '@/lib/api'
+import { api, type Outsider } from '@/lib/api'
 import { formatDay } from '@/lib/date'
+import { isUntagged } from '@/lib/tags'
 import { plural } from '@/lib/talk'
+
+interface Props {
+  diaryId: string
+  /** Who is in the diary now: when it changes, so may this list. */
+  members: string
+}
 
 type TaggedIn = Outsider['entries'][number]
 
 /** Row 152: everybody from outside the diary who is tagged in it, for its owner to close it to. */
-export function OutsidePeople({ diaryId }: { diaryId: string }) {
+export function OutsidePeople({ diaryId, members }: Props) {
   const [people, setPeople] = useState<Outsider[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
@@ -24,7 +31,7 @@ export function OutsidePeople({ diaryId }: { diaryId: string }) {
       ),
     [diaryId],
   )
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load() }, [load, members])
 
   /** Takes them off these entries, on the server and then here. */
   async function close(them: Outsider, gone: TaggedIn[], work: () => Promise<void>) {
@@ -34,7 +41,7 @@ export function OutsidePeople({ diaryId }: { diaryId: string }) {
       try {
         await work()
       } catch (e: unknown) {
-        if (!(e instanceof ApiError && e.status === 404)) throw e // gone already
+        if (!isUntagged(e)) throw e
       }
       setPeople((all) =>
         (all ?? []).flatMap((p) => {
