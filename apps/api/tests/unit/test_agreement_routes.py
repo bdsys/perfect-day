@@ -176,6 +176,9 @@ POST /v1/diaries/{diary_id}/entries/search
 GET /v1/feed
 POST /v1/feed/seen
 POST /v1/diaries/{diary_id}/entries/seen
+GET /v1/diaries/{diary_id}/talk/new
+POST /v1/diaries/{diary_id}/talk/seen
+POST /v1/entries/{entry_id}/talk/seen
 POST /v1/diaries/{diary_id}/looked
 GET /v1/feed/summary
 GET /v1/feed/on-this-day

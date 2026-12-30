@@ -129,6 +129,7 @@ def create_app() -> FastAPI:
     app.include_router(people.router, prefix="/v1")
     app.include_router(friends.router, prefix="/v1")
     app.include_router(talk.router, prefix="/v1")
+    app.include_router(talk.own_diary, prefix="/v1")
     app.include_router(bell.router, prefix="/v1")
     app.include_router(calendar_events.router, prefix="/v1")
     app.include_router(calendars.router, prefix="/v1")

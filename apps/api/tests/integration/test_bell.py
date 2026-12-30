@@ -276,15 +276,21 @@ async def test_comments_off_stops_replies_for_a_member(client, db_session, f):
     assert await _new(client, f.mary) == 0
 
 
-async def test_the_diary_card_clears_when_its_owner_opens_it(client, db_session, f):
+async def test_the_diary_card_and_the_bell_have_their_own_times(client, db_session, f):
     await comment(db_session, f.entry, f.mary)
     await react(db_session, f.entry, f.mary)
     assert await _card(client, f.mary) == (None, None)
 
+    # Opening the diary clears neither (row 155): only opening the entry does.
     url = f"/v1/diaries/{f.diary.id}/entries/seen"
-    assert (await client.post(url, headers=auth(f.mary))).status_code == 204
+    for who in (f.mary, f.owner):
+        assert (await client.post(url, headers=auth(who))).status_code == 204
     assert await _card(client, f.owner) == (1, 1)
-    assert (await client.post(url, headers=auth(f.owner))).status_code == 204
+
+    url = f"/v1/entries/{f.entry.id}/talk"
+    as_of = (await client.get(url, headers=auth(f.owner))).json()["as_of"]
+    r = await client.post(f"{url}/seen", json={"up_to": as_of}, headers=auth(f.owner))
+    assert r.status_code == 204
     assert await _card(client, f.owner) == (0, 0)
     assert await _new(client, f.owner) == 2  # the bell has its own
     await comment(db_session, f.entry, f.ana)

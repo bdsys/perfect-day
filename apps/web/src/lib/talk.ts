@@ -40,6 +40,14 @@ export function countsLine({ reactions, comments }: TalkCounts): string {
     .join(' · ')
 }
 
+/** "2 new comments", "1 new reaction": only those there are. */
+export function newTalkParts({ reactions, comments }: TalkCounts): string[] {
+  return [
+    ...(comments > 0 ? [plural(comments, 'new comment')] : []),
+    ...(reactions > 0 ? [plural(reactions, 'new reaction')] : []),
+  ]
+}
+
 /** One line of the bell. Never what the comment or the draft says. */
 export function noticeText(n: Notice): string {
   if (n.kind === 'drafts') return `${plural(n.drafts, 'new draft')} to look at in ${n.diary_name}`

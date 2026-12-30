@@ -17,12 +17,12 @@ from app.core.database import get_db
 from app.core.text import InputModel
 from app.models import AuditLog, Diary, DiaryPermission, ScanJob, User
 from app.services import erasing
-from app.services.bell import new_on_own_diaries
 from app.services.child_age import birth_date_problem
 from app.services.diary_slugs import unique_slug
 from app.services.feed import new_counts, new_photos
 from app.services.guest_photos import GuestPhotosWaitingOut, waiting_for_diaries
 from app.services.name_rule import sync_name_rule
+from app.services.new_talk import NewTalkOut, new_on_own_entries
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.profile import PersonOut, member_name, member_out
 from app.services.read_only import ensure_diary_writable
@@ -262,7 +262,9 @@ async def _diaries_out(
     for added in await new_photos(db, user.id, now) if is_member else []:
         photos[added.diary_id] += added.count
     is_owner = any(d.owner_user_id == user.id for d in diaries)
-    talk = await new_on_own_diaries(db, user) if is_owner else {}
+    talk: dict[uuid.UUID, list[NewTalkOut]] = defaultdict(list)
+    for entry in await new_on_own_entries(db, user) if is_owner else []:
+        talk[entry.diary_id].append(entry)
     result = []
     for d in diaries:
         owner = owners[d.owner_user_id]
@@ -297,7 +299,8 @@ async def _diaries_out(
             out.new_entries = new.get(out.id, 0)
             out.new_photos = photos.get(out.id, 0)
         else:
-            out.new_comments, out.new_reactions = talk.get(out.id, (0, 0))
+            out.new_comments = sum(e.comments for e in talk[out.id])
+            out.new_reactions = sum(e.reactions for e in talk[out.id])
     return result
 
 

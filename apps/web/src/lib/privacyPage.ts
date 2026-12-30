@@ -10,7 +10,7 @@
  */
 import { AI_PAGE_TITLE, CHANGES_URL, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
-export const PRIVACY_VERSION = '2026-12-28'
+export const PRIVACY_VERSION = '2026-12-29'
 
 export const PRIVACY_PAGE_TITLE = 'Privacy policy'
 
@@ -38,6 +38,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- A fingerprint of each photo you upload: a code made from the picture and when and where it was taken, so that we can skip a photo you already have. It is made with a secret key and is different for every account, so it can’t show who else has the same photo. It is erased with the photo.',
       '- The email addresses of people you invite.',
       '- The day you last looked at a diary someone shares with you.',
+      '- When you last opened each entry of your own diary, so we can show you which ones have new comments or reactions. Only you see this.',
       '- What guests enter on your invitations and wish lists, and the photos they send you.',
       '- If you turn on phone notices, the address your browser gives us for sending them. It goes when you turn them off, sign out or delete your account.',
       '- When you agreed to our terms, this policy and the AI, and which version. It is deleted with your account.',

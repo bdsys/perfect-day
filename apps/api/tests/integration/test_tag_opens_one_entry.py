@@ -128,6 +128,7 @@ async def test_what_they_may_do_to_it(client, db_session, f):  # noqa: F811
         "PUT /v1/entries/{entry_id}/reaction": 200,
         "DELETE /v1/entries/{entry_id}/reaction": 200,
         "POST /v1/entries/{entry_id}/comments": 201,
+        "POST /v1/entries/{entry_id}/talk/seen": 204,  # stores nothing: they don't own it
     }
 
 

@@ -306,7 +306,8 @@ class Diary(TimestampMixin, SoftDeleteMixin, Base):
     )
     # set once the name rule has been made (or the diary already had rules); never made again
     name_rule_made_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Row 122: when the owner last opened the diary; what others said since is new on its card.
+    # What others said up to here is seen. Until row 155 it moved when the owner opened the
+    # diary; now "Mark all as seen" moves it, and EntryTalkView has each entry's own time.
     talk_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped[User] = relationship(back_populates="diaries", foreign_keys=[owner_user_id])
@@ -369,6 +370,23 @@ class DiaryDraftView(Base):
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     __table_args__ = (Index("ix_diary_draft_views_diary_id", "diary_id"),)
+
+
+class EntryTalkView(Base):
+    """Row 155: when a diary's owner last opened one of its entries. What others said on it
+    after this is new to them. One row per person and entry."""
+
+    __tablename__ = "entry_talk_views"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True
+    )
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (Index("ix_entry_talk_views_entry_id", "entry_id"),)
 
 
 class DiaryPermission(TimestampMixin, Base):

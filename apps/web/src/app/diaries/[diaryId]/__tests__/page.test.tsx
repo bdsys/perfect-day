@@ -26,6 +26,7 @@ jest.mock('@/lib/api', () => {
       wishLists: { comingUp: jest.fn() },
       onThisDay: { diary: jest.fn() },
       specialDays: { suggested: jest.fn() },
+      talk: { newIn: jest.fn(), allSeen: jest.fn() },
     },
   }
 })
@@ -97,6 +98,7 @@ beforeEach(() => {
   ;(api.integrations.list as jest.Mock).mockResolvedValue([])
   ;(api.wishLists.comingUp as jest.Mock).mockResolvedValue({ wish_lists: [] })
   ;(api.onThisDay.diary as jest.Mock).mockResolvedValue({ kind: 'years', memories: [] })
+  ;(api.talk.newIn as jest.Mock).mockResolvedValue({ as_of: '2026-12-29T10:00:00Z', entries: [] })
   ;(api.specialDays.suggested as jest.Mock).mockResolvedValue({ days: [] })
 })
 
@@ -1049,14 +1051,38 @@ describe('what is new in a shared diary (row 121)', () => {
     expect(api.diaries.entriesSeen).toHaveBeenCalledWith('diary-1')
   })
 
-  it('opening your own clears what others said about it, and the Feed count stays as it is (row 122)', async () => {
+  it('opening your own clears nothing: what is new shows in a box and on its entry (row 155)', async () => {
     asRole('owner')
+    const entry = (id: string) => ({
+      id, diary_id: 'diary-1', title: `Entry ${id}`, entry_date: '2026-12-12', entry_end_date: null,
+      body_markdown: 'Text', status: 'published', events: [], talk: { reactions: 0, comments: 4 },
+    })
+    ;(api.entries.list as jest.Mock).mockResolvedValue([entry('a'), entry('b')])
+    ;(api.talk.newIn as jest.Mock).mockResolvedValue({
+      as_of: '2026-12-29T10:00:00Z',
+      entries: [
+        { entry_id: 'a', title: 'Entry a', entry_date: '2026-12-12', entry_end_date: null, comments: 2, reactions: 0 },
+        { entry_id: 'far-down', title: 'First snow', entry_date: '2020-01-02', entry_end_date: null, comments: 0, reactions: 1 },
+      ],
+    })
+    render(<DiaryDetailPage />)
+    const box = await screen.findByRole('region', { name: 'New since you last looked' })
+    expect(within(box).getByRole('link', { name: /First snow/ })).toHaveTextContent('1 new reaction')
+    const card = (id: string) => screen.getAllByRole('link', { name: new RegExp(`Entry ${id}`) }).find((l) => !box.contains(l))!
+    expect(card('a')).toHaveTextContent('2 new comments')
+    expect(card('b')).not.toHaveTextContent('new')
+    expect(api.diaries.entriesSeen).not.toHaveBeenCalled()
+    expect(mockRefreshCount).not.toHaveBeenCalled()
+    ;(api.entries.list as jest.Mock).mockResolvedValue([])
+  })
+
+  it.each(['viewer', 'editor'])('a diary shared with you (%s) has no such box', async (role) => {
+    asRole(role)
+    ;(api.diaries.entriesSeen as jest.Mock).mockResolvedValue(undefined)
     render(<DiaryDetailPage />)
     await screen.findByText('Emma diary')
     await act(async () => {})
-    expect(api.diaries.entriesSeen).toHaveBeenCalledTimes(1)
-    expect(api.diaries.entriesSeen).toHaveBeenCalledWith('diary-1')
-    expect(mockRefreshCount).not.toHaveBeenCalled()
+    expect(api.talk.newIn).not.toHaveBeenCalled()
   })
 
   it('a count that cannot be cleared does not get in the way', async () => {
