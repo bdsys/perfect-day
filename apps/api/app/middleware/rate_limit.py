@@ -43,6 +43,8 @@ PHOTO_UPLOAD_LIMIT = "1000/10 minutes"
 PHOTO_COPY_LIMIT = "300/10 minutes"
 # POST /v1/photos/download: up to 200 originals each time, one download at a time.
 PHOTO_DOWNLOAD_LIMIT = "20/10 minutes"
+# POST /v1/export/ticket: one for each file, and a large diary is many files.
+EXPORT_LIMIT = "60/10 minutes"
 # Regenerate, over all entries together (use `shared_limit`): each one is a paid AI call, and
 # Plus and Family have no monthly cap. One a minute for a whole hour: nobody reads drafts
 # faster than that.

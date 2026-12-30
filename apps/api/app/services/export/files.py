@@ -164,6 +164,21 @@ async def overview(db: AsyncSession, user: User, drafts: bool) -> Overview:
     )
 
 
+async def name_of(db: AsyncSession, user: User, part: Part, drafts: bool) -> str | None:
+    """What the file is called. None if there is no such file: not their diary, or no photos."""
+    found = await overview(db, user, drafts)
+    if part.kind == "photos":
+        name, there = OTHER, found.other.files
+    else:
+        diary = next((d for d in found.diaries if d.id == part.diary_id), None)
+        name, there = (safe_name(diary.name), diary.files) if diary else ("", [])
+    if not there:
+        return None
+    # Divided otherwise since the page was opened: the days are still those they asked for.
+    label = f" from {part.first}" if part.first else ""
+    return next((f.name for f in there if f.part == part), f"{name}{label}.zip")
+
+
 def _in(part: Part, day: date) -> bool:
     return (part.first is None or part.first <= day) and (part.until is None or day < part.until)
 
@@ -198,7 +213,7 @@ async def photo_files(db: AsyncSession, user: User, part: Part, drafts: bool) ->
             at = p.taken_at.astimezone(zone) if p.taken_at else None
         assert p.dek_ciphertext is not None  # READABLE
         return PhotoFile(
-            name=photo_name(p, user.id, zone, day),
+            name="photos/" + photo_name(p, user.id, zone, day),
             at=at,
             key=p.s3_key,
             wrapped_dek=p.dek_ciphertext,

@@ -76,6 +76,7 @@ def create_app() -> FastAPI:
         draft_review,
         email,
         entries,
+        export,
         feed,
         find_entries,
         friends,
@@ -140,6 +141,7 @@ def create_app() -> FastAPI:
     app.include_router(photos.router, prefix="/v1")
     app.include_router(photo_imports.router, prefix="/v1")
     app.include_router(geocode.router, prefix="/v1")
+    app.include_router(export.router, prefix="/v1")
     app.include_router(developer_messages.router, prefix="/v1")
 
     # Dev mailbox for browser tests: only when DEV_MAILBOX is set, with the log sender

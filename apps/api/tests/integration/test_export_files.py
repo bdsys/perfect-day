@@ -81,7 +81,7 @@ async def _photo(db, user, entry=None, day=D(2026, 3, 1), size=10, **kw) -> Phot
 
 
 async def _names(db, user, part, drafts=True) -> list[str]:
-    return [p.name for p in await photo_files(db, user, part, drafts)]
+    return [p.name.removeprefix("photos/") for p in await photo_files(db, user, part, drafts)]
 
 
 async def test_every_photo_once_and_named_as_in_the_data(db_session, f, monkeypatch):
@@ -152,7 +152,7 @@ async def test_somebody_elses_photo_is_a_clean_copy(db_session, f):
     hers = await _photo(db_session, f.mary, f.entry, mime_type="image/heic")
     (p,) = await photo_files(db_session, f.owner, Part(kind="diary", diary_id=f.diary.id), True)
     assert (p.clean, p.user_id, p.mime) == (True, f.mary.id, "image/heic")
-    assert p.name == f"{f.entry.entry_date} {hers.id.hex[:8]}.jpg"
+    assert p.name == f"photos/{f.entry.entry_date} {hers.id.hex[:8]}.jpg"
     assert p.at.date() == f.entry.entry_date  # the zip has a date for each file too
 
 
