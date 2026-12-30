@@ -69,6 +69,7 @@ async def test_a_viewer_reacts_and_comments_and_everyone_sees_who(client, f):
             "gif_key": None,
             "guests": [],
             "can_tag": who is f.owner,
+            "as_of": written["created_at"] if who is f.owner else None,
         }
 
 

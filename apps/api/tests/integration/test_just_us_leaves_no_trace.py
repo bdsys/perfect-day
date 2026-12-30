@@ -71,6 +71,8 @@ SKIP = {"/v1/integrations/google/authorize", "/v1/integrations/google/callback"}
 
 # A body each endpoint accepts: with a wrong one it would answer 422 whatever the entry is.
 BODIES: dict[tuple[str, str], dict[str, Any]] = {
+    ("POST", "/v1/entries/{entry_id}/talk/seen"): {"up_to": "2026-12-29T10:00:00Z"},
+    ("POST", "/v1/diaries/{diary_id}/talk/seen"): {"up_to": "2026-12-29T10:00:00Z"},
     ("PATCH", "/v1/entries/{entry_id}"): {"title": "Mine now"},
     ("PUT", "/v1/entries/{entry_id}/audience"): {"audience": "everyone"},
     ("PUT", "/v1/entries/{entry_id}/reaction"): {"kind": "love"},
