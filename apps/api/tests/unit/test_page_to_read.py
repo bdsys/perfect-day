@@ -223,16 +223,21 @@ def test_who_added_it_not_who_wrote_it(made_by, said):
     assert (said in words) if said else ("Added by" not in words)
 
 
+def _credits(html: str) -> list[str | None]:
+    return [a["href"] for t, a in _read(html).tags if t == "a" and a.get("rel")]
+
+
 def test_a_place_with_what_the_app_says_of_it_and_its_credits():
+    geonames, open_meteo = "https://www.geonames.org/", "https://open-meteo.com/"
     far = _page(_entry(place="Everett, Washington", place_from="photo", place_far=True))
     assert (
         "Everett, Washington (From a photo; closest location found, further than 25 km away)"
         in _words(far)
     )
-    assert "https://www.geonames.org/" in far and "https://open-meteo.com/" in far
+    assert _credits(far) == [geonames, open_meteo]
     near = _page(_entry(place="Everett, Washington", place_from="photo"))
     assert "Everett, Washington (From a photo)" in _words(near)
     typed = _page(_entry(place="Grandma's", place_from="parent"))
-    assert "From a photo" not in typed and "geonames" not in typed
-    assert "https://open-meteo.com/" in typed
-    assert "open-meteo" not in _page(_entry())
+    assert "From a photo" not in typed
+    assert _credits(typed) == [open_meteo]
+    assert _credits(_page(_entry())) == []
