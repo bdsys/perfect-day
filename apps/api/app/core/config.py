@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     # Empty or unusable: the feature is hidden and nothing is sent.
     vapid_private_key: str = ""
 
+    # GIFs in comments (row 149): our key at KLIPY. Browsers use it, so signed-in people can read
+    # it. Empty: no GIF button, and the GIFs in old comments can't be shown.
+    klipy_app_key: str = ""
+
     # Rate limiting
     rate_limit_default: str = "100/minute"
     rate_limit_auth: str = "10/minute"

@@ -497,4 +497,6 @@ When a user's tier is downgraded (by the operator via admin, or by expiry of a p
 - No data is deleted on downgrade. The user can restore access by upgrading or by deleting diaries to get back under the limit.
 - This behaviour is communicated in the plan-change confirmation screen before the downgrade is applied.
 
+**GIFs in comments (row 149).** They come from KLIPY, asked by each person's own browser and only after a search or a tap on Show GIF; its rules forbid going through our server. It gets the search words, the GIF's short name, the internet address and the browser: no referrer, no cookies, no id for a person. A comment keeps the GIF's plain short name, without the ending in search results that stands for the search. The key is readable by signed-in people. **Promise to families: touched**; `/ai` and `/privacy` name KLIPY in the same release, and the tap is each person's off switch (Andrew, 2026-12-28).
+
 **Email delivery note (Resend free plan):** 100 emails a day and 3,000 a month (<https://resend.com/pricing.md>, checked 2026-12-20); the app holds round-ups past 90 a day. Terms change: review yearly. The move when it matters is Cloudflare Email Service or Amazon SES ([dns-and-email.md](dns-and-email.md) § Outbound mail provider).

@@ -31,6 +31,8 @@ services:
       ENV: test
       DEV_MAILBOX: "1"
       DEV_CLOCK: "1"
+      # Not a real key: the browser tests answer for KLIPY themselves.
+      KLIPY_APP_KEY: ${E2E_KLIPY_APP_KEY:-e2e-not-a-key}
       DATABASE_URL: postgresql+asyncpg://perfectday:perfectday@postgres:5432/perfectday_test
       DATABASE_URL_SYNC: postgresql://perfectday:perfectday@postgres:5432/perfectday_test
       REDIS_URL: redis://redis:6379/0

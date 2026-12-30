@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { namesIn } from '@/lib/mention'
 
 /** *text* with the names of the people tagged or mentioned marked, wherever they are written
- *  (row 150). A name marked here opens nothing: only the tag does. */
+ *  (row 151). A name marked here opens nothing: only the tag does. */
 export function NamedText({ text, names }: { text: string; names: string[] }) {
   const parts: ReactNode[] = []
   let last = 0

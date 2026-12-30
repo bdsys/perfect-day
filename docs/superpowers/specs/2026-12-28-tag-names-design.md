@@ -1,4 +1,4 @@
-# Tagged names: a count, a highlight, and @ in comments (row 150)
+# Tagged names: a count, a highlight, and @ in comments (row 151)
 
 Andrew, 2026-12-28, after trying tagging: "Can you make it so entries show how many people are tagged? "2 tagged" or don't show at all if no one is tagged" and "Can you make it so you can @ tag someone in comments and entries and it'll highlight their name?"
 

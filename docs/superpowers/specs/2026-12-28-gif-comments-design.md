@@ -1,57 +1,83 @@
 # GIFs in comments (row 149)
 
-Status: **waiting for Andrew to pick D or B.** Nothing is built. "Andrew" marks what he decided on 2026-12-28; "call" marks what Claude filled in.
+Status: **approved by Andrew, 2026-12-28.** Nothing is built. The four points below were tested with a KLIPY test key on 2026-12-28 and hold. "Andrew" marks what he decided; "call" marks what Claude filled in.
 
 ## Why
 
-Andrew: "Add the ability to comment a GIF on an entry." And: "No the GIFs doesn't need an off switch. It's just pulling in silly gifs. We aren't sending user data anywhere."
+Andrew: "Add the ability to comment a GIF on an entry." And: "No the GIFs doesn't need an off switch. It's just pulling in silly gifs. We aren't sending user data anywhere." Asked again once the companies' rules were known: "Is there anyway to use giphy or klipy? Otherwise I'm OK with B", then "use klipy".
 
-**Against the goal (`design/00-vision.md`):** it makes answering an entry more fun for the family. Point 3 (private) is what the choice below is about.
+**Against the goal (`design/00-vision.md`):** it makes answering an entry more fun for the family. It costs a little of point 3 (private): whoever searches for a GIF or taps one connects to KLIPY.
 
-## What we found on 2026-12-28
+## Approaches
 
-The plan was that our server searches and fetches the GIFs, so a GIF company sees search words and nothing about the family. **Both companies forbid that today**, and the third is gone:
-
-- **GIPHY:** "Do not proxy requests to GIPHY, either API calls or media URL loads." and "Do not cache API responses or media URLs or cache or store copies of GIPHY's media assets." ([best practices](https://developers.giphy.com/docs/api/best-practices/)). The price of a production key is discussed by email ([API page](https://developers.giphy.com/docs/api/)). Its API terms could not be opened (403), so they were not read.
-- **KLIPY:** "Do not route requests through partner-operated servers, proxies, CDNs, or other intermediaries" without "prior written approval from KLIPY" ([integration requirements](https://docs.klipy.com/integration-requirements)). The API is described as free. It can put ads among the results; whether they can be turned off is not stated on the pages read.
-- **Tenor (Google):** its API closed on June 30, 2026 ([9to5Google](https://9to5google.com/2026/06/30/google-tenor-api-gif-updates/)).
-
-So "we aren't sending user data anywhere" is true only with permission, or without a GIF company.
-
-## Ways to do it
-
-| | What the family gets | What leaves Perfect Day | Needs |
+| | What the family gets | What leaves Perfect Day | Why not |
 |---|---|---|---|
-| **A. Ask KLIPY for written permission (recommended)** | Search millions of GIFs | Search words, from our server. Not who, nor their internet address | Andrew to send a request; the answer may be no or slow |
-| **B. Our own set** | A few hundred animated emoji, such as Google's Noto set, found by name. Not film scenes or memes | Nothing | A line of credit (the artwork is CC BY 4.0; to be confirmed on its own page before building) |
-| **C. Straight from the GIF company** | Search millions of GIFs, at once | Every person who searches, **and everyone who opens an entry with a GIF**, connects to the company: internet address, browser, which GIF, when. Maybe ads | An update of the AI and privacy pages, and by our promise a way to turn it off |
+| **KLIPY from the browser, each GIF behind a tap (chosen)** | Search millions of GIFs | Whoever searches or taps: internet address, browser, which GIF, when | |
+| Our server fetches from KLIPY | The same | Search words, not who | Needs KLIPY's written approval first |
+| GIPHY | The same | As KLIPY | Price by email; its API terms could not be opened (403) |
+| Our own set of animated emoji (B) | A few hundred, no real GIFs | Nothing | The fallback if KLIPY doesn't work out |
 
-| **D. Straight from the GIF company, shown on a tap (recommended since Andrew's answer below)** | Search millions of GIFs, at once. A GIF in a comment is a "Show GIF" button until the reader taps it | Whoever searches, and whoever taps: internet address, browser, which GIF, when. A reader who doesn't tap connects to nobody | An update of the AI and privacy pages; a key from KLIPY |
+GIPHY forbids going through our server at all ([best practices](https://developers.giphy.com/docs/api/best-practices/)). Tenor's API closed on June 30, 2026 ([9to5Google](https://9to5google.com/2026/06/30/google-tenor-api-gif-updates/)).
 
-**Andrew, 2026-12-28:** "Is there anyway to use giphy or klipy? Otherwise I'm OK with B." So his order is: GIPHY or KLIPY if there is a way, else B. Read again that day for a way without special permission:
+## What KLIPY says (read 2026-12-28)
 
-- **From the reader's own browser is the normal way for both.** KLIPY: "API requests and media loads must originate from the user's mobile app, desktop app, or web browser." ([integration requirements](https://docs.klipy.com/integration-requirements)). GIPHY: "All requests to GIPHY should be made directly from the client side (e.g. your app or web browser)." ([best practices](https://developers.giphy.com/docs/api/best-practices/)).
-- **A button until it is tapped:** no rule about it found in either, for or against.
-- **Keys:** KLIPY's test key allows 100 requests an hour; for more, "request production access by filling out a simple form in the Partner Panel" ([docs](https://docs.klipy.com/)). GIPHY's starts at 100 an hour too, and its team emails "to discuss pricing" ([API](https://developers.giphy.com/docs/api/)).
-- **KLIPY's ads** are "completely optional". Its search box must say "Search KLIPY" ([attribution](https://docs.klipy.com/attribution)).
-- **KLIPY's services are not for anyone under 13** ([terms](https://klipy.com/support/terms-services)); its [privacy policy](https://klipy.com/support/privacy-policy) lists internet addresses, device details and usage events.
-- **Not settled:** whether a comment may keep the GIF's id. KLIPY forbids keeping copies of the media and doesn't mention the id. Ask before building. GIPHY's API terms could not be read (403).
+- "API requests and media loads must originate from the user's mobile app, desktop app, or web browser", and "Do not store, mirror, re-host, rewrite, or retain copies of KLIPY media" ([integration requirements](https://docs.klipy.com/integration-requirements)). The same page: keep the order of the results, don't filter them ourselves, and don't change the media addresses.
+- One GIF can be fetched again by its short name (slug): "Ideal for restoring saved content, displaying favorites, or loading shared links" ([Items API](https://docs.klipy.com/gifs-api/gifs-items-api)). So a comment keeps the slug, never an address or a file.
+- The search box must say "Search KLIPY"; "Powered by KLIPY" is optional ([attribution](https://docs.klipy.com/attribution)).
+- A test key allows 100 requests an hour; production access is asked for in the [Partner Panel](https://docs.klipy.com/getting-started).
+- Ads are asked for with `ad-*` parameters ([ads](https://docs.klipy.com/advertisements/receiving-an-ad)). We send none. That none then appear is likely, but **not stated**.
+- Not for anyone under 13 ([terms](https://klipy.com/support/terms-services)).
 
-**D over A and C:** no permission to wait for, and nobody connects to the GIF company without choosing to. The tap does for each reader what an off switch would. KLIPY over GIPHY: a form instead of a price talk, and its terms could be read.
+**Tested on 2026-12-28 with a test key, from a page in a real browser, 10 searches as a computer and as two phones:**
 
-**Before that answer, recommended: A, and B if the answer is no.** A is the only one with real GIF search that keeps what Andrew said true. C is what most apps do, but a grandparent reading an entry would be connecting to an advertising company without choosing to.
+1. A web page may call the API and load the pictures: yes, also without a referrer or cookies. KLIPY set no cookies.
+2. Search works without `customer_id`, KLIPY's number for one person: yes. We don't send one.
+3. No ads came back: 240 results, all of type `gif`. Look again with the production key, before the release.
+4. A slug fetched again gives the same GIF: yes, same id and files. **But search adds an ending to each slug (`dancing-happy-dance-43--k6Q7H0SRE`) that changes with the search words and the kind of device.** Kept in a comment, it would tell KLIPY which search a GIF came from each time a reader opens it. The Items API answers with the plain slug (`dancing-happy-dance-43`), which works too, so that is what a comment keeps.
 
-## The same in every way (call)
+An unknown slug gives an empty list, not an error.
 
-- A **GIF** button beside the comment box opens a search with the pictures under it; one tap sends the GIF, with or without words.
-- A GIF is a comment: same people see it, same delete rule, same bell line, same limit on how many.
-- The strictest content filter, and no results until something is searched.
-- It has a description for screen readers, and stays still for people whose device asks for less motion, with a tap to play.
-- Never sent to the AI, a log line, telemetry or an email.
-- If the source is down or a GIF is gone, the comment says "GIF not available" and the rest works.
+The key is in each request's address, so anyone signed in can read it in their browser. Whether it can be tied to our site is not stated. The worst case is that somebody uses up our requests: GIFs stop, nothing of a family's is behind it (call: accepted).
+
+## What it does
+
+- **Adding (Andrew: a comment can be a GIF):** a **GIF** button beside Send opens a search box, "Search KLIPY". Nothing is asked of KLIPY until something is searched. A tap on a picture picks it; it goes with the comment, with or without words (call).
+- **Reading:** the comment shows a **Show GIF** button. A tap loads that one GIF from KLIPY. It says "from KLIPY" beside it (call).
+- **What KLIPY sees is always said**, not only the first time: one line in the search and one under comments that hold a GIF. Not a question, no box (call; simpler than remembering who has read it).
+- **Off switch:** none (Andrew). The tap does that for each reader: nobody connects to KLIPY without choosing it.
+- **A GIF is a comment:** the same people see it, the writer or the owner deletes it, the bell says "Kate commented", the limit on how many is the same.
+- **Filter:** the strictest, `content_filter=high`, on every search (call).
+- **Less motion:** no special case. Nothing moves until it is tapped, and a second tap hides it (call).
+- **Gone, or KLIPY down:** "This GIF can't be shown right now." The words and the rest of the page work.
+- **No key set:** no GIF button, and old GIF comments say the same line. That is also how to turn it off for everybody.
+- **Never** sent to the AI, an email, a log line or telemetry.
+- **Not in the first release:** GIFs without a tap, favourites, trending, stickers.
+
+## For the builder
+
+- Migration: `entry_comments.gif_slug` text NULL. `body` may be empty only with a slug. Additive: the release before shows an empty comment.
+- `POST …/comments` takes `gif_slug`: letters, digits, `-` and `_`, at most 200 characters, refused with search's `--` ending; `CommentOut` returns it. The server never calls KLIPY.
+- The key comes from the server (`KLIPY_APP_KEY` in `app.env`, set by hand: `deploy/nuc-ops.md` § B-Gifs) with the comments to signed-in people only, so it can be changed without a build.
+- `apps/web/src/lib/klipy.ts` is the only file that knows KLIPY: search and one by slug, `referrerPolicy: 'no-referrer'`, no cookies, no `customer_id`, no share call. When a GIF is picked, one Items call gives its plain slug to send with the comment. `xs` webp (about 30 KB) in the results, `sm` webp or mp4 (60 to 100 KB) in a comment; a `gif` file is 5 to 20 times larger. Addresses used as they come and never kept.
+- The browser measurements (Grafana) must not record KLIPY requests: their addresses hold the search words and the key.
+- Whether it is one entry or many, the search closes on Escape and works from the keyboard.
+
+## Promise to families
+
+**Touched:** a new company receives something, from people who search or tap. In the same release:
+
+- `/ai` § Who else gets anything, and `/privacy` § Who receives it: "KLIPY gets what you search for when you add a GIF, and the internet address and browser of anyone who searches for a GIF or taps Show GIF. Nothing from your diary."
+- `/ai` § Who can see reactions and comments says they are "never sent to the AI or to any other company". Add: "A GIF in a comment comes from KLIPY, which can tell that somebody opened it."
+- **Asking everyone to agree again (row 133): no (call).** The rule names "a new company receiving their data". Here nothing goes unless a person taps, with the line above at that moment. Andrew may decide otherwise.
 
 ## Verify
 
-- `make test-all`, the dev stack check, then on the live site with two test accounts at phone and desktop size.
-- For A and B: a browser test that reads an entry with a GIF and fails if any request goes to an address that isn't ours.
-- For A: the written permission is saved, with its date, before the release.
+- Point 3 above with the production key.
+- Server tests: a GIF with and without words, a wrong slug, neither words nor GIF.
+- A browser test with KLIPY replaced by a stand-in: opening an entry with a GIF makes **no** request to KLIPY until Show GIF is tapped; the search sends only the words, the filter and the key.
+- A test that no AI prompt, email or measurement holds a slug or a KLIPY address.
+- `make test-all`, the dev stack check, then the live site with two test accounts at phone and desktop size.
+
+## Needs from Andrew
+
+The test key is there. Production access was asked for on 2026-12-28; the release waits for it.

@@ -1539,6 +1539,9 @@ class EntryComment(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    # A GIF's short name at KLIPY (row 149), never its address or a file; the words may then be
+    # empty.
+    gif_slug: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -1550,7 +1553,7 @@ class EntryComment(Base):
 
 
 class CommentMention(Base):
-    """Somebody picked with @ in a comment (row 150). It opens nothing: only an EntryTag does.
+    """Somebody picked with @ in a comment (row 151). It opens nothing: only an EntryTag does.
     Only services/mentions.py writes it."""
 
     __tablename__ = "comment_mentions"

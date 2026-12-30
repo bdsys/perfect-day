@@ -33,8 +33,9 @@ class ReactionOut(BaseModel):
 class CommentOut(BaseModel):
     id: uuid.UUID
     author: PersonOut
-    body: str
-    mentions: list[str]  # names in the text that were picked with @ (row 150)
+    body: str  # may be empty when there is a GIF
+    gif_slug: str | None  # its short name at KLIPY; the browser fetches it, on a tap (row 149)
+    mentions: list[str]  # names in the text that were picked with @ (row 151)
     created_at: datetime
     can_delete: bool  # the writer's own, or the caller owns the diary
 
@@ -45,6 +46,7 @@ class TalkOut(BaseModel):
     reactions: list[ReactionOut]
     comments: list[CommentOut]  # oldest first
     has_earlier: bool
+    gif_key: str | None  # for KLIPY; None: GIFs are off
     can_tag: bool  # the caller may change who is tagged in the entry
 
 
@@ -60,6 +62,7 @@ def comment_out(
         id=comment.id,
         author=member_out(author),
         body=comment.body,
+        gif_slug=comment.gif_slug,
         mentions=mentions,
         created_at=comment.created_at,
         can_delete=caller.id in (comment.user_id, diary.owner_user_id),
