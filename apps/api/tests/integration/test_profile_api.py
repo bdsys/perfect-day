@@ -168,7 +168,21 @@ async def test_notice_settings_are_on_and_change_separately(client: AsyncClient)
     assert (await client.get(ME, headers=headers)).json() == {**before, "notify_diary": False}
 
 
-@pytest.mark.parametrize("field", ["notify_comments", "notify_reactions", "notify_diary"])
+async def test_gifs_show_by_themselves_until_turned_off(client: AsyncClient) -> None:
+    headers = await register_and_login(client, "profile-gifs@example.com")
+    before = (await client.get(ME, headers=headers)).json()
+    assert before["show_gifs"] is True
+    r = await client.patch(ME, json={"show_gifs": False}, headers=headers)
+    assert r.json() == {**before, "show_gifs": False}
+    r = await client.patch(ME, json={"notify_diary": False}, headers=headers)
+    assert r.json() == {**before, "show_gifs": False, "notify_diary": False}
+    r = await client.patch(ME, json={"show_gifs": True}, headers=headers)
+    assert r.json() == {**before, "notify_diary": False}
+
+
+@pytest.mark.parametrize(
+    "field", ["notify_comments", "notify_reactions", "notify_diary", "show_gifs"]
+)
 async def test_notice_settings_refuse_null(client: AsyncClient, field: str) -> None:
     headers = await register_and_login(client, "profile-notices-null@example.com")
     assert (await client.patch(ME, json={field: None}, headers=headers)).status_code == 422

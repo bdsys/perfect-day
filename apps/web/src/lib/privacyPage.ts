@@ -85,7 +85,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       '- Open-Meteo gets a date and a rough location, or a place’s name, to look up the weather.',
       '- Resend sends our email.',
       '- Apple, Google or Mozilla, whichever makes your browser, delivers phone notices if you turn them on. We encrypt them, so it can’t read them.',
-      '- KLIPY gets what you search for when you add a GIF, and the internet address and browser of anyone who searches for a GIF or taps Show GIF. Nothing from your diary.',
+      '- KLIPY gets what you search for when you add a GIF, and the internet address and browser of anyone a GIF is shown to. Nothing from your diary. To make GIFs wait until you tap them, turn off Show GIFs automatically in Profile.',
       '- Cloudflare carries the site’s traffic.',
       '- Grafana gets performance measurements, never what’s in a diary.',
       `${AI_LINK} says exactly what each one gets.`,

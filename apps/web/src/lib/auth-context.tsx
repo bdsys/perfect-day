@@ -32,7 +32,8 @@ interface AuthState {
   loginWithGoogle: (idToken: string) => Promise<void>
   /** Row 127: set a new password from the emailed link, signed in afterwards. */
   resetPassword: (token: string, password: string) => Promise<void>
-  refreshUser: () => Promise<void>
+  /** Looks at the account again, or takes what saving it has just answered. */
+  refreshUser: (saved?: UserProfile) => Promise<void>
   restore: () => Promise<void>
 }
 
@@ -283,8 +284,8 @@ export function AuthProvider({ children, footer }: { children: React.ReactNode; 
     return stop
   }, [applyProfile])
 
-  const refreshUser = useCallback(async () => {
-    await applyProfile(await api.auth.me())
+  const refreshUser = useCallback(async (saved?: UserProfile) => {
+    await applyProfile(saved ?? await api.auth.me())
   }, [applyProfile])
 
   const afterLogin = useCallback(async () => {

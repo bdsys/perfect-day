@@ -77,6 +77,7 @@ export default function ProfilePage() {
   const [avatar, setAvatar] = useState<AvatarChoice | undefined>(user?.avatar)
   const [unit, setUnit] = useState<TemperatureUnit>(user?.temperature_unit ?? 'F')
   const [notices, setNotices] = useState(() => noticesOf(user))
+  const [gifs, setGifs] = useState(user?.show_gifs ?? true)
   // A refreshed user (after a save, or signing in) resets the choices in this render.
   const [shownUser, setShownUser] = useState(user)
   if (user !== shownUser) {
@@ -85,6 +86,7 @@ export default function ProfilePage() {
       setAvatar(user.avatar)
       setUnit(user.temperature_unit)
       setNotices(noticesOf(user))
+      setGifs(user.show_gifs ?? true)
     }
   }
   const { theme } = useTheme()
@@ -102,6 +104,7 @@ export default function ProfilePage() {
   const [iconError, setIconError] = useState('')
   const [unitError, setUnitError] = useState('')
   const [noticesError, setNoticesError] = useState('')
+  const [gifsError, setGifsError] = useState('')
   const [google, setGoogle] = useState<Integration | null>(null)
   const [googleLoaded, setGoogleLoaded] = useState(false)
   const [googleError, setGoogleError] = useState('')
@@ -125,6 +128,11 @@ export default function ProfilePage() {
     api.auth.myPlan().then((p) => setPlanName(p.plan_name)).catch(() => {})
     loadGoogle()
   }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Opened in a new tab: the switch arrives after the browser has already looked for #gifs.
+  useEffect(() => {
+    if (user && !authLoading && window.location.hash === '#gifs') document.getElementById('gifs')?.scrollIntoView()
+  }, [user?.id, authLoading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!user) return
@@ -261,6 +269,21 @@ export default function ProfilePage() {
     } catch {
       setNotices(before)
       setNoticesError("Couldn't save that. Try again.")
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function saveGifs(on: boolean) {
+    setGifs(on)
+    setBusy('gifs')
+    setGifsError('')
+    try {
+      // What it answers is the account now: asking again could fail, and undo a choice that was saved.
+      await refreshUser(await api.auth.updateProfile({ show_gifs: on }))
+    } catch {
+      setGifs(!on)
+      setGifsError("Couldn't save that. Try again.")
     } finally {
       setBusy(null)
     }
@@ -554,6 +577,26 @@ export default function ProfilePage() {
           </p>
           {noticesError && <p className="error-message" role="alert">{noticesError}</p>}
           <PhoneNoticesSwitch />
+        </section>
+
+        <section id="gifs" className="card profile-section" aria-labelledby="gifs-h">
+          <h2 id="gifs-h">GIFs</h2>
+          <label className="switch-row">
+            <span>Show GIFs automatically</span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              checked={gifs}
+              disabled={busy === 'gifs'}
+              onChange={(e) => saveGifs(e.target.checked)}
+            />
+          </label>
+          <p className="profile-helper">
+            GIFs in comments come from KLIPY, which sees the internet address and browser of whoever one is shown to.
+            Off means a GIF waits until you tap it.
+          </p>
+          {gifsError && <p className="error-message" role="alert">{gifsError}</p>}
         </section>
 
         <section className="card profile-section" aria-labelledby="friends-h">

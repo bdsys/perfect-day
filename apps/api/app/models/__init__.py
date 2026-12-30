@@ -128,6 +128,8 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     notify_diary: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     # Row 127: the weekly round-up email, and when one was last queued for this person.
     notify_roundup: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    # Row 158: whether GIFs in comments load by themselves. KLIPY then sees their address.
+    show_gifs: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     roundup_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Stamped into every access token as "sv". A password reset, a Google claim and
     # "Sign out of all devices" raise it, so access tokens from before stop at once.

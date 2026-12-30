@@ -36,8 +36,9 @@ jest.mock('@/lib/feed-summary', () => ({
 }))
 const mockLogout = jest.fn()
 let mockUser: Record<string, unknown> | null
+let mockLoading = false
 jest.mock('@/lib/auth-context', () => ({
-  useAuth: () => ({ user: mockUser, loading: false, avatarUrl: null, refreshUser: mockRefreshUser, logout: mockLogout }),
+  useAuth: () => ({ user: mockUser, loading: mockLoading, avatarUrl: null, refreshUser: mockRefreshUser, logout: mockLogout }),
 }))
 const mockReplace = jest.fn()
 let mockSearch = ''
@@ -684,6 +685,62 @@ describe('Notices (row 122)', () => {
     await act(async () => { fireEvent.click(comments()) })
     expect(comments()).toBeChecked()
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save that. Try again.")
+  })
+})
+
+describe('GIFs (row 158)', () => {
+  const gifs = () => screen.getByRole('switch', { name: 'Show GIFs automatically' })
+
+  it('shows what is saved and saves only its own', async () => {
+    mockUser = { ...mockUser, show_gifs: true }
+    await renderPage()
+    expect(gifs()).toBeChecked()
+    expect(gifs().closest('section')).toHaveAttribute('id', 'gifs') // the line under comments leads here
+    await act(async () => { fireEvent.click(gifs()) })
+    expect(a.auth.updateProfile.mock.calls).toEqual([[{ show_gifs: false }]])
+    expect(mockRefreshUser).toHaveBeenCalled()
+    expect(gifs()).not.toBeChecked()
+    expect(screen.getByText('GIFs in comments come from KLIPY, which sees the internet address and browser of whoever one is shown to. Off means a GIF waits until you tap it.')).toBeInTheDocument()
+  })
+
+  it('goes back and says so when it was not saved', async () => {
+    mockUser = { ...mockUser, show_gifs: true }
+    a.auth.updateProfile.mockRejectedValue(new Error('down'))
+    await renderPage()
+    await act(async () => { fireEvent.click(gifs()) })
+    expect(gifs()).toBeChecked()
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save that. Try again.")
+  })
+
+  it('uses what the save answered: a second question that fails can’t undo it', async () => {
+    mockUser = { ...mockUser, show_gifs: true }
+    const saved = { ...mockUser, show_gifs: false }
+    a.auth.updateProfile.mockResolvedValue(saved)
+    await renderPage()
+    await act(async () => { fireEvent.click(gifs()) })
+    expect(mockRefreshUser).toHaveBeenCalledWith(saved)
+  })
+
+  it('opened there in a new tab, it waits for the page to be more than "Loading…"', async () => {
+    const scroll = jest.fn()
+    Element.prototype.scrollIntoView = scroll
+    window.location.hash = '#gifs'
+    mockLoading = true // the account arrives a moment before this is over
+    const { rerender } = render(<ProfilePage />)
+    mockLoading = false
+    await act(async () => { rerender(<ProfilePage />) })
+    expect(scroll).toHaveBeenCalledTimes(1)
+    window.location.hash = ''
+  })
+
+  it.each([['#gifs', 1], ['', 0]])('opened at "%s" in a new tab, it goes to the switch %i times', async (hash, times) => {
+    const scroll = jest.fn()
+    Element.prototype.scrollIntoView = scroll
+    window.location.hash = hash
+    await renderPage()
+    expect(scroll).toHaveBeenCalledTimes(times)
+    if (times) expect(scroll.mock.contexts[0]).toBe(gifs().closest('section'))
+    window.location.hash = ''
   })
 })
 

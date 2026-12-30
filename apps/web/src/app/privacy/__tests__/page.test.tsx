@@ -133,3 +133,10 @@ describe('Privacy policy (row 35: Google asks for it before publishing)', () => 
     expect(text()).toContain('who is tagged, is never sent to the AI')
   })
 })
+
+it('says that GIFs show by themselves, what KLIPY then sees, and where to turn that off (row 158)', () => {
+  const all = PRIVACY_SECTIONS.flatMap((x) => x.answer).join(' ')
+  expect(all).toContain('the internet address and browser of anyone a GIF is shown to')
+  expect(all).toContain('Show GIFs automatically')
+  expect(all).not.toMatch(/taps Show GIF|unless you search or tap/)
+})

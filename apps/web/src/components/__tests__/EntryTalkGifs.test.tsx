@@ -8,7 +8,8 @@ jest.mock('@/lib/api', () => ({
   api: { talk: { get: jest.fn(), comment: jest.fn(), mentionable: jest.fn() }, auth: { updateProfile: jest.fn() }, people: { avatar: jest.fn() } },
 }))
 jest.mock('@/lib/klipy', () => ({ getGif: jest.fn(), searchGifs: jest.fn() }))
-jest.mock('@/lib/auth-context', () => ({ useAuth: () => ({ refreshUser: () => Promise.resolve() }) }))
+let mockUser: { show_gifs?: boolean } | null = null
+jest.mock('@/lib/auth-context', () => ({ useAuth: () => ({ user: mockUser, refreshUser: () => Promise.resolve() }) }))
 
 const talk = api.talk as jest.Mocked<typeof api.talk>
 const search = searchGifs as jest.Mock
@@ -31,7 +32,10 @@ const find = async (words: string) => {
   await click('Search')
 }
 
-afterEach(() => jest.resetAllMocks())
+afterEach(() => {
+  jest.resetAllMocks()
+  mockUser = null
+})
 
 describe('reading', () => {
   it('asks KLIPY for nothing until Show GIF is tapped, and hides it again', async () => {
@@ -76,6 +80,94 @@ describe('reading', () => {
   it('says nothing about KLIPY where there is no GIF', async () => {
     await show(loaded([said('c1', 'Ha!', null)]))
     expect(screen.queryByText(/KLIPY/)).toBeNull()
+  })
+})
+
+describe('by themselves (row 158)', () => {
+  // The comments the browser has said are near the screen.
+  let near: () => Promise<void>
+  let still = false
+  beforeEach(() => {
+    mockUser = { show_gifs: true }
+    still = false
+    const seen: ((e: { isIntersecting: boolean }[]) => void)[] = []
+    near = async () => { await act(async () => { seen.forEach((tell) => tell([{ isIntersecting: true }])) }) }
+    window.IntersectionObserver = class {
+      constructor(tell: (e: { isIntersecting: boolean }[]) => void) { seen.push(tell) }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver
+    window.matchMedia = ((query: string) => ({ matches: still && query.includes('reduced-motion'), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+    get.mockResolvedValue(gif('dance', 'Happy dance'))
+  })
+  afterEach(() => {
+    delete (window as { IntersectionObserver?: unknown }).IntersectionObserver
+    delete (window as { matchMedia?: unknown }).matchMedia
+  })
+  const dance = () => screen.queryByRole('img', { name: 'Happy dance' })
+
+  it('shows one when it comes near the screen, and hidden it stays hidden', async () => {
+    await show(loaded([said('c1', 'Ha!', 'dance')]))
+    expect(get).not.toHaveBeenCalled()
+    await near()
+    expect(get.mock.calls).toEqual([['KEY', 'dance']])
+    expect(dance()).toHaveAttribute('referrerpolicy', 'no-referrer')
+    expect(screen.getByText(/GIFs come from KLIPY, which sees your internet address\. You can turn them off in/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/profile#gifs')
+    await click('Hide GIF')
+    await near()
+    expect(dance()).toBeNull()
+    expect(get).toHaveBeenCalledTimes(1)
+    await click('Show GIF')
+    expect(dance()).toBeInTheDocument()
+  })
+
+  it('on the Feed, a hidden one stays hidden when the comments are closed and opened again', async () => {
+    talk.get.mockResolvedValue(loaded([said('c1', 'Ha!', 'dance'), said('c2', 'Me too', 'dance')]))
+    render(<EntryTalk entryId="e1" start={{ reactions: [], comments: 2 }} />)
+    const comments = () => click(/2 comments/)
+    await comments()
+    await near()
+    expect(screen.getAllByRole('img', { name: 'Happy dance' })).toHaveLength(2)
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Hide GIF' })[0]) })
+    await comments()
+    await comments()
+    await near()
+    expect(screen.getAllByRole('img', { name: 'Happy dance' })).toHaveLength(1) // the one not hidden
+    expect(within(screen.getAllByRole('listitem')[0]).getByRole('button', { name: 'Show GIF' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['turned off in Profile', () => { mockUser = { show_gifs: false } }],
+    ['a server that doesn’t say', () => { mockUser = {} }],
+    ['nobody loaded yet', () => { mockUser = null }],
+    ['the device asks for less motion', () => { still = true }],
+  ])('waits for a tap: %s', async (_, when) => {
+    when()
+    await show(loaded([said('c1', 'Ha!', 'dance')]))
+    await near()
+    expect(get).not.toHaveBeenCalled()
+    expect(screen.getByText(/which sees your internet address when you tap Show GIF\./)).toBeInTheDocument()
+    await click('Show GIF')
+    expect(dance()).toBeInTheDocument()
+  })
+
+  it('one that can’t be shown is asked for once, and can be tried again', async () => {
+    get.mockResolvedValue(null)
+    await show(loaded([said('c1', 'Ha!', 'dance')]))
+    await near()
+    await near()
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('This GIF can’t be shown right now.')).toBeInTheDocument()
+    get.mockResolvedValue(gif('dance', 'Happy dance'))
+    await click('Show GIF')
+    expect(dance()).toBeInTheDocument()
+  })
+
+  it('without a key it asks for nothing', async () => {
+    await show(loaded([said('c1', 'Ha!', 'dance')], null))
+    await near()
+    expect(get).not.toHaveBeenCalled()
   })
 })
 

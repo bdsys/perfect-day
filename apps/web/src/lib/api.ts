@@ -340,6 +340,8 @@ export interface UserProfile {
   // Row 127: the weekly round-up email, and the zone its Saturday 09:00 is read in.
   notify_roundup: boolean
   time_zone: string | null
+  // Row 158: GIFs in comments load by themselves. Missing from a server older than this page.
+  show_gifs?: boolean
   // R23: unconfirmed, and a confirm link is out (unused, unexpired). Accounts from
   // before row 127 were never sent one.
   confirm_pending: boolean
@@ -1489,6 +1491,7 @@ export const api = {
       notify_diary?: boolean
       notify_roundup?: boolean
       time_zone?: string
+      show_gifs?: boolean
     }): Promise<UserProfile> {
       return apiFetch('/v1/auth/me', { method: 'PATCH', body: JSON.stringify(p) })
     },

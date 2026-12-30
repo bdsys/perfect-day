@@ -2,7 +2,8 @@
  * GIFs from KLIPY (row 149). The only file that knows it.
  *
  * KLIPY's rules want each person's own browser to ask, so whoever searches or shows a GIF
- * connects to it: call these only after a tap. No referrer, no cookies and none of its numbers
+ * connects to it: call these only after a tap, or for a GIF on screen when the person's switch
+ * for that is on (`useShowGifs`). No referrer, no cookies and none of its numbers
  * for a person (`customer_id`). Never keep a GIF's address or file, only its short name.
  * https://docs.klipy.com/integration-requirements
  */

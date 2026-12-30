@@ -1,6 +1,7 @@
 /**
  * E2E: a GIF in a comment (row 149). KLIPY is a stand-in here. Sam searches, picks and sends one;
- * Maya opens the entry and her browser asks KLIPY for nothing until she taps Show GIF.
+ * Maya opens the entry and it shows by itself, once it is near the screen (row 158). With her
+ * switch off in Profile, her browser asks KLIPY for nothing until she taps Show GIF.
  */
 import { test, expect, request as playwrightRequest, type Browser, type Page } from '@playwright/test'
 import { confirmEmail } from './email'
@@ -38,7 +39,7 @@ async function signIn(browser: Browser, email: string) {
   return { page, asked }
 }
 
-test('a GIF is sent, and loads for others only when tapped', async ({ browser }) => {
+test('a GIF is sent, and shows for others by itself, or when tapped if they prefer', async ({ browser }) => {
   test.setTimeout(90_000)
   const stamp = Date.now()
   const emails = { sam: `e2e-gif-sam-${stamp}@example.com`, maya: `e2e-gif-maya-${stamp}@example.com` }
@@ -59,7 +60,7 @@ test('a GIF is sent, and loads for others only when tapped', async ({ browser })
   const { token } = await post(`/v1/diaries/${diaryId}/invitations`, sam, { email: emails.maya, role: 'viewer' })
   await post(`/v1/invitations/${token}/accept`, maya)
   const { id: entryId } = await post(`/v1/diaries/${diaryId}/entries`, sam, {
-    entry_date: '2026-05-16', title: 'Swings at the park', body_markdown: 'We spent the morning at the park.',
+    entry_date: '2026-05-16', title: 'Swings at the park', body_markdown: Array(60).fill('We spent the morning at the park.').join('\n\n'),
   })
   await post(`/v1/entries/${entryId}/publish`, sam)
 
@@ -76,16 +77,35 @@ test('a GIF is sent, and loads for others only when tapped', async ({ browser })
   await s.page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(s.page.getByRole('listitem').getByRole('img', { name: 'Happy dance' })).toBeVisible()
 
-  // 2. Maya: nothing from KLIPY until she taps.
+  // 2. Maya: far down a long entry nothing is asked of KLIPY; on the way there, it shows.
   const m = await signIn(browser, emails.maya)
   await m.page.goto(`/entries/${entryId}`)
-  await expect(m.page.getByRole('button', { name: 'Show GIF' })).toBeVisible()
+  const button = m.page.getByRole('button', { name: 'Show GIF' })
+  const dance = m.page.getByRole('img', { name: 'Happy dance' })
+  await expect(button).toBeAttached()
   await m.page.waitForLoadState('networkidle')
   expect(m.asked).toHaveLength(0)
-  await m.page.getByRole('button', { name: 'Show GIF' }).click()
-  await expect(m.page.getByRole('img', { name: 'Happy dance' })).toBeVisible()
+  await button.scrollIntoViewIfNeeded()
+  await expect(dance).toBeVisible()
   // The plain name: not the one that says what Sam searched for.
   expect(m.asked[0].searchParams.get('slugs')).toBe('happy-dance-43')
+  // 3. Off in Profile: it waits for a tap again.
+  await m.page.getByRole('link', { name: 'Profile', exact: true }).last().click()
+  const gifs = m.page.getByRole('switch', { name: 'Show GIFs automatically' })
+  await expect(gifs).toBeChecked()
+  await expect(gifs).toBeInViewport() // the link leads to the switch, not to the top of Profile
+  await m.page.reload() // as in a new tab: the switch comes later than the page
+  await expect(gifs).toBeInViewport()
+  await gifs.click()
+  await expect(gifs).not.toBeChecked()
+  await expect(gifs).toBeEnabled()
+  m.asked.length = 0
+  await m.page.goto(`/entries/${entryId}`)
+  await button.scrollIntoViewIfNeeded()
+  await m.page.waitForLoadState('networkidle')
+  expect(m.asked).toHaveLength(0)
+  await button.click()
+  await expect(dance).toBeVisible()
   for (const { page } of [s, m]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
   }

@@ -13,6 +13,7 @@ import { whoIsTagged } from '@/lib/audience'
 import { useAuth } from '@/lib/auth-context'
 import type { Gif } from '@/lib/klipy'
 import { picksIn } from '@/lib/mention'
+import { useShowGifs } from '@/lib/use-show-gifs'
 import { tagProblem } from '@/lib/tags'
 import { listNames, onShowComments, plural, REACTIONS, reactionSummary, showEntry, showTags, timeAgo } from '@/lib/talk'
 
@@ -53,6 +54,7 @@ const stillTagged = (names: string[]) =>
 /** Reactions and comments on one entry (row 122), for everyone who sees it. */
 export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, tagged }: Props) {
   const { refreshUser } = useAuth()
+  const gifsByThemselves = useShowGifs()
   const [reactions, setReactions] = useState<Reaction[]>(start?.reactions ?? [])
   const [count, setCount] = useState(start?.comments ?? 0)
   const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier' | 'can_tag' | 'gif_key'> | null>(null)
@@ -63,6 +65,8 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const [gifOnItsWay, setGifOnItsWay] = useState(false) // tapped: Send would leave it behind
   // Sent from here, by comment: this browser has them already, so they show at once.
   const [sentGifs, setSentGifs] = useState<Record<string, Gif>>({})
+  // Hidden here, by comment: they stay so when the comments are closed and opened again.
+  const [hiddenGifs, setHiddenGifs] = useState<Record<string, boolean>>({})
   // Together, so that a pick never outlives its name in the text: it may open the entry to them.
   const [{ text, picks }, setDraft] = useState<{ text: string; picks: Mentionable[] }>({ text: '', picks: [] })
   // Who can see the entry changed: whom to offer is asked again.
@@ -368,7 +372,16 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                         <div className="talk-bubble">
                           <strong>{c.author.name}</strong>
                           {c.body && <p className="talk-body"><NamedText text={c.body} names={c.mentions ?? []} /></p>}
-                          {c.gif_slug && <GifComment gifKey={talk.gif_key} slug={c.gif_slug} start={sentGifs[c.id]} />}
+                          {c.gif_slug && (
+                            <GifComment
+                              gifKey={talk.gif_key}
+                              slug={c.gif_slug}
+                              start={sentGifs[c.id]}
+                              byItself={gifsByThemselves}
+                              hidden={hiddenGifs[c.id] ?? false}
+                              onHide={(hidden) => setHiddenGifs((all) => ({ ...all, [c.id]: hidden }))}
+                            />
+                          )}
                         </div>
                         <small>
                           {timeAgo(c.created_at, new Date())}
@@ -392,7 +405,11 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                 </p>
               )}
               {talk.gif_key && talk.comments.some((c) => c.gif_slug) && (
-                <p className="talk-note">GIFs come from KLIPY, which sees your internet address when you tap Show GIF.</p>
+                <p className="talk-note">
+                  {gifsByThemselves
+                    ? <>GIFs come from KLIPY, which sees your internet address. You can turn them off in <Link href="/profile#gifs">Profile</Link>.</>
+                    : 'GIFs come from KLIPY, which sees your internet address when you tap Show GIF.'}
+                </p>
               )}
               {findingGif && talk.gif_key && (
                 <GifPicker
