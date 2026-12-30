@@ -65,6 +65,8 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const [gifOnItsWay, setGifOnItsWay] = useState(false) // tapped: Send would leave it behind
   // Sent from here, by comment: this browser has them already, so they show at once.
   const [sentGifs, setSentGifs] = useState<Record<string, Gif>>({})
+  // Hidden here, by comment: they stay so when the comments are closed and opened again.
+  const [hiddenGifs, setHiddenGifs] = useState<Record<string, boolean>>({})
   // Together, so that a pick never outlives its name in the text: it may open the entry to them.
   const [{ text, picks }, setDraft] = useState<{ text: string; picks: Mentionable[] }>({ text: '', picks: [] })
   // Who can see the entry changed: whom to offer is asked again.
@@ -370,7 +372,16 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                         <div className="talk-bubble">
                           <strong>{c.author.name}</strong>
                           {c.body && <p className="talk-body"><NamedText text={c.body} names={c.mentions ?? []} /></p>}
-                          {c.gif_slug && <GifComment gifKey={talk.gif_key} slug={c.gif_slug} start={sentGifs[c.id]} byItself={gifsByThemselves} />}
+                          {c.gif_slug && (
+                            <GifComment
+                              gifKey={talk.gif_key}
+                              slug={c.gif_slug}
+                              start={sentGifs[c.id]}
+                              byItself={gifsByThemselves}
+                              hidden={hiddenGifs[c.id] ?? false}
+                              onHide={(hidden) => setHiddenGifs((all) => ({ ...all, [c.id]: hidden }))}
+                            />
+                          )}
                         </div>
                         <small>
                           {timeAgo(c.created_at, new Date())}

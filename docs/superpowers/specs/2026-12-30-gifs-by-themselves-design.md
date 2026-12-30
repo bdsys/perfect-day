@@ -30,7 +30,7 @@ Loading them through our server, so that KLIPY sees nobody, is against its rules
 
 ## Promise to families
 
-**Touched:** more people's internet address and browser go to KLIPY. Nothing from a diary does. `/privacy` and `/ai` say so in the same release, and name the switch. **Asking everybody to agree again (row 133): no (call; Andrew asked on 2026-12-30, hasn't answered this part).** KLIPY is on both pages already, and the switch is there from the start. Against it: the rule's own example is "a new company receiving their data", and this reaches people who never chose it.
+**Touched:** more people's internet address and browser go to KLIPY. Nothing from a diary does. `/privacy` and `/ai` say so in the same release, and name the switch. **Asking everybody to agree again (row 133): no (Andrew, 2026-12-30: "We don't need to ask people to agree again").** KLIPY is on both pages already, and the switch is there from the start. He was told the other side: the rule's own example is "a new company receiving their data", and this reaches people who never chose it.
 
 ## For the builder
 

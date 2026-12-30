@@ -10,6 +10,8 @@ interface Props {
   start?: Gif
   /** Loads when it comes near the screen (row 158). Otherwise nothing is asked of KLIPY until it is tapped. */
   byItself: boolean
+  hidden: boolean
+  onHide: (hidden: boolean) => void
 }
 
 /** The GIF in a comment (row 149). */
@@ -23,13 +25,13 @@ export function GifComment({ gifKey, ...rest }: Props) {
 
 const Unavailable = () => <p className="talk-note" role="status">This GIF can’t be shown right now.</p>
 
-function Shown({ gifKey, slug, start, byItself }: Props & { gifKey: string }) {
+function Shown({ gifKey, slug, start, byItself, hidden, onHide }: Props & { gifKey: string }) {
   const [gif, setGif] = useState<Gif | null>(start ?? null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  // Once: a hidden or failed one waits for a tap.
+  // Once: one that failed waits for a tap.
   const asked = useRef(!!start)
-  const [box, near] = useNearScreen<HTMLDivElement>(byItself && !start)
+  const [box, near] = useNearScreen<HTMLDivElement>(byItself && !hidden && !start)
 
   const show = useCallback(async () => {
     asked.current = true
@@ -42,12 +44,18 @@ function Shown({ gifKey, slug, start, byItself }: Props & { gifKey: string }) {
   }, [gifKey, slug])
 
   useEffect(() => {
-    if (byItself && near && !asked.current) void show()
-  }, [byItself, near, show])
+    if (byItself && near && !hidden && !asked.current) void show()
+  }, [byItself, near, hidden, show])
+
+  const visible = gif && !hidden
+  function tapped() {
+    onHide(!!visible)
+    if (!gif) void show()
+  }
 
   return (
     <div ref={box}>
-      {gif && (
+      {visible && (
         // eslint-disable-next-line @next/next/no-img-element -- KLIPY's rules: straight from it, never through us
         <img
           src={gif.url}
@@ -62,8 +70,8 @@ function Shown({ gifKey, slug, start, byItself }: Props & { gifKey: string }) {
         />
       )}
       {failed && <Unavailable />}
-      <button type="button" className="talk-action" disabled={busy} onClick={() => (gif ? setGif(null) : void show())}>
-        {gif ? 'Hide GIF' : busy ? 'Loading…' : 'Show GIF'}
+      <button type="button" className="talk-action" disabled={busy} onClick={tapped}>
+        {visible ? 'Hide GIF' : busy ? 'Loading…' : 'Show GIF'}
       </button>
     </div>
   )

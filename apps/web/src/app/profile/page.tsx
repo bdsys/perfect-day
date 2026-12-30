@@ -129,6 +129,11 @@ export default function ProfilePage() {
     loadGoogle()
   }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Opened in a new tab: the switch arrives after the browser has already looked for #gifs.
+  useEffect(() => {
+    if (user && window.location.hash === '#gifs') document.getElementById('gifs')?.scrollIntoView()
+  }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!user) return
     void loadKept()
@@ -274,8 +279,8 @@ export default function ProfilePage() {
     setBusy('gifs')
     setGifsError('')
     try {
-      await api.auth.updateProfile({ show_gifs: on })
-      await refreshUser()
+      // What it answers is the account now: asking again could fail, and undo a choice that was saved.
+      await refreshUser(await api.auth.updateProfile({ show_gifs: on }))
     } catch {
       setGifs(!on)
       setGifsError("Couldn't save that. Try again.")

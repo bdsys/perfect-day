@@ -122,6 +122,21 @@ describe('by themselves (row 158)', () => {
     expect(dance()).toBeInTheDocument()
   })
 
+  it('on the Feed, a hidden one stays hidden when the comments are closed and opened again', async () => {
+    talk.get.mockResolvedValue(loaded([said('c1', 'Ha!', 'dance'), said('c2', 'Me too', 'dance')]))
+    render(<EntryTalk entryId="e1" start={{ reactions: [], comments: 2 }} />)
+    const comments = () => click(/2 comments/)
+    await comments()
+    await near()
+    expect(screen.getAllByRole('img', { name: 'Happy dance' })).toHaveLength(2)
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Hide GIF' })[0]) })
+    await comments()
+    await comments()
+    await near()
+    expect(screen.getAllByRole('img', { name: 'Happy dance' })).toHaveLength(1) // the one not hidden
+    expect(within(screen.getAllByRole('listitem')[0]).getByRole('button', { name: 'Show GIF' })).toBeInTheDocument()
+  })
+
   it.each([
     ['turned off in Profile', () => { mockUser = { show_gifs: false } }],
     ['a server that doesn’t say', () => { mockUser = {} }],

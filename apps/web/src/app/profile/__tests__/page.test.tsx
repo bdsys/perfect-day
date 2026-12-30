@@ -710,6 +710,25 @@ describe('GIFs (row 158)', () => {
     expect(gifs()).toBeChecked()
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't save that. Try again.")
   })
+
+  it('uses what the save answered: a second question that fails can’t undo it', async () => {
+    mockUser = { ...mockUser, show_gifs: true }
+    const saved = { ...mockUser, show_gifs: false }
+    a.auth.updateProfile.mockResolvedValue(saved)
+    await renderPage()
+    await act(async () => { fireEvent.click(gifs()) })
+    expect(mockRefreshUser).toHaveBeenCalledWith(saved)
+  })
+
+  it.each([['#gifs', 1], ['', 0]])('opened at "%s" in a new tab, it goes to the switch %i times', async (hash, times) => {
+    const scroll = jest.fn()
+    Element.prototype.scrollIntoView = scroll
+    window.location.hash = hash
+    await renderPage()
+    expect(scroll).toHaveBeenCalledTimes(times)
+    if (times) expect(scroll.mock.contexts[0]).toBe(gifs().closest('section'))
+    window.location.hash = ''
+  })
 })
 
 describe('Diary notifications switch (row 128)', () => {
