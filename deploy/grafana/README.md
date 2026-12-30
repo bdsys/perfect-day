@@ -87,7 +87,8 @@ that. Andrew's phone number is his own IRM setting, never here.
 | Background work stopped | the 5-minute "diaries due a scan" task has not finished once in 30 minutes: worker, beat or Redis stopped | email |
 | Real visitor check failing | signing in, opening the diary and the entry and seeing its photo has failed from both places for 35 minutes (row 135) | email |
 | AI failing | at least 3 AI calls in the last hour, and more than half did not answer usably (row 135) | email |
-| Photo uploads failing | at least 6 photo upload tries in the last hour were cut off or hit an error of ours, and that is over 20% of all tries | email |
+| Photo uploads failing | people signed in: at least 6 photo upload tries in the last hour were cut off or hit an error of ours, and that is over 20% of their tries | email |
+| Guest photo uploads failing | guests on a photo link: 2 or more tries in the last hour were cut off or hit an error of ours, whatever the share, because the guest page does not send them again | email |
 | Uptime target burning fast | the SLO plugin's fast-burn rule for "API answers well": at this rate the 14-day allowance is gone in about a day; at least 10 bad requests | email and text |
 | Uptime target burning slowly | the SLO plugin's slow-burn rule: the allowance is going faster than it should over hours; at least 10 bad requests | email |
 

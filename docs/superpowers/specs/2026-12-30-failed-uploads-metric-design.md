@@ -32,9 +32,11 @@ first value.
 
 - At a glance, beside the uptime target: "Photo uploads failed, last 24 h".
 - Overview: "Photo uploads per hour, by result".
-- Email only, "Photo uploads failing": at least 6 failed tries in an hour, and over 20% of all
-  tries. For people signed in, the app sends a cut-off photo again 5 times, so 6 is one photo that
+- Email only, "Photo uploads failing", people signed in: at least 6 failed tries in an hour, and
+  over 20% of their tries. The app sends a cut-off photo again 5 times, so 6 is one photo that
   never got through.
+- Email only, "Guest photo uploads failing": 2 or more failed guest tries in an hour, whatever the
+  share (Andrew, 2026-12-30, after the finding below). Not 1: a guest who closes the page is one.
 
 ## Limits (told to Andrew)
 
@@ -42,8 +44,7 @@ first value.
 - Uploads that never reach the NUC (525s, row 153) are not seen.
 - Profile pictures and Google Photos imports are not counted.
 - The guest page never sends a cut-off photo again (`GuestPhotoUpload.tsx` retries only `busy`), so
-  a guest's lost photo is one failure: on the tile and the chart, but too few for the email. Found
-  while building; Andrew told.
+  each failure can be a lost photo. Found while building; tracker row 163.
 
 ## Promise to families
 
