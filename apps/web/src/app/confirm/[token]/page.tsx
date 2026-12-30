@@ -3,7 +3,9 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { BrandLink } from '@/components/BrandLink'
 import { api } from '@/lib/api'
+import { useLeft } from '@/lib/use-left'
 import { useAuth } from '@/lib/auth-context'
 import { HOME, INVITE_PATH, safeNext } from '@/lib/nextPath'
 
@@ -29,6 +31,7 @@ function Confirm() {
   const [state, setState] = useState<'working' | 'done' | 'failed'>('working')
   // The link is single use: run once, even where effects run twice.
   const started = useRef(false)
+  const left = useLeft()
   const [rechecked, setRechecked] = useState(false)
   const recheckStarted = useRef(false)
 
@@ -41,10 +44,10 @@ function Confirm() {
         setState('done')
         // Signed in here too: the reminder should go away. Signed out: nothing to refresh.
         await refreshUser().catch(() => {})
-        if (next !== HOME) router.replace(next)
+        if (next !== HOME && !left.current) router.replace(next)
       })
       .catch(() => setState('failed'))
-  }, [token, next, router, refreshUser])
+  }, [token, next, router, refreshUser, left])
 
   // A used link, signed in: the link may simply have been opened before (twice, or in
   // another tab). Look at the account again; if it is confirmed, that is a success.
@@ -66,7 +69,8 @@ function Confirm() {
   const shown = state === 'done' || alreadyConfirmed ? 'done' : checking ? 'working' : state
 
   return (
-    <div className="container" style={{ maxWidth: 400, paddingTop: '4rem' }}>
+    <div className="container" style={{ maxWidth: 400, paddingTop: '2.5rem' }}>
+      <BrandLink />
       <div className="card">
         {shown === 'working' && <div className="loading">Loading…</div>}
         {shown === 'done' && (

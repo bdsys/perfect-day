@@ -217,3 +217,11 @@ it('shows no photo count when none wait, or the count is not known', () => {
   feed(null)
   expect(render(<AppHeader />).container.querySelector('.count-badge')).toBeNull()
 })
+
+it('the logo stands to the left of the name, and the link still reads "Perfect Day" (row 157)', () => {
+  render(<AppHeader />)
+  const brand = screen.getByRole('link', { name: 'Perfect Day' })
+  expect(brand.firstElementChild?.tagName).toBe('svg')
+  expect(brand.firstElementChild).toHaveAttribute('aria-hidden', 'true')
+  expect(brand).toHaveTextContent(/^Perfect Day$/)
+})

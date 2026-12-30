@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { BrandLink } from '@/components/BrandLink'
 import { api } from '@/lib/api'
 import { authErrorMessage } from '@/lib/authErrors'
 
@@ -26,7 +27,8 @@ export default function ForgotPage() {
   }
 
   return (
-    <div className="container" style={{ maxWidth: 400, paddingTop: '4rem' }}>
+    <div className="container" style={{ maxWidth: 400, paddingTop: '2.5rem' }}>
+      <BrandLink />
       <div className="card">
         <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '1.5rem' }}>Forgot password</h1>
         {sent ? (

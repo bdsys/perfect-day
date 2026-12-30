@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
+import { BrandLink } from '@/components/BrandLink'
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { authErrorMessage } from '@/lib/authErrors'
@@ -34,7 +35,8 @@ export default function ResetPage() {
   }
 
   return (
-    <div className="container" style={{ maxWidth: 400, paddingTop: '4rem' }}>
+    <div className="container" style={{ maxWidth: 400, paddingTop: '2.5rem' }}>
+      <BrandLink />
       <div className="card">
         <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '1.5rem' }}>Choose a new password</h1>
         {dead ? (

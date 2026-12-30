@@ -5,6 +5,7 @@ import Link from 'next/link'
 import Avatar from '@/components/Avatar'
 import { Bell } from '@/components/Bell'
 import RestoredNotice from '@/components/RestoredNotice'
+import { Rainbow } from '@/home/Rainbow'
 import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
 import { navigateTo } from '@/lib/navigate'
@@ -77,7 +78,10 @@ export default function AppHeader({ back }: Props) {
     <nav className="app-header">
       <div className="app-header-inner">
         <div className="app-header-left">
-          <Link href="/" className="app-header-brand">Perfect Day</Link>
+          <Link href="/" className="app-header-brand">
+            <Rainbow size={26} />
+            <span className="app-header-name">Perfect Day</span>
+          </Link>
         </div>
         {user && (
           <div className="app-header-links">
