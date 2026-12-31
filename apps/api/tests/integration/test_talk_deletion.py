@@ -6,9 +6,9 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import delete, func, select
 
-from app.models import Diary, Entry, EntryComment, EntryReaction
+from app.models import CommentReaction, Diary, Entry, EntryComment, EntryReaction
 from tests.fixtures.factories import mark_due_for_hard_delete
-from tests.integration.talk_helpers import ago, comment, make_family, react
+from tests.integration.talk_helpers import ago, comment, make_family, react, react_to
 
 
 async def _writers(db, model) -> set:
@@ -66,3 +66,25 @@ async def test_a_handover_keeps_everyone_elses(client, db_session):
     assert new_owner == mary_id
     assert await _writers(db_session, EntryComment) == {mary_id, ana_id}
     assert await _writers(db_session, EntryReaction) == {mary_id, ana_id}
+
+
+async def test_replies_go_with_the_comment_and_with_its_writers_account(client, db_session):
+    """Also what others wrote and reacted under it; what stands beside it stays."""
+    from app.workers.hard_delete import hard_delete_user
+
+    f = await make_family(db_session)
+    mary_id = f.mary.id
+    marys = await comment(db_session, f.entry, f.mary)
+    under = await comment(db_session, f.entry, f.ana, to=marys)
+    beside = await comment(db_session, f.entry, f.ana)
+    answer = await comment(db_session, f.entry, f.owner, to=beside)
+    for said, who in ((marys, f.ana), (under, f.owner), (beside, f.mary), (beside, f.owner)):
+        await react_to(db_session, said, who)
+    kept = {beside.id, answer.id}
+    owner_id = f.owner.id
+    await mark_due_for_hard_delete(db_session, f.mary)
+    await hard_delete_user(mary_id)
+
+    db_session.expire_all()
+    assert set(await db_session.scalars(select(EntryComment.id))) == kept
+    assert await _writers(db_session, CommentReaction) == {owner_id}

@@ -10,7 +10,15 @@ import app
 from app.models import Entry
 
 APP = Path(app.__file__).parent
-TALK = ("EntryComment", "EntryReaction", "entry_comments", "entry_reactions", "services.talk")
+TALK = (
+    "EntryComment",
+    "EntryReaction",
+    "CommentReaction",
+    "entry_comments",
+    "entry_reactions",
+    "comment_reactions",
+    "services.talk",
+)
 
 
 def test_no_code_that_reaches_the_ai_touches_them():
@@ -25,4 +33,4 @@ def test_no_code_that_reaches_the_ai_touches_them():
 
 def test_loading_an_entry_never_loads_them():
     related = {r.mapper.class_.__name__ for r in inspect(Entry).relationships}
-    assert related and not related & {"EntryComment", "EntryReaction"}
+    assert related and not related & {"EntryComment", "EntryReaction", "CommentReaction"}

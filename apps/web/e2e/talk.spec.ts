@@ -85,11 +85,11 @@ test('family reacts and comments; the bell tells the right people', async ({ bro
   await gPage.reload()
   const card = gPage.getByRole('article')
   // A tap elsewhere puts the choices away.
-  await card.getByRole('button', { name: 'React' }).click()
+  await card.getByRole('button', { name: 'React', exact: true }).click()
   await expect(card.getByRole('group', { name: 'Reactions' })).toBeVisible()
   await card.getByText('We spent the morning at the park.').click()
   await expect(card.getByRole('group', { name: 'Reactions' })).toHaveCount(0)
-  await card.getByRole('button', { name: 'React' }).click()
+  await card.getByRole('button', { name: 'React', exact: true }).click()
   await card.getByRole('group', { name: 'Reactions' }).getByRole('button', { name: 'Love' }).click()
   await card.getByLabel('What should the family call you?').fill('Grandma Jo')
   await card.getByRole('button', { name: 'Save' }).click()
@@ -109,7 +109,7 @@ test('family reacts and comments; the bell tells the right people', async ({ bro
   await expect(bellList(oPage).getByText("Grandma Jo reacted ❤️ to 'Swings at the park'")).toBeVisible()
   await expect(bell(oPage)).toHaveAccessibleName('Notices')
   await bellList(oPage).getByText("Grandma Jo commented on 'Swings at the park'").click()
-  await oPage.waitForURL(new RegExp(`/entries/${entryId}#comments$`))
+  await oPage.waitForURL(new RegExp(`/entries/${entryId}#comment-[0-9a-f-]+$`))
   await expect(oPage.getByText('Look how high she goes!')).toBeInViewport({ timeout: 10_000 })
 
   // 3. Ana comments; only Grandma's bell says "also". Ana can't delete Grandma's comment.
@@ -152,7 +152,7 @@ test('family reacts and comments; the bell tells the right people', async ({ bro
   await reactions.click()
   await expect(reactions).not.toBeChecked()
   await expect(reactions).toBeEnabled()
-  await aPage.getByRole('button', { name: 'React' }).click()
+  await aPage.getByRole('button', { name: 'React', exact: true }).click()
   await aPage.getByRole('button', { name: 'Yay' }).click()
   await expect(aPage.getByText('❤️ Grandma Jo · 🎉 You')).toBeVisible()
   await oPage.goto(`/entries/${entryId}`)

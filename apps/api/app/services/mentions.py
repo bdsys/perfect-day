@@ -14,6 +14,7 @@ from sqlalchemy.orm import aliased
 
 from app.models import (
     CommentMention,
+    CommentReaction,
     Diary,
     DiaryPermission,
     Entry,
@@ -48,6 +49,11 @@ async def mentionable(
         *(
             exists().where(row.entry_id == Entry.id, row.user_id == person.id)
             for row in (EntryTag, EntryComment, EntryReaction)
+        ),
+        exists().where(
+            CommentReaction.comment_id == EntryComment.id,
+            EntryComment.entry_id == Entry.id,
+            CommentReaction.user_id == person.id,
         ),
     )
     rows = await db.execute(

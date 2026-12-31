@@ -177,7 +177,7 @@ test('@ in a comment: tells who was picked, and opens the entry to a friend from
   await kates.getByRole('button', { name: /^Notices/ }).tap()
   await expect(kates.getByRole('link', { name: /Sam tagged you in 'Beach day'/ })).toBeVisible()
   await kates.getByRole('link', { name: /Sam mentioned you in 'Beach day'/ }).tap()
-  await kates.waitForURL(`**/entries/${entryId}#comments`)
+  await kates.waitForURL(`**/entries/${entryId}#comment-*`)
   await expect(kates.getByText('And again, Kate')).toBeVisible()
   // She answers him by name; nobody new is offered to her.
   await kates.getByLabel('Write a comment').pressSequentially('Hi @s')

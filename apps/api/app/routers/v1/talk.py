@@ -1,5 +1,5 @@
-"""Reacting to an entry and commenting on it (row 122): for everyone in the diary, and a friend
-tagged in the entry (row 148)."""
+"""Reacting to an entry and commenting on it (row 122), and the same with its comments (row 166):
+for everyone in the diary, and a friend tagged in the entry (row 148)."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.text import InputModel
 from app.middleware.rate_limit import COMMENT_LIMIT, limiter
-from app.models import Diary, Entry, EntryComment, EntryReaction, User
+from app.models import CommentReaction, Diary, Entry, EntryComment, EntryReaction, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import lock_live_entry
 from app.services.entry_access import can_see, is_finished, may_edit
@@ -36,11 +36,14 @@ from app.services.tagged_entry import diary_of_tagged, guests
 from app.services.talk import (
     COMMENT_MAX_CHARS,
     CommentOut,
+    Cursor,
     ReactionKind,
     ReactionOut,
     TalkOut,
     comment_out,
+    comment_reactions_for,
     comments_page,
+    cursor_at,
     reactions_for,
 )
 
@@ -94,6 +97,7 @@ class CommentIn(InputModel):
     body: Annotated[str, AfterValidator(_clean_body)] = ""
     gif_slug: Annotated[str | None, AfterValidator(_clean_slug)] = None
     mentions: Annotated[list[PickIn], Field(max_length=MAX_MENTIONS)] = []
+    reply_to: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def _says_something(self) -> CommentIn:
@@ -144,13 +148,18 @@ async def _finished_entry(
 
 
 async def _comment_or(
-    db: AsyncSession, entry_id: uuid.UUID, comment_id: uuid.UUID, error: HTTPException
+    db: AsyncSession,
+    entry_id: uuid.UUID,
+    comment_id: uuid.UUID,
+    error: HTTPException,
+    *,
+    hold: bool = False,
 ) -> EntryComment:
-    comment = await db.scalar(
-        select(EntryComment).where(
-            EntryComment.id == comment_id, EntryComment.entry_id == entry_id
-        )
+    """*hold*: it can't be deleted until the commit, so that what is put under it has a place."""
+    stmt = select(EntryComment).where(
+        EntryComment.id == comment_id, EntryComment.entry_id == entry_id
     )
+    comment = await db.scalar(stmt.with_for_update(read=True, key_share=True) if hold else stmt)
     if comment is None:
         raise error
     return comment
@@ -158,32 +167,47 @@ async def _comment_or(
 
 @router.get("/talk", response_model=TalkOut)
 async def get_talk(
-    before: uuid.UUID | None = None,
+    before: str | None = None,
     target: Target = Depends(_finished_entry),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TalkOut:
-    """Who reacted, and the newest comments. `before` is the oldest comment already shown."""
+    """Who reacted, and the comments with the newest activity. `before` is the `earlier` of the
+    answer before."""
     entry_id, diary, inside, editing = target
     owns_it = diary.owner_user_id == user.id
     # Before the reactions are read, so that every one up to it is shown.
-    reacted_at = await last_reaction_at(db, entry_id) if owns_it and before is None else None
+    first = owns_it and before is None
+    reacted_at = await last_reaction_at(db, entry_id, user.id) if first else None
     older_than = None
     if before is not None:
-        gone = HTTPException(status_code=400, detail="invalid_cursor")
-        older_than = await _comment_or(db, entry_id, before, gone)
-    comments, has_earlier = await comments_page(db, entry_id, before=older_than)
-    mentions = await mentions_in(db, [c.id for c, _ in comments])
+        try:
+            if "~" in before:
+                older_than = Cursor.read(before)
+            else:
+                older_than = await cursor_at(db, entry_id, uuid.UUID(before))
+        except ValueError:
+            older_than = None
+        if older_than is None:
+            raise HTTPException(status_code=400, detail="invalid_cursor")
+    page = await comments_page(db, entry_id, before=older_than)
+    ids = [c.id for c, _ in page.comments]
+    mentions = await mentions_in(db, ids)
+    on_comments = await comment_reactions_for(db, ids, user)
     as_of = None
     if owns_it and before is None:
-        shown = [c.created_at for c, _ in comments[-1:]] + ([reacted_at] if reacted_at else [])
+        shown = [c.created_at for c, _ in page.comments] + ([reacted_at] if reacted_at else [])
         as_of = max(shown, default=None)
     return TalkOut(
         diary_name=diary.name if inside else None,
         guests=(await guests(db, [entry_id], diary, user))[entry_id],
         reactions=(await reactions_for(db, [entry_id], user)).get(entry_id, []),
-        comments=[comment_out(c, author, diary, user, mentions[c.id]) for c, author in comments],
-        has_earlier=has_earlier,
+        comments=[
+            comment_out(c, author, diary, user, mentions[c.id], on_comments.get(c.id, []))
+            for c, author in page.comments
+        ],
+        has_earlier=page.earlier is not None,
+        earlier=str(page.earlier) if page.earlier else None,
         gif_key=get_settings().klipy_app_key or None,
         can_tag=editing,
         as_of=as_of,
@@ -278,13 +302,24 @@ async def post_comment(
     need_a_name(user)
     if body.mentions:
         await lock_live_entry(db, entry_id)  # who may see it stays as it is until the commit
-    comment = EntryComment(entry_id=entry_id, user_id=user.id, body=body.body, gif_slug=body.gif_slug)
+    if body.reply_to is not None:
+        gone = HTTPException(status_code=409, detail="comment_deleted")
+        above = await _comment_or(db, entry_id, body.reply_to, gone, hold=True)
+        if above.reply_to_id is not None:
+            raise HTTPException(status_code=422, detail="reply_to_a_reply")
+    comment = EntryComment(
+        entry_id=entry_id,
+        user_id=user.id,
+        body=body.body,
+        gif_slug=body.gif_slug,
+        reply_to_id=body.reply_to,
+    )
     db.add(comment)
     await db.flush()
     picks = {p.user_id: p.opens for p in body.mentions}
     names = await mention(db, comment, user, picks, may_edit=editing)
     await db.commit()
-    return comment_out(comment, user, diary, user, names)
+    return comment_out(comment, user, diary, user, names, [])
 
 
 @router.get("/mentionable", response_model=list[MentionableOut])
@@ -305,7 +340,8 @@ async def delete_comment(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
-    """The writer deletes their own; the diary's owner deletes any."""
+    """The writer deletes their own; the diary's owner deletes any. Its replies go with it,
+    whoever wrote them (Andrew, row 166)."""
     entry_id, diary, *_ = target
     gone = HTTPException(status_code=404, detail="not_found")
     comment = await _comment_or(db, entry_id, comment_id, gone)
@@ -313,3 +349,42 @@ async def delete_comment(
         raise HTTPException(status_code=403, detail="forbidden")
     await db.delete(comment)
     await db.commit()
+
+
+@router.put("/comments/{comment_id}/reaction", response_model=list[ReactionOut])
+async def put_comment_reaction(
+    comment_id: uuid.UUID,
+    body: ReactionIn,
+    target: Target = Depends(_finished_entry),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[ReactionOut]:
+    """React to a comment or a reply, or pick another reaction, which keeps the time."""
+    need_a_name(user)
+    gone = HTTPException(status_code=404, detail="not_found")
+    await _comment_or(db, target.entry_id, comment_id, gone, hold=True)
+    await db.execute(
+        insert(CommentReaction)
+        .values(comment_id=comment_id, user_id=user.id, kind=body.kind)
+        .on_conflict_do_update(index_elements=["comment_id", "user_id"], set_={"kind": body.kind})
+    )
+    await db.commit()
+    return (await comment_reactions_for(db, [comment_id], user)).get(comment_id, [])
+
+
+@router.delete("/comments/{comment_id}/reaction", response_model=list[ReactionOut])
+async def delete_comment_reaction(
+    comment_id: uuid.UUID,
+    target: Target = Depends(_finished_entry),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[ReactionOut]:
+    gone = HTTPException(status_code=404, detail="not_found")
+    await _comment_or(db, target.entry_id, comment_id, gone)
+    await db.execute(
+        delete(CommentReaction).where(
+            CommentReaction.comment_id == comment_id, CommentReaction.user_id == user.id
+        )
+    )
+    await db.commit()
+    return (await comment_reactions_for(db, [comment_id], user)).get(comment_id, [])

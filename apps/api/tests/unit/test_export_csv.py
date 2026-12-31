@@ -12,6 +12,7 @@ import pytest
 from app.services.export import csv_files, read_me
 from app.services.export.choices import Choices
 from app.services.export.contents import (
+    CommentReactionX,
     CommentX,
     DiaryX,
     EntryX,
@@ -51,7 +52,18 @@ def _export(text: str = "Swings") -> Export:
         photo_ids=[photo],
         events=[],
         reactions=[],
-        comments=[CommentX(id=uuid.uuid4(), by="Mary", at=AT, text=text, gif=None, mentions=[])],
+        comments=[
+            CommentX(
+                id=uuid.uuid4(),
+                by="Mary",
+                at=AT,
+                text=text,
+                gif=None,
+                mentions=[],
+                reply_to=None,
+                reactions=[CommentReactionX(by="Eve", kind="love", at=AT)],
+            )
+        ],
     )
     diary = DiaryX(
         id=uuid.uuid4(),
@@ -133,6 +145,9 @@ def test_the_files_fit_together():
     assert entry["diary_id"] == diary["id"]
     assert comment["entry_id"] == link["entry_id"] == entry["id"]
     assert link["photo_id"] == photo["id"]
+    (liked,) = _rows(export, "comment_reactions")
+    assert (liked["comment_id"], liked["by"]) == (comment["id"], "Eve")
+    assert liked["entry_id"] == entry["id"] and _rows(export, "reactions") == []
 
 
 def test_every_kind_of_thing_has_a_file():

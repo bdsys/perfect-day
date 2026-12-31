@@ -1447,7 +1447,7 @@ section.phone-notices { margin-bottom: 1rem; }
   position: absolute;
 }
 .mention-picks .btn { flex: none; }
-.talk-comments form > div { flex: 1; min-width: 0; position: relative; }
+.comment-form > div { flex: 1; min-width: 0; position: relative; }
 
 .profile-section .special-days-group { margin-bottom: 0; }
 .special-days-group button {
@@ -1600,10 +1600,18 @@ section.phone-notices { margin-bottom: 1rem; }
 }
 
 .talk-comments li > div {
+  flex: 1;
   min-width: 0;
 }
 
-.talk-comments li small {
+/* Replies (row 166), under their comment; a notice leads to one of either. */
+.talk-comments li ul { margin: 0.5rem 0 0; }
+.talk-comments li { scroll-margin-top: 4.5rem; }
+.talk-comments li form { margin-top: 0.5rem; }
+.talk-said > .talk-summary { margin-top: 0.25rem; padding-left: 0.7rem; }
+.talk-here > div > .talk-said > .talk-bubble { border-color: var(--accent); }
+
+.talk-said > small {
   display: flex;
   gap: 0.75rem;
   align-items: center;
@@ -1612,7 +1620,7 @@ section.phone-notices { margin-bottom: 1rem; }
   padding-left: 0.7rem;
 }
 
-.talk-comments li .talk-link {
+.talk-said > small > button {
   font-size: inherit;
 }
 
@@ -1624,13 +1632,16 @@ section.phone-notices { margin-bottom: 1rem; }
   line-height: 1.45;
   overflow-wrap: anywhere;
   padding: 0.4rem 0.7rem;
+  width: fit-content;
 }
 
 .talk-body {
   white-space: pre-wrap;
 }
 
-.talk-comments form {
+/* Not the question what to call them, which stands among the comments too. */
+.comment-form,
+.gif-picker form {
   display: flex;
   align-items: flex-end;
   gap: 0.5rem;

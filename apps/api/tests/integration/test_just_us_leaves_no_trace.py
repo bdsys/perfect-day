@@ -77,6 +77,7 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("PUT", "/v1/entries/{entry_id}/audience"): {"audience": "everyone"},
     ("PUT", "/v1/entries/{entry_id}/reaction"): {"kind": "love"},
     ("POST", "/v1/entries/{entry_id}/comments"): {"body": "Hello?"},
+    ("PUT", "/v1/entries/{entry_id}/comments/{comment_id}/reaction"): {"kind": "love"},
     ("POST", "/v1/entries/{entry_id}/photos"): {"photo_id": str(OTHER)},
     ("POST", "/v1/entries/{entry_id}/photo-shares"): {"photo_ids": [str(OTHER)]},
     ("POST", "/v1/entries/{entry_id}/always-rule"): {"title": "Swim lesson"},

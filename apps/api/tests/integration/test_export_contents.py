@@ -29,7 +29,7 @@ from app.models import (
 from app.services.export.choices import Choices
 from app.services.export.contents import Export, build
 from tests.fixtures.factories import make_entry, make_entry_photo, make_event, make_photo
-from tests.integration.talk_helpers import comment, make_family, react, share
+from tests.integration.talk_helpers import comment, make_family, react, react_to, share
 
 TAKEN = datetime(2026, 12, 14, 20, 0, 5, tzinfo=UTC)
 RULE = {
@@ -142,12 +142,17 @@ async def test_photos_as_chosen(db_session, f):
 
 async def test_what_people_said(db_session, f):
     said = await comment(db_session, f.entry, f.mary, "Look, @Ana!")
+    under = await comment(db_session, f.entry, f.ana, "She does", to=said)
+    await react_to(db_session, under, f.mary, "yay")
     said.gif_slug = "happy-dance"
     db_session.add(CommentMention(comment_id=said.id, user_id=f.ana.id, name="Ana"))
     await react(db_session, f.entry, f.mary, "love")
     e = await _export(db_session, f.owner, [f.diary])
     entry = next(x for x in e.diaries[0].entries if x.id == f.entry.id)
-    (c,) = entry.comments
+    (c, reply) = entry.comments
+    assert (reply.text, reply.reply_to, c.reply_to) == ("She does", said.id, None)
+    assert [(r.by, r.kind) for r in reply.reactions] == [("Mary", "yay")]
+    assert c.reactions == []
     assert (c.by, c.text, c.mentions) == ("Mary", "Look, @Ana!", ["Ana"])
     assert c.gif == "https://klipy.com/gifs/happy-dance"
     assert [(r.by, r.kind) for r in entry.reactions] == [("Mary", "love")]

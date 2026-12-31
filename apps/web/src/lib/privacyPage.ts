@@ -10,7 +10,7 @@
  */
 import { AI_PAGE_TITLE, CHANGES_URL, REPLY_EMAIL, type AiSection } from '@/lib/aiPage'
 
-export const PRIVACY_VERSION = '2026-12-30'
+export const PRIVACY_VERSION = '2026-12-31'
 
 export const PRIVACY_PAGE_TITLE = 'Privacy policy'
 
@@ -73,6 +73,7 @@ export const PRIVACY_SECTIONS: AiSection[] = [
       'You become friends when one of you accepts the other’s link. When you accept an invitation to a diary, you and the person who keeps it become friends. When a diary gets a new owner, the people in it become that person’s friends. You can remove a friend in your profile at any time. They then can’t open the diaries you shared with them any more, unless you choose to let them keep what you’ve shared. Photos they saved stay with them.',
       'You can send a friend photos from an entry or from your photo library, a wish list or an invitation by name. Photos become their own copy at once, which can’t be taken back. When somebody else who can edit a diary sends photos from one of its entries to a friend from outside it, the diary’s owner is told; not when they send photos they added themselves from their own photo library. A wish list or an invitation opens by its link, which anyone who has it can use until you turn it off or make a new one. Removing a friend doesn’t close it, but offers to make a new link.',
       'You can tag a friend in an entry. Once the entry is published for everyone in the diary, they can open it, with its photos and all its comments, and react and comment. They see nothing else in the diary: not its name, its other entries or how old your child is. Everyone who can read the entry sees who is tagged. People who can edit a diary can tag their own friends in it, and the diary’s owner is told.',
+      'Everyone who can read an entry’s comments can react to them and reply to them, and sees who did. The person who wrote the comment is told. Replies are deleted with the comment they are under, or with the account of whoever wrote that comment.',
       'You can mention somebody in a comment by typing @ and picking their name, and they are told. If you can edit the diary and pick a friend who can’t see the entry yet, that tags them in it; you are told so before you pick.',
       'The entry closes for them when the tag is taken off, which the owner, anyone who can edit, and the tagged person can do. It also closes when you remove them as a friend, unless you choose to let them keep what you’ve shared, and when they are removed from the diary or leave it. Photos they saved stay with them. The owner and anyone who can edit find who can open an entry under its title, and can close it to somebody there; the owner can do that for the whole diary on its Sharing page.',
       'Nobody can search for people on Perfect Day. Who your friends are, and who is tagged, is never sent to the AI. A name you write in an entry’s text is part of that text.',

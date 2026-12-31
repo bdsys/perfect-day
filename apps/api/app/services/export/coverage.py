@@ -76,7 +76,16 @@ IN: dict[str, set[str]] = {
     "entry_photos": {"entry_id", "photo_id"},
     "entry_tags": {"user_id"},
     "entry_reactions": {"user_id", "kind", "reacted_at"},
-    "entry_comments": {"id", "entry_id", "user_id", "body", "gif_slug", "created_at"},
+    "entry_comments": {
+        "id",
+        "entry_id",
+        "user_id",
+        "reply_to_id",
+        "body",
+        "gif_slug",
+        "created_at",
+    },
+    "comment_reactions": {"user_id", "kind", "reacted_at"},
     "comment_mentions": {"name"},
     "photos": {
         "id",
@@ -220,6 +229,7 @@ OUT_COLUMNS: dict[str, dict[str, str]] = {
     },
     "entry_reactions": {"entry_id": _ID},
     "comment_mentions": {"comment_id": _ID, "user_id": _ID},
+    "comment_reactions": {"comment_id": _ID},
     "photos": {
         "user_id": _ID,
         "updated_at": _OURS,

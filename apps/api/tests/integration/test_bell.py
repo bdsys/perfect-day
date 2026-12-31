@@ -49,9 +49,9 @@ async def test_needs_sign_in(client):
 
 async def test_the_owner_hears_about_comments_and_reactions(client, db_session, f):
     await react(db_session, f.entry, f.mary, "laugh", at=ago(hours=5))
-    await comment(db_session, f.entry, f.mary, at=ago(hours=4))
+    marys = await comment(db_session, f.entry, f.mary, at=ago(hours=4))
     await react(db_session, f.entry, f.ana, "love", at=ago(hours=3))
-    await comment(db_session, f.entry, f.ana, "Library?", at=ago(hours=2))
+    anas = await comment(db_session, f.entry, f.ana, "Library?", at=ago(hours=2))
 
     notices = await _bell(client, f.owner)
     same = {
@@ -66,13 +66,15 @@ async def test_the_owner_hears_about_comments_and_reactions(client, db_session, 
         "can_come_back": False,
         "page_title": None,
         "page_path": None,
+        "comment_id": None,
         "is_new": True,
     }
     assert [{k: v for k, v in n.items() if k != "at"} for n in notices] == [
-        {"kind": "comment", "names": ["Ana"], "reactions": [], **same},
+        {"kind": "comment", "names": ["Ana"], "reactions": [], **same, "comment_id": str(anas.id)},
         # One line for the entry, as new as its newest reaction; newest person first.
         {"kind": "reactions", "names": ["Ana", "Mary"], "reactions": ["love", "laugh"], **same},
-        {"kind": "comment", "names": ["Mary"], "reactions": [], **same},
+        {"kind": "comment", "names": ["Mary"], "reactions": [], **same}
+        | {"comment_id": str(marys.id)},
     ]
     assert [n["at"] for n in notices] == sorted((n["at"] for n in notices), reverse=True)
     assert await _new(client, f.owner) == 3

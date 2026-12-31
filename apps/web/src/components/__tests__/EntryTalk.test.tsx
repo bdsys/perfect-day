@@ -24,7 +24,7 @@ const said = (id: string, name: string, body: string, can_delete = false): TalkC
   body,
   gif_slug: null,
   mentions: [],
-  created_at: new Date().toISOString(),
+  created_at: new Date(Date.UTC(2026, 11, 1, 0, Number(id.slice(1)) || 0)).toISOString(), // c1 before c2
   can_delete,
 })
 const loaded = (over: Partial<Talk> = {}): Talk => ({
@@ -158,7 +158,7 @@ describe('comments', () => {
       expect.stringContaining('Which books?'),
     ])
     expect(within(items[0]).getByText('Ana')).toBeInTheDocument()
-    expect(within(items[0]).queryByRole('button')).toBeNull()
+    expect(within(items[0]).queryByRole('button', { name: 'Delete' })).toBeNull()
     expect(within(items[1]).getByRole('button', { name: 'Delete' })).toBeInTheDocument()
     expect(screen.getByText('Everyone in Nora’s Diary can see comments and who wrote them.')).toBeInTheDocument()
     expect(screen.queryByText(/Only people who can edit/)).toBeNull()
@@ -188,42 +188,28 @@ describe('comments', () => {
 
   it('shows earlier ones above', async () => {
     render(<EntryTalk entryId="e1" start={start([], 3)} />)
-    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c3', 'Ana', 'Third')], has_earlier: true }))
+    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c3', 'Ana', 'Third')], has_earlier: true, earlier: 'T3' }))
     await openComments()
     talk.get.mockResolvedValueOnce(loaded({ comments: [said('c1', 'Ana', 'First'), said('c2', 'Ana', 'Second')] }))
+    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c3', 'Ana', 'Third')], has_earlier: true, earlier: 'T3' }))
     await act(async () => fireEvent.click(button('Show earlier comments')))
-    expect(talk.get).toHaveBeenLastCalledWith('e1', 'c3')
+    expect(talk.get).toHaveBeenNthCalledWith(2, 'e1', 'T3')
     expect(screen.getAllByText(/First|Second|Third/).map((n) => n.textContent)).toEqual(['First', 'Second', 'Third'])
     expect(screen.queryByRole('button', { name: 'Show earlier comments' })).toBeNull()
     expect(button('💬 3 comments')).toBeInTheDocument()
   })
 
-  it('shows earlier ones even when the oldest on screen was deleted meanwhile', async () => {
-    const gone = new ApiError(400, 'invalid_cursor', 'invalid_cursor')
-    render(<EntryTalk entryId="e1" start={start([], 4)} />)
-    talk.get.mockResolvedValueOnce(
-      loaded({ comments: [said('c2', 'Ana', 'Second'), said('c3', 'Ana', 'Third'), said('c4', 'Ana', 'Fourth')], has_earlier: true }),
-    )
-    await openComments()
-    talk.get.mockRejectedValueOnce(gone).mockRejectedValueOnce(gone)
-    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c1', 'Ana', 'First')] }))
-    await act(async () => fireEvent.click(button('Show earlier comments')))
-    expect(talk.get.mock.calls.slice(1)).toEqual([['e1', 'c2'], ['e1', 'c3'], ['e1', 'c4']])
-    expect(screen.getAllByText(/First|Second|Third|Fourth/).map((n) => n.textContent)).toEqual(['First', 'Fourth'])
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(button('💬 2 comments')).toBeInTheDocument()
-  })
-
-  it('starts over when every comment on screen is gone', async () => {
+  it('still finds them when every comment on screen is gone', async () => {
     render(<EntryTalk entryId="e1" start={start([], 2)} />)
-    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c2', 'Mary', 'Second', true)], has_earlier: true }))
+    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c2', 'Mary', 'Second', true)], has_earlier: true, earlier: 'T2' }))
     await openComments()
     jest.spyOn(window, 'confirm').mockReturnValueOnce(true)
     talk.deleteComment.mockResolvedValueOnce(undefined)
     await act(async () => fireEvent.click(button('Delete')))
     talk.get.mockResolvedValueOnce(loaded({ comments: [said('c1', 'Ana', 'First')] }))
+    talk.get.mockResolvedValueOnce(loaded({ comments: [said('c1', 'Ana', 'First')] }))
     await act(async () => fireEvent.click(button('Show earlier comments')))
-    expect(talk.get).toHaveBeenLastCalledWith('e1', undefined)
+    expect(talk.get).toHaveBeenNthCalledWith(2, 'e1', 'T2')
     expect(screen.getByText('First')).toBeInTheDocument()
     expect(button('💬 1 comment')).toBeInTheDocument()
   })

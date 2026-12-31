@@ -1566,6 +1566,10 @@ class EntryComment(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    # The comment this one is a reply to (row 166). That one is never a reply itself.
+    reply_to_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entry_comments.id", ondelete="CASCADE")
+    )
     # A GIF's short name at KLIPY (row 149), never its address or a file; the words may then be
     # empty.
     gif_slug: Mapped[str | None] = mapped_column(Text)
@@ -1576,6 +1580,38 @@ class EntryComment(Base):
     __table_args__ = (
         Index("ix_entry_comments_entry", "entry_id", "created_at", "id"),
         Index("ix_entry_comments_user", "user_id", "entry_id"),
+        Index(
+            "ix_entry_comments_reply_to",
+            "reply_to_id",
+            "created_at",
+            postgresql_where=text("reply_to_id IS NOT NULL"),
+        ),
+    )
+
+
+class CommentReaction(Base):
+    """One person's reaction to a comment or a reply (row 166), as EntryReaction."""
+
+    __tablename__ = "comment_reactions"
+
+    comment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entry_comments.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(5), nullable=False)
+    # When they first reacted: picking another kind keeps it, so it isn't news again.
+    reacted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN (" + ",".join(f"'{k}'" for k in REACTION_KINDS) + ")",
+            name="ck_comment_reactions_kind",
+        ),
+        Index("ix_comment_reactions_user_id", "user_id"),
     )
 
 

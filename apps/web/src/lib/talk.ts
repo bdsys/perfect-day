@@ -88,11 +88,15 @@ export function noticeText(n: Notice): string {
   if (n.kind === 'comment') return `${who} commented on ${entry}`
   if (n.kind === 'mentioned') return `${n.names[0]} mentioned you in ${entry}`
   if (n.kind === 'also_commented') return `${who} also commented on ${entry}`
+  if (n.kind === 'replied') return `${who} replied to your comment on ${entry}`
+  if (n.kind === 'reply') return `${who} replied to a comment on ${entry}`
+  if (n.kind === 'also_replied') return `${who} also replied to a comment on ${entry}`
   const emojis = REACTIONS.filter((r) => n.reactions.includes(r.kind)).map((r) => r.emoji)
-  return `${who} reacted ${emojis.join(' ')} to ${entry}`
+  const what = n.kind === 'comment_reactions' ? `your comment on ${entry}` : entry
+  return `${who} reacted ${emojis.join(' ')} to ${what}`
 }
 
-/** Where a line leads: the entry at its comments, the page to review the diary's drafts, or for a
+/** Where a line leads: the entry at its comments, or at the one it is about, the page to review the diary's drafts, or for a
  *  special day the diary with its card, or your diaries when more than one has no entry for it;
  *  your friends, or the diary a friend shared (row 147); the entry for a tag (row 148). */
 export function noticeHref(n: Notice): string {
@@ -103,7 +107,8 @@ export function noticeHref(n: Notice): string {
   if (n.kind === 'wish_list' || n.kind === 'party') return n.page_path!
   if ((n.kind === 'photos_sent' || n.kind === 'photos_deleted') && !n.entry_id) return `/diaries/${n.diary_id}`
   if (n.kind === 'tagged' || n.kind === 'tagged_friend' || n.kind === 'photos_sent' || n.kind === 'photos_deleted') return `/entries/${n.entry_id}`
-  return n.kind === 'drafts' ? `/diaries/${n.diary_id}/review` : `/entries/${n.entry_id}#comments`
+  if (n.kind === 'drafts') return `/diaries/${n.diary_id}/review`
+  return `/entries/${n.entry_id}#${n.comment_id ? `comment-${n.comment_id}` : 'comments'}`
 }
 
 /** "just now", "5 min ago", "2 h ago", then the weekday, then the date. */
@@ -133,13 +138,19 @@ function on(event: string, id: string, show: () => void): () => void {
 }
 
 /** A notice was tapped for the entry already on screen: a link there would bring in nothing new. */
-export function showComments(entryId: string): void {
-  window.dispatchEvent(new CustomEvent(SHOW_COMMENTS, { detail: entryId }))
+export function showComments(entryId: string, commentId?: string | null): void {
+  window.dispatchEvent(new CustomEvent(SHOW_COMMENTS, { detail: { entryId, commentId } }))
 }
 
-/** Calls `show` when that happens for this entry; returns how to stop. */
-export function onShowComments(entryId: string, show: () => void): () => void {
-  return on(SHOW_COMMENTS, entryId, show)
+/** Calls `show` when that happens for this entry, with the comment it was about if it was about
+ *  one; returns how to stop. */
+export function onShowComments(entryId: string, show: (commentId?: string | null) => void): () => void {
+  const listener = (e: Event) => {
+    const { detail } = e as CustomEvent<{ entryId: string; commentId?: string | null }>
+    if (detail.entryId === entryId) show(detail.commentId)
+  }
+  window.addEventListener(SHOW_COMMENTS, listener)
+  return () => window.removeEventListener(SHOW_COMMENTS, listener)
 }
 
 /** The same for the entry itself: who is tagged in it changed (row 148). */

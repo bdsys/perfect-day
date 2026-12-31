@@ -66,6 +66,7 @@ async def test_a_viewer_reacts_and_comments_and_everyone_sees_who(client, f):
             "reactions": [{"kind": "love", "name": "Mary", "mine": who is f.mary}],
             "comments": [{**written, "can_delete": can_delete}],
             "has_earlier": False,
+            "earlier": None,
             "gif_key": None,
             "guests": [],
             "can_tag": who is f.owner,
@@ -270,10 +271,13 @@ async def test_comments_page_back_without_repeats_or_gaps(client, db_session, f)
         seen = ids + seen
         if not r.json()["has_earlier"]:
             break
-        before = ids[0]
+        before = r.json()["earlier"]
     assert pages == [50, 50, 20]
     assert seen == order
 
+    # A page left open since before row 166 sends the id of the oldest comment it shows.
+    r = await client.get(_talk(f.entry), params={"before": order[-50]}, headers=auth(f.ana))
+    assert [c["id"] for c in r.json()["comments"]] == order[-100:-50]
     r = await client.get(_talk(f.entry), params={"before": str(uuid.uuid4())}, headers=auth(f.ana))
     assert r.status_code == 400
     assert "invalid_cursor" in r.text

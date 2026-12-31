@@ -27,6 +27,7 @@ from app.models import (
     AgreementAcceptance,
     AutoCreationRule,
     CommentMention,
+    CommentReaction,
     DeveloperMessage,
     Diary,
     DiaryPermission,
@@ -117,19 +118,25 @@ class EventX(BaseModel):
     source: str
 
 
+class ReactionX(BaseModel):
+    by: str
+    kind: str
+    at: datetime
+
+
+class CommentReactionX(ReactionX):
+    """To a comment or a reply."""
+
+
 class CommentX(BaseModel):
     id: uuid.UUID
+    reply_to: uuid.UUID | None  # the comment it stands under
     by: str
     at: datetime
     text: str
     gif: str | None
     mentions: list[str]
-
-
-class ReactionX(BaseModel):
-    by: str
-    kind: str
-    at: datetime
+    reactions: list[CommentReactionX]
 
 
 class EntryX(BaseModel):
@@ -432,6 +439,17 @@ async def entries_of(
         .order_by(CommentMention.name)
     ):
         mentions[m.comment_id].append(m.name)
+    on_comments: dict[uuid.UUID, list[CommentReactionX]] = defaultdict(list)
+    for liked, by in await db.execute(
+        select(CommentReaction, User)
+        .join(User, User.id == CommentReaction.user_id)
+        .join(EntryComment, EntryComment.id == CommentReaction.comment_id)
+        .where(among(EntryComment.entry_id, ids))
+        .order_by(CommentReaction.reacted_at, CommentReaction.user_id)
+    ):
+        on_comments[liked.comment_id].append(
+            CommentReactionX(by=_name(by), kind=liked.kind, at=liked.reacted_at)
+        )
     for c, by in await db.execute(
         select(EntryComment, User)
         .join(User, User.id == EntryComment.user_id)
@@ -441,11 +459,13 @@ async def entries_of(
         comments[c.entry_id].append(
             CommentX(
                 id=c.id,
+                reply_to=c.reply_to_id,
                 by=_name(by),
                 at=c.created_at,
                 text=c.body,
                 gif=_gif(c.gif_slug),
                 mentions=mentions[c.id],
+                reactions=on_comments[c.id],
             )
         )
     for r, by in await db.execute(

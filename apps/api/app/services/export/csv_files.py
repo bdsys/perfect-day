@@ -32,6 +32,7 @@ NAMES: dict[type[BaseModel], str] = {
     c.EventX: "events",
     c.CommentX: "comments",
     c.ReactionX: "reactions",
+    c.CommentReactionX: "comment_reactions",
     c.WishListX: "wish_lists",
     c.GiftX: "gifts",
     c.InvitationX: "invitations",
@@ -44,6 +45,7 @@ NAMES: dict[type[BaseModel], str] = {
 _JOINED_BY: dict[type[BaseModel], tuple[str, str]] = {
     c.DiaryX: ("diary_id", "id"),
     c.EntryX: ("entry_id", "id"),
+    c.CommentX: ("comment_id", "id"),
     c.WishListX: ("wish_list_id", "id"),
     c.InvitationX: ("invitation_id", "id"),
     c.AnswerX: ("guest", "name"),
