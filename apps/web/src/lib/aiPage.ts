@@ -67,8 +67,8 @@ export const AI_SECTIONS: AiSection[] = [
   {
     question: 'Who can see reactions and comments?',
     answer: [
-      'Starting in December 2026, everyone in a diary can react to its entries and comment on them. Everyone in that diary sees who did, by name, and a comment shows your profile picture too. A friend who is tagged in an entry sees all of that entry’s reactions and comments, also those from before the tag, and can add their own. The entry says who is tagged. Nobody else outside the diary sees any of it. On an entry that is just for the owner and the people who can edit the diary, only they see them; if the entry is later shared with everyone in the diary, its reactions and comments are too.',
-      'You can delete your own comments, and the diary’s owner can delete any. They are deleted with the entry, the diary or your account.',
+      'Starting in December 2026, everyone in a diary can react to its entries and comment on them, and react and reply to each other’s comments. Everyone in that diary sees who did, by name, and a comment shows your profile picture too. A friend who is tagged in an entry sees all of that entry’s reactions and comments, also those from before the tag, and can add their own. The entry says who is tagged. Nobody else outside the diary sees any of it. On an entry that is just for the owner and the people who can edit the diary, only they see them; if the entry is later shared with everyone in the diary, its reactions and comments are too.',
+      'You can delete your own comments, and the diary’s owner can delete any. They are deleted with the entry, the diary or your account, and the replies under them go too.',
       'Reactions and comments are never sent to the AI or to any other company. A GIF in a comment comes from KLIPY, which can tell that it was shown to somebody (see Who else gets anything?). Cloudflare carries them like the rest of the site’s traffic (see below), and the weekly round-up email may say how many new comments there are, never what they say.',
     ],
   },
