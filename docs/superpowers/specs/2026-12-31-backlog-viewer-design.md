@@ -1,6 +1,6 @@
 # Backlog and status report in the admin panel (row 171)
 
-**Status:** waiting for Andrew's approval. Nothing is built.
+**Status:** approved by Andrew, 2026-12-31. Not built yet. Creating the `backlog` branch on GitHub, merging and deploying each need his yes.
 
 ## Why
 
