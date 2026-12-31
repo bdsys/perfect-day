@@ -69,8 +69,10 @@ celerybeat-schedule.*
 *.swo
 *~
 
-# Claude Code local settings (contains machine-specific config + macOS metadata)
-.claude/
+# Claude Code local settings (contains machine-specific config + macOS metadata). Only the
+# shared settings are kept: each session starts by showing the backlog (row 171).
+.claude/*
+!.claude/settings.json
 
 # TypeScript incremental build artifact — regenerated on every build
 apps/web/tsconfig.tsbuildinfo
