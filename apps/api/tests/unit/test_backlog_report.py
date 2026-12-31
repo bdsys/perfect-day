@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from app.admin.backlog_report import MergedPr, build_report
 
 from app.admin.backlog_files import Item, render_item
+from app.admin.backlog_report import MergedPr, build_report
 
 NOW = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
 FRESH = NOW - timedelta(minutes=3)
