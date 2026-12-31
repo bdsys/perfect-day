@@ -1,6 +1,6 @@
 # Download my data (row 159)
 
-Status: **approved by Andrew, 2026-12-30.** First release live since 2026-12-30 (#371); the second, "Open this.html", is built and not live yet. "Andrew" marks what he decided; "call" marks what Claude filled in.
+Status: **approved by Andrew, 2026-12-30.** First release live since 2026-12-30 (#371); the second, "Open this.html", since 2026-12-31 (#373). "Andrew" marks what he decided; "call" marks what Claude filled in.
 
 ## Why
 
