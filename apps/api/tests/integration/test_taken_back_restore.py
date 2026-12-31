@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy import delete, func, select, update
 
 from app.models import (
+    CommentReaction,
     Diary,
     DiaryCalendarFilter,
     Entry,
@@ -145,18 +146,24 @@ async def test_what_was_made_or_used_after_the_night_is_left_alone(client, backu
     assert (await client.post(f"/v1/entries/{eid}/publish", headers=a)).status_code == 200
     url = f"/v1/entries/{eid}"
 
-    async def say(text: str) -> str:
-        r = await client.post(f"{url}/comments", json={"body": text}, headers=a)
+    async def say(text: str, to: str | None = None) -> str:
+        said = {"body": text, "reply_to": to}
+        r = await client.post(f"{url}/comments", json=said, headers=a)
         assert r.status_code == 201, r.text
         return r.json()["id"]
 
     goes, stays = await say("Goes"), await say("Stays")
+    under = await say("Goes along", goes)
+    liked = [f"{url}/comments/{said}/reaction" for said in (goes, under, stays)]
+    for it in liked:
+        await client.put(it, json={"kind": "like"}, headers=a)
     await client.put(f"{url}/reaction", json={"kind": "like"}, headers=a)
     await client.patch(f"/v1/diaries/{did}", json={"scan_enabled": False}, headers=a)
     backup.night()  # that night: she likes it, and the diary isn't scanned
     assert (await client.delete(f"{url}/comments/{goes}", headers=a)).status_code == 204
     await client.delete(f"{url}/reaction", headers=a)
     await client.put(f"{url}/reaction", json={"kind": "love"}, headers=a)  # and again
+    assert (await client.delete(liked[-1], headers=a)).status_code == 200
     await client.patch(f"/v1/diaries/{did}", json={"scan_enabled": True}, headers=a)
     await client.patch(f"/v1/diaries/{did}", json={"scan_enabled": False}, headers=a)
     await client.patch(f"/v1/diaries/{did}", json={"scan_enabled": True}, headers=a)
@@ -166,6 +173,8 @@ async def test_what_was_made_or_used_after_the_night_is_left_alone(client, backu
     assert await get(EntryComment, goes) is None and await get(EntryComment, stays) is not None
     async with session() as db:  # there again, as that night had it
         assert (await db.scalars(select(EntryReaction.kind))).all() == ["like"]
+        assert (await db.scalars(select(CommentReaction.kind))).all() == []
+    assert await get(EntryComment, under) is None
     # "Off" was that night's; the list only ever takes away.
     assert (await get(Diary, did)).scan_enabled is False
 

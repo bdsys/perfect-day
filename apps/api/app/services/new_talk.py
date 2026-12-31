@@ -4,7 +4,8 @@ The note on the Diaries page is the sum of these, so the two always agree. An en
 seen when its owner opens the entry; opening the diary changes nothing. "Seen" goes up to the
 newest thing that was shown, never to the present: a comment's time is when saving it began,
 so one still being saved while the page loads would count as seen without being shown. The bell
-(services/bell.py) keeps its own time. Only a diary's owner has any.
+(services/bell.py) keeps its own time. Only a diary's owner has any. Replies are comments, and
+a reaction to a comment is news only on the owner's own (row 166).
 Design: docs/superpowers/specs/2026-12-29-new-on-entries-design.md
 """
 
@@ -12,13 +13,22 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import Subquery, and_, func, select, union_all, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Diary, Entry, EntryComment, EntryReaction, EntryTalkView, User
+from app.models import (
+    CommentReaction,
+    Diary,
+    Entry,
+    EntryComment,
+    EntryReaction,
+    EntryTalkView,
+    User,
+)
 from app.services.entry_access import finished_for
 
 
@@ -33,9 +43,23 @@ class NewTalkOut(BaseModel):
     at: datetime = Field(exclude=True)  # of the newest thing said
 
 
-async def last_reaction_at(db: AsyncSession, entry_id: uuid.UUID) -> datetime | None:
+def _reactions(owner_id: uuid.UUID) -> Subquery:
+    """To the entries themselves, and to what *owner_id* said under them."""
+    on_comments = (
+        select(EntryComment.entry_id, CommentReaction.user_id, CommentReaction.reacted_at)
+        .join(CommentReaction, CommentReaction.comment_id == EntryComment.id)
+        .where(EntryComment.user_id == owner_id)
+    )
+    on_entries = select(EntryReaction.entry_id, EntryReaction.user_id, EntryReaction.reacted_at)
+    return union_all(on_entries, on_comments).subquery()
+
+
+async def last_reaction_at(
+    db: AsyncSession, entry_id: uuid.UUID, owner_id: uuid.UUID
+) -> datetime | None:
+    said = _reactions(owner_id)
     return await db.scalar(
-        select(func.max(EntryReaction.reacted_at)).where(EntryReaction.entry_id == entry_id)
+        select(func.max(said.c.reacted_at)).where(said.c.entry_id == entry_id)
     )
 
 
@@ -45,11 +69,18 @@ async def new_on_own_entries(
     """The entries with something new to *owner* in their diaries, or in one of them; the
     newest thing said comes first. Kinds they turned off count 0."""
     found: dict[uuid.UUID, NewTalkOut] = {}
-    kinds = (
-        ("comments", owner.notify_comments, EntryComment, EntryComment.created_at),
-        ("reactions", owner.notify_reactions, EntryReaction, EntryReaction.reacted_at),
+    reactions = _reactions(owner.id)
+    kinds: tuple[tuple[str, bool, Any, Any, Any], ...] = (
+        (
+            "comments",
+            owner.notify_comments,
+            EntryComment,
+            EntryComment,
+            EntryComment.created_at,
+        ),
+        ("reactions", owner.notify_reactions, reactions, reactions.c, reactions.c.reacted_at),
     )
-    for field, on, said, at in kinds:
+    for field, on, source, said, at in kinds:
         if not on:
             continue
         stmt = (
@@ -62,7 +93,7 @@ async def new_on_own_entries(
                 func.count(),
                 func.max(at),
             )
-            .join(said, said.entry_id == Entry.id)
+            .join(source, said.entry_id == Entry.id)
             .join(Diary, Diary.id == Entry.diary_id)
             .outerjoin(
                 EntryTalkView,

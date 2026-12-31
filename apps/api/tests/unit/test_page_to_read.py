@@ -10,7 +10,7 @@ from html.parser import HTMLParser
 import pytest
 
 from app.services.export import page_to_read
-from app.services.export.contents import CommentX, EntryX, ReactionX
+from app.services.export.contents import CommentReactionX, CommentX, EntryX, ReactionX
 from app.services.viewer_entry import ViewerWeather
 
 AT = datetime(2026, 12, 15, 4, 30, tzinfo=UTC)  # the evening before in Seattle
@@ -90,7 +90,16 @@ def _words(html: str) -> str:
 
 
 def test_an_entry_as_it_reads():
-    comment = CommentX(id=uuid.uuid4(), by="Mary", at=AT, text="Lovely", gif=None, mentions=[])
+    comment = CommentX(
+        id=uuid.uuid4(),
+        by="Mary",
+        at=AT,
+        text="Lovely",
+        gif=None,
+        mentions=[],
+        reply_to=None,
+        reactions=[],
+    )
     html = _page(
         _entry(
             place="Maple Park",
@@ -147,7 +156,14 @@ BAD = "</title><script>alert(1)</script><img src=x onerror=alert(1)>\"'&"
 
 def test_what_people_typed_is_only_text():
     comment = CommentX(
-        id=uuid.uuid4(), by=BAD, at=AT, text=BAD, gif="https://klipy.com/gifs/a", mentions=[]
+        id=uuid.uuid4(),
+        by=BAD,
+        at=AT,
+        text=BAD,
+        gif="https://klipy.com/gifs/a",
+        mentions=[],
+        reply_to=None,
+        reactions=[],
     )
     html = _page(
         _entry(title=BAD, text=BAD, place=BAD, tagged=[BAD], made_by=BAD, comments=[comment]),
@@ -161,7 +177,14 @@ def test_what_people_typed_is_only_text():
 
 def test_it_asks_nothing_from_any_website():
     comment = CommentX(
-        id=uuid.uuid4(), by="Mary", at=AT, text="", gif="https://klipy.com/gifs/a", mentions=[]
+        id=uuid.uuid4(),
+        by="Mary",
+        at=AT,
+        text="",
+        gif="https://klipy.com/gifs/a",
+        mentions=[],
+        reply_to=None,
+        reactions=[],
     )
     photo = uuid.uuid4()
     html = _page(
@@ -208,7 +231,16 @@ def test_how_many(n, said):
 
 def test_a_zone_this_computer_does_not_know():
     """The app takes older names, "Asia/Calcutta" among them, that a server may not have."""
-    comment = CommentX(id=uuid.uuid4(), by="Mary", at=AT, text="Hi", gif=None, mentions=[])
+    comment = CommentX(
+        id=uuid.uuid4(),
+        by="Mary",
+        at=AT,
+        text="Hi",
+        gif=None,
+        mentions=[],
+        reply_to=None,
+        reactions=[],
+    )
     lost = _entry(comments=[comment], time_zone="Not/There")
     assert "Dec 14, 2026 at 8:30 PM" in _words(_page(lost))  # then the diary's
     assert "Dec 15, 2026 at 4:30 AM (UTC)" in _words(_page(lost, zone="Not/There"))
@@ -241,3 +273,30 @@ def test_a_place_with_what_the_app_says_of_it_and_its_credits():
     assert "From a photo" not in typed
     assert _credits(typed) == [open_meteo]
     assert _credits(_page(_entry())) == []
+
+
+def test_replies_stand_under_their_comment():
+    def said(by: str, text: str, minute: int, to: CommentX | None = None, liked=()) -> CommentX:
+        return CommentX(
+            id=uuid.uuid4(),
+            by=by,
+            at=AT.replace(minute=minute),
+            text=text,
+            gif=None,
+            mentions=[],
+            reply_to=to.id if to else None,
+            reactions=[CommentReactionX(by=who, kind="love", at=AT) for who in liked],
+        )
+
+    first = said("Mary", "So happy!", 1, liked=("Sam", "Eve"))
+    second = said("Ana", "Next one", 2)
+    answer = said("Joe", "Where is this?", 3, to=first, liked=("Mary",))
+    html = _page(_entry(comments=[first, second, answer]))
+    assert html.startswith("<!doctype html>")
+    words = _words(html)
+    at = [words.index(t) for t in ("So happy!", "Where is this?", "Next one")]
+    assert at == sorted(at)
+    assert "Joe replied" in words and "Mary replied" not in words
+    assert "❤️ Sam and Eve" in words and "❤️ Mary" in words
+    lists = [t for t, a in _read(html).tags if t == "ul" and a.get("class") == "replies"]
+    assert len(lists) == 1

@@ -87,8 +87,20 @@ def _reactions(reactions: Sequence[ReactionX]) -> list[str]:
     ]
 
 
-def _comment(c: CommentX, zone: tzinfo) -> dict[str, Any]:
-    return {"by": c.by, "at": _at(c.at, zone), "text": c.text, "gif": c.gif}
+def _comments(all_: Sequence[CommentX], zone: tzinfo, to: uuid.UUID | None = None) -> list[Any]:
+    """Those under *to*, or the ones that aren't replies, each with its replies."""
+    return [
+        {
+            "by": f"{c.by} replied" if to else c.by,
+            "at": _at(c.at, zone),
+            "text": c.text,
+            "gif": c.gif,
+            "reactions": _reactions(c.reactions),
+            "replies": _comments(all_, zone, c.id) if to is None else [],
+        }
+        for c in all_
+        if c.reply_to == to
+    ]
 
 
 def _place(e: EntryX) -> str | None:
@@ -120,7 +132,7 @@ def _entry(e: EntryX, shown: Mapping[uuid.UUID, str], unit: str, zone: str) -> d
             if p in shown
         ],
         "reactions": _reactions(e.reactions),
-        "comments": [_comment(c, here) for c in e.comments],
+        "comments": _comments(e.comments, here),
     }
 
 

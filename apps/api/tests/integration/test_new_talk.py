@@ -192,9 +192,11 @@ async def test_nothing_for_an_outsider_or_signed_out(client, f):
 async def test_earlier_comments_do_not_say_when(client, db_session, f):
     first = await comment(db_session, f.entry, f.mary)
     r = await client.get(
-        f"/v1/entries/{f.entry.id}/talk", params={"before": str(first.id)}, headers=auth(f.owner)
+        f"/v1/entries/{f.entry.id}/talk",
+        params={"before": f"{ago(days=0).isoformat()}~{first.id}"},
+        headers=auth(f.owner),
     )
-    assert r.json()["as_of"] is None
+    assert len(r.json()["comments"]) == 1 and r.json()["as_of"] is None
 
 
 async def test_it_goes_with_the_entry_and_the_person(db_session, f):

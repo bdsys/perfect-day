@@ -46,6 +46,7 @@ from app.admin import status_store
 from app.core.arrays import among
 from app.models import (
     AutoCreationRule,
+    CommentReaction,
     DeveloperMessage,
     Diary,
     DiaryCalendarFilter,
@@ -411,6 +412,12 @@ KINDS: dict[str, Kind] = {
     # What people said, wished and sent.
     "comment": _rows("comments deleted", EntryComment),
     "reaction": _pairs("reactions removed", EntryReaction, EntryReaction.user_id),
+    "comment_reaction": _pairs(
+        "reactions on comments removed",
+        CommentReaction,
+        CommentReaction.user_id,
+        one=CommentReaction.comment_id,
+    ),
     "entry_photo": _pairs("photos off an entry", EntryPhoto, EntryPhoto.photo_id),
     "entry_tag": _pairs("tags taken off", EntryTag, EntryTag.user_id),
     "wish_list": _rows("wish lists deleted", WishList),

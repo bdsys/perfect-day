@@ -9,11 +9,12 @@ Nothing is stored per notice. Every read works the notices out from the comments
 and drafts themselves, the person's access right now and when they last looked, so a deleted
 comment, a published draft or a lost membership disappears by itself.
 
-Who hears what: a diary's owner about every comment and reaction on its entries since they
-own it; someone who commented (in the diary or tagged in the entry) about later comments on
-that entry; owners and editors about drafts new to them, one line per diary, and about a
-special day, one line for all their diaries (a child's birthday: for that child's diary),
-never a viewer; nobody about themselves.
+Who hears what: a diary's owner about every comment and reaction on its entries since they own
+it; someone who commented (in the diary or tagged in the entry) about later comments on that
+entry, but about a reply (row 166) only if it is under their comment or they wrote under that
+comment before; a comment's writer about reactions to it; owners and editors about drafts new
+to them, one line per diary, and about a special day, one line for all their diaries (a child's
+birthday: for that child's diary), never a viewer; nobody about themselves.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from sqlalchemy.orm import aliased
 from app.models import (
     REACTION_KINDS,
     CommentMention,
+    CommentReaction,
     Diary,
     DiaryPermission,
     Entry,
@@ -83,8 +85,12 @@ class NoticeOut(BaseModel):
     kind: Literal[
         "comment",
         "also_commented",
+        "replied",  # to your comment
+        "reply",  # to somebody else's comment on your entry
+        "also_replied",  # to a comment you replied to before
         "mentioned",  # you, in a comment
         "reactions",
+        "comment_reactions",  # to your comment
         "drafts",
         "special_day",
         "friend",  # they accepted your link
@@ -99,6 +105,7 @@ class NoticeOut(BaseModel):
     ]
     entry_id: uuid.UUID | None  # None: about the diary, not one entry
     entry_title: str | None
+    comment_id: uuid.UUID | None = None  # where to look on the entry
     # None: a special day more than one diary has no entry for, or an entry whose diary the
     # person isn't in, being tagged.
     diary_id: uuid.UUID | None
@@ -184,15 +191,32 @@ def _tags_by_editors(user: User, since: datetime) -> Select:
     )
 
 
+def _can_read(user: User) -> ColumnElement[bool]:
+    """For somebody who doesn't own the diary."""
+    return or_(_in_the_diary(user), tagged_in(user.id))
+
+
+def _to_a_comment_of(user: User) -> ColumnElement[bool]:
+    above = aliased(EntryComment)
+    return exists().where(above.id == EntryComment.reply_to_id, above.user_id == user.id)
+
+
 def _comments(user: User, since: datetime) -> list[ColumnElement[bool]]:
-    """The comments after *since* that *user* hears about."""
+    """The comments and replies after *since* that *user* hears about."""
     mine = aliased(EntryComment)
-    i_commented_before = exists().where(
-        mine.entry_id == EntryComment.entry_id,
+    i_wrote_before = [
         mine.user_id == user.id,
         tuple_(mine.created_at, mine.id) < tuple_(EntryComment.created_at, EntryComment.id),
+    ]
+    i_commented_before = exists().where(mine.entry_id == EntryComment.entry_id, *i_wrote_before)
+    i_replied_before = exists().where(
+        mine.reply_to_id == EntryComment.reply_to_id, *i_wrote_before
     )
-    i_can_read_it = or_(_in_the_diary(user), tagged_in(user.id))
+    mine_to_hear = or_(
+        and_(EntryComment.reply_to_id.is_(None), i_commented_before),
+        _to_a_comment_of(user),
+        i_replied_before,
+    )
     return [
         *_readable(user),
         EntryComment.created_at > since,
@@ -203,9 +227,21 @@ def _comments(user: User, since: datetime) -> list[ColumnElement[bool]]:
         ),
         or_(
             and_(Diary.owner_user_id == user.id, EntryComment.created_at > Diary.owned_since),
-            and_(Diary.owner_user_id != user.id, i_can_read_it, i_commented_before),
+            and_(Diary.owner_user_id != user.id, _can_read(user), mine_to_hear),
         ),
     ]
+
+
+def _about(
+    comment: EntryComment, *, own: bool, to_theirs: bool
+) -> Literal["comment", "also_commented", "replied", "reply", "also_replied"]:
+    """What a comment is to who hears about it: *own* is their diary, *to_theirs* a reply to
+    their comment."""
+    if to_theirs:
+        return "replied"
+    if comment.reply_to_id is None:
+        return "comment" if own else "also_commented"
+    return "reply" if own else "also_replied"
 
 
 def _mentions(user: User, since: datetime) -> Select:
@@ -218,7 +254,14 @@ def _mentions(user: User, since: datetime) -> Select:
     )
     inside = _in_the_diary(user)
     return (
-        select(EntryComment.created_at.label("at"), User, Entry, Diary, inside.label("inside"))
+        select(
+            EntryComment.created_at.label("at"),
+            User,
+            Entry,
+            Diary,
+            inside.label("inside"),
+            EntryComment.id.label("comment_id"),
+        )
         .join(CommentMention, CommentMention.comment_id == EntryComment.id)
         .join(User, User.id == EntryComment.user_id)
         .join(Entry, Entry.id == EntryComment.entry_id)
@@ -242,6 +285,17 @@ def _reactions(user: User, since: datetime) -> list[ColumnElement[bool]]:
         EntryReaction.user_id != user.id,
         Diary.owner_user_id == user.id,
         EntryReaction.reacted_at > Diary.owned_since,
+    ]
+
+
+def _comment_reactions(user: User, since: datetime) -> list[ColumnElement[bool]]:
+    """The reactions to *user*'s own comments after *since*, where they can still read them."""
+    return [
+        *_readable(user),
+        EntryComment.user_id == user.id,
+        CommentReaction.user_id != user.id,
+        CommentReaction.reacted_at > since,
+        or_(Diary.owner_user_id == user.id, _can_read(user)),
     ]
 
 
@@ -467,13 +521,15 @@ async def notices(
             told.page_title, told.page_path = title, f"/p/{link_token(link)}"
             lines.append(told)
     if user.notify_comments:
-        for at, author, entry, diary, member in (await db.execute(_mentions(user, since))).all():
+        mentioned = await db.execute(_mentions(user, since))
+        for at, author, entry, diary, member, comment_id in mentioned.all():
             shown = member or diary.owner_user_id == user.id
             lines.append(
                 NoticeOut(
                     kind="mentioned",
                     entry_id=entry.id,
                     entry_title=entry.title,
+                    comment_id=comment_id,
                     diary_id=diary.id if shown else None,
                     diary_name=diary.name if shown else None,
                     names=[member_name(author)],
@@ -483,7 +539,7 @@ async def notices(
                 )
             )
         rows = await db.execute(
-            select(EntryComment.created_at, User, Entry, Diary, _in_the_diary(user))
+            select(EntryComment, User, Entry, Diary, _in_the_diary(user), _to_a_comment_of(user))
             .join(User, User.id == EntryComment.user_id)
             .join(Entry, Entry.id == EntryComment.entry_id)
             .join(Diary, Diary.id == Entry.diary_id)
@@ -491,13 +547,14 @@ async def notices(
             .order_by(EntryComment.created_at.desc(), EntryComment.id.desc())
             .limit(MAX_LINES)
         )
-        for at, author, entry, diary, member in rows.all():
-            own = diary.owner_user_id == user.id
+        for comment, author, entry, diary, member, to_theirs in rows.all():
+            at, own = comment.created_at, diary.owner_user_id == user.id
             lines.append(
                 NoticeOut(
-                    kind="comment" if own else "also_commented",
+                    kind=_about(comment, own=own, to_theirs=to_theirs),
                     entry_id=entry.id,
                     entry_title=entry.title,
+                    comment_id=comment.id,
                     diary_id=diary.id if own or member else None,
                     diary_name=diary.name if own or member else None,
                     names=[member_name(author)],
@@ -515,16 +572,33 @@ async def notices(
             .where(*_reactions(user, since))
             .order_by(EntryReaction.reacted_at.desc(), EntryReaction.user_id)
         )
-        by_entry: dict[uuid.UUID, NoticeOut] = {}
-        for reaction, person, entry, diary in rows.all():
-            line = by_entry.get(entry.id)
+        on_comments = await db.execute(
+            select(CommentReaction, User, Entry, Diary, _in_the_diary(user))
+            .join(User, User.id == CommentReaction.user_id)
+            .join(EntryComment, EntryComment.id == CommentReaction.comment_id)
+            .join(Entry, Entry.id == EntryComment.entry_id)
+            .join(Diary, Diary.id == Entry.diary_id)
+            .where(*_comment_reactions(user, since))
+            .order_by(CommentReaction.reacted_at.desc(), CommentReaction.user_id)
+        )
+        # One line for an entry, and one for a comment.
+        by_thing: dict[uuid.UUID, NoticeOut] = {}
+        reacted = [(r, p, e, d, True, None) for r, p, e, d in rows.all()]
+        reacted += [
+            (r, p, e, d, member or d.owner_user_id == user.id, r.comment_id)
+            for r, p, e, d, member in on_comments.all()
+        ]
+        for reaction, person, entry, diary, shown, comment_id in reacted:
+            thing = comment_id or entry.id
+            line = by_thing.get(thing)
             if line is None:  # the newest comes first and dates the line
-                line = by_entry[entry.id] = NoticeOut(
-                    kind="reactions",
+                line = by_thing[thing] = NoticeOut(
+                    kind="comment_reactions" if comment_id else "reactions",
                     entry_id=entry.id,
                     entry_title=entry.title,
-                    diary_id=diary.id,
-                    diary_name=diary.name,
+                    comment_id=comment_id,
+                    diary_id=diary.id if shown else None,
+                    diary_name=diary.name if shown else None,
                     names=[],
                     reactions=[],
                     at=reaction.reacted_at,
@@ -533,9 +607,9 @@ async def notices(
             line.names.append(member_name(person))
             if reaction.kind not in line.reactions:
                 line.reactions.append(cast(ReactionKind, reaction.kind))
-        for line in by_entry.values():
+        for line in by_thing.values():
             line.reactions.sort(key=REACTION_KINDS.index)
-        lines.extend(by_entry.values())
+        lines.extend(by_thing.values())
     if user.notify_diary:
         for row in (await db.execute(_drafts(user, since))).all():
             lines.append(
@@ -613,6 +687,14 @@ async def new_notices(db: AsyncSession, user: User, now: datetime, days_now: dat
             .join(Entry, Entry.id == EntryReaction.entry_id)
             .join(Diary, Diary.id == Entry.diary_id)
             .where(*_reactions(user, since))
+        )
+        total += await db.scalar(stmt) or 0
+        stmt = (
+            select(func.count(distinct(CommentReaction.comment_id)))
+            .join(EntryComment, EntryComment.id == CommentReaction.comment_id)
+            .join(Entry, Entry.id == EntryComment.entry_id)
+            .join(Diary, Diary.id == Entry.diary_id)
+            .where(*_comment_reactions(user, since))
         )
         total += await db.scalar(stmt) or 0
     if user.notify_diary:

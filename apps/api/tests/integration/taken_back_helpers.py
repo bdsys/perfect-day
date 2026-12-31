@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
     AutoCreationRule,
+    CommentReaction,
     DeveloperMessage,
     Diary,
     DiaryCalendarFilter,
@@ -156,6 +157,8 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         ),
         EntryTag(entry_id=entry.id, user_id=ben.id, tagged_by_user_id=ana.id),
     )
+    (stays,) = await add(EntryComment(entry_id=entry.id, user_id=ana.id, body="Stays"))
+    await add(CommentReaction(comment_id=stays.id, user_id=ben.id, kind="love"))
     await db.commit()
     return {
         "password": ana.id,
@@ -170,6 +173,7 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         "home_place": diary.id,
         "comment": comment.id,
         "reaction": pair(entry.id, ben.id),
+        "comment_reaction": pair(stays.id, ben.id),
         "entry_photo": pair(entry.id, photo.id),
         "wish_list": lists[0].id,
         "wish": wishes[0].id,
@@ -197,6 +201,7 @@ async def take_back(db: AsyncSession, things: dict[str, uuid.UUID]) -> None:
     for kind, model in ROWS.items():
         await db.execute(delete(model).where(model.id == things[kind]))
     await db.execute(delete(EntryReaction))
+    await db.execute(delete(CommentReaction))
     await db.execute(delete(EntryPhoto))
     await db.execute(delete(EntryTag))
     await db.execute(delete(Friendship))

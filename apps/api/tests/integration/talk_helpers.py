@@ -6,7 +6,15 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 from app.core.security import create_access_token
-from app.models import Diary, DiaryPermission, Entry, EntryComment, EntryReaction, User
+from app.models import (
+    CommentReaction,
+    Diary,
+    DiaryPermission,
+    Entry,
+    EntryComment,
+    EntryReaction,
+    User,
+)
 from tests.fixtures.factories import make_diary, make_entry, make_user
 
 
@@ -33,10 +41,20 @@ async def published(
 
 
 async def comment(
-    db, entry: Entry, user: User, body: str = "Look how high!", at: datetime | None = None
+    db,
+    entry: Entry,
+    user: User,
+    body: str = "Look how high!",
+    at: datetime | None = None,
+    to: EntryComment | None = None,
 ) -> EntryComment:
+    """*to*: the comment this one is a reply to."""
     row = EntryComment(
-        entry_id=entry.id, user_id=user.id, body=body, created_at=at or datetime.now(UTC)
+        entry_id=entry.id,
+        user_id=user.id,
+        body=body,
+        created_at=at or datetime.now(UTC),
+        reply_to_id=to.id if to else None,
     )
     db.add(row)
     await db.commit()
@@ -48,6 +66,17 @@ async def react(
 ) -> EntryReaction:
     row = EntryReaction(
         entry_id=entry.id, user_id=user.id, kind=kind, reacted_at=at or datetime.now(UTC)
+    )
+    db.add(row)
+    await db.commit()
+    return row
+
+
+async def react_to(
+    db, said: EntryComment, user: User, kind: str = "love", at: datetime | None = None
+) -> CommentReaction:
+    row = CommentReaction(
+        comment_id=said.id, user_id=user.id, kind=kind, reacted_at=at or datetime.now(UTC)
     )
     db.add(row)
     await db.commit()
