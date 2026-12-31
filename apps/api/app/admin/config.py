@@ -42,6 +42,10 @@ class AdminSettings(BaseSettings):
     # The 60-second loop behind Needs attention's "since" times (row 115). Tests turn
     # it off.
     admin_health_watch: bool = True
+    # Row 171: the public GitHub repository whose `backlog` branch the Backlog page shows,
+    # e.g. bdsys/perfect-day. Set on the NUC by docker-compose.nuc.yml. Empty elsewhere:
+    # nothing is read, and the page says so.
+    admin_backlog_repo: str = ""
 
 
 @lru_cache

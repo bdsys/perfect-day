@@ -17,6 +17,9 @@ LLM_GATEWAY_CHECK = "llm_gateway_check"  # {"checked_at", "ok", "reason"}
 # Row 67, both written by a restore (services/deletion_replay.py).
 # {"night": "YYYY-MM-DD", "at", "seq", "taken_back_seq", "ignore_before"}
 LAST_RESTORE = "last_restore"
+# Row 171, written by app/admin/backlog_source.py; the last good copies from GitHub.
+BACKLOG = "backlog_copy"  # {"fetched_at", "files": {path: text}}
+BACKLOG_PRS = "backlog_prs"  # {"fetched_at", "prs": [{"number", "title", "merged_at"}]}
 DELETIONS_HELD = "deletions_held"  # {"items": [...]}: diaries whose new owner isn't here
 
 
