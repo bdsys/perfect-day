@@ -1,6 +1,6 @@
 # Replies to comments, and reactions on them (row 166)
 
-Status: **draft, waiting for Andrew.**
+Status: **approved by Andrew, 2026-12-30.** Not built yet.
 
 **Why.** Andrew, 2026-12-30: "Can you add comment reactions and comments on comments to the backlog?", then "go ahead and start 166". Today people can react to an entry and comment on it, but can't answer one comment or react to it, so an answer lands at the end, away from what it answers.
 
@@ -45,7 +45,7 @@ Status: **draft, waiting for Andrew.**
 |---|---|
 | The writer of the comment | "Joe replied to your comment on 'At the lake'" |
 | The entry's owner | "Joe replied to a comment on 'At the lake'" |
-| Others who replied under the same comment (**Claude's addition, for Andrew to decide**) | "Joe also replied to a comment on 'At the lake'" |
+| Others who replied under the same comment (Claude's addition; Andrew: yes) | "Joe also replied to a comment on 'At the lake'" |
 | Somebody mentioned with @ | as today |
 
 Without the third line, Joe asks "Where is this?" under Mary's comment, Andrew answers, and Joe never hears of it. Somebody who only wrote another comment on the entry is not told about replies. The settings stay two: "Comments and replies" and "Reactions".
