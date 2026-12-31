@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Backlog{% endblock %}
+{% macro name(id, title) %}{% if id in has_page %}<a href="/backlog/{{ id }}">{{ id }}{% if title %} · {{ title }}{% endif %}</a>{% else %}{{ id }}{% endif %}{% endmacro %}
+{% macro line(i) %}{{ name(i.id, i.title) }} <span class="muted">{{ i.state }}{% if i.size %} · {{ i.size }}{% endif %}{% if i.waits_on %} · waits on {{ "you" if i.waits_on == andrew else i.waits_on }}{% endif %}{% if i.due %} · due {{ i.due }}{% endif %}</span>{% endmacro %}
+{% block content %}
+<h1>Backlog</h1>
+{% if message %}
+<p>{{ message }}</p>
+{% else %}
+<p>{{ report.counts.building }} being built · {{ report.counts.waiting }} wait{{ "s" if report.counts.waiting == 1 }} for you · {{ report.counts.flags }} need{{ "s" if report.counts.flags == 1 }} attention</p>
+<p class="{{ 'warning' if report.stale else 'muted' }}">Read from GitHub {{ age }}</p>
+{% if report.prs_stale %}<p class="warning">Merged pull requests last read: {{ prs_age }}. Items they changed may be missing under Need attention.</p>
+{% endif %}
+<h2>Wait for you</h2>
+{% if report.waiting %}
+<ul class="backlog-list">{% for i in report.waiting %}<li>{{ line(i) }}</li>{% endfor %}</ul>
+{% else %}<p class="muted">Nothing.</p>{% endif %}
+
+<h2>Need attention</h2>
+{% if report.flags %}
+<ul class="backlog-list">{% for f in report.flags %}<li>{{ name(f.item_id, f.title) }} <span class="warning">{{ f.reason }}</span></li>{% endfor %}</ul>
+{% else %}<p class="muted">Nothing.</p>{% endif %}
+
+<h2>In order</h2>
+{% if report.ordered %}
+<ol class="backlog-list">{% for i in report.ordered %}<li>{{ line(i) }}</li>{% endfor %}</ol>
+{% else %}<p class="muted">No order set.</p>{% endif %}
+
+<h2>Everything else</h2>
+{% for state, items in report.rest.items() %}
+{% if state in closed %}
+<details><summary>{{ state|capitalize }} ({{ items|length }})</summary>
+<ul class="backlog-list">{% for i in items %}<li>{{ line(i) }}</li>{% endfor %}</ul>
+</details>
+{% else %}
+<h3>{{ state|capitalize }} ({{ items|length }})</h3>
+<ul class="backlog-list">{% for i in items %}<li>{{ line(i) }}</li>{% endfor %}</ul>
+{% endif %}
+{% else %}<p class="muted">Nothing.</p>
+{% endfor %}
+
+<h2>Last changes</h2>
+<ul class="backlog-list">{% for i in report.recent %}<li>{{ line(i) }} <span class="muted">· {{ i.updated.strftime("%Y-%m-%d %H:%M UTC") }}</span></li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

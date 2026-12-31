@@ -11,10 +11,11 @@ from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.admin import health_watch
+from app.admin import backlog_source, health_watch
 from app.admin.action_routes import router as action_router
 from app.admin.ai_costs import router as ai_costs_router
 from app.admin.auth_routes import router as auth_router
+from app.admin.backlog_page import router as backlog_router
 from app.admin.config import get_admin_settings
 from app.admin.firewall import router as firewall_router
 from app.admin.guards import RedirectTo, redirect
@@ -41,6 +42,11 @@ def create_admin_app() -> FastAPI:
         if settings.admin_health_watch:
             threading.Thread(
                 target=health_watch.run_forever, args=(stop,), daemon=True, name="health-watch"
+            ).start()
+        # Row 171: keeps a copy of the backlog from GitHub.
+        if settings.admin_backlog_repo:
+            threading.Thread(
+                target=backlog_source.run_forever, args=(stop,), daemon=True, name="backlog"
             ).start()
         yield
         stop.set()
@@ -70,6 +76,7 @@ def create_admin_app() -> FastAPI:
     app.include_router(requests_by_ip_router)
     app.include_router(firewall_router)
     app.include_router(log_rules_router)
+    app.include_router(backlog_router)
     # The stylesheet (a file: the CSP allows no inline <style>). Behind the same lock.
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 

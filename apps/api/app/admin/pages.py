@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.admin import audit, health_watch, sessions, status_store
+from app.admin import audit, backlog_page, health_watch, sessions, status_store
 from app.admin.config import get_admin_settings
 from app.admin.db import get_sync_session
 from app.admin.guards import Admin, check_csrf, page, redirect, require_admin, safe_next
@@ -36,6 +36,7 @@ def home(
         "attention": _attention(cards, now, db),
         "audit": audit.recent(db),
         "new_messages": _new_messages(db),
+        "backlog": backlog_page.summary(db, now),
     }
     return page(request, "home.html", ctx, admin)
 

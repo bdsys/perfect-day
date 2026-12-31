@@ -86,7 +86,7 @@
 body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 60rem; padding: 1rem; color: var(--text); background: var(--bg); }
 a, a:visited { color: var(--link); }
 header { display: flex; gap: 1rem; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: .5rem; margin-bottom: 1rem; flex-wrap: wrap; }
-header nav { display: flex; gap: 1rem; flex: 1; }
+header nav { display: flex; flex-wrap: wrap; gap: .25rem 1rem; flex: 1; }
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
 .ok { color: var(--ok); } .warning { color: var(--warning); } .problem { color: var(--problem); }
@@ -165,3 +165,9 @@ form.inline.theme-switch [aria-pressed="true"] { font-weight: bold; text-decorat
 
 /* Row 120: the bar filling to the Logs page's next refresh (a native <progress>). */
 #log-next { width: 8rem; vertical-align: middle; accent-color: var(--accent); }
+
+/* Row 171: the Backlog page. Titles and texts come from a public branch: long words wrap. */
+.backlog-list { padding-left: 1.4rem; }
+.backlog-list li { margin: .35rem 0; overflow-wrap: anywhere; }
+.backlog-title { overflow-wrap: anywhere; }
+.backlog-body { margin: 1rem 0; }

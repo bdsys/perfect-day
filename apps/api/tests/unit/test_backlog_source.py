@@ -1,0 +1,227 @@
+"""Reading the backlog and the merged pull requests from GitHub (tracker row 171)."""
+
+from __future__ import annotations
+
+import gzip
+import io
+import tarfile
+import threading
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+from structlog.testing import capture_logs
+
+from app.admin import backlog_source as src
+from app.admin.status_store import BACKLOG, BACKLOG_PRS
+
+NOW = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
+REPO = "bdsys/perfect-day"
+TOP = "perfect-day-backlog"
+
+
+def archive(files: dict[str, bytes], links: dict[str, str] | None = None) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        for name, target in (links or {}).items():
+            info = tarfile.TarInfo(name)
+            info.type = tarfile.SYMTYPE
+            info.linkname = target
+            tar.addfile(info)
+    return buf.getvalue()
+
+
+GOOD = archive(
+    {
+        f"{TOP}/items/160.md": b"one",
+        f"{TOP}/items/AI-3.md": "zwölf".encode(),
+        f"{TOP}/order.md": b"160\n",
+        f"{TOP}/README.md": b"public",
+    }
+)
+
+
+def test_unpack():
+    assert src.unpack(GOOD) == {
+        "items/160.md": "one",
+        "items/AI-3.md": "zwölf",
+        "order.md": "160\n",
+        "README.md": "public",
+    }
+
+
+def test_unpack_leaves_out_everything_else():
+    data = archive(
+        {
+            f"{TOP}/items/160.md": b"one",
+            f"{TOP}/items/run.sh": b"no",
+            f"{TOP}/items/sub/1.md": b"no",
+            f"{TOP}/../items/2.md": b"no",
+            "/items/3.md": b"no",
+        },
+        links={f"{TOP}/items/4.md": "/etc/passwd"},
+    )
+    assert src.unpack(data) == {"items/160.md": "one"}
+
+
+def test_text_that_is_not_utf8_does_not_stop_the_others():
+    files = src.unpack(archive({f"{TOP}/items/1.md": b"\xff\xfe", f"{TOP}/items/2.md": b"ok"}))
+    assert files["items/2.md"] == "ok"
+    assert "items/1.md" in files  # kept, so that it shows as broken
+
+
+def test_a_nul_byte_is_replaced():
+    """PostgreSQL's JSON can't hold one, so it would block every later copy too."""
+    assert src.unpack(archive({f"{TOP}/items/1.md": b"a\0b"})) == {"items/1.md": "a\ufffdb"}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(b"\x1f\x8b" + b"0" * (5 * 1024 * 1024), id="packed-too-big"),
+        pytest.param(
+            archive({f"{TOP}/items/{n}.md": b"a" * 190_000 for n in range(60)}),
+            id="unpacked-too-big",
+        ),
+        pytest.param(gzip.compress(b"\0" * (40 * 1024 * 1024)), id="bomb"),
+        pytest.param(archive({f"{TOP}/items/1.md": b"a" * 200_001}), id="one-file-too-big"),
+        pytest.param(archive({f"{TOP}/items/{n}.md": b"a" for n in range(1001)}), id="too-many"),
+        pytest.param(GOOD[: len(GOOD) // 2], id="cut-off"),
+        pytest.param(b"<html>Sorry</html>", id="html"),
+        pytest.param(b"", id="empty"),
+        pytest.param(archive({f"{TOP}/README.md": b"public"}), id="no-items"),
+    ],
+)
+def test_unpack_refuses(data: bytes):
+    with pytest.raises(src.BadDownload):
+        src.unpack(data)
+
+
+@pytest.mark.parametrize(
+    ("title", "rows"),
+    [
+        ("Reactions on comments (row 166)", {"166"}),
+        ("docs: production runs on the new Google project (rows 35, 129)", {"35", "129"}),
+        ("Backlog: replies, and direct messages (rows 166 and 167)", {"166", "167"}),
+        ("Three at once (rows 1, 2, and 3)", {"1", "2", "3"}),
+        ("AI numbers done (row 135 item 3)", {"135"}),
+        ("Row 25.4: deploys by themselves", {"25.4"}),
+        ("Recaps (row AI-3)", {"AI-3"}),
+        ("Next.js 16.5.3 and other updates", set()),
+        ("borrow 12 ideas", set()),
+        ("Follow-up to #343", set()),
+        ("Rows that share themselves", set()),
+    ],
+)
+def test_rows_named(title: str, rows: set[str]):
+    assert src.rows_named(title) == rows
+
+
+def client(handler) -> httpx.Client:
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_fetches_the_backlog_branch():
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        return httpx.Response(200, content=GOOD)
+
+    assert src.fetch_files(client(handler), REPO)["items/160.md"] == "one"
+    assert asked == [f"https://codeload.github.com/{REPO}/tar.gz/refs/heads/backlog"]
+
+
+def test_a_download_that_never_ends_is_cut():
+    sent = [0]
+
+    def body():
+        while True:
+            sent[0] += 1
+            assert sent[0] < 200, "went on reading after the limit"
+            yield b"0" * 100_000
+
+    with pytest.raises(src.BadDownload):
+        src.fetch_files(client(lambda _r: httpx.Response(200, content=body())), REPO)
+
+
+def test_only_merged_pull_requests():
+    pulls = [
+        {"number": 381, "title": "A (row 161)", "merged_at": "2026-12-31T19:30:00Z", "body": "x"},
+        {"number": 382, "title": "Closed", "merged_at": None},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == f"/repos/{REPO}/pulls"
+        assert dict(request.url.params) == {
+            "state": "closed",
+            "base": "main",
+            "sort": "updated",
+            "direction": "desc",
+            "per_page": "100",
+        }
+        return httpx.Response(200, json=pulls)
+
+    assert src.fetch_prs(client(handler), REPO) == [
+        src.MergedPr(381, "A (row 161)", datetime(2026, 12, 31, 19, 30, tzinfo=UTC))
+    ]
+
+
+def _timeout(_request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("slow")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param(lambda _r: httpx.Response(500), id="500"),
+        pytest.param(lambda _r: httpx.Response(404), id="404"),
+        pytest.param(_timeout, id="timeout"),
+        pytest.param(lambda _r: httpx.Response(200, content=b"<html>"), id="html"),
+        pytest.param(lambda _r: httpx.Response(200, json={"message": "limit"}), id="odd-json"),
+    ],
+)
+def test_failed_read_keeps_the_last_copy(bad):
+    store: dict[str, dict] = {}
+    merged = [{"number": 1, "title": "A", "merged_at": "2026-12-31T19:30:00Z"}]
+
+    assert src.read_files(
+        client(lambda _r: httpx.Response(200, content=GOOD)), REPO, store.__setitem__, NOW
+    )
+    assert src.read_prs(
+        client(lambda _r: httpx.Response(200, json=merged)), REPO, store.__setitem__, NOW
+    )
+    before = {key: dict(value) for key, value in store.items()}
+    assert set(before) == {BACKLOG, BACKLOG_PRS}
+    assert before[BACKLOG]["fetched_at"] == NOW.isoformat()
+
+    later = NOW.replace(hour=21)
+    with capture_logs() as lines:
+        assert not src.read_files(client(bad), REPO, store.__setitem__, later)
+        assert not src.read_prs(client(bad), REPO, store.__setitem__, later)
+    assert store == before
+    assert [line["log_level"] for line in lines] == ["warning", "warning"]
+    assert not any("exc_info" in line for line in lines)
+
+
+def test_the_loop_goes_on_after_a_fault_and_stops_when_told(monkeypatch):
+    stop = threading.Event()
+    rounds = [0]
+
+    def once(*_args) -> None:
+        rounds[0] += 1
+        if rounds[0] == 3:
+            stop.set()
+        raise RuntimeError("database away")
+
+    monkeypatch.setattr(src, "_round", once)
+    monkeypatch.setattr(src, "READ_EVERY_SECONDS", 0)
+    thread = threading.Thread(target=src.run_forever, args=(stop,), daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert rounds[0] == 3

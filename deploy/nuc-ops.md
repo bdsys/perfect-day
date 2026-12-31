@@ -671,6 +671,14 @@ known price is counted but not costed, and turns the card to warning: add its pr
 `apps/api/app/services/ai_costs.py`. Calls before 2026-12-15 are estimates. Compare with
 the Anthropic Console's bill now and then.
 
+**Backlog (row 171):** what is being built, what waits for you, what has gone stale and what
+comes next (`/backlog`, in the menu; the home page shows the counts). Read-only. The panel
+copies the public repository's `backlog` branch every 5 minutes and the merged pull requests
+every 15, without a key; the repository's name is `ADMIN_BACKLOG_REPO` in
+`docker-compose.nuc.yml`. When GitHub can't be reached the last copy stays, and "Read from
+GitHub" turns amber after an hour: look for `admin_backlog_unreadable` on the Logs page. To
+change an item, use `scripts/backlog.py` (`CLAUDE.md` § Backlog).
+
 **Mailbox (row 111):** families' messages from "Contact the developers" (`/mailbox`, in
 the menu; the home page says "N new messages" while any are open). Each shows the
 account, when it was sent, the text and the callback email: click it to reply from
