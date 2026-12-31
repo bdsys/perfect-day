@@ -64,7 +64,13 @@ services:
     volumes:
       # on = ask CrowdSec about every public request; off = an empty folder, ask nothing.
       # Switch: envfile.py set /etc/perfect-day/app.env EDGE_CROWDSEC off, then recreate edge.
-      - ./deploy/caddy/crowdsec/${EDGE_CROWDSEC:-on}:/etc/caddy/crowdsec:ro
+      # Long form: the short one splits at the switch's own colon in Compose 2.38 (GitHub's).
+      - type: bind
+        source: ./deploy/caddy/crowdsec/${EDGE_CROWDSEC:-on}
+        target: /etc/caddy/crowdsec
+        read_only: true
+        bind:
+          create_host_path: true  # a mistyped value means off, not a site that won't start
     logging: *fluentd
 
   # Row 161: CrowdSec, the web firewall Caddy asks about every public request. It only
