@@ -52,9 +52,9 @@ NO_NEED: dict[str, set[str]] = {
         "services/export/contents.py entries_in",
         "services/export/contents.py on_own_entry",
         "services/export/contents.py first_days",
-        "services/export/contents.py _entries",
+        "services/export/contents.py entries_of",
         "services/export/files.py overview",
-        "services/export/files.py photo_files",
+        "services/export/files.py _photos",
     },
     "its callers let in only the owner and acting editors": {
         "routers/v1/draft_review.py waiting_drafts",

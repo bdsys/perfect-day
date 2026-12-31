@@ -189,7 +189,7 @@ export default function ExportPage() {
                   {files.map((file) => (
                     <li key={file.name + JSON.stringify(file.part)}>
                       <span className="export-file-name">{file.name}</span>
-                      <span className="export-note">{file.bytes === null ? 'small' : formatFileSize(file.bytes)}</span>
+                      <span className="export-note">{file.bytes ? formatFileSize(file.bytes) : 'small'}</span>
                       <button type="button" className="btn btn-secondary" aria-label={`Download ${file.name}`} disabled={busy} onClick={() => void download(file, proof)}>
                         Download
                       </button>
@@ -207,8 +207,15 @@ export default function ExportPage() {
               )}
               <p role="status">{started && `${started} has started. Look in your browser’s downloads.`}</p>
               {error && <p role="alert" className="error-message">{error}</p>}
+              {chosen.some((d) => d.files.length > 0) && (
+                <p>To read a diary without Perfect Day, unpack its file and open “Open this.html”.</p>
+              )}
               <p>One at a time. If a download breaks off, start that file again.</p>
               <p>These files hold your photos, where they were taken, and private entries. Keep them somewhere safe.</p>
+              <p>
+                Giving a file to somebody else? They can read everything in it
+                {drafts ? ', also your drafts and “Just for us” entries. Untick those first.' : '.'} Your own photos still say where they were taken.
+              </p>
             </section>
 
             <section className="card profile-section" aria-labelledby="not-h">

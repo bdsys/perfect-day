@@ -83,6 +83,16 @@ it('starts with everything but CSV', async () => {
   expect(screen.getByText('210.0 MB', { selector: 'li:nth-child(2) *' })).toBeInTheDocument()
 })
 
+it('a diary without photos has a small file, and it says how to read a diary', async () => {
+  const files = [file('Leo’s Diary.zip', { kind: 'diary', diary_id: 'd2', first: null, until: null }, 0)] as ExportOverview['other']['files']
+  x.overview.mockResolvedValue(page({ diaries: [{ ...LEO, files }] }))
+  await show()
+  expect(screen.getByText('Leo’s Diary.zip').parentElement).toHaveTextContent('small')
+  expect(screen.getByText(/open “Open this\.html”/)).toBeInTheDocument()
+  await tick(/Leo’s Diary/)
+  expect(screen.queryByText(/open “Open this\.html”/)).toBeNull()
+})
+
 it('sends what is ticked, and says where to look', async () => {
   await show()
   await tick(/Leo’s Diary/)
@@ -213,6 +223,17 @@ it('Cancel starts nothing', async () => {
   await press('Cancel')
   expect(screen.queryByLabelText('Password')).toBeNull()
   expect(x.signInAgain).not.toHaveBeenCalled()
+})
+
+it('warns before a file is passed on, by what is in it', async () => {
+  await show()
+  expect(screen.getByText(/^Giving a file to somebody else\?/)).toHaveTextContent(
+    'Giving a file to somebody else? They can read everything in it, also your drafts and “Just for us” entries. Untick those first. Your own photos still say where they were taken.',
+  )
+  await tick(/Drafts/)
+  expect(screen.getByText(/^Giving a file to somebody else\?/)).toHaveTextContent(
+    'Giving a file to somebody else? They can read everything in it. Your own photos still say where they were taken.',
+  )
 })
 
 it('says what is left out', async () => {

@@ -1,6 +1,6 @@
 # Download my data (row 159)
 
-Status: **approved by Andrew, 2026-12-30.** Not built yet. "Andrew" marks what he decided; "call" marks what Claude filled in.
+Status: **approved by Andrew, 2026-12-30.** First release live since 2026-12-30 (#371); the second, "Open this.html", is built and not live yet. "Andrew" marks what he decided; "call" marks what Claude filled in.
 
 ## Why
 
@@ -103,6 +103,7 @@ Perfect Day data.zip             Emma's diary 2026.zip
 - **JSON is the complete one:** one file, with a version number, and times in UTC with the diary's time zone.
 - **CSV can't hold lists inside lists**, so it is one file for each kind of thing, joined by `id`. It has a mark so that Excel shows accents properly. A cell that starts with `=`, `+`, `-` or `@` gets a `'` in front, because Excel would otherwise run it as a formula, and comments are written by other people. "Read me.txt" says so; JSON has the text untouched.
 - **"Open this.html"**, the diary to read: the entries by date with their text, photos, weather and comments, drafts and "Just for us" entries marked as such. It works without internet and asks nothing from any website. It has no scripts, and what people typed is shown as text only.
+- Every diary with an entry has a file, also one without photos (call, second release), so that there is always a page to read.
 - The page shows the photos in the zip. For a HEIC photo, which most browsers can't show, it uses the JPEG we already keep, next to the original. Nothing is resized for it, so it costs the server little.
 - A photo has the same file name in the data and in the zips. A photo that couldn't be read is named in "Photos left out.txt", as today.
 - **Phones (unproven):** the zip downloads on a phone, but I don't know whether a phone shows the photos when "Open this.html" is opened from it. We try it on both. If not, the page says "Best opened on a computer".

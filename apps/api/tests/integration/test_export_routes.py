@@ -103,8 +103,10 @@ async def test_the_data_and_the_photos(client, db_session, f):
     photos, said = await _zip(client, f.owner, diary["files"][0]["part"])
     assert 'filename="Nora\'s Diary.zip"' in said
     names = {p["file"]: p["yours"] for p in data["photos"]}
-    assert set(photos.namelist()) == {f"photos/{n}" for n in names}
-    got = {names[n.removeprefix("photos/")]: photos.read(n) for n in photos.namelist()}
+    page, *pictures = photos.namelist()
+    assert page == "Open this.html" and b"Swings at Maple Park" in photos.read(page)
+    assert set(pictures) == {f"photos/{n}" for n in names}
+    got = {names[n.removeprefix("photos/")]: photos.read(n) for n in pictures}
     assert got[True] == own
     assert got[False] != hers and b"Exif" not in got[False]
 

@@ -48,6 +48,7 @@ from app.services.export.choices import Choices
 from app.services.friends import friends_of
 from app.services.photo_ingest import photo_zone
 from app.services.photo_library import _in_diary, _known_to, in_library
+from app.services.photo_order import photos_in_order
 from app.services.profile import member_name
 from app.services.viewer_entry import ViewerWeather
 from app.services.zip_stream import ENDING
@@ -144,6 +145,8 @@ class EntryX(BaseModel):
     published_at: datetime | None
     time_zone: str | None  # None: the diary's
     place: str | None
+    place_from: Literal["parent", "photo", "event", "home"] | None
+    place_far: bool  # the nearest town we know, over 25 km from the photo
     lat: float | None
     lon: float | None
     weather: list[ViewerWeather]  # one for each day
@@ -395,13 +398,20 @@ async def _names(db: AsyncSession, ids: set[uuid.UUID]) -> dict[uuid.UUID, str]:
     return {person.id: _name(person) for person in people}
 
 
-async def _entries(
-    db: AsyncSession, diary_id: uuid.UUID, drafts: bool, photo_ids: set[uuid.UUID]
+async def entries_of(
+    db: AsyncSession,
+    diary_id: uuid.UUID,
+    drafts: bool,
+    first: date | None = None,
+    until: date | None = None,
 ) -> list[EntryX]:
+    """By day. From *first*, and before *until*."""
+    days = [Entry.entry_date >= first] if first else []
+    days += [Entry.entry_date < until] if until else []
     entries = list(
         await db.scalars(
             select(Entry)
-            .where(Entry.diary_id == diary_id, entries_in(drafts))
+            .where(Entry.diary_id == diary_id, entries_in(drafts), *days)
             .options(
                 selectinload(Entry.events),
                 selectinload(Entry.enrichments),
@@ -456,12 +466,7 @@ async def _entries(
             for x in e.enrichments
             if x.kind == "weather"
         ]
-        photos = [
-            ep.photo_id
-            for ep in e.entry_photos
-            if ep.photo.deleted_at is None and ep.photo.dek_ciphertext is not None
-        ]
-        photo_ids.update(photos)
+        photos = [p.id for p in photos_in_order(e) if p.dek_ciphertext is not None]
         maker = makers.get(e.created_by_user_id) if e.created_by_user_id else None
         made_by = "Perfect Day" if e.created_by == "auto" else maker or "Someone"
         return EntryX(
@@ -477,6 +482,8 @@ async def _entries(
             published_at=e.published_at,
             time_zone=e.tz_override,
             place=e.location_name,
+            place_from=e.location_source,  # type: ignore[arg-type]  # as the table allows
+            place_far=e.location_far,
             lat=_float(e.lat),
             lon=_float(e.lon),
             weather=sorted(weather, key=lambda w: w.date or ""),
@@ -624,6 +631,8 @@ async def _diary(db: AsyncSession, diary: Diary, drafts: bool, photo_ids: set[uu
         .where(AutoCreationRule.diary_id == diary.id)
         .order_by(AutoCreationRule.created_at, AutoCreationRule.id)
     )
+    entries = await entries_of(db, diary.id, drafts)
+    photo_ids.update(photo for e in entries for photo in e.photo_ids)
     return DiaryX(
         id=diary.id,
         name=diary.name,
@@ -652,7 +661,7 @@ async def _diary(db: AsyncSession, diary: Diary, drafts: bool, photo_ids: set[uu
             )
             for r in rules
         ],
-        entries=await _entries(db, diary.id, drafts, photo_ids),
+        entries=entries,
         wish_lists=await _wish_lists(db, diary.id),
         invitations=await _invitations(db, diary.id),
     )

@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-import uuid
+import re
 from datetime import UTC, date, datetime, timedelta
+from urllib.parse import unquote
 
 import pytest
 
-from app.models import EntryPhoto, Photo
+from app.models import Photo
 from app.services.export import files
 from app.services.export.choices import Choices
 from app.services.export.contents import build
-from app.services.export.files import Part, overview, photo_files, safe_name, split
+from app.services.export.files import Part, overview, photo_files, safe_name, split, whole_file
+from app.services.zip_stream import PhotoFile
 from tests.fixtures.factories import make_diary, make_entry, make_entry_photo, make_photo
 from tests.integration.talk_helpers import make_family, share
 
@@ -131,7 +133,7 @@ async def test_what_comes_after_the_page_was_opened_is_in_the_last_file(db_sessi
         entry = await make_entry(db_session, f.diary, status="published", entry_date=D(2025, m, 1))
         await _photo(db_session, f.owner, entry)
     parts = [x.part for x in (await overview(db_session, f.owner, True)).diaries[0].files]
-    assert len(parts) == 2
+    assert len(parts) == 3  # 2025 in two, and the year of the entry without photos
     late = await make_entry(db_session, f.diary, status="published", entry_date=D(2027, 1, 1))
     between = await make_entry(db_session, f.diary, status="published", entry_date=D(2025, 4, 9))
     ids = {(await _photo(db_session, f.owner, e)).id.hex[:8] for e in (late, between)}
@@ -156,9 +158,83 @@ async def test_somebody_elses_photo_is_a_clean_copy(db_session, f):
     assert p.at.date() == f.entry.entry_date  # the zip has a date for each file too
 
 
-async def test_a_diary_without_photos_has_no_file(db_session, f):
+async def test_a_diary_without_photos_still_has_a_file_to_read(db_session, f):
+    empty = await make_diary(db_session, f.owner, name="Empty")
+    await db_session.commit()
     o = await overview(db_session, f.owner, True)
-    assert [(d.entries, d.photos, d.files) for d in o.diaries] == [(1, 0, [])]
+    nora, none = o.diaries
+    assert (nora.entries, nora.photos) == (1, 0)
+    assert [(x.name, x.bytes) for x in nora.files] == [("Nora's Diary.zip", 0)]
+    assert (none.id, none.files) == (empty.id, [])  # no entry, nothing to read
     assert (o.other.photos, o.other.files) == (0, [])
-    assert uuid.UUID(str(o.diaries[0].id)) == f.diary.id
-    assert await db_session.get(EntryPhoto, (f.entry.id, uuid.uuid4())) is None
+    (page,) = await whole_file(db_session, f.owner, nora.files[0].part, True)
+    assert (page.name, b"Swings at Maple Park" in page.data) == ("Open this.html", True)
+
+
+async def test_the_page_shows_what_is_in_its_own_zip(db_session, f, monkeypatch):
+    monkeypatch.setattr(files, "PART_BYTES", 15)
+    early = await make_entry(db_session, f.diary, status="published", entry_date=D(2025, 1, 1))
+    late = await make_entry(db_session, f.diary, status="just_us", entry_date=D(2026, 1, 1))
+    both = await _photo(db_session, f.owner, early)
+    await make_entry_photo(db_session, entry=late, photo=both)
+    await _photo(db_session, f.mary, late)
+    heic = await _photo(db_session, f.owner, late, mime_type="image/heic")
+    heic.display_s3_key = "display"
+    bare = await _photo(db_session, f.owner, late, mime_type="image/heic")
+    await db_session.commit()
+
+    async def zips(drafts):
+        o = await overview(db_session, f.owner, drafts)
+        parts = [x.part for x in next(d for d in o.diaries if d.id == f.diary.id).files]
+        return [await whole_file(db_session, f.owner, p, drafts) for p in parts]
+
+    made = await zips(True)
+    assert len(made) > 1
+    for page, *photos in made:
+        names = {p.name for p in photos}
+        html = page.data.decode()
+        shown = {unquote(x) for x in re.findall(r'(?:src|href)="(photos/[^"]+)"', html)}
+        assert shown <= names
+        assert len(names) == len(photos)
+    assert sum(both.id.hex[:8] in page.data.decode() for page, *_ in made) == 2
+    everything = {p.name: p for _, *photos in made for p in photos}
+    (copy,) = [p for n, p in everything.items() if n.endswith("(to look at).jpg")]
+    assert (copy.key, copy.purpose, heic.id.hex[:8] in copy.name) == ("display", b"display", True)
+    assert any(n.endswith(f"{bare.id.hex[:8]}.heic") for n in everything)
+    text = "".join(page.data.decode() for page, *_ in made)
+    assert text.count("Just for us") == 1
+    assert "Just for us" not in "".join(p.data.decode() for p, *_ in await zips(False))
+
+
+async def test_no_page_of_somebody_elses_diary(db_session, f):
+    part = Part(kind="diary", diary_id=f.diary.id)
+    assert await whole_file(db_session, f.mary, part, True) == []
+    others = await whole_file(db_session, f.owner, Part(kind="photos"), True)
+    assert all(isinstance(x, PhotoFile) for x in others)
+
+
+async def test_the_photos_in_the_order_of_the_app(db_session, f):
+    made = [await _photo(db_session, f.owner, f.entry, day=D(2026, 3, d)) for d in (9, 2, 5)]
+    part = Part(kind="diary", diary_id=f.diary.id)
+    page, *_ = await whole_file(db_session, f.owner, part, True)
+    html = page.data.decode()
+    at = [html.index(made[n].id.hex[:8]) for n in (1, 2, 0)]
+    assert at == sorted(at)
+    data = await build(db_session, f.owner, Choices(diary_ids=[f.diary.id]))
+    assert data.diaries[0].entries[0].photo_ids == [made[n].id for n in (1, 2, 0)]
+
+
+async def test_the_size_counts_the_jpeg_beside_a_heic(db_session, f):
+    heic = await _photo(db_session, f.owner, f.entry, mime_type="image/heic")
+    hers = await _photo(db_session, f.mary, f.entry, mime_type="image/heic")
+    await _photo(db_session, f.owner, f.entry)
+    heic.display_s3_key = hers.display_s3_key = None
+    await db_session.commit()
+
+    async def size():
+        return (await overview(db_session, f.owner, True)).diaries[0].files[0].bytes
+
+    assert await size() == 30
+    heic.display_s3_key, hers.display_s3_key = "a", "b"
+    await db_session.commit()
+    assert await size() == 30 + files.LOOK_BYTES  # hers is one clean JPEG
