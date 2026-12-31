@@ -153,6 +153,8 @@ if [ -f "${ENV_FILE}" ]; then
     # Row 81: the performance collector's read-only database account (pd_monitor,
     # deploy/logs/monitor.sql). Hex, as it goes into a connection URL.
     python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" PD_MONITOR_PASSWORD hex32
+    # Row 161: the key Caddy shows CrowdSec. EDGE_CROWDSEC=off in this file stops Caddy asking.
+    python3 "${DEPLOY_DIR}/scripts/nuc/lib/envfile.py" ensure "${ENV_FILE}" CROWDSEC_BOUNCER_KEY hex32
     # Phone notices: the private half of the key pair that names us to Apple, Google and
     # Mozilla (the app works out the public half). Changing it ends every phone's notices
     # until its owner next opens the app; deploy/nuc-ops.md § B-PhoneNotices.
@@ -225,7 +227,7 @@ export BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # shellcheck disable=SC2086
 docker compose --profile nuc build ${APP_SERVICES}
 # Fluent Bit (row 115) too: before anything stops, so an unreachable registry fails here.
-docker compose --profile nuc pull edge garage logs
+docker compose --profile nuc pull edge garage logs crowdsec
 
 echo '[5/8] Running migrations...'
 MARK_FROM_MS="$(date +%s%3N)"
@@ -270,6 +272,16 @@ echo '  Migrations complete'
 echo '[6/8] Restarting app services (infra stays up)...'
 # shellcheck disable=SC2086
 docker compose --profile nuc up -d --no-deps ${APP_SERVICES}
+# CrowdSec (row 161), before the edge asks it. Pages load without it, so it never fails a
+# deploy. Changed settings (mounted files) need --force-recreate.
+CROWDSEC_ARGS=()
+if [ -n "${DEPLOYED_SHA}" ] && ! git diff --quiet "${DEPLOYED_SHA}" "${NEW_SHA}" -- deploy/crowdsec 2>/dev/null; then
+    CROWDSEC_ARGS=(--force-recreate)
+fi
+docker compose --profile nuc up -d --no-deps "${CROWDSEC_ARGS[@]}" crowdsec ||
+    echo "  WARNING: CrowdSec did not start; pages load without its checks: docker compose --profile nuc logs --tail=50 crowdsec" >&2
+./scripts/nuc/crowdsec-rules.sh --install ||
+    echo "  WARNING: the daily update of CrowdSec's rules is not on" >&2
 # Caddy and the DDNS updater read mounted files that compose cannot see change.
 docker compose --profile nuc up -d --no-deps --force-recreate edge
 # The photo store: compose recreates it when its image tag changed; a changed

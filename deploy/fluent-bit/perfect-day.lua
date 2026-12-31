@@ -70,6 +70,7 @@ end
 local SERVICES = {
   api = true, worker = true, beat = true, web = true, admin = true, edge = true,
   postgres = true, redis = true, garage = true, ["cloudflare-ddns"] = true,
+  crowdsec = true,
 }
 
 -- The NUC's own units that are Perfect Day's (scripts/nuc/). Every line is kept.
@@ -169,6 +170,14 @@ function pd_filter(tag, timestamp, record)
     if svc == nil or not SERVICES[svc] then return -1, timestamp, record end
     local msg = strip_newline(record["log"])
     local sev = container_severity(msg)
+    if svc == "crowdsec" then
+      -- Its own housekeeping calls, several a minute (row 161).
+      if string.find(msg, "module=lapi", 1, true) and sev == "info" then
+        return -1, timestamp, record
+      end
+      -- A visitor sent broken JSON: nothing is wrong with CrowdSec.
+      if string.find(msg, 'msg="Failed to process request body"', 1, true) then sev = "info" end
+    end
     if dropped_by_rule(svc, sev, msg) then return -1, timestamp, record end
     return 2, timestamp, {
       service = svc,

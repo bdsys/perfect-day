@@ -44,6 +44,14 @@ updates:
           - "minor"
           - "patch"
 
+  # Our Caddy build (row 161). A bump here also needs the xcaddy version in the same file and
+  # a new tag in docker-compose.nuc.yml: compose-nuc.test.sh and edge-image.yml fail until then.
+  - package-ecosystem: "docker"
+    directory: "/deploy/caddy"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+
   # Compose images: the pinned Garage tag (tracker row 41), Postgres, Redis, Caddy.
   - package-ecosystem: "docker-compose"
     directory: "/"

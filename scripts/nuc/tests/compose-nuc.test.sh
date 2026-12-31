@@ -19,7 +19,7 @@ check() { # check <description> <command...>
 }
 
 DIGEST="sha256:eea52a2acac36efb36a1c19b14adce3b739ac2fe75aaa1a2cb6947a314db4caa"
-SERVICES="api worker beat web admin edge postgres redis garage cloudflare-ddns"
+SERVICES="api worker beat web admin edge crowdsec postgres redis garage cloudflare-ddns"
 
 # The NUC's view: both files, the nuc profile, the settings app.env gives. In a scratch
 # copy, because compose needs the containers' env file (apps/api/.env), which a fresh
@@ -28,7 +28,7 @@ mkdir -p "${WORK}/proj/apps/api"
 cp "${ROOT}"/docker-compose.yml "${ROOT}"/docker-compose.nuc.yml "${ROOT}"/docker-compose.dev.yml "${WORK}/proj/"
 : > "${WORK}/proj/apps/api/.env"
 cd "${WORK}/proj"
-NUC_ENV=(LOGS_WRITER_PASSWORD=w LOGS_READER_PASSWORD=r LOGS_PRUNER_PASSWORD=p PD_MONITOR_PASSWORD=m
+NUC_ENV=(LOGS_WRITER_PASSWORD=w LOGS_READER_PASSWORD=r LOGS_PRUNER_PASSWORD=p PD_MONITOR_PASSWORD=m CROWDSEC_BOUNCER_KEY=cskey
     ENV=production BUILD_SHA=abc1234 OTEL_EXPORTER_OTLP_ENDPOINT=http://telemetry:4318
     GRAFANA_OTLP_TOKEN=leaked-token)
 env -i PATH="${PATH}" HOME="${HOME}" "${NUC_ENV[@]}" \
@@ -158,6 +158,40 @@ check "the collector scrapes edge:9180 and garage:3903" \
 check "Garage's metrics need no token on the internal admin port" \
     grep -qx 'metrics_require_token = false' "${ROOT}/deploy/garage/garage.toml"
 
+# Row 161: CrowdSec, the web firewall Caddy asks. NUC only, no published port, capped memory,
+# nothing shared with its makers, its alerts (which hold the words that matched) in memory.
+check "crowdsec image is pinned by version and digest" \
+    grep -qE '^crowdsecurity/crowdsec:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$' <<<"$(q '.services.crowdsec.image')"
+check "crowdsec publishes no ports" test "$(q '.services.crowdsec.ports // [] | length')" = 0
+check "crowdsec has a 512 MB memory limit" test "$(q '.services.crowdsec.mem_limit')" = 536870912
+check "crowdsec shares nothing with its makers" test "$(q '.services.crowdsec.environment.DISABLE_ONLINE_API')" = true
+check "crowdsec has no env_file" test "$(q '.services.crowdsec.env_file // [] | length')" = 0
+check "crowdsec gets no other setting from app.env" \
+    test "$(q '.services.crowdsec.environment | keys | join(",")')" = "BOUNCER_KEY_edge,COLLECTIONS,DISABLE_ONLINE_API"
+check "crowdsec keeps its alerts in memory" \
+    grep -qE '^/run/crowdsec:.*mode=0700' <<<"$(q '.services.crowdsec.tmpfs[]')"
+for f in acquis.yaml:/etc/crowdsec/acquis.d/appsec.yaml appsec-watch.yaml:/etc/crowdsec/appsec-configs/perfect-day-watch.yaml \
+    config.yaml.local:/etc/crowdsec/config.yaml.local profiles.yaml:/etc/crowdsec/profiles.yaml \
+    firewall-log.yaml:/etc/crowdsec/notifications/file.yaml \
+    perfect-day-before.conf:/var/lib/crowdsec/data/crs-plugins/perfect-day/perfect-day-before.conf; do
+    check "crowdsec mounts ${f%%:*} read-only" test "$(q "[.services.crowdsec.volumes[] | select((.source | endswith(\"/deploy/crowdsec/${f%%:*}\")) and .target==\"${f#*:}\" and .read_only==true)] | length")" = 1
+    check "  ...and it exists" test -f "${ROOT}/deploy/crowdsec/${f%%:*}"
+done
+check "crowdsec only watches: the answer is always allow" \
+    bash -c "grep -qx 'default_remediation: allow' '${ROOT}/deploy/crowdsec/appsec-watch.yaml' && grep -qF 'SetRemediation(\"allow\")' '${ROOT}/deploy/crowdsec/appsec-watch.yaml' && grep -qx '  - perfect-day/watch' '${ROOT}/deploy/crowdsec/acquis.yaml'"
+check "crowdsec makes no bans" bash -c "! grep -q '^decisions' '${ROOT}/deploy/crowdsec/profiles.yaml'"
+check "the edge runs our Caddy, not a moving tag" \
+    grep -qE '^ghcr\.io/bdsys/perfect-day-edge:[0-9][^:]*$' <<<"$(q '.services.edge.image')"
+check "the edge and crowdsec share one key" \
+    test "$(q '.services.edge.environment.CROWDSEC_BOUNCER_KEY')|$(q '.services.crowdsec.environment.BOUNCER_KEY_edge')" = "cskey|cskey"
+check "the edge never waits for crowdsec" test "$(q '.services.edge.depends_on | has("crowdsec")')" = false
+edge_dir() { env -i PATH="${PATH}" HOME="${HOME}" "${NUC_ENV[@]}" "$@" docker compose --env-file /dev/null \
+    -f docker-compose.yml -f docker-compose.nuc.yml --profile nuc config --format json |
+    jq -r '.services.edge.volumes[] | select(.target=="/etc/caddy/crowdsec") | .source | split("/") | last'; }
+check "CrowdSec is asked by default" test "$(edge_dir)" = on
+check "EDGE_CROWDSEC=off turns it off" test "$(edge_dir EDGE_CROWDSEC=off)" = off
+check "dev has no crowdsec service" test "$(jq '.services | has("crowdsec")' "${WORK}/dev.json")" = false
+
 check "dev has no fluentd" test "$(jq '[.services[] | select(.logging.driver=="fluentd")] | length' "${WORK}/dev.json")" = 0
 check "dev has no logs service" test "$(jq '.services | has("logs")' "${WORK}/dev.json")" = false
 
@@ -186,6 +220,41 @@ for f in 99-teardown.sh 20-deploy.sh; do
     check "${f} removes the collector before compose down" \
         test -n "${rm_line}" -a -n "${down_line}" -a "${rm_line:-0}" -lt "${down_line:-0}"
 done
+
+# Row 161: CrowdSec's key exists before compose needs it; it starts before the edge asks it,
+# never fails a deploy, and its daily rules update is on.
+cs_key="$(line_of 'ensure "\$\{ENV_FILE\}" CROWDSEC_BOUNCER_KEY hex32')"
+cs_up="$(line_of '^[^#]*up -d --no-deps "\$\{CROWDSEC_ARGS\[@\]\}" crowdsec \|\|')"
+edge_up="$(line_of '^[^#]*up -d --no-deps --force-recreate edge')"
+check "40-update makes CrowdSec's key before its first compose call" \
+    test -n "${cs_key}" -a "${cs_key:-999999}" -lt "${first_compose:-0}"
+check "40-update starts CrowdSec before the edge, and only warns if it can't" \
+    test -n "${cs_up}" -a "${cs_up:-999999}" -lt "${edge_up:-0}"
+check "40-update pulls CrowdSec's image before anything stops" grep -qE '^[^#]*pull edge garage logs crowdsec' "${U}"
+check "40-update turns the daily rules update on, and only warns if it can't" \
+    grep -qE '^[^#]*crowdsec-rules.sh --install \|\|' "${U}"
+# Rolled back to a release without it, CrowdSec would keep running with nothing using it.
+# shellcheck source=../lib/crowdsec.sh
+source "${ROOT}/scripts/nuc/lib/crowdsec.sh" 2>/dev/null || true
+cs_calls="${WORK}/cs-calls"; mkdir -p "${WORK}/cs-new" "${WORK}/cs-old"
+cp "${ROOT}/docker-compose.nuc.yml" "${WORK}/cs-new/"; printf 'services:\n  logs:\n    image: x\n' > "${WORK}/cs-old/docker-compose.nuc.yml"
+cs_rollback() { : > "${cs_calls}"; (docker() { echo "docker $*" >> "${cs_calls}"; [ "$1" != ps ] || echo abc123; }
+    cd "$1" && crowdsec_follow_checkout) >/dev/null 2>&1 || true; }
+cs_rollback "${WORK}/cs-old"
+check "rolled back past CrowdSec: it is stopped" grep -qx 'docker stop abc123' "${cs_calls}"
+check "  ...only Perfect Day's" grep -q 'label=com.docker.compose.project=perfect-day.*label=com.docker.compose.service=crowdsec' "${cs_calls}"
+cs_rollback "${WORK}/cs-new"
+check "rolled back to a release with it: started on that release's settings" \
+    grep -qx 'docker compose --profile nuc up -d --no-deps --force-recreate crowdsec' "${cs_calls}"
+check "50-rollback does so before the edge restarts" bash -c "
+    a=\$(grep -n '^[^#]*crowdsec_follow_checkout' '${ROOT}/scripts/nuc/50-rollback.sh' | head -1 | cut -d: -f1)
+    b=\$(grep -n '^[^#]*force-recreate edge' '${ROOT}/scripts/nuc/50-rollback.sh' | head -1 | cut -d: -f1)
+    test -n \"\$a\" -a \"\${a:-999999}\" -lt \"\${b:-0}\""
+# The edge image: compose names the tag GitHub publishes, built from the Dockerfile's versions.
+check "the edge tag starts with the Dockerfile's Caddy version" bash -c "
+    v=\$(sed -nE 's/^FROM caddy:([0-9.]+)-alpine\$/\1/p' '${ROOT}/deploy/caddy/Dockerfile')
+    grep -qF \"ghcr.io/bdsys/perfect-day-edge:\${v}-\" '${ROOT}/docker-compose.nuc.yml' &&
+    grep -qF \"caddy:\${v}-builder-alpine\" '${ROOT}/deploy/caddy/Dockerfile' && grep -qF \"xcaddy build v\${v} \" '${ROOT}/deploy/caddy/Dockerfile'"
 
 # 50-rollback.sh must load the helper it calls (review, Critical 1): source the same
 # libraries it sources, in a clean shell, and look for the function.

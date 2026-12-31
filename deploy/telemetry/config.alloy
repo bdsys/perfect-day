@@ -131,6 +131,39 @@ prometheus.scrape "sources" {
 	forward_to      = [prometheus.relabel.labels.receiver]
 }
 
+// CrowdSec, the web firewall (row 161), on its own because it offers about 250 series and we
+// read five families. Rule names are CrowdSec's own; no request, page or address is a label.
+discovery.relabel "crowdsec" {
+	targets = [{"__address__" = "crowdsec:6060", "job" = "crowdsec"}]
+
+	rule {
+		action        = "keep"
+		source_labels = ["job"]
+		regex         = coalesce(sys.env("PD_TELEMETRY_SOURCES"), ".+")
+	}
+}
+
+prometheus.scrape "crowdsec" {
+	targets         = discovery.relabel.crowdsec.output
+	scrape_interval = "60s"
+	forward_to      = [prometheus.relabel.crowdsec.receiver]
+}
+
+prometheus.relabel "crowdsec" {
+	rule {
+		action        = "keep"
+		source_labels = ["__name__"]
+		regex         = "up|cs_appsec_(reqs_total|block_total|rule_hits|inband_parsing_time_seconds_(sum|count))|process_(resident_memory_bytes|cpu_seconds_total)"
+	}
+
+	// "source" is the asking container's address.
+	rule {
+		action = "labeldrop"
+		regex  = "(source|appsec_engine|type)"
+	}
+	forward_to = [prometheus.relabel.labels.receiver]
+}
+
 prometheus.relabel "labels" {
 	// No label may name a query, a key, an object, a path, a host name or a client: none of
 	// today's sources sets one (checked 2026-12-21), so this guards against a new version.

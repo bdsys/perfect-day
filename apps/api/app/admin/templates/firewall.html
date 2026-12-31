@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Web firewall{% endblock %}
+{% block content %}
+<h1>Web firewall</h1>
+<p class="muted">Requests that looked like an attack to CrowdSec, newest first. Times are UTC. "Only watching" means the request went through as usual. The words that set off a rule and private links are never kept. <a href="/logs?service=crowdsec&amp;severity=critical&amp;severity=error&amp;severity=warning&amp;severity=info">CrowdSec's own log</a></p>
+<form method="get" action="/firewall" class="log-filter">
+  <label>From the last
+    <select name="since">{% for p in periods %}<option value="{{ p }}"{% if p == period %} selected{% endif %}>{{ p }}</option>{% endfor %}</select>
+  </label>
+  <button type="submit">Show</button>
+</form>
+{% if error == "not_collected" %}<p class="muted">Logs aren't collected here. On the NUC they are (LOGS_DATABASE_URL).</p>{% endif %}
+{% if error == "unreadable" %}<p class="problem">Can't read the logs right now: the logs database didn't answer.</p>{% endif %}
+{% if found is not none %}
+{% if more %}<p class="warning">Only the newest {{ limit }} are shown.</p>{% endif %}
+{% if found %}
+<table class="requests">
+  <thead><tr><th>Time (UTC)</th><th>Result</th><th>Request</th><th>Why</th></tr></thead>
+  <tbody>
+    {% for m in found %}
+    <tr>
+      <td><span class="nowrap">{{ m.time.strftime("%Y-%m-%d") }}</span> <span class="nowrap">{{ m.time.strftime("%H:%M:%S") }}</span></td>
+      <td class="{{ "problem" if m.blocked else "" }}">{{ "Blocked" if m.blocked else "Only watching" }}</td>
+      <td class="wrap">{{ m.method }} {{ m.path }}<br><span class="muted">{{ m.ip }}</span></td>
+      <td class="wrap">{{ m.why|join("; ") }}<br><span class="muted">Rules {{ m.rules|join(", ") }}</span></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>No request matched a rule in that time.</p>{% endif %}
+{% endif %}
+{% endblock %}

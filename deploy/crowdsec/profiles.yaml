@@ -1,0 +1,8 @@
+# Every match is written down (firewall-log.yaml). No decisions: Perfect Day never bans an
+# address, which could lock out a family member (tracker row 161).
+name: pd_firewall
+filters:
+  - Alert.Kind == "waf"
+notifications:
+  - pd_firewall
+on_success: break

@@ -1,6 +1,10 @@
 {
 	admin off
 	auto_https off
+	# CrowdSec (tracker row 161). The snippets are in a folder only this release's compose file
+	# mounts, so after a rollback stock Caddy finds none here and still starts: the rollback
+	# keeps this Caddyfile. EDGE_CROWDSEC=off mounts an empty folder instead.
+	import crowdsec/global*.caddy
 	# Caddy's own logger (reverse_proxy dial errors, upstream down) records the request URI
 	# too, so it gets the same redaction as the site's access log below.
 	log {
@@ -50,6 +54,7 @@
 :80 {
 	@diary host perfectday.andrewlass.com
 	handle @diary {
+		import crowdsec/check*.caddy
 		reverse_proxy web:3000 {
 			# Exactly one address, the one worked out above; anything the visitor sent is dropped.
 			header_up X-Forwarded-For {client_ip}
@@ -65,6 +70,7 @@
 
 	@api host perfectday-api.andrewlass.com
 	handle @api {
+		import crowdsec/check*.caddy
 		reverse_proxy api:8000 {
 			header_up X-Forwarded-For {client_ip}
 			# Same reason as above.

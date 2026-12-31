@@ -21,6 +21,7 @@ This document is the **runbook** — step-by-step commands you run to take actio
 | Local AI gateway (laptop first, then Claude): set up, switch, remove | [B-LocalAI](#b-localai--the-local-ai-gateway-row-28) |
 | Email (Resend): set or change the key, check it sends | [B-Email](#b-email--sending-email-through-resend-row-127) |
 | Performance data (Grafana Cloud): set up, check, turn off, memory | [B-Telemetry](#b-telemetry--performance-data-to-grafana-cloud-row-81) |
+| Web firewall (CrowdSec): read it, turn it off, rules out of date | [B-Firewall](#b-firewall--the-web-firewall-crowdsec-row-161) |
 | Validate prod after deploy | [B8 — Validate production deployment](#b8--validate-production-deployment) |
 
 ---
@@ -804,6 +805,52 @@ docker compose --profile nuc exec -T admin cat /var/lib/perfect-day/log-rules/ru
 
 **Tracebacks** from a container arrive as one entry (Fluent Bit's `pd_python` rule in
 `deploy/fluent-bit/fluent-bit.yaml`), ending with the exception.
+
+## B-Firewall — the web firewall, CrowdSec (row 161)
+
+Caddy asks CrowdSec about each request for the site and the API (not the admin panel).
+**It only watches for now:** every request goes through, and matches are written down.
+Turning on blocking is a later release that Andrew approves first. Nothing is sent to
+CrowdSec's makers (`DISABLE_ONLINE_API`), and nobody is banned.
+
+**Read it:** the admin panel's **Web firewall** page, or the same rows on the NUC:
+
+```bash
+sudo ./scripts/admin.sh firewall --since 7d          # 24h (default), 7d or 30d
+sudo ./scripts/admin.sh firewall --since 24h --json  # one JSON object a line
+```
+
+A row has the time, address, page and rules. It never has the words that matched, the
+query or a private link's token. Numbers: Grafana's Components dashboard, last row.
+
+**Turn it off** (Caddy stops asking; a second or two without the site while Caddy restarts):
+
+```bash
+cd /opt/perfect-day
+sudo python3 scripts/nuc/lib/envfile.py set /etc/perfect-day/app.env EDGE_CROWDSEC off
+sudo docker compose --profile nuc up -d --no-deps --force-recreate edge
+```
+
+`on` in place of `off` turns it back on. If CrowdSec itself stops, pages still load,
+without its checks ("Web firewall down" emails after 10 minutes).
+
+**Rules.** `perfect-day-crowdsec-rules.timer` fetches the known-hole rules daily at 12:30
+UTC and loads them without a restart. If new rules don't load cleanly, the old ones stay
+and the run counts as failed. The result is in
+`/var/log/perfect-day/status/crowdsec-rules.json`; "Web firewall rules are old" emails when
+a run failed or none has worked for 7 days. Run it now: `sudo ./scripts/nuc/crowdsec-rules.sh`.
+The OWASP rules (4.31) and CrowdSec itself change only with a release, because new ones
+could stop ordinary writing: "New web firewall rule set" emails when one is out, and
+Dependabot raises new CrowdSec and Caddy versions.
+
+**Caddy is our own build** (`deploy/caddy/Dockerfile`: stock Caddy plus the CrowdSec
+add-on). GitHub builds it (`edge-image.yml`) and the NUC pulls it from
+`ghcr.io/bdsys/perfect-day-edge`. A changed Dockerfile needs a new tag in
+`docker-compose.nuc.yml`.
+
+**Rollback:** `50-rollback.sh` past the first release with CrowdSec stops its container and
+goes back to stock Caddy. The timer stays; turn it off with
+`sudo ./scripts/nuc/crowdsec-rules.sh --off`.
 
 ## B-LocalAI — the local AI gateway (row 28)
 

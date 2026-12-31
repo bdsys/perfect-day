@@ -1,0 +1,17 @@
+# Watch only (tracker row 161, step 1): every rule runs on every request and a match is
+# recorded, but the answer is always "allow". Blocking is a separate config and needs
+# Andrew's yes.
+name: perfect-day/watch
+default_remediation: allow
+inband_rules:
+  - crowdsecurity/base-config
+  - crowdsecurity/vpatch-*
+  - crowdsecurity/crs-4.31
+on_load:
+  # Over the size CrowdSec reads: check the first part and let the rest through.
+  - apply:
+      - SetBodySizeExceededAction("partial")
+inband:
+  on_match:
+    - apply:
+        - SetRemediation("allow")

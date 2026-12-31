@@ -15,6 +15,7 @@ can be bookmarked or shared with yourself.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -127,6 +128,30 @@ class LogLine:
         """Names the line on the page, so a refresh never adds it twice."""
         digest = hashlib.sha1(self.message.encode(), usedforsecurity=False).hexdigest()[:12]
         return f"{self.time.isoformat()}|{self.service}|{digest}"
+
+    @property
+    def plain(self) -> str | None:
+        """Row 161: a visitor's request, or a web firewall match, in words. None: show the line."""
+        if self.service not in ("edge", "crowdsec") or not self.message.startswith("{"):
+            return None
+        if self.service == "crowdsec":
+            from app.admin.firewall import parse_match
+
+            m = parse_match(self.time, self.message)
+            if m is None:
+                return None
+            did = "Blocked" if m.blocked else "Would have blocked"
+            return f"{did} · {m.method} {m.path} · {'; '.join(m.why)}"
+        try:
+            line = json.loads(self.message)
+            if line["msg"] != "handled request":
+                return None
+            r = line["request"]
+            where = f"{r['host']}{str(r['uri']).split('?')[0]}"
+            took = round(float(line["duration"]) * 1000)
+            return f"{line['status']} · {r['method']} {where} · {took} ms"
+        except ValueError, KeyError, TypeError:
+            return None
 
     def record(self) -> dict[str, Any]:
         """The whole stored row, for the side panel's raw view."""

@@ -181,6 +181,13 @@ It writes nothing, uses no AI draft from anyone's month, and never calls Claude 
 
 ---
 
+## Web firewall (row 161)
+
+```bash
+# What CrowdSec matched: the admin panel's Web firewall page, as text. NUC only.
+./scripts/admin.sh firewall [--since 24h|7d|30d] [--json]
+```
+
 ## How it works
 
 `admin.sh` checks for `apps/api/.venv/bin/python`:

@@ -93,6 +93,24 @@ def test_page_alerts_email_always_and_text_by_day_only() -> None:
     assert all(r["receiver"] in apply.OUR_RECEIVERS for r in routes)
 
 
+# The web firewall (row 161).
+FIREWALL = (
+    "pd-firewall-down",
+    "pd-firewall-rules-old",
+    "pd-firewall-rules-newer",
+    "pd-firewall-busy",
+    "pd-firewall-slow",
+)
+
+
+def test_stale_firewall_rules_alert_after_seven_days_or_if_they_never_updated() -> None:
+    expr = _rules()["pd-firewall-rules-old"]["data"][0]["model"]["expr"]
+    assert expr == (
+        "max(((time() - pd_firewall_rules_last_success_timestamp_seconds) > bool 604800)"
+        " or (1 - pd_firewall_rules_ok))"
+    )
+
+
 def test_rules_say_who_is_told_and_how_quietly() -> None:
     rules = _rules()
     assert {uid: r["labels"]["notify"] for uid, r in rules.items()} == {
@@ -106,6 +124,7 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         "pd-ai-failing": "email",
         "pd-uploads-failing": "email",
         "pd-guest-uploads-failing": "email",
+        **dict.fromkeys(FIREWALL, "email"),
     }
     assert rules["pd-website-down"]["for"] == rules["pd-api-down"]["for"] == "5m"
     # Missing data means trouble for checks and host numbers; for traffic it means a quiet night.
@@ -128,11 +147,13 @@ def test_rules_say_who_is_told_and_how_quietly() -> None:
         # So is an hour with no uploads.
         "pd-uploads-failing": "OK",
         "pd-guest-uploads-failing": "OK",
+        # No numbers only means the release with CrowdSec isn't out, or was rolled back.
+        **dict.fromkeys(FIREWALL, "OK"),
     }
     # Each email links where to look: At a glance, or Overview's row for AI and for uploads.
     dashboards = dict.fromkeys(
         ("pd-ai-failing", "pd-uploads-failing", "pd-guest-uploads-failing"), "/d/pd-overview"
-    )
+    ) | dict.fromkeys(FIREWALL, "/d/pd-components")
     for uid, rule in rules.items():
         assert rule["condition"] == "C"
         assert {q["refId"] for q in rule["data"]} == {"A", "C"}

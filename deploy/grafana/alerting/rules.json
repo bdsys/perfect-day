@@ -914,6 +914,291 @@
         "dashboard": "/d/pd-overview"
       },
       "isPaused": false
+    },
+    {
+      "uid": "pd-firewall-down",
+      "title": "Web firewall down",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "1 - max(up{job=\"crowdsec\"})",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "10m",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "CrowdSec has not answered for 10 minutes",
+        "description": "Pages still load, but without CrowdSec’s checks. On the NUC: docker compose --profile nuc logs --tail=50 crowdsec. Runbook: deploy/nuc-ops.md § B-Firewall.",
+        "dashboard": "/d/pd-components"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-firewall-rules-old",
+      "title": "Web firewall rules are old",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "max(((time() - pd_firewall_rules_last_success_timestamp_seconds) > bool 604800) or (1 - pd_firewall_rules_ok))",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "1h",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "CrowdSec’s rules are not being updated",
+        "description": "The daily update has not worked for 7 days, or its last run failed. The old rules still run, but new attacks may not be recognized. Why: /var/log/perfect-day/status/crowdsec-rules.json. Runbook: deploy/nuc-ops.md § B-Firewall.",
+        "dashboard": "/d/pd-components"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-firewall-rules-newer",
+      "title": "New web firewall rule set",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "max(pd_firewall_owasp_newer)",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "1h",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "A newer OWASP rule set is out",
+        "description": "It is not installed by itself, because it could stop ordinary writing. It needs a tested release: change crs-4.31 in docker-compose.nuc.yml and deploy/crowdsec/appsec-watch.yaml.",
+        "dashboard": "/d/pd-components"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-firewall-busy",
+      "title": "Many suspicious requests",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "sum(increase(cs_appsec_block_total[1h]))",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    100
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "0s",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "CrowdSec matched over 100 requests in an hour",
+        "description": "Someone may be probing the site, or a rule is matching ordinary use. The Web firewall page on the admin panel lists them.",
+        "dashboard": "/d/pd-components"
+      },
+      "isPaused": false
+    },
+    {
+      "uid": "pd-firewall-slow",
+      "title": "Web firewall slow",
+      "condition": "C",
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "expr": "sum(rate(cs_appsec_inband_parsing_time_seconds_sum[15m])) / sum(rate(cs_appsec_inband_parsing_time_seconds_count[15m]))",
+            "instant": true,
+            "range": false
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "threshold",
+            "expression": "A",
+            "conditions": [
+              {
+                "evaluator": {
+                  "type": "gt",
+                  "params": [
+                    0.1
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "for": "15m",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "labels": {
+        "notify": "email",
+        "app": "perfect-day"
+      },
+      "annotations": {
+        "summary": "CrowdSec takes over 100 ms a request",
+        "description": "Every page waits for this check. Turn it off with EDGE_CROWDSEC=off if the site is slow. Runbook: deploy/nuc-ops.md § B-Firewall.",
+        "dashboard": "/d/pd-components"
+      },
+      "isPaused": false
     }
   ]
 }
