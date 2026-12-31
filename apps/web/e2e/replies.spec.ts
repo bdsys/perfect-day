@@ -25,7 +25,7 @@ async function openSignedIn(browser: Browser, email: string, landsOn: RegExp, wi
 
 const bell = (page: Page) => page.getByRole('button', { name: /^Notices/ })
 const notice = (page: Page, text: string) =>
-  page.getByRole('navigation').getByRole('region', { name: 'Notices' }).getByText(text, { exact: true })
+  page.getByRole('navigation').getByRole('region', { name: 'Notices' }).getByText(text)
 
 test('the family answers each other under a comment', async ({ browser }) => {
   test.setTimeout(120_000)

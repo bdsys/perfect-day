@@ -364,6 +364,7 @@ async def test_the_bells_line(client, f, at):
         "can_come_back": False,
         "page_title": None,
         "page_path": None,
+        "comment_id": None,
         "special_day": {
             "name": "Christmas Eve",
             "childs": False,
