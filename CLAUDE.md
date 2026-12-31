@@ -8,6 +8,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 * Before any PR is merged, bring the dev stack up to date and prove it restarts: `make up`, `make migrate`, `make down`, `make up`, `make test-smoke`, `make down` (Andrew, 2026-11-16). Run it after `make test-all` is green, never at the same time: both use the same compose project and ports, and `make test-all`'s e2e step replaces and then removes the dev containers. It tests throwaway databases, so it never migrates the dev database. A change to documentation only (markdown) skips both `make test-all` and this check; CI still has to pass before merge (Andrew, 2026-12-06).
 * Tests run in parallel (row 130). Before a full local run, check whether other sessions are running tests (`ListAgents`, `ps`); if so, agree on an order or use `make test TEST_WORKERS=2`. A test must not depend on another test file having run first. A script test must not use fixed ports or names, and needs a `# run-alone:` line if it depends on real seconds. `unrecognized arguments: -n` means the `.venv` is out of date: see `docs/local-dev.md`.
 
+## Backlog
+
+Every piece of work is an item on this repository's `backlog` branch (row 171), shown on the admin panel's Backlog page. Each session starts by showing what comes next. Change it only with the command, from any checkout or cloud session; it pushes by itself, without a pull request:
+
+```bash
+python3 scripts/backlog.py list --state ready     # also: show 160, check, brief
+python3 scripts/backlog.py set 160 state=live prs+=381 --note "What changed, and what is left."
+python3 scripts/backlog.py add "Title" --note "Why, and who asked"
+python3 scripts/backlog.py move 164 --after 160   # the order is Andrew's: ask before changing it
+```
+
+* Update the item when its state changes, after every merge and after every deploy. States: idea, ready, design, building, waiting (with `waits_on=Andrew` or another item), live (deployed, a check is left), done, dropped. Only Andrew drops an item.
+* Name the item in every pull request title, like "(row 160)": the page flags an open item whose pull request was merged after its last update.
+* **The branch is public.** No personal details, addresses or secrets; the command refuses only the obvious ones.
+* "Row N" and "tracker row N" anywhere in this repository mean item N. `POC_PHASE2_TODO.md` and `docs/BACKLOG.md` are archives: don't update them.
+
 ## Project Overview
 
 **Core goal:** [`design/00-vision.md`](design/00-vision.md), in Andrew's words. Weigh every design decision against it, and say in the design which part of the goal a choice serves or costs.
@@ -88,7 +104,7 @@ The primary competitor is Day One (`dayoneapp.com`). Perfect Day's core differen
 
 ## Scope and status
 
-The first build (sign-in, diaries and entries, Calendar scan, AI drafts, review and publish) is live, and so are photos, weather, sharing, email and plan limits. Per-feature status: `design/09-poc-scope.md`. The tracker, whose "row N" numbers this file uses: `POC_PHASE2_TODO.md`.
+The first build (sign-in, diaries and entries, Calendar scan, AI drafts, review and publish) is live, and so are photos, weather, sharing, email and plan limits. Per-feature status: `design/09-poc-scope.md`. What is planned and what is left: § Backlog.
 
 Not built: Spotify enrichment, the mobile (Expo) app, export (PDF/JPG/PNG), Stripe billing.
 

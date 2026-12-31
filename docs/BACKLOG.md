@@ -1,5 +1,7 @@
 # Backlog
 
+**Archive since 2026-12-31.** The backlog is on the `backlog` branch; use `scripts/backlog.py` (`CLAUDE.md` § Backlog).
+
 Loose collection of future improvements not currently scoped into a plan.
 
 ---
