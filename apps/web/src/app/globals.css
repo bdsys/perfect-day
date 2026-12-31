@@ -1608,10 +1608,10 @@ section.phone-notices { margin-bottom: 1rem; }
 .talk-comments li ul { margin: 0.5rem 0 0; }
 .talk-comments li { scroll-margin-top: 4.5rem; }
 .talk-comments li form { margin-top: 0.5rem; }
-.talk-said > .talk-summary { padding-left: 0.7rem; }
+.talk-said > .talk-summary { margin-top: 0.25rem; padding-left: 0.7rem; }
 .talk-here > div > .talk-said > .talk-bubble { border-color: var(--accent); }
 
-.talk-comments li small {
+.talk-said > small {
   display: flex;
   gap: 0.75rem;
   align-items: center;
@@ -1620,7 +1620,7 @@ section.phone-notices { margin-bottom: 1rem; }
   padding-left: 0.7rem;
 }
 
-.talk-comments li .talk-link {
+.talk-said > small > button {
   font-size: inherit;
 }
 

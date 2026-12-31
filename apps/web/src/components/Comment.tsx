@@ -64,7 +64,7 @@ export function Comment({ comment: c, busy, here, gif, onReact, onDelete, reply,
               <button
                 ref={replyButton}
                 type="button"
-                className="talk-link"
+                className="talk-action"
                 aria-label={`Reply to ${name}`}
                 aria-expanded={reply.open}
                 onClick={reply.onToggle}
