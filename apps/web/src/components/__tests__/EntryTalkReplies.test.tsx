@@ -186,8 +186,9 @@ describe('earlier ones', () => {
     const [a, b, c] = [said('a', 'Mary'), said('b', 'Ana'), said('c', 'Joe')]
     await show([a, under('a2', 'Sam', 'a'), c], { has_earlier: true, earlier: 'cursor' })
     talk.get.mockResolvedValueOnce(loaded([b, c]))
+    talk.get.mockResolvedValueOnce(loaded([a, under('a2', 'Sam', 'a'), c], { has_earlier: true, earlier: 'cursor' }))
     await press('Show earlier comments')
-    expect(talk.get).toHaveBeenLastCalledWith('e1', 'cursor')
+    expect(talk.get).toHaveBeenNthCalledWith(2, 'e1', 'cursor')
     expect(screen.getAllByText(/ says /).map((p) => p.textContent)).toEqual([
       'Mary says a', 'Sam says a2', 'Ana says b', 'Joe says c',
     ])
@@ -195,7 +196,37 @@ describe('earlier ones', () => {
   })
 })
 
+it('one that was answered after this page loaded is not left out', async () => {
+  const [a, b, c] = [said('a', 'Mary'), said('b', 'Ana'), said('c', 'Joe')]
+  await show([c], { has_earlier: true, earlier: 'cursor' })
+  // Ana's reply made "a" the newest: the page before the cursor no longer has it.
+  talk.get.mockResolvedValueOnce(loaded([b]))
+  talk.get.mockResolvedValueOnce(loaded([a, under('a2', 'Ana', 'a'), c], { has_earlier: true, earlier: 'other' }))
+  await press('Show earlier comments')
+  expect(screen.getAllByText(/ says /).map((p) => p.textContent)).toEqual(['Mary says a', 'Ana says a2', 'Ana says b', 'Joe says c'])
+  expect(screen.queryByRole('button', { name: 'Show earlier comments' })).toBeNull()
+})
+
 describe('opened from a notice', () => {
+  it('still goes there when the comments load only at the second try', async () => {
+    window.location.hash = '#comment-a'
+    talk.get.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await act(async () => { render(<section id="comments"><EntryTalk entryId="e1" alwaysOpen /></section>) })
+    talk.get.mockResolvedValueOnce(loaded([said('a', 'Mary')]))
+    await press('Try again')
+    expect(scroll.mock.contexts.at(-1)).toBe(thread('a'))
+    expect(thread('a')).toHaveClass('talk-here')
+  })
+
+  it('with the entry on screen and no connection, goes to where it says so', async () => {
+    await show([said('a', 'Mary')])
+    expect(scroll).not.toHaveBeenCalled()
+    talk.get.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await act(async () => showComments('e1', 'a2'))
+    expect(scroll.mock.contexts.at(-1)).toHaveAttribute('id', 'comments')
+    expect(screen.getByRole('alert')).toHaveTextContent('Comments could not be loaded.')
+  })
+
   it('goes to that reply, also when it is among the earlier ones', async () => {
     window.location.hash = '#comment-a2'
     talk.get.mockResolvedValueOnce(loaded([said('b', 'Ana')], { has_earlier: true, earlier: 'cursor' }))

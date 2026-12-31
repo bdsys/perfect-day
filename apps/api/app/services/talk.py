@@ -179,6 +179,16 @@ class Cursor(NamedTuple):
         return cls(when, uuid.UUID(id_))
 
 
+async def cursor_at(db: AsyncSession, entry_id: uuid.UUID, comment_id: uuid.UUID) -> Cursor | None:
+    """For a page left open since before replies (row 166): it sends the oldest comment's id."""
+    at = await db.scalar(
+        select(_last_said()).where(
+            EntryComment.id == comment_id, EntryComment.entry_id == entry_id
+        )
+    )
+    return Cursor(at, comment_id) if at else None
+
+
 async def comments_page(
     db: AsyncSession, entry_id: uuid.UUID, *, before: Cursor | None
 ) -> CommentsPage:

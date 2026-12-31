@@ -1447,7 +1447,7 @@ section.phone-notices { margin-bottom: 1rem; }
   position: absolute;
 }
 .mention-picks .btn { flex: none; }
-.talk-comments form > div { flex: 1; min-width: 0; position: relative; }
+.comment-form > div { flex: 1; min-width: 0; position: relative; }
 
 .profile-section .special-days-group { margin-bottom: 0; }
 .special-days-group button {
@@ -1639,7 +1639,9 @@ section.phone-notices { margin-bottom: 1rem; }
   white-space: pre-wrap;
 }
 
-.talk-comments form {
+/* Not the question what to call them, which stands among the comments too. */
+.comment-form,
+.gif-picker form {
   display: flex;
   align-items: flex-end;
   gap: 0.5rem;

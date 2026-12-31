@@ -37,13 +37,13 @@ test('the family answers each other under a comment', async ({ browser }) => {
     if (!r.ok()) throw new Error(`POST ${url}: ${r.status()} ${await r.text()}`)
     return (r.status() === 204 ? {} : await r.json()) as Record<string, string>
   }
-  async function register(who: string, display_name: string) {
+  async function register(who: string, display_name?: string) {
     const { access_token } = await post('/v1/auth/register', {}, { ai_agreement: true, email: email(who), password, display_name })
     return { Authorization: `Bearer ${access_token}` }
   }
   const owner = await register('owner', 'Sam')
   const { id: diaryId } = await post('/v1/diaries', owner, { name: 'Family Diary', timezone: 'UTC' })
-  const family = { grandma: await register('grandma', 'Grandma Jo'), ana: await register('ana', 'Ana') }
+  const family = { grandma: await register('grandma', 'Grandma Jo'), ana: await register('ana') }
   for (const who of ['grandma', 'ana'] as const) {
     await confirmEmail(email(who))
     const { token } = await post(`/v1/diaries/${diaryId}/invitations`, owner, { email: email(who), role: 'viewer' })
@@ -55,11 +55,21 @@ test('the family answers each other under a comment', async ({ browser }) => {
   await post(`/v1/entries/${entryId}/publish`, owner)
   await post(`/v1/entries/${entryId}/comments`, family.grandma, { body: 'Which one was her favourite?' })
 
-  // 1. Ana, in the Feed on a narrow phone: a reaction on the comment and a reply under it.
+  // 1. Ana, in the Feed on a narrow phone: a reaction on the comment, for which she is asked
+  // her name right there, and a reply under it.
   const ana = await openSignedIn(browser, email('ana'), /\/feed$/)
   await ana.getByRole('button', { name: '💬 1 comment' }).click()
   await ana.getByRole('button', { name: 'React to Grandma Jo’s comment' }).click()
   await ana.getByRole('group', { name: 'Reactions' }).getByRole('button', { name: 'Love' }).click()
+  await ana.getByLabel('What should the family call you?').fill('Ana')
+  for (const name of ['Save', 'Cancel']) {
+    const shown = await ana.getByRole('button', { name }).evaluate((b) => {
+      const [button, card] = [b.getBoundingClientRect(), b.closest('article')!.getBoundingClientRect()]
+      return button.width > 40 && button.right <= card.right
+    })
+    expect([name, shown]).toEqual([name, true])
+  }
+  await ana.getByRole('button', { name: 'Save' }).click()
   await expect(ana.getByText('❤️ You')).toBeVisible()
   await ana.getByRole('button', { name: 'Reply to Grandma Jo' }).click()
   const box = ana.getByRole('textbox', { name: 'Reply to Grandma Jo' })

@@ -86,6 +86,7 @@ export function CommentBox({ draft, onDraft: change, box, people, gifKey, busy, 
         </div>
       )}
       <form
+        className="comment-form"
         onSubmit={(e) => {
           e.preventDefault()
           if (canSend(draft)) onSend()

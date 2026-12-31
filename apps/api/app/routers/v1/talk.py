@@ -43,6 +43,7 @@ from app.services.talk import (
     comment_out,
     comment_reactions_for,
     comments_page,
+    cursor_at,
     reactions_for,
 )
 
@@ -181,9 +182,14 @@ async def get_talk(
     older_than = None
     if before is not None:
         try:
-            older_than = Cursor.read(before)
+            if "~" in before:
+                older_than = Cursor.read(before)
+            else:
+                older_than = await cursor_at(db, entry_id, uuid.UUID(before))
         except ValueError:
-            raise HTTPException(status_code=400, detail="invalid_cursor") from None
+            older_than = None
+        if older_than is None:
+            raise HTTPException(status_code=400, detail="invalid_cursor")
     page = await comments_page(db, entry_id, before=older_than)
     ids = [c.id for c, _ in page.comments]
     mentions = await mentions_in(db, ids)

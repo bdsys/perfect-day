@@ -41,12 +41,16 @@ const MAX_PAGES = 10
 
 type Shown = Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier' | 'earlier' | 'can_tag' | 'gif_key'>
 
-/** An earlier page put before what is shown. A comment answered since is in both. */
+/** Both together in the order written, `now` for the ones in both. */
+function joined(before: TalkComment[], now: TalkComment[]): TalkComment[] {
+  const known = new Set(now.map((c) => c.id))
+  return [...before.filter((c) => !known.has(c.id)), ...now]
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+}
+
+/** What is shown, with an earlier page. */
 function withEarlier<T extends Shown>(shown: T, page: Talk): T {
-  const known = new Set(page.comments.map((c) => c.id))
-  const comments = [...page.comments, ...shown.comments.filter((c) => !known.has(c.id))]
-  comments.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
-  return { ...shown, comments, has_earlier: page.has_earlier, earlier: page.earlier }
+  return { ...shown, comments: joined(shown.comments, page.comments), has_earlier: page.has_earlier, earlier: page.earlier }
 }
 
 /** The comment a link to this page names, or "comments" for all of them. */
@@ -122,8 +126,11 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     }
   }
 
+  // Where to go once the comments are there: kept while they don't load, for "Try again".
+  const wanted = useRef<string | undefined>(undefined)
   /** `look`: the comment to go to afterwards, or "comments". */
-  const load = useCallback(async (look?: string) => {
+  const load = useCallback(async (look: string | undefined = wanted.current) => {
+    wanted.current = look
     setLoadFailed(false)
     try {
       let all = await api.talk.get(entryId)
@@ -139,10 +146,12 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
       setReactions(all.reactions)
       if (!all.has_earlier) setCount(all.comments.length)
       if (look) setHere({ to: look })
+      wanted.current = undefined
       // The diary's owner, on the entry's own page: no longer new. If it fails, the marks stay.
       if (alwaysOpen && all.as_of) api.talk.seen(entryId, all.as_of).catch(() => {})
     } catch {
       setLoadFailed(true)
+      if (look) setHere({ to: 'comments' }) // where it says so
     }
   }, [entryId, alwaysOpen])
 
@@ -153,7 +162,8 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     if (!alwaysOpen) return
     void Promise.resolve().then(() => {
       const look = arrived.current ? undefined : linkedTo()
-      return load(look).then(() => { arrived.current = true })
+      arrived.current = true
+      return load(look)
     })
   }, [alwaysOpen, load, tagged])
 
@@ -284,7 +294,9 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     void whileBusy(async () => {
       try {
         const page = await api.talk.get(entryId, talk?.earlier ?? undefined)
-        setTalk((t) => t && withEarlier(t, page))
+        // A comment answered since this page loaded is among the newest now, not in the page.
+        const { comments } = await api.talk.get(entryId)
+        setTalk((t) => t && { ...withEarlier(t, page), comments: joined(withEarlier(t, page).comments, comments) })
       } catch {
         setProblem({ at: 'end', text: 'Earlier comments could not be loaded. Try again.' })
       }

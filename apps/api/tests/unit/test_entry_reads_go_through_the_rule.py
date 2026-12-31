@@ -95,6 +95,7 @@ NO_NEED: dict[str, set[str]] = {
         "services/talk.py reactions_for",
         "services/talk.py comments_page",
         "services/talk.py _last_said",
+        "services/talk.py cursor_at",
         "services/bell.py _to_a_comment_of",
     },
     "a sent-photo link: it stops working while the entry is just for us": {
