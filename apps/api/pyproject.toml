@@ -47,6 +47,9 @@ dependencies = [
     "structlog>=24",
     "python-dateutil>=2.9",
     "pytz>=2024",
+    # Every zone name that pytz accepts for a diary. Debian's own list leaves older ones out
+    # ("Asia/Calcutta"); zoneinfo looks here for what the system doesn't have.
+    "tzdata>=2026.1",
     # Rate limiting
     "slowapi>=0.1.9",
     "limits>=3.13",
