@@ -1,0 +1,56 @@
+name: Edge image
+
+# Our Caddy with the CrowdSec add-on (tracker row 161), built here rather than on the NUC.
+# The tag is the one docker-compose.nuc.yml names. A published tag is never replaced, so a
+# changed Dockerfile needs a new tag; a pull request that forgets fails here.
+on:
+  pull_request:
+    paths: [deploy/caddy/Dockerfile, .github/workflows/edge-image.yml, docker-compose.nuc.yml]
+  push:
+    branches: [main]
+    paths: [deploy/caddy/Dockerfile, .github/workflows/edge-image.yml, docker-compose.nuc.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edge-image-${{ github.ref }}
+
+jobs:
+  build:
+    name: Build edge image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Which tag, and is it published already?
+        id: tag
+        run: |
+          image="$(sed -nE 's/^ *image: (ghcr\.io\/bdsys\/perfect-day-edge:[^ ]+)$/\1/p' docker-compose.nuc.yml)"
+          test -n "$image"
+          published=false
+          docker buildx imagetools inspect "$image" >/dev/null 2>&1 && published=true
+          echo "image=$image" >> "$GITHUB_OUTPUT"; echo "published=$published" | tee -a "$GITHUB_OUTPUT"
+          if [ "$published" = true ] && ! git diff --quiet HEAD^1 HEAD -- deploy/caddy/Dockerfile; then
+            echo "::error::deploy/caddy/Dockerfile changed but $image is already published: give it a new tag"; exit 1
+          fi
+
+      - name: Build
+        if: steps.tag.outputs.published != 'true'
+        run: |
+          docker build -t "${{ steps.tag.outputs.image }}" deploy/caddy
+          docker run --rm "${{ steps.tag.outputs.image }}" caddy list-modules | grep -x http.handlers.appsec
+
+      - name: Publish
+        if: steps.tag.outputs.published != 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "${{ steps.tag.outputs.image }}"

@@ -28,7 +28,7 @@ SEVERITIES = ("critical", "error", "warning", "info", "debug")
 # (deploy/fluent-bit/perfect-day.lua).
 SERVICES = (
     "api", "worker", "beat", "web", "admin", "edge", "postgres", "redis", "garage",
-    "cloudflare-ddns", "nuc:kernel", "nuc:docker.service", "nuc:containerd.service",
+    "cloudflare-ddns", "crowdsec", "nuc:kernel", "nuc:docker.service", "nuc:containerd.service",
     "nuc:perfect-day.service", "nuc:perfect-day-backup.service",
     "nuc:perfect-day-llm-gateway-attach.service", "nuc:perfect-day-watchdog-module.service",
 )  # fmt: skip
