@@ -1,6 +1,6 @@
 # Replies to comments, and reactions on them (row 166)
 
-Status: **approved by Andrew, 2026-12-30.** Not built yet.
+Status: **approved by Andrew, 2026-12-30; live since 2026-12-31 (#378).**
 
 **Why.** Andrew, 2026-12-30: "Can you add comment reactions and comments on comments to the backlog?", then "go ahead and start 166". Today people can react to an entry and comment on it, but can't answer one comment or react to it, so an answer lands at the end, away from what it answers.
 
