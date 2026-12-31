@@ -66,6 +66,21 @@ def test_a_row_that_is_not_finished_is_never_called_done(mod):
         mod.items_from_tracker("\n".join(lines))
 
 
+def test_a_deployed_row_whose_check_is_open_is_live(mod):
+    by_id = {i.id: i for i in mod.items_from_tracker(TRACKER)}
+    assert {by_id[i].state for i in ("31", "95", "109", "115")} == {"live"}
+    assert by_id["109"].waits_on == "Andrew"
+
+
+def test_a_new_row_whose_check_is_open_stops_the_import(mod):
+    row = "| 999 | **New** (Andrew) | **live** 2027-01-01 (PR #999); awaiting Andrew's check |"
+    lines = TRACKER.split("\n")
+    last = max(n for n, line in enumerate(lines) if line.startswith("| 171 | "))
+    lines.insert(last + 1, row)
+    with pytest.raises(SystemExit, match="999"):
+        mod.items_from_tracker("\n".join(lines))
+
+
 def test_titles_are_short_and_one_line(mod):
     for i in mod.items_from_tracker(TRACKER) + mod.items_from_ideas(IDEAS):
         assert 0 < len(i.title) <= 90 and "\n" not in i.title and "**" not in i.title, i.id

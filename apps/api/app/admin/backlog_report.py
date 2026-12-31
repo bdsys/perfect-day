@@ -28,6 +28,26 @@ class MergedPr:
     merged_at: datetime
 
 
+# GitHub's list of pull requests: what to ask for, and the merged ones in its answer.
+PULLS_QUERY = {
+    "state": "closed",
+    "base": "main",
+    "sort": "updated",
+    "direction": "desc",
+    "per_page": "100",
+}
+
+
+def merged_prs(pulls: object) -> list[MergedPr]:
+    if not isinstance(pulls, list):
+        raise ValueError("not a list of pull requests")
+    return [
+        MergedPr(int(p["number"]), str(p["title"]), datetime.fromisoformat(p["merged_at"]))
+        for p in pulls
+        if p["merged_at"]
+    ]
+
+
 @dataclass(frozen=True)
 class Flag:
     item_id: str
@@ -39,6 +59,7 @@ class Flag:
 class Report:
     fetched_at: datetime | None
     stale: bool
+    prs_stale: bool  # then "merged after the last update" may be missing from the flags
     counts: dict[str, int]
     waiting: list[Item]
     flags: list[Flag]
@@ -93,7 +114,11 @@ def _item_flags(item: Item, prs: Iterable[MergedPr], now: datetime) -> list[str]
 
 
 def build_report(
-    files: dict[str, str], prs: list[MergedPr], fetched_at: datetime | None, now: datetime
+    files: dict[str, str],
+    prs: list[MergedPr],
+    fetched_at: datetime | None,
+    now: datetime,
+    prs_fetched_at: datetime | None = None,
 ) -> Report:
     items, flags = read_items(files)
     broken = {f.item_id for f in flags}
@@ -121,6 +146,7 @@ def build_report(
     return Report(
         fetched_at=fetched_at,
         stale=fetched_at is not None and now - fetched_at > STALE_AFTER,
+        prs_stale=prs_fetched_at is None or now - prs_fetched_at > STALE_AFTER,
         counts={
             "building": sum(i.state == "building" for i in open_items),
             "waiting": len(waiting),

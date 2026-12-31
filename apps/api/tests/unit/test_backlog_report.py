@@ -161,3 +161,11 @@ def test_no_copy_yet():
     r = build_report({}, [], None, NOW)
     assert (r.fetched_at, r.flags, r.ordered, r.rest) == (None, [], [], {})
     assert r.counts == {"building": 0, "waiting": 0, "flags": 0}
+
+
+@pytest.mark.parametrize(
+    ("age", "stale"), [(timedelta(minutes=60), False), (timedelta(minutes=61), True), (None, True)]
+)
+def test_an_old_copy_of_the_pull_requests_is_stale_too(age: timedelta | None, stale: bool):
+    r = build_report({}, [], FRESH, NOW, prs_fetched_at=NOW - age if age is not None else None)
+    assert (r.stale, r.prs_stale) == (False, stale)

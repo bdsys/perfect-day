@@ -8,6 +8,7 @@ and a copy that can't be read gives a plain sentence, never a broken page.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -46,37 +47,43 @@ def _stored(db: Session) -> tuple[dict[str, str], datetime | None]:
     return {str(path): str(text) for path, text in value["files"].items()}, fetched_at
 
 
-def _stored_prs(db: Session) -> list[MergedPr]:
-    value = get_status(db, BACKLOG_PRS) or {"prs": []}
-    return [
+def _stored_prs(db: Session) -> tuple[list[MergedPr], datetime | None]:
+    value = get_status(db, BACKLOG_PRS)
+    if value is None:
+        return [], None
+    prs = [
         MergedPr(int(p["number"]), str(p["title"]), datetime.fromisoformat(p["merged_at"]))
         for p in value["prs"]
     ]
+    return prs, datetime.fromisoformat(value["fetched_at"]).astimezone(UTC)
 
 
-def _read(db: Session) -> tuple[dict[str, str], datetime | None, list[MergedPr]]:
-    """A fault here must not break a page, least of all the home page."""
+def _read(db: Session, now: datetime) -> tuple[dict[str, str], Report, dict[str, str]]:
+    """The files, the report, and how old each of the two copies is, in words. A fault here
+    must not break a page, least of all the home page."""
+    files: dict[str, str] = {}
+    prs: list[MergedPr] = []
+    fetched_at = prs_fetched_at = None
     try:
         files, fetched_at = _stored(db)
+        prs, prs_fetched_at = _stored_prs(db)
     except Exception as e:
         log.warning("admin_backlog_copy_unreadable", error=type(e).__name__)
         db.rollback()
-        return {}, None, []
-    try:
-        prs = _stored_prs(db)
-    except Exception as e:
-        log.warning("admin_backlog_prs_unreadable", error=type(e).__name__)
-        db.rollback()
-        prs = []
-    return files, fetched_at, prs
+    report = build_report(files, prs, fetched_at, now, prs_fetched_at=prs_fetched_at)
+    ages = {
+        "age": ago(fetched_at, now) if fetched_at else "never",
+        "prs_age": ago(prs_fetched_at, now) if prs_fetched_at else "never",
+    }
+    return files, report, ages
 
 
-def summary(db: Session, now: datetime) -> Report | None:
+def summary(db: Session, now: datetime) -> dict[str, Any] | None:
     """For the home page's card; None where the backlog isn't read, or can't be."""
     if not get_admin_settings().admin_backlog_repo:
         return None
-    files, fetched_at, prs = _read(db)
-    return build_report(files, prs, fetched_at, now) if fetched_at else None
+    _, report, ages = _read(db, now)
+    return {"report": report, **ages} if report.fetched_at else None
 
 
 @router.get("/backlog")
@@ -88,14 +95,13 @@ def backlog_page(
     now = datetime.now(UTC)
     if not get_admin_settings().admin_backlog_repo:
         return page(request, "backlog.html", {"message": NOT_READ_HERE}, admin)
-    files, fetched_at, prs = _read(db)
-    if fetched_at is None:
+    files, report, ages = _read(db, now)
+    if report.fetched_at is None:
         return page(request, "backlog.html", {"message": NOTHING_YET}, admin)
-    report = build_report(files, prs, fetched_at, now)
     ctx = {
         "message": None,
         "report": report,
-        "age": ago(fetched_at, now),
+        **ages,
         "has_page": {i for i in _ids(files) if ID_RE.match(i)},
         "closed": CLOSED,
         "andrew": ANDREW,
@@ -118,7 +124,7 @@ def backlog_item_page(
     if not repo or not ID_RE.match(item_id):
         raise HTTPException(status_code=404, detail="No such item")
     now = datetime.now(UTC)
-    files, fetched_at, prs = _read(db)
+    files, report, _ = _read(db, now)
     text = files.get(f"items/{item_id}.md")
     if text is None:
         raise HTTPException(status_code=404, detail="No such item")
@@ -126,7 +132,6 @@ def backlog_item_page(
         item, problem = parse_item(item_id, text), None
     except BadItem as e:
         item, problem = None, str(e)
-    report = build_report(files, prs, fetched_at, now)
     ctx = {
         "item_id": item_id,
         "item": item,

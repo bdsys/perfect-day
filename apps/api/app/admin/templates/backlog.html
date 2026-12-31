@@ -9,7 +9,8 @@
 {% else %}
 <p>{{ report.counts.building }} being built · {{ report.counts.waiting }} wait{{ "s" if report.counts.waiting == 1 }} for you · {{ report.counts.flags }} need{{ "s" if report.counts.flags == 1 }} attention</p>
 <p class="{{ 'warning' if report.stale else 'muted' }}">Read from GitHub {{ age }}</p>
-
+{% if report.prs_stale %}<p class="warning">Merged pull requests last read: {{ prs_age }}. Items they changed may be missing under Need attention.</p>
+{% endif %}
 <h2>Wait for you</h2>
 {% if report.waiting %}
 <ul class="backlog-list">{% for i in report.waiting %}<li>{{ line(i) }}</li>{% endfor %}</ul>

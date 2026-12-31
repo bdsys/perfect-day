@@ -23,7 +23,7 @@ from typing import Any
 import httpx
 import structlog
 
-from app.admin.backlog_report import MergedPr, rows_named
+from app.admin.backlog_report import PULLS_QUERY, MergedPr, merged_prs, rows_named
 from app.admin.status_store import BACKLOG, BACKLOG_PRS
 
 __all__ = ["BadDownload", "MergedPr", "fetch_files", "fetch_prs", "rows_named", "run_forever"]
@@ -93,23 +93,10 @@ def fetch_files(client: httpx.Client, repo: str) -> dict[str, str]:
 def fetch_prs(client: httpx.Client, repo: str) -> list[MergedPr]:
     response = client.get(
         f"https://api.github.com/repos/{repo}/pulls",
-        params={
-            "state": "closed",
-            "base": "main",
-            "sort": "updated",
-            "direction": "desc",
-            "per_page": "100",
-        },
+        params=PULLS_QUERY,
     )
     response.raise_for_status()
-    pulls = response.json()
-    if not isinstance(pulls, list):
-        raise BadDownload("not a list of pull requests")
-    return [
-        MergedPr(int(p["number"]), str(p["title"]), datetime.fromisoformat(p["merged_at"]))
-        for p in pulls
-        if p["merged_at"]
-    ]
+    return merged_prs(response.json())
 
 
 def _read(what: str, fetch: Callable[[], dict[str, Any]], save: Save, now: datetime) -> bool:

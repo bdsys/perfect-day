@@ -47,7 +47,9 @@
 {% if backlog %}
 <section class="card backlog">
   <h2><a href="/backlog">Backlog</a></h2>
-  <p>{{ backlog.counts.building }} being built · {{ backlog.counts.waiting }} wait{{ "s" if backlog.counts.waiting == 1 }} for you · {{ backlog.counts.flags }} need{{ "s" if backlog.counts.flags == 1 }} attention</p>
+  <p>{{ backlog.report.counts.building }} being built · {{ backlog.report.counts.waiting }} wait{{ "s" if backlog.report.counts.waiting == 1 }} for you · {{ backlog.report.counts.flags }} need{{ "s" if backlog.report.counts.flags == 1 }} attention</p>
+  {% if backlog.report.stale %}<p class="warning">Last read from GitHub {{ backlog.age }}</p>{% endif %}
+  {% if backlog.report.prs_stale %}<p class="warning">Merged pull requests last read: {{ backlog.prs_age }}</p>{% endif %}
 </section>
 {% endif %}
 

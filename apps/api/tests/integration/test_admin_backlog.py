@@ -6,10 +6,12 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.admin.backlog_files import Item, render_item
 from app.admin.status_store import BACKLOG, BACKLOG_PRS, set_status
+from app.models import AdminStatus
 from tests.integration.admin_helpers import admin_sign_in, make_admin
 
 REPO = "bdsys/perfect-day"
@@ -191,3 +193,26 @@ async def test_home_card_and_attention_stay_apart(admin_client, sync_engine, rep
     assert "1 needs attention" in card[0]
     attention = re.search(r'<section class="attention">.*?</section>', text, re.S)
     assert attention and "Title 161" not in attention[0] and "Backlog" not in attention[0]
+
+
+async def test_an_old_copy_of_the_pull_requests_says_so(admin_client, sync_engine, repo_set):
+    """The two reads fail separately: without this the page looks current and isn't."""
+    await signed_in(admin_client, sync_engine)
+    store(sync_engine, item("160", "ready"))
+    now = datetime.now(UTC)
+    old = {"fetched_at": (now - timedelta(days=4)).isoformat(), "prs": []}
+    with Session(sync_engine) as db:
+        set_status(db, BACKLOG_PRS, old, now)
+        db.commit()
+    text = (await admin_client.get("/backlog")).text
+    assert re.search(r'class="warning">Merged pull requests[^<]*4 days ago', text)
+    card = re.search(
+        r'<section class="card backlog">.*?</section>', (await admin_client.get("/")).text, re.S
+    )
+    assert card and "warning" in card[0] and "4 days ago" in card[0]
+
+    with Session(sync_engine) as db:
+        db.execute(delete(AdminStatus).where(AdminStatus.key == BACKLOG_PRS))
+        db.commit()
+    text = (await admin_client.get("/backlog")).text
+    assert re.search(r'class="warning">Merged pull requests[^<]*never', text)

@@ -32,8 +32,8 @@ OPEN: dict[str, tuple[str, str, date | None]] = {
     "138": ("waiting", "137", None),
     "153": ("waiting", "161", None),
     "35": ("live", "", date(2026, 12, 31)),
-    **{i: ("live", "", None) for i in ("127", "129", "132", "156")},
-    "159": ("live", ANDREW, None),
+    **{i: ("live", "", None) for i in ("31", "127", "129", "132", "156")},
+    **{i: ("live", ANDREW, None) for i in ("95", "109", "115", "159")},
     "44": ("idea", "", date(2027, 11, 16)),
     **{
         i: ("idea", "", None)
@@ -41,8 +41,10 @@ OPEN: dict[str, tuple[str, str, date | None]] = {
     },
 }
 # Finished rows whose status starts with other words; read one by one on 2026-12-31.
-FINISHED = {"92", "97", "107", "121", "122", "147", "149"}
+FINISHED = {"14", "92", "97", "107", "121", "122", "147", "149"}
 FINISHED_WORDS = re.compile(r"\W*(?:done|live|deployed|merged|validated)\b", re.I)
+CHECKED_WORDS = re.compile(r"\W*(?:done|validated)\b", re.I)
+CHECK_OPEN = re.compile(r"awaiting|check (?:is )?open|still owed", re.I)
 
 ORDER = ("161", "153", "160", "169", "100", "140", "150", "170")
 BUILT_IDEAS = {"P-1", "P-7"}  # the third built one, the navigation toolbar, has no id
@@ -94,7 +96,10 @@ def items_from_tracker(text: str) -> list[Item]:
             state, waits_on, due = OPEN[item_id]
         else:
             state, waits_on, due = "done", "", None
-            if item_id not in FINISHED and not FINISHED_WORDS.match(status):
+            finished = FINISHED_WORDS.match(status) and (
+                CHECKED_WORDS.match(status) or not CHECK_OPEN.search(status)
+            )
+            if item_id not in FINISHED and not finished:
                 unsorted.append(item_id)
         body = f"{what}\n\n**Status so far:** {status}"
         items.append(Item(item_id, _title(what), state, waits_on, due, "", (), now, body))

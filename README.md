@@ -53,7 +53,7 @@ Then run `make bootstrap` as normal. The Playwright config detects Linux automat
 | If you want to… | File |
 |---|---|
 | Get the stack running locally | [docs/local-dev.md](docs/local-dev.md) |
-| See what's left to build | [POC_PHASE2_TODO.md](POC_PHASE2_TODO.md) |
+| See what's left to build | `python3 scripts/backlog.py list`, or the admin panel's Backlog page |
 | Deploy to the NUC | [deploy/nuc-ops.md](deploy/nuc-ops.md) |
 | Understand the architecture | [design/01-architecture.md](design/01-architecture.md) |
 
@@ -101,6 +101,6 @@ Then run `make bootstrap` as normal. The Playwright config detects Linux automat
 |---|---|
 | [PORTS.md](PORTS.md) | Port assignments for all services |
 | [docs/local-dev.md](docs/local-dev.md) | Local dev setup and testing walkthrough |
-| [POC_PHASE2_TODO.md](POC_PHASE2_TODO.md) | Phase 2 status and what's next |
+| [CLAUDE.md § Backlog](CLAUDE.md#backlog) | The backlog: what is planned, being built and next |
 | [design/known-issues.md](design/known-issues.md) | Technical debt and flagged issues |
 | [CLAUDE.md](CLAUDE.md) | AI assistant instructions for this repo |
