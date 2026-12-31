@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Backlog {{ item_id }}{% endblock %}
+{% block content %}
+<p><a href="/backlog">Backlog</a></p>
+{% if item %}
+<h1 class="backlog-title">{{ item.id }} · {{ item.title }}</h1>
+{% for reason in flags %}<p class="warning">{{ reason }}</p>{% endfor %}
+<table>
+  <tr><th scope="row">State</th><td>{{ item.state }}</td></tr>
+  {% if item.waits_on %}<tr><th scope="row">Waits on</th><td>{% if item.waits_on == andrew %}You{% else %}<a href="/backlog/{{ item.waits_on }}">{{ item.waits_on }}</a>{% endif %}</td></tr>{% endif %}
+  {% if item.due %}<tr><th scope="row">Due</th><td>{{ item.due }}</td></tr>{% endif %}
+  {% if item.size %}<tr><th scope="row">Size</th><td>{{ item.size }}</td></tr>{% endif %}
+  {% if item.prs %}<tr><th scope="row">Pull requests</th><td>{% for n in item.prs %}<a href="{{ repo_url }}/pull/{{ n }}">#{{ n }}</a>{{ ", " if not loop.last }}{% endfor %}</td></tr>{% endif %}
+  <tr><th scope="row">Updated</th><td>{{ item.updated.strftime("%Y-%m-%d %H:%M UTC") }}</td></tr>
+</table>
+<div class="message-body backlog-body">{{ item.body }}</div>
+{% else %}
+<h1 class="backlog-title">{{ item_id }}</h1>
+<p class="problem">This file can't be read: {{ problem }}</p>
+<div class="message-body backlog-body">{{ raw }}</div>
+{% endif %}
+<p><a href="{{ repo_url }}/commits/backlog/items/{{ item_id }}.md">Every change to it, on GitHub</a></p>
+{% endblock %}

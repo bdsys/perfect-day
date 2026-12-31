@@ -15,6 +15,7 @@ from app.admin import backlog_source, health_watch
 from app.admin.action_routes import router as action_router
 from app.admin.ai_costs import router as ai_costs_router
 from app.admin.auth_routes import router as auth_router
+from app.admin.backlog_page import router as backlog_router
 from app.admin.config import get_admin_settings
 from app.admin.guards import RedirectTo, redirect
 from app.admin.log_rules_page import router as log_rules_router
@@ -73,6 +74,7 @@ def create_admin_app() -> FastAPI:
     app.include_router(logs_router)
     app.include_router(requests_by_ip_router)
     app.include_router(log_rules_router)
+    app.include_router(backlog_router)
     # The stylesheet (a file: the CSP allows no inline <style>). Behind the same lock.
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 

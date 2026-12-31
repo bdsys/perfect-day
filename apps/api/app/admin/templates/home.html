@@ -44,6 +44,12 @@
   {% endif %}
 </section>
 {% endfor %}
+{% if backlog %}
+<section class="card backlog">
+  <h2><a href="/backlog">Backlog</a></h2>
+  <p>{{ backlog.counts.building }} being built · {{ backlog.counts.waiting }} wait{{ "s" if backlog.counts.waiting == 1 }} for you · {{ backlog.counts.flags }} need{{ "s" if backlog.counts.flags == 1 }} attention</p>
+</section>
+{% endif %}
 
 <h2>Recent admin actions</h2>
 {% if audit %}

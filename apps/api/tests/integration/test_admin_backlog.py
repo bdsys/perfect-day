@@ -1,0 +1,193 @@
+"""The admin panel's Backlog page and its card on the home page (tracker row 171)."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.admin.backlog_files import Item, render_item
+from app.admin.status_store import BACKLOG, BACKLOG_PRS, set_status
+from tests.integration.admin_helpers import admin_sign_in, make_admin
+
+REPO = "bdsys/perfect-day"
+SCRIPT = "<script>alert(1)</script>"
+
+
+def item(item_id: str, state: str, **kw) -> Item:
+    values = {
+        "title": f"Title {item_id}",
+        "waits_on": "",
+        "due": None,
+        "size": "",
+        "prs": (),
+        "updated": datetime.now(UTC).replace(microsecond=0),
+        "body": f"Text {item_id}",
+        **kw,
+    }
+    return Item(id=item_id, state=state, **values)
+
+
+@pytest.fixture
+def repo_set(admin_client, monkeypatch):
+    from app.admin.config import get_admin_settings
+
+    monkeypatch.setenv("ADMIN_BACKLOG_REPO", REPO)
+    get_admin_settings.cache_clear()
+    yield
+    get_admin_settings.cache_clear()
+
+
+def store(sync_engine, *items: Item, order: str = "", age: timedelta = timedelta(minutes=3)):
+    files = {f"items/{i.id}.md": render_item(i) for i in items} | {"order.md": order}
+    now = datetime.now(UTC)
+    at = (now - age).isoformat()
+    with Session(sync_engine) as db:
+        set_status(db, BACKLOG, {"fetched_at": at, "files": files}, now)
+        set_status(db, BACKLOG_PRS, {"fetched_at": at, "prs": []}, now)
+        db.commit()
+
+
+async def signed_in(admin_client, sync_engine) -> None:
+    make_admin(sync_engine)
+    await admin_sign_in(admin_client)
+
+
+async def test_needs_sign_in(admin_client, sync_engine, repo_set):
+    store(sync_engine, item("160", "ready"))
+    for path in ("/backlog", "/backlog/160"):
+        r = await admin_client.get(path)
+        assert (r.status_code, r.headers["location"]) == (303, "/login")
+
+
+async def test_page_sections_in_order(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    store(
+        sync_engine,
+        item("161", "building"),
+        item("150", "waiting", waits_on="Andrew"),
+        item("58", "ready", due=datetime.now(UTC).date()),
+        item("85", "idea"),
+        item("28", "done"),
+        order="161\n150\n",
+    )
+    r = await admin_client.get("/backlog")
+    assert r.status_code == 200
+    headings = re.findall(r"<h2>([^<]+)</h2>", r.text)
+    assert headings == [
+        "Wait for you",
+        "Need attention",
+        "In order",
+        "Everything else",
+        "Last changes",
+    ]
+    for item_id in ("161", "150", "58", "85", "28"):
+        assert f'href="/backlog/{item_id}"' in r.text
+    folded = re.search(r"<details>.*?</details>", r.text, re.S)
+    assert folded and "Title 28" in folded[0] and "Title 85" not in folded[0]
+    assert "<details open" not in r.text
+    assert "3 min ago" in r.text
+
+
+async def test_the_menu_has_a_backlog_link(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    assert '<a href="/backlog">Backlog</a>' in (await admin_client.get("/logs")).text
+
+
+async def test_item_page(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    store(sync_engine, item("160", "ready", prs=(365, 381), waits_on="153"), item("153", "live"))
+    r = await admin_client.get("/backlog/160")
+    assert r.status_code == 200
+    assert "Title 160" in r.text and "Text 160" in r.text
+    for number in (365, 381):
+        assert f'href="https://github.com/{REPO}/pull/{number}"' in r.text
+    assert f'href="https://github.com/{REPO}/commits/backlog/items/160.md"' in r.text
+    assert 'href="/backlog/153"' in r.text
+
+
+async def test_text_cannot_run(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    store(sync_engine, item("160", "building", title=SCRIPT, body=SCRIPT), order="160\n")
+    for path in ("/backlog", "/backlog/160", "/"):
+        r = await admin_client.get(path)
+        assert SCRIPT not in r.text
+    assert "&lt;script&gt;" in (await admin_client.get("/backlog/160")).text
+
+
+async def test_unknown_or_odd_id_is_404(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    store(sync_engine, item("160", "ready"))
+    for path in ("/backlog/9999", "/backlog/..%2Forder", "/backlog/order"):
+        assert (await admin_client.get(path)).status_code == 404
+
+
+async def test_a_broken_item_has_a_page_that_says_so(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    now = datetime.now(UTC)
+    files = {"items/7.md": "title: x\nstate: nonsense\n\nStill here"}
+    with Session(sync_engine) as db:
+        set_status(db, BACKLOG, {"fetched_at": now.isoformat(), "files": files}, now)
+        db.commit()
+    assert "state" in (await admin_client.get("/backlog")).text
+    r = await admin_client.get("/backlog/7")
+    assert r.status_code == 200
+    assert "Still here" in r.text
+
+
+async def test_not_read_here(admin_client, sync_engine):
+    await signed_in(admin_client, sync_engine)
+    r = await admin_client.get("/backlog")
+    assert r.status_code == 200
+    assert "The backlog isn&#39;t read on this computer." in r.text
+    assert ">Backlog<" not in (await admin_client.get("/")).text.split("</header>")[1]
+
+
+async def test_no_copy_yet(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    r = await admin_client.get("/backlog")
+    assert r.status_code == 200
+    assert "Nothing has been read from GitHub yet." in r.text
+    assert (await admin_client.get("/")).status_code == 200
+
+
+async def test_old_copy_says_so(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    store(sync_engine, item("160", "ready"), age=timedelta(hours=2, minutes=5))
+    r = await admin_client.get("/backlog")
+    assert re.search(
+        r'class="[^"]*warning[^"]*">[^<]*125 min ago|class="[^"]*warning[^"]*">[^<]*2 h ago', r.text
+    )
+
+
+async def test_a_stored_copy_that_makes_no_sense_breaks_nothing(
+    admin_client, sync_engine, repo_set
+):
+    await signed_in(admin_client, sync_engine)
+    now = datetime.now(UTC)
+    with Session(sync_engine) as db:
+        set_status(db, BACKLOG, {"files": "?"}, now)
+        set_status(db, BACKLOG_PRS, {"prs": [{"number": "x"}]}, now)
+        db.commit()
+    for path in ("/", "/backlog"):
+        assert (await admin_client.get(path)).status_code == 200
+
+
+async def test_home_card_and_attention_stay_apart(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    store(
+        sync_engine,
+        item("161", "building", updated=datetime.now(UTC) - timedelta(days=9)),
+        item("150", "waiting", waits_on="Andrew"),
+        item("39", "waiting", waits_on="Andrew"),
+    )
+    text = (await admin_client.get("/")).text
+    card = re.search(r'<section class="card backlog">.*?</section>', text, re.S)
+    assert card
+    assert "1 being built" in card[0]
+    assert "2 wait for you" in card[0]
+    assert "1 needs attention" in card[0]
+    attention = re.search(r'<section class="attention">.*?</section>', text, re.S)
+    assert attention and "Title 161" not in attention[0] and "Backlog" not in attention[0]
