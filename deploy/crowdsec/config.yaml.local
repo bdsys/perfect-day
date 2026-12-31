@@ -1,0 +1,11 @@
+# The log helper writes to the container's own output, which only root there can open.
+plugin_config:
+  user: root
+  group: root
+# CrowdSec's alerts hold the words that matched. Memory only (docker-compose.nuc.yml makes
+# /run/crowdsec a tmpfs), dropped after an hour and at every restart.
+db_config:
+  db_path: /run/crowdsec/crowdsec.db
+  flush:
+    max_items: 500
+    max_age: 1h

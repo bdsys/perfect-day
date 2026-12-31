@@ -8,7 +8,7 @@ and the front page: `docs/superpowers/specs/2026-12-23-row-81-alerts-and-apm-des
 |---|---|
 | `at-a-glance.json` | **The front page.** Website, API and NUC up or down; server errors, requests and the slowest page in the last 24 hours; outside-check time against its usual; the slowest routes (click one for its slowest requests) and the slowest requests (open one for where the time went); NUC memory and processor. |
 | `overview.json` | Requests per minute, error rate, p50 and p95 by route, time spent in the database, Redis, photo storage (Garage) and outgoing calls (httpx, by host). |
-| `components.json` | PostgreSQL, Redis, Garage, Caddy, the NUC (memory, swap, processor, disk) and each app's own memory and processor time. |
+| `components.json` | PostgreSQL, Redis, Garage, Caddy, CrowdSec, the NUC (memory, swap, processor, disk) and each app's own memory and processor time. |
 | `tasks.json` | Celery task duration and failures, by task name. |
 
 **Check the panel queries against real data in production check C2.** Grafana had no data
@@ -89,6 +89,11 @@ that. Andrew's phone number is his own IRM setting, never here.
 | AI failing | at least 3 AI calls in the last hour, and more than half did not answer usably (row 135) | email |
 | Photo uploads failing | people signed in: at least 6 photo upload tries in the last hour were cut off or hit an error of ours, and that is over 20% of their tries | email |
 | Guest photo uploads failing | guests on a photo link: 2 or more tries in the last hour were cut off or hit an error of ours, whatever the share, because the guest page does not send them again | email |
+| Web firewall down | CrowdSec's numbers unreachable for 10 minutes; pages still load, unchecked (row 161) | email |
+| Web firewall rules are old | the daily rules update failed, or has not worked for 7 days | email |
+| New web firewall rule set | a newer OWASP rule set is out; it needs a tested release | email |
+| Many suspicious requests | CrowdSec matched over 100 requests in an hour | email |
+| Web firewall slow | CrowdSec's check averages over 100 ms for 15 minutes | email |
 | Uptime target burning fast | the SLO plugin's fast-burn rule for "API answers well": at this rate the 14-day allowance is gone in about a day; at least 10 bad requests | email and text |
 | Uptime target burning slowly | the SLO plugin's slow-burn rule: the allowance is going faster than it should over hours; at least 10 bad requests | email |
 

@@ -1,0 +1,12 @@
+# CrowdSec's web firewall (tracker row 161): Caddy asks it about every public request.
+order appsec before reverse_proxy
+crowdsec {
+	api_url http://crowdsec:8080
+	api_key {env.CROWDSEC_BOUNCER_KEY}
+	appsec_url http://crowdsec:7422
+	# CrowdSec down or slow: the page loads unchecked.
+	appsec_fail_open
+	# Only this much of a body is sent to be checked, so photos stay quick.
+	appsec_max_body_bytes 1048576
+	enable_caddy_metrics
+}

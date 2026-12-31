@@ -1,0 +1,23 @@
+# One line per request a rule matched, on the container's output, for Fluent Bit and the
+# admin panel's Web firewall page (tracker row 161). Only the fields named here are
+# written: never the words that matched (CrowdSec's "data"), the query, or a link token.
+# The token paths are the ones deploy/caddy/Caddyfile.tmpl redacts.
+type: file
+name: pd_firewall
+log_level: info
+group_wait: 1s
+group_threshold: 50
+format: |
+  {{range . -}}{{$a := . -}}{"pd":"firewall","mode":"watching","ip":{{$a.Source.IP | toJson}}
+  {{- range $m := $a.Meta -}}
+  {{- if eq $m.Key "target_uri" -}}
+  ,"path":{{regexReplaceAll "/(p|s|v1/public|confirm|reset|restore)/[^/?\"]+" (regexReplaceAll "\\?[^\"]*" $m.Value "") "/${1}/[redacted]" | toJson}}
+  {{- else if eq $m.Key "method" -}},"method":{{$m.Value | toJson}}
+  {{- else if eq $m.Key "name" -}},"rules":{{$m.Value | toJson}}
+  {{- else if eq $m.Key "msg" -}},"why":{{$m.Value | toJson}}
+  {{- end -}}
+  {{- end -}} }
+  {{end -}}
+log_path: /proc/1/fd/1
+rotate:
+  enabled: false

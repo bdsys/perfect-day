@@ -34,6 +34,13 @@ if [[ "${1:-}" == llm ]]; then
     exit "$rc"
 fi
 
+# `firewall …` (row 161) reads the logs database, whose address only the running admin
+# container has.
+if [[ "${1:-}" == firewall ]]; then
+    shift
+    exec docker exec perfect-day-admin-1 python -m app.admin.firewall "$@"
+fi
+
 # The API image holds apps/api at /app but not scripts/, so mount scripts/ read-only.
 # --no-deps: never start or recreate Postgres and friends for an admin command.
 exec docker compose -f "$REPO_ROOT/docker-compose.yml" run --rm --no-deps \

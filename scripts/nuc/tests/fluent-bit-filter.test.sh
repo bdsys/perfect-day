@@ -44,6 +44,11 @@ containerd_text_warning|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"containerd.servi
 backup_stderr_error|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"perfect-day-backup.service","PRIORITY":"6","MESSAGE":"ERROR: the NAS did not answer"}|nuc:perfect-day-backup.service|error
 backup_unit|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"perfect-day-backup.service","PRIORITY":"6","MESSAGE":"backup done"}|nuc:perfect-day-backup.service|info
 backup_failed_by_systemd|{"_TRANSPORT":"journal","_SYSTEMD_UNIT":"init.scope","UNIT":"perfect-day-backup.service","PRIORITY":"4","MESSAGE":"perfect-day-backup.service: Failed with result 'exit-code'."}|nuc:perfect-day-backup.service|warning
+crowdsec_match|{"container_name":"/perfect-day-crowdsec-1","source":"stdout","log":"{\"pd\":\"firewall\",\"ip\":\"203.0.113.7\",\"path\":\"[\\\"/.env\\\"]\"}"}|crowdsec|info
+crowdsec_warning|{"container_name":"/perfect-day-crowdsec-1","source":"stderr","log":"time=\"2026-12-31T18:37:37Z\" level=warning msg=\"SIGHUP received, reloading\""}|crowdsec|warning
+crowdsec_fatal|{"container_name":"/perfect-day-crowdsec-1","source":"stderr","log":"time=\"2026-12-31T18:35:14Z\" level=fatal msg=\"api server init\""}|crowdsec|critical
+crowdsec_visitor_bad_json|{"container_name":"/perfect-day-crowdsec-1","source":"stderr","log":"time=\"2026-12-31T17:19:41Z\" level=error msg=\"Failed to process request body\" band=inband error=\"invalid JSON\" module=acquisition.appsec"}|crowdsec|info
+crowdsec_own_requests|{"container_name":"/perfect-day-crowdsec-1","source":"stderr","log":"time=\"2026-12-31T18:36:14Z\" level=info msg=\"127.0.0.1 - [Thu, 31 Dec 2026 18:36:14 UTC] \\\"HEAD /v1/decisions/stream HTTP/1.1 200\\\"\" module=lapi"}|drop|drop
 other_unit|{"_TRANSPORT":"stdout","_SYSTEMD_UNIT":"tailscaled.service","PRIORITY":"3","MESSAGE":"tailscale secret stuff"}|drop|drop
 other_container|{"container_name":"/someone-else-1","source":"stdout","log":"{\"level\": \"error\"}"}|drop|drop
 rule_ufw_dropped|{"_TRANSPORT":"kernel","PRIORITY":"4","MESSAGE":"[UFW BLOCK] IN=eno1 SRC=192.168.1.5"}|drop|drop

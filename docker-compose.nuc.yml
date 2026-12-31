@@ -55,6 +55,53 @@ services:
     volumes:
       - log_rules:/var/lib/perfect-day/log-rules
   edge:
+    # Our own Caddy with the CrowdSec add-on (row 161), built by GitHub from
+    # deploy/caddy/Dockerfile (.github/workflows/edge-image.yml). A new Dockerfile needs a
+    # new tag here.
+    image: ghcr.io/bdsys/perfect-day-edge:2.11.9-1
+    environment:
+      CROWDSEC_BOUNCER_KEY: ${CROWDSEC_BOUNCER_KEY:-}
+    volumes:
+      # on = ask CrowdSec about every public request; off = an empty folder, ask nothing.
+      # Switch: envfile.py set /etc/perfect-day/app.env EDGE_CROWDSEC off, then recreate edge.
+      # Long form: the short one splits at the switch's own colon in Compose 2.38 (GitHub's).
+      - type: bind
+        source: ./deploy/caddy/crowdsec/${EDGE_CROWDSEC:-on}
+        target: /etc/caddy/crowdsec
+        read_only: true
+        bind:
+          create_host_path: true  # a mistyped value means off, not a site that won't start
+    logging: *fluentd
+
+  # Row 161: CrowdSec, the web firewall Caddy asks about every public request. It only
+  # watches: deploy/crowdsec/appsec-watch.yaml always answers "allow". Nothing waits for it;
+  # when it is down Caddy serves pages unchecked.
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
+    profiles:
+      - nuc
+    restart: unless-stopped
+    environment:
+      # Nothing goes to CrowdSec's makers: no sign-up, no sharing, no console. It only
+      # downloads rules, at start and once a day (scripts/nuc/crowdsec-rules.sh).
+      DISABLE_ONLINE_API: "true"
+      COLLECTIONS: crowdsecurity/appsec-virtual-patching crowdsecurity/crs-4.31-inband
+      BOUNCER_KEY_edge: ${CROWDSEC_BOUNCER_KEY:-}
+    # No published ports: Caddy (7422, 8080) and the collector (6060) reach it on the
+    # compose network.
+    volumes:
+      - ./deploy/crowdsec/acquis.yaml:/etc/crowdsec/acquis.d/appsec.yaml:ro
+      - ./deploy/crowdsec/appsec-watch.yaml:/etc/crowdsec/appsec-configs/perfect-day-watch.yaml:ro
+      - ./deploy/crowdsec/config.yaml.local:/etc/crowdsec/config.yaml.local:ro
+      - ./deploy/crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
+      - ./deploy/crowdsec/firewall-log.yaml:/etc/crowdsec/notifications/file.yaml:ro
+      - ./deploy/crowdsec/perfect-day-before.conf:/var/lib/crowdsec/data/crs-plugins/perfect-day/perfect-day-before.conf:ro
+      # The downloaded rules' data files.
+      - crowdsec_data:/var/lib/crowdsec/data
+    tmpfs:
+      # Its alerts hold the words that matched: memory only, never on disk.
+      - /run/crowdsec:size=64m,mode=0700
+    mem_limit: 512m
     logging: *fluentd
   postgres:
     logging: *fluentd
@@ -155,5 +202,6 @@ services:
     logging: *fluentd
 
 volumes:
+  crowdsec_data:
   logs_state:
   log_rules:

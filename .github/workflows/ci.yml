@@ -62,7 +62,7 @@ jobs:
 
       # Docker Hub's pull limit failed many runs on 2026-12-23 ("toomanyrequests").
       - name: Pull Docker Hub images from Google's copy first
-        run: ./scripts/ci/pull-from-mirror.sh postgres:16-alpine python:3.14-alpine caddy:2-alpine
+        run: ./scripts/ci/pull-from-mirror.sh postgres:16-alpine python:3.14-alpine caddy:2-alpine caddy:2.11.9-alpine caddy:2.11.9-builder-alpine
 
       # For what the copy doesn't have. Signed in, because Docker Hub refused GitHub's
       # runners anonymously on 2026-12-16 ("too many failed login attempts for username or

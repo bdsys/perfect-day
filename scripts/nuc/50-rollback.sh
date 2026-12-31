@@ -33,6 +33,9 @@ source "$(dirname "$(readlink -f "$0")")/lib/compose-files.sh"
 source "$(dirname "$(readlink -f "$0")")/lib/logs-db.sh"
 # shellcheck source=lib/telemetry.sh
 source "$(dirname "$(readlink -f "$0")")/lib/telemetry.sh"
+# Row 161: CrowdSec follows the checkout (crowdsec_follow_checkout).
+# shellcheck source=lib/crowdsec.sh
+source "$(dirname "$(readlink -f "$0")")/lib/crowdsec.sh"
 # A mark on the Grafana dashboards (lib/deploy-mark.sh; never fails): "rollback" when
 # this script reaches its end, "rollback-failed" for any other way out after the restart.
 # shellcheck source=lib/deploy-mark.sh
@@ -128,6 +131,9 @@ done
 UP_SERVICES="$(compose_defined_services docker-compose.yml ${APP_SERVICES})"
 # shellcheck disable=SC2086
 docker compose --profile nuc up -d --no-deps --force-recreate ${UP_SERVICES}
+# Stock Caddy in an older release still starts on this Caddyfile: the CrowdSec lines are in a
+# folder only newer releases mount (edge-crowdsec.test.sh).
+crowdsec_follow_checkout
 docker compose --profile nuc up -d --no-deps --force-recreate edge
 # Row 81: rolled back to a release without the collector, the newer one would keep
 # running with nothing managing it: remove it. With one, restart it on that release's

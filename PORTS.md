@@ -20,4 +20,6 @@ Cloudflare proxy (orange cloud) handles the public-facing TLS. FortiGate termina
 | 443 | HTTPS (CF↔origin TLS termination, FortiGate; Cloudflare Origin Certificate) | https://perfectday.andrewlass.com |
 | 8443 | **Reserved** — internal TLS proxy (future e2e TLS to NUC backends via Caddy/Nginx if needed) | — |
 
+CrowdSec (row 161) answers Caddy on 7422 and gives its numbers on 6060, inside the compose network only: neither is published on the NUC.
+
 Internal container ports on the NUC mirror the local dev setup above but are not exposed externally.

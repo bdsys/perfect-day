@@ -66,6 +66,10 @@ status_metrics_write() {
         _status_metrics deploy-status.json '
             gauge("pd_deploy_ok"; if .result == "ok" then 1 else 0 end),
             gauge("pd_deploy_finished_timestamp_seconds"; .finished_at | ts)'
+        _status_metrics crowdsec-rules.json '
+            gauge("pd_firewall_rules_ok"; if .result == "ok" then 1 else 0 end),
+            gauge("pd_firewall_rules_last_success_timestamp_seconds"; .last_success | ts),
+            gauge("pd_firewall_owasp_newer"; if .owasp_newer then 1 else 0 end)'
     } > "${tmp}" && chmod 0644 "${tmp}" && mv "${tmp}" "${PD_METRICS_DIR}/perfect-day.prom" \
         || rm -f "${tmp}"
     return 0
