@@ -17,7 +17,7 @@ import ast
 import pathlib
 
 API = pathlib.Path(__file__).resolve().parents[2]
-MODELS = {"Entry", "EntryPhoto", "EntryComment", "EntryReaction"}
+MODELS = {"Entry", "EntryPhoto", "EntryComment", "EntryReaction", "CommentReaction"}
 
 THE_RULE = {
     "can_see",
@@ -55,6 +55,7 @@ NO_NEED: dict[str, set[str]] = {
         "services/export/contents.py entries_of",
         "services/export/files.py overview",
         "services/export/files.py _photos",
+        "services/new_talk.py _reactions",
     },
     "its callers let in only the owner and acting editors": {
         "routers/v1/draft_review.py waiting_drafts",
@@ -76,7 +77,6 @@ NO_NEED: dict[str, set[str]] = {
         "routers/v1/talk.py _comment_or",
         "services/mentions.py _can_open",
         "services/mentions.py mention",
-        "services/new_talk.py last_reaction_at",
         "routers/v1/talk.py put_reaction",
         "routers/v1/talk.py delete_reaction",
         "services/feed.py _newly_published",
@@ -94,6 +94,8 @@ NO_NEED: dict[str, set[str]] = {
         "services/photo_limits.py _attached",
         "services/talk.py reactions_for",
         "services/talk.py comments_page",
+        "services/talk.py _last_said",
+        "services/bell.py _to_a_comment_of",
     },
     "a sent-photo link: it stops working while the entry is just for us": {
         "services/photo_shares.py share_live",

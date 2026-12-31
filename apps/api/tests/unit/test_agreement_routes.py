@@ -205,6 +205,8 @@ PUT /v1/entries/{entry_id}/reaction
 DELETE /v1/entries/{entry_id}/reaction
 POST /v1/entries/{entry_id}/comments
 DELETE /v1/entries/{entry_id}/comments/{comment_id}
+PUT /v1/entries/{entry_id}/comments/{comment_id}/reaction
+DELETE /v1/entries/{entry_id}/comments/{comment_id}/reaction
 GET /v1/bell
 POST /v1/bell/seen
 GET /v1/diaries/{diary_id}/calendar-events
