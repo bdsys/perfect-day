@@ -2,25 +2,20 @@
 
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { canSend, CommentBox, EMPTY, type Draft } from '@/components/CommentBox'
 import DisplayNameForm from '@/components/DisplayNameForm'
 import { GifComment } from '@/components/GifComment'
-import { GifPicker } from '@/components/GifPicker'
-import { MentionBox } from '@/components/MentionBox'
 import { NamedText } from '@/components/NamedText'
 import { PersonAvatar } from '@/components/PersonAvatar'
-import { api, ApiError, type Mentionable, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
+import { useReactionPicker } from '@/components/ReactionPicker'
+import { api, ApiError, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
 import { whoIsTagged } from '@/lib/audience'
 import { useAuth } from '@/lib/auth-context'
 import type { Gif } from '@/lib/klipy'
 import { picksIn } from '@/lib/mention'
 import { useShowGifs } from '@/lib/use-show-gifs'
 import { tagProblem } from '@/lib/tags'
-import { listNames, onShowComments, plural, REACTIONS, reactionSummary, showEntry, showTags, timeAgo } from '@/lib/talk'
-
-const MAX_CHARS = 2000
-const MAX_MENTIONS = 10
-/** Long enough for the click that follows a tap to land before anything on screen moves. */
-const AFTER_TAP_MS = 300
+import { listNames, onShowComments, plural, reactionSummary, showEntry, showTags, timeAgo } from '@/lib/talk'
 
 interface Props {
   entryId: string
@@ -59,16 +54,11 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const [count, setCount] = useState(start?.comments ?? 0)
   const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier' | 'can_tag' | 'gif_key'> | null>(null)
   const [open, setOpen] = useState(alwaysOpen)
-  const [picking, setPicking] = useState(false)
-  const [gif, setGif] = useState<Gif | null>(null)
-  const [findingGif, setFindingGif] = useState(false)
-  const [gifOnItsWay, setGifOnItsWay] = useState(false) // tapped: Send would leave it behind
+  const [draft, setDraft] = useState<Draft>(EMPTY)
   // Sent from here, by comment: this browser has them already, so they show at once.
   const [sentGifs, setSentGifs] = useState<Record<string, Gif>>({})
   // Hidden here, by comment: they stay so when the comments are closed and opened again.
   const [hiddenGifs, setHiddenGifs] = useState<Record<string, boolean>>({})
-  // Together, so that a pick never outlives its name in the text: it may open the entry to them.
-  const [{ text, picks }, setDraft] = useState<{ text: string; picks: Mentionable[] }>({ text: '', picks: [] })
   // Who can see the entry changed: whom to offer is asked again.
   const [offers, setOffers] = useState(0)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a change in the others makes it another function
@@ -84,23 +74,11 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const [afterName, setAfterName] = useState<{ react: ReactionKind } | 'send' | null>(null)
   // State alone lets a double tap through: it is only set on the next render.
   const working = useRef(false)
-  const reactButton = useRef<HTMLButtonElement>(null)
-  const picker = useRef<HTMLDivElement>(null)
-  const gifButton = useRef<HTMLButtonElement>(null)
 
   const mine = reactions.find((r) => r.mine)?.kind ?? null
-  const chosen = REACTIONS.find((r) => r.kind === mine)
   const summary = reactionSummary(reactions)
   const guests = talk?.guests ?? []
   const stay = left.filter((name) => guests.includes(name))
-  const opening = picks.filter((p) => p.opens)
-  const tooLong = text.trim().length - MAX_CHARS
-  const tooMuch =
-    tooLong > 0 ? `A comment can be up to 2,000 characters long. Take out ${tooLong}.`
-    : picks.length > MAX_MENTIONS ? `A comment can mention up to ${MAX_MENTIONS} people. Take out a name.`
-    : null
-  const canSend = (text.trim() !== '' || gif !== null) && !gifOnItsWay && tooMuch === null
-
   /** One thing at a time: what the server answers then matches what is on screen. */
   async function whileBusy(work: () => Promise<void>) {
     if (working.current) return
@@ -147,23 +125,6 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     })
   }, [alwaysOpen, entryId, load])
 
-  // A tap anywhere else closes the choices. Not on pointerdown, which also starts a scroll;
-  // and not at once: what is below moves up, and the tap would miss what it was meant for.
-  useEffect(() => {
-    if (!picking) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    function onTap(e: Event) {
-      const at = e.target as Node
-      if (picker.current?.contains(at) || reactButton.current?.contains(at)) return
-      timer = setTimeout(() => setPicking(false), AFTER_TAP_MS)
-    }
-    document.addEventListener('pointerup', onTap)
-    return () => {
-      document.removeEventListener('pointerup', onTap)
-      clearTimeout(timer)
-    }
-  }, [picking])
-
   function toggle() {
     if (!open) void load()
     setOpen(!open)
@@ -184,13 +145,8 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     }
   }
 
-  function pick(kind: ReactionKind) {
-    setPicking(false)
-    reactButton.current?.focus()
-    void whileBusy(() => saveReaction(kind))
-  }
-
   async function sendComment() {
+    const { text, picks, gif } = draft
     // Whoever is picked from here on is for the next comment.
     setDraft((now) => ({ ...now, picks: [] }))
     const putBack = () => setDraft((now) => ({ ...now, picks: picksIn(now.text, [...picks, ...now.picks.filter((p) => !picks.some((x) => x.id === p.id))]) }))
@@ -201,13 +157,12 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
       setTalk((t) => t && { ...t, comments: [...t.comments, comment] })
       setCount((n) => n + 1)
       // Whatever was typed or picked while it was on its way stays.
-      setGif((now) => (now === gif ? null : now))
       setDraft((now) => {
         const rest = now.text.startsWith(text) ? now.text.slice(text.length).trimStart() : now.text
-        return { text: rest, picks: picksIn(rest, now.picks) }
+        return { ...now, text: rest, picks: picksIn(rest, now.picks), gif: now.gif === gif ? null : now.gif }
       })
       setAfterName(null)
-      if (opening.length > 0) {
+      if (picks.some((p) => p.opens)) {
         setOffers((n) => n + 1)
         showEntry(entryId) // its "With" line
         void load() // who else sees the comments
@@ -224,11 +179,6 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     }
   }
 
-  function closeGifs() {
-    setFindingGif(false)
-    gifButton.current?.focus()
-  }
-
   function saveName(name: string) {
     void whileBusy(async () => {
       try {
@@ -239,7 +189,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
       }
       // Best effort: the name is saved either way.
       void refreshUser().catch(() => undefined)
-      if (afterName === 'send' && canSend) await sendComment()
+      if (afterName === 'send' && canSend(draft)) await sendComment()
       else if (afterName === 'send') setAfterName(null) // taken back meanwhile
       else if (afterName) await saveReaction(afterName.react)
     })
@@ -292,49 +242,20 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     })
   }
 
+  const react = useReactionPicker({ mine, busy, onPick: (kind) => void whileBusy(() => saveReaction(kind)) })
+
   return (
     <div className="talk">
       {summary && <p className="talk-summary">{summary}</p>}
       <div className="talk-actions">
-        <button
-          ref={reactButton}
-          type="button"
-          className={`talk-action${chosen ? ' chosen' : ''}`}
-          aria-expanded={picking}
-          // Not `disabled`, which would drop the focus that pick() puts here.
-          aria-disabled={busy}
-          onClick={() => {
-            if (!busy) setPicking(!picking)
-          }}
-        >
-          {chosen ? `${chosen.emoji} ${chosen.label}` : 'React'}
-        </button>
+        {react.button}
         {!alwaysOpen && (
           <button type="button" className="talk-action" aria-expanded={open} onClick={toggle}>
             {`💬 ${count > 0 ? plural(count, 'comment') : 'Comment'}`}
           </button>
         )}
       </div>
-      {picking && (
-        <div
-          ref={picker}
-          role="group"
-          aria-label="Reactions"
-          className="talk-picker"
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape') return
-            setPicking(false)
-            reactButton.current?.focus()
-          }}
-        >
-          {REACTIONS.map(({ kind, emoji, label }) => (
-            <button key={kind} type="button" aria-pressed={kind === mine} onClick={() => pick(kind)}>
-              <span aria-hidden="true">{emoji}</span>
-              <small>{label}</small>
-            </button>
-          ))}
-        </div>
-      )}
+      {react.choices}
       {afterName && (
         <DisplayNameForm
           label="What should the family call you?"
@@ -411,60 +332,16 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                     : 'GIFs come from KLIPY, which sees your internet address when you tap Show GIF.'}
                 </p>
               )}
-              {findingGif && talk.gif_key && (
-                <GifPicker
-                  gifKey={talk.gif_key}
-                  onPicking={setGifOnItsWay}
-                  onPick={(picked) => {
-                    setGif(picked)
-                    closeGifs()
-                  }}
-                  onClose={closeGifs}
-                />
-              )}
-              {gif && (
-                <div className="gif-comment">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- KLIPY's rules: straight from it, never through us */}
-                  <img src={gif.url} alt={gif.title} width={gif.width} height={gif.height} referrerPolicy="no-referrer" />
-                  <button type="button" className="talk-action" disabled={busy} onClick={() => setGif(null)}>Remove GIF</button>
-                </div>
-              )}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (canSend) void whileBusy(sendComment)
-                }}
-              >
-                <MentionBox
-                  label="Mention somebody"
-                  people={people}
-                  onPick={(p) => setDraft((now) => ({ ...now, picks: [...now.picks.filter((x) => x.id !== p.id), p] }))}
-                  aria-label="Write a comment"
-                  placeholder="Write a comment…"
-                  rows={2}
-                  maxLength={MAX_CHARS}
-                  value={text}
-                  onChange={(next) => setDraft((now) => ({ text: next, picks: picksIn(next, now.picks) }))}
-                />
-                {talk.gif_key && (
-                  <button
-                    ref={gifButton}
-                    type="button"
-                    className="btn btn-secondary"
-                    aria-expanded={findingGif}
-                    onClick={() => setFindingGif(!findingGif)}
-                  >
-                    GIF
-                  </button>
-                )}
-                <button type="submit" className="btn btn-primary" disabled={busy || !canSend}>Send</button>
-              </form>
-              {tooMuch && <p className="error-message" role="alert">{tooMuch}</p>}
-              {opening.length > 0 && (
-                <p className="talk-note" role="status">
-                  {listNames(opening.map((p) => p.name))} will be tagged, and can open this entry with its photos and comments.
-                </p>
-              )}
+              <CommentBox
+                draft={draft}
+                onDraft={setDraft}
+                people={people}
+                gifKey={talk.gif_key}
+                busy={busy}
+                onSend={() => void whileBusy(sendComment)}
+                label="Write a comment"
+                placeholder="Write a comment…"
+              />
               <p className="talk-note">
                 {justUs
                   ? 'Only people who can edit this diary can see comments here. If the entry is shared with everyone, its comments are too.'
