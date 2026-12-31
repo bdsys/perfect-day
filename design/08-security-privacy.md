@@ -435,6 +435,7 @@ Design: `docs/superpowers/specs/2026-12-30-data-export-design.md`. What is in it
 
 - **Whose:** the diaries they own, whole; from diaries shared with them only their own photos, and their own comments on entries they can open now. A comment on any other entry would tell that it still exists.
 - **Somebody else's photo** is the clean copy that Save gives. Neither the data, the file's name nor the date in the zip says when or where it was taken.
+- **"Open this.html"** in each diary's zip is made from the same `EntryX` as the data, so it can't say more. Autoescaped template, no script (also forbidden in the page itself), nothing fetched from a website.
 - **Never:** another person's email address, the guests of a calendar event, a party guest's food note, a key, a hash or a link that opens something, a photo's fingerprint.
 - **The way out:** a ticket that works once, for five minutes, for one file, sent in a form and never in an address; "Sign out of all devices" ends it. The zip is made while it is sent, one photo at a time in memory, never on disk.
 - **Who can:** also an account in its last 7 days and one that hasn't agreed to the newest terms (`get_current_user_within_grace`), on `/export` alone. Not an account deleted in the admin panel.

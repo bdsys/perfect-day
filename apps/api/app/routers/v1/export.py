@@ -238,7 +238,7 @@ async def the_file(
         if what.part.kind == "data":
             inside = await _data(db, user, what.choices)
         else:
-            inside = await files.photo_files(db, user, what.part, what.choices.drafts)
+            inside = await files.whole_file(db, user, what.part, what.choices.drafts)
         await _tell(db, user)
     except BaseException:
         await zip_stream.end_turn(turn)

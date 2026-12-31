@@ -11,7 +11,9 @@ _CSV = """The csv folder
   The same as tables, for a spreadsheet. The files belong together by their ids: a row in
   comments.csv has the entry_id of a row in entries.csv. A cell that starts with =, +, - or @
   has a ' in front, so that your spreadsheet shows it instead of running it as a formula."""
-_REST = """Times are in UTC. The times in the photos' file names are your own.
+_REST = """To read a diary, download its own file, unpack it and open "Open this.html".
+
+Times are in UTC. The times in the photos' file names are your own.
 
 Your photos are in the other files on the "Download my data" page. photos.csv and data.json
 name each one as it is called there.
