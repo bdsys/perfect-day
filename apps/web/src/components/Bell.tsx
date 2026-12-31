@@ -86,7 +86,7 @@ export function Bell() {
       e.preventDefault()
       // A tag, or photos sent or deleted, is about the entry, not its comments.
       if (['tagged', 'tagged_friend', 'photos_sent', 'photos_deleted'].includes(notice.kind)) showEntry(notice.entry_id)
-      else showComments(notice.entry_id)
+      else showComments(notice.entry_id, notice.comment_id)
     } else if (notice.kind === 'drafts' && pathname === noticeHref(notice)) {
       e.preventDefault()
       showDrafts(notice.diary_id!)

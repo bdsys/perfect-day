@@ -1,12 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { Comment } from '@/components/Comment'
 import { canSend, CommentBox, EMPTY, type Draft } from '@/components/CommentBox'
 import DisplayNameForm from '@/components/DisplayNameForm'
-import { GifComment } from '@/components/GifComment'
-import { NamedText } from '@/components/NamedText'
-import { PersonAvatar } from '@/components/PersonAvatar'
 import { useReactionPicker } from '@/components/ReactionPicker'
 import { api, ApiError, type Reaction, type ReactionKind, type Talk, type TalkComment } from '@/lib/api'
 import { whoIsTagged } from '@/lib/audience'
@@ -15,7 +13,7 @@ import type { Gif } from '@/lib/klipy'
 import { picksIn } from '@/lib/mention'
 import { useShowGifs } from '@/lib/use-show-gifs'
 import { tagProblem } from '@/lib/tags'
-import { listNames, onShowComments, plural, reactionSummary, showEntry, showTags, timeAgo } from '@/lib/talk'
+import { listNames, onShowComments, plural, reactionSummary, showEntry, showTags } from '@/lib/talk'
 
 interface Props {
   entryId: string
@@ -30,14 +28,39 @@ interface Props {
 }
 
 const needsName = (e: unknown) => e instanceof ApiError && e.code === 'display_name_required'
-/** The comment asked about has been deleted, by its writer or the diary's owner. */
-const isGone = (e: unknown) => e instanceof ApiError && e.code === 'invalid_cursor'
+
+/** The box for a new comment; the others are named after the comment they reply to. */
+const NEW = 'new'
+/** Where a message goes: by the entry's own buttons, below everything, by one comment, or by
+ *  the box under it. */
+const by = (commentId: string) => `by ${commentId}`
+const box = (commentId: string) => `box ${commentId}`
+
+/** How many pages of earlier comments to look through for the one a notice is about. */
+const MAX_PAGES = 10
+
+type Shown = Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier' | 'earlier' | 'can_tag' | 'gif_key'>
+
+/** An earlier page put before what is shown. A comment answered since is in both. */
+function withEarlier<T extends Shown>(shown: T, page: Talk): T {
+  const known = new Set(page.comments.map((c) => c.id))
+  const comments = [...page.comments, ...shown.comments.filter((c) => !known.has(c.id))]
+  comments.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+  return { ...shown, comments, has_earlier: page.has_earlier, earlier: page.earlier }
+}
+
+/** The comment a link to this page names, or "comments" for all of them. */
+function linkedTo(): string | undefined {
+  const { hash } = window.location
+  return hash === '#comments' ? 'comments' : /^#comment-(.+)$/.exec(hash)?.[1]
+}
 
 function sendProblem(e: unknown): string {
   const status = e instanceof ApiError ? e.status : null
   if (e instanceof ApiError && e.code === 'mentions_changed') {
     return 'Who can see this entry has changed, so your comment was not sent. Type @ and pick the names again.'
   }
+  if (e instanceof ApiError && e.code === 'comment_deleted') return 'That comment was deleted, so your reply was not sent.'
   if (status === 429) return 'That was a lot of comments. Wait a minute, then send it again.'
   if (status === 404) return 'This entry is no longer shared, so your comment was not sent.'
   return tagProblem(e) ?? 'Your comment was not sent. Try again.'
@@ -52,9 +75,17 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   const gifsByThemselves = useShowGifs()
   const [reactions, setReactions] = useState<Reaction[]>(start?.reactions ?? [])
   const [count, setCount] = useState(start?.comments ?? 0)
-  const [talk, setTalk] = useState<Pick<Talk, 'diary_name' | 'guests' | 'comments' | 'has_earlier' | 'can_tag' | 'gif_key'> | null>(null)
+  const [talk, setTalk] = useState<Shown | null>(null)
   const [open, setOpen] = useState(alwaysOpen)
-  const [draft, setDraft] = useState<Draft>(EMPTY)
+  // What is written in each box; it stays when another one is opened (row 166).
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const setDraft = useCallback((of: string, change: (now: Draft) => Draft) => {
+    setDrafts((all) => ({ ...all, [of]: change(all[of] ?? EMPTY) }))
+  }, [])
+  /** The comment being answered. */
+  const [replying, setReplying] = useState<string | null>(null)
+  // Where a notice led. Each one is a new object, so the same place is gone to again.
+  const [here, setHere] = useState<{ to: string } | null>(null)
   // Sent from here, by comment: this browser has them already, so they show at once.
   const [sentGifs, setSentGifs] = useState<Record<string, Gif>>({})
   // Hidden here, by comment: they stay so when the comments are closed and opened again.
@@ -66,12 +97,10 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
   // Named in a comment just deleted: only the "With" line closes the entry to them (Andrew).
   const [left, setLeft] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  // About a reaction or the name: shown by the buttons, not below every comment.
-  const [topError, setTopError] = useState<string | null>(null)
+  const [problem, setProblem] = useState<{ at: string; text: string } | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   // What to do again once the family knows what to call them.
-  const [afterName, setAfterName] = useState<{ react: ReactionKind } | 'send' | null>(null)
+  const [afterName, setAfterName] = useState<{ react: ReactionKind; to: string | null } | { send: string } | null>(null)
   // State alone lets a double tap through: it is only set on the next render.
   const working = useRef(false)
 
@@ -84,8 +113,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     if (working.current) return
     working.current = true
     setBusy(true)
-    setError(null)
-    setTopError(null)
+    setProblem(null)
     try {
       await work()
     } finally {
@@ -94,13 +122,23 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     }
   }
 
-  const load = useCallback(async () => {
+  /** `look`: the comment to go to afterwards, or "comments". */
+  const load = useCallback(async (look?: string) => {
     setLoadFailed(false)
     try {
-      const all = await api.talk.get(entryId)
+      let all = await api.talk.get(entryId)
+      try {
+        const missing = () => look && look !== 'comments' && !all.comments.some((c) => c.id === look)
+        for (let page = 0; page < MAX_PAGES && all.has_earlier && all.earlier && missing(); page++) {
+          all = withEarlier(all, await api.talk.get(entryId, all.earlier))
+        }
+      } catch {
+        // The newest are there; "Show earlier comments" can be tried again.
+      }
       setTalk(all)
       setReactions(all.reactions)
       if (!all.has_earlier) setCount(all.comments.length)
+      if (look) setHere({ to: look })
       // The diary's owner, on the entry's own page: no longer new. If it fails, the marks stay.
       if (alwaysOpen && all.as_of) api.talk.seen(entryId, all.as_of).catch(() => {})
     } catch {
@@ -108,21 +146,26 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     }
   }, [entryId, alwaysOpen])
 
+  // Opened from a notice: the comments arrive after the browser has already looked for the
+  // place in the link. Only the first time, not when they load again.
+  const arrived = useRef(false)
   useEffect(() => {
-    if (alwaysOpen) void Promise.resolve().then(load)
+    if (!alwaysOpen) return
+    void Promise.resolve().then(() => {
+      const look = arrived.current ? undefined : linkedTo()
+      return load(look).then(() => { arrived.current = true })
+    })
   }, [alwaysOpen, load, tagged])
 
-  // Opened from a notice: the comments arrive after the browser has already looked for #comments.
-  const ready = alwaysOpen && talk !== null
   useEffect(() => {
-    if (ready && window.location.hash === '#comments') document.getElementById('comments')?.scrollIntoView()
-  }, [ready])
+    if (!here) return
+    const place = document.getElementById(`comment-${here.to}`) ?? document.getElementById('comments')
+    place?.scrollIntoView()
+  }, [here])
 
   useEffect(() => {
     if (!alwaysOpen) return
-    return onShowComments(entryId, () => {
-      void load().then(() => document.getElementById('comments')?.scrollIntoView())
-    })
+    return onShowComments(entryId, (commentId) => void load(commentId ?? 'comments'))
   }, [alwaysOpen, entryId, load])
 
   function toggle() {
@@ -130,38 +173,49 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
     setOpen(!open)
   }
 
-  async function saveReaction(kind: ReactionKind) {
-    const before = reactions
-    const others = reactions.filter((r) => !r.mine)
-    const takeBack = kind === mine
-    setReactions(takeBack ? others : [...others, { kind, name: '', mine: true }])
+  /** To the entry, or to the comment `to`. */
+  async function saveReaction(kind: ReactionKind, to: string | null) {
+    const before = to ? talk?.comments.find((c) => c.id === to)?.reactions ?? [] : reactions
+    const show = (now: Reaction[]) => {
+      if (!to) setReactions(now)
+      else setTalk((t) => t && { ...t, comments: t.comments.map((c) => (c.id === to ? { ...c, reactions: now } : c)) })
+    }
+    const takeBack = before.some((r) => r.mine && r.kind === kind)
+    const others = before.filter((r) => !r.mine)
+    show(takeBack ? others : [...others, { kind, name: '', mine: true }])
     try {
-      setReactions(takeBack ? await api.talk.unreact(entryId) : await api.talk.react(entryId, kind))
+      if (to) show(await (takeBack ? api.talk.unreactToComment(entryId, to) : api.talk.reactToComment(entryId, to, kind)))
+      else show(await (takeBack ? api.talk.unreact(entryId) : api.talk.react(entryId, kind)))
       setAfterName(null)
     } catch (e) {
-      setReactions(before)
-      if (needsName(e)) setAfterName({ react: kind })
-      else setTopError('Your reaction was not saved. Try again.')
+      show(before)
+      if (needsName(e)) setAfterName({ react: kind, to })
+      else setProblem({ at: to ? by(to) : 'top', text: 'Your reaction was not saved. Try again.' })
     }
   }
 
-  async function sendComment() {
-    const { text, picks, gif } = draft
+  /** What is written in the box `of`: NEW, or the comment it answers. */
+  async function sendComment(of: string) {
+    const { text, picks, gif } = drafts[of] ?? EMPTY
+    const replyTo = of === NEW ? undefined : of
     // Whoever is picked from here on is for the next comment.
-    setDraft((now) => ({ ...now, picks: [] }))
-    const putBack = () => setDraft((now) => ({ ...now, picks: picksIn(now.text, [...picks, ...now.picks.filter((p) => !picks.some((x) => x.id === p.id))]) }))
+    setDraft(of, (now) => ({ ...now, picks: [] }))
+    const putBack = () => setDraft(of, (now) => ({ ...now, picks: picksIn(now.text, [...picks, ...now.picks.filter((p) => !picks.some((x) => x.id === p.id))]) }))
     try {
       const body = text.trim()
-      const comment = await (gif ? api.talk.comment(entryId, body, picks, gif.slug) : api.talk.comment(entryId, body, picks))
+      const rest: [string?, string?] = replyTo ? [gif?.slug, replyTo] : gif ? [gif.slug] : []
+      const comment = await api.talk.comment(entryId, body, picks, ...rest)
       if (gif) setSentGifs((sent) => ({ ...sent, [comment.id]: gif }))
       setTalk((t) => t && { ...t, comments: [...t.comments, comment] })
       setCount((n) => n + 1)
       // Whatever was typed or picked while it was on its way stays.
-      setDraft((now) => {
-        const rest = now.text.startsWith(text) ? now.text.slice(text.length).trimStart() : now.text
-        return { ...now, text: rest, picks: picksIn(rest, now.picks), gif: now.gif === gif ? null : now.gif }
-      })
+      const left = (now: Draft): Draft => {
+        const more = now.text.startsWith(text) ? now.text.slice(text.length).trimStart() : now.text
+        return { ...now, text: more, picks: picksIn(more, now.picks), gif: now.gif === gif ? null : now.gif }
+      }
+      setDraft(of, left)
       setAfterName(null)
+      if (replyTo) setReplying((now) => (now === replyTo ? null : now))
       if (picks.some((p) => p.opens)) {
         setOffers((n) => n + 1)
         showEntry(entryId) // its "With" line
@@ -171,78 +225,140 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
       const changed = e instanceof ApiError && e.code === 'mentions_changed'
       if (!changed) putBack()
       if (needsName(e)) {
-        setAfterName('send')
+        setAfterName({ send: of })
         return
       }
-      setError(sendProblem(e))
+      setProblem({ at: replyTo ? box(replyTo) : 'end', text: sendProblem(e) })
       if (changed) setOffers((n) => n + 1)
     }
   }
+
+  // The question what to call them stands where they were: by the entry's buttons, a comment or
+  // the box under one.
+  const nameAt = !afterName ? null
+    : 'react' in afterName ? (afterName.to ? by(afterName.to) : 'top')
+      : afterName.send === NEW ? 'top' : box(afterName.send)
 
   function saveName(name: string) {
     void whileBusy(async () => {
       try {
         await api.auth.updateProfile({ display_name: name })
       } catch {
-        setTopError('Your name was not saved. Try again.')
+        setProblem({ at: nameAt ?? 'top', text: 'Your name was not saved. Try again.' })
         return
       }
       // Best effort: the name is saved either way.
       void refreshUser().catch(() => undefined)
-      if (afterName === 'send' && canSend(draft)) await sendComment()
-      else if (afterName === 'send') setAfterName(null) // taken back meanwhile
-      else if (afterName) await saveReaction(afterName.react)
+      if (!afterName) return
+      if ('react' in afterName) await saveReaction(afterName.react, afterName.to)
+      else if (canSend(drafts[afterName.send] ?? EMPTY)) await sendComment(afterName.send)
+      else setAfterName(null) // taken back meanwhile
     })
   }
 
   function remove(comment: TalkComment) {
-    const staying = talk?.can_tag && !justUs ? guests.filter((name) => comment.mentions?.includes(name)) : []
+    const replies = talk?.comments.filter((c) => c.reply_to === comment.id) ?? []
+    const going = [comment, ...replies]
+    const staying = talk?.can_tag && !justUs ? guests.filter((name) => going.some((c) => c.mentions?.includes(name))) : []
     const warning = staying.length > 0 ? ` ${stillTagged(staying)}` : ''
-    if (!confirm(`Delete this comment? This cannot be undone.${warning}`)) return
+    const what = comment.reply_to ? 'reply' : 'comment'
+    const along = replies.length === 0 ? '' : ` and its ${replies.length === 1 ? 'reply' : `${replies.length} replies`}`
+    if (!confirm(`Delete this ${what}${along}? This cannot be undone.${warning}`)) return
     void whileBusy(async () => {
       try {
         await api.talk.deleteComment(entryId, comment.id)
       } catch (e) {
         // Already gone counts as deleted.
         if (!(e instanceof ApiError && e.status === 404)) {
-          setError('The comment was not deleted. Try again.')
+          setProblem({ at: by(comment.id), text: `The ${what} was not deleted. Try again.` })
           return
         }
       }
-      setTalk((t) => t && { ...t, comments: t.comments.filter((c) => c.id !== comment.id) })
-      setCount((n) => Math.max(0, n - 1))
+      setTalk((t) => t && { ...t, comments: t.comments.filter((c) => c.id !== comment.id && c.reply_to !== comment.id) })
+      setCount((n) => Math.max(0, n - going.length))
       setLeft(staying)
     })
   }
 
-  function showEarlier(shown: TalkComment[]) {
+  function showEarlier() {
     void whileBusy(async () => {
-      // The server can't look before a comment that is gone, so ask from the next one; when
-      // none is left, from the newest.
-      const gone = new Set<string>()
-      for (;;) {
-        const oldest = shown[gone.size]?.id
-        try {
-          const earlier = await api.talk.get(entryId, oldest)
-          setTalk((t) => t && {
-            ...t,
-            comments: [...earlier.comments, ...t.comments.filter((c) => !gone.has(c.id))],
-            has_earlier: earlier.has_earlier,
-          })
-          setCount((n) => Math.max(0, n - gone.size))
-          return
-        } catch (e) {
-          if (oldest === undefined || !isGone(e)) {
-            setError('Earlier comments could not be loaded. Try again.')
-            return
-          }
-          gone.add(oldest)
-        }
+      try {
+        const page = await api.talk.get(entryId, talk?.earlier ?? undefined)
+        setTalk((t) => t && withEarlier(t, page))
+      } catch {
+        setProblem({ at: 'end', text: 'Earlier comments could not be loaded. Try again.' })
       }
     })
   }
 
-  const react = useReactionPicker({ mine, busy, onPick: (kind) => void whileBusy(() => saveReaction(kind)) })
+  const react = useReactionPicker({ mine, busy, onPick: (kind) => void whileBusy(() => saveReaction(kind, null)) })
+
+  /** What belongs in one place: the question what to call them, and what went wrong. */
+  const noteAt = (at: string) => (
+    <>
+      {nameAt === at && (
+        <DisplayNameForm
+          label="What should the family call you?"
+          submitLabel="Save"
+          busy={busy}
+          autoFocus
+          onSubmit={saveName}
+          onCancel={() => setAfterName(null)}
+        />
+      )}
+      {problem?.at === at && <p className="error-message" role="alert">{problem.text}</p>}
+    </>
+  )
+
+  const comment = (c: TalkComment, of: Shown, children?: ReactNode) => (
+    <Comment
+      key={c.id}
+      comment={c}
+      busy={busy}
+      here={here?.to === c.id}
+      gif={{
+        gifKey: of.gif_key,
+        start: sentGifs[c.id],
+        byItself: gifsByThemselves,
+        hidden: hiddenGifs[c.id] ?? false,
+        onHide: (hidden) => setHiddenGifs((all) => ({ ...all, [c.id]: hidden })),
+      }}
+      onReact={(kind) => void whileBusy(() => saveReaction(kind, c.id))}
+      onDelete={() => remove(c)}
+      reply={c.reply_to ? undefined : { open: replying === c.id, onToggle: () => setReplying(replying === c.id ? null : c.id) }}
+      note={noteAt(by(c.id))}
+    >
+      {children}
+    </Comment>
+  )
+
+  const write = (at: string, of: Shown, label: string, placeholder: string) => (
+    <CommentBox
+      draft={drafts[at] ?? EMPTY}
+      onDraft={setDraft}
+      box={at}
+      people={people}
+      gifKey={of.gif_key}
+      busy={busy}
+      onSend={() => void whileBusy(() => sendComment(at))}
+      label={label}
+      placeholder={placeholder}
+      autoFocus={at !== NEW}
+    />
+  )
+
+  /** A comment, its replies in the order written, and the box to answer it. */
+  const thread = (c: TalkComment, of: Shown) => {
+    const { name } = c.author
+    const replies = of.comments.filter((x) => x.reply_to === c.id)
+    return comment(c, of, (
+      <>
+        {replies.length > 0 && <ul aria-label={`Replies to ${name}`}>{replies.map((x) => comment(x, of))}</ul>}
+        {replying === c.id && write(c.id, of, `Reply to ${name}`, `Reply to ${name}…`)}
+        {noteAt(box(c.id))}
+      </>
+    ))
+  }
 
   return (
     <div className="talk">
@@ -256,17 +372,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
         )}
       </div>
       {react.choices}
-      {afterName && (
-        <DisplayNameForm
-          label="What should the family call you?"
-          submitLabel="Save"
-          busy={busy}
-          autoFocus
-          onSubmit={saveName}
-          onCancel={() => setAfterName(null)}
-        />
-      )}
-      {topError && <p className="error-message" role="alert">{topError}</p>}
+      {noteAt('top')}
       {open && (
         <div className="talk-comments">
           {alwaysOpen && <h2>Comments</h2>}
@@ -274,48 +380,18 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
           {loadFailed && (
             <p className="error-message" role="alert">
               Comments could not be loaded.{' '}
-              <button type="button" className="talk-link" onClick={load}>Try again</button>
+              <button type="button" className="talk-link" onClick={() => void load()}>Try again</button>
             </p>
           )}
           {talk && (
             <>
               {talk.has_earlier && (
-                <button type="button" className="talk-link" disabled={busy} onClick={() => showEarlier(talk.comments)}>
+                <button type="button" className="talk-link" disabled={busy} onClick={showEarlier}>
                   Show earlier comments
                 </button>
               )}
               {talk.comments.length > 0 && (
-                <ul>
-                  {talk.comments.map((c) => (
-                    <li key={c.id}>
-                      <PersonAvatar person={c.author} size={28} />
-                      <div>
-                        <div className="talk-bubble">
-                          <strong>{c.author.name}</strong>
-                          {c.body && <p className="talk-body"><NamedText text={c.body} names={c.mentions ?? []} /></p>}
-                          {c.gif_slug && (
-                            <GifComment
-                              gifKey={talk.gif_key}
-                              slug={c.gif_slug}
-                              start={sentGifs[c.id]}
-                              byItself={gifsByThemselves}
-                              hidden={hiddenGifs[c.id] ?? false}
-                              onHide={(hidden) => setHiddenGifs((all) => ({ ...all, [c.id]: hidden }))}
-                            />
-                          )}
-                        </div>
-                        <small>
-                          {timeAgo(c.created_at, new Date())}
-                          {c.can_delete && (
-                            <button type="button" className="talk-link" disabled={busy} onClick={() => remove(c)}>
-                              Delete
-                            </button>
-                          )}
-                        </small>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <ul>{talk.comments.filter((c) => !c.reply_to).map((c) => thread(c, talk))}</ul>
               )}
               {stay.length > 0 && (
                 <p className="talk-note" role="status">
@@ -332,16 +408,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
                     : 'GIFs come from KLIPY, which sees your internet address when you tap Show GIF.'}
                 </p>
               )}
-              <CommentBox
-                draft={draft}
-                onDraft={setDraft}
-                people={people}
-                gifKey={talk.gif_key}
-                busy={busy}
-                onSend={() => void whileBusy(sendComment)}
-                label="Write a comment"
-                placeholder="Write a comment…"
-              />
+              {write(NEW, talk, 'Write a comment', 'Write a comment…')}
               <p className="talk-note">
                 {justUs
                   ? 'Only people who can edit this diary can see comments here. If the entry is shared with everyone, its comments are too.'
@@ -353,7 +420,7 @@ export function EntryTalk({ entryId, start, alwaysOpen = false, justUs = false, 
           )}
         </div>
       )}
-      {error && <p className="error-message" role="alert">{error}</p>}
+      {noteAt('end')}
     </div>
   )
 }

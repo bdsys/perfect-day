@@ -34,7 +34,10 @@ export const canSend = (draft: Draft) =>
 
 interface Props {
   draft: Draft
-  onDraft: (change: (now: Draft) => Draft) => void
+  /** Has to stay the same function: GifPicker cleans up whenever it is given another. */
+  onDraft: (box: string, change: (now: Draft) => Draft) => void
+  /** Which box this is, for `onDraft`. */
+  box: string
   /** Whom to offer after an "@". */
   people: () => Promise<Mentionable[]>
   gifKey: string | null
@@ -46,13 +49,13 @@ interface Props {
 }
 
 /** Where a comment (row 122) or a reply to one (row 166) is written, with @ names and a GIF. */
-export function CommentBox({ draft, onDraft, people, gifKey, busy, onSend, label, placeholder, autoFocus }: Props) {
+export function CommentBox({ draft, onDraft: change, box, people, gifKey, busy, onSend, label, placeholder, autoFocus }: Props) {
   const [findingGif, setFindingGif] = useState(false)
   const gifButton = useRef<HTMLButtonElement>(null)
   const { text, picks, gif } = draft
   const problem = tooMuch(draft)
   const opening = picks.filter((p) => p.opens)
-  // The search cleans up whenever this is another function, so it has to stay the same one.
+  const onDraft = useCallback((to: (now: Draft) => Draft) => change(box, to), [change, box])
   const onPicking = useCallback((gifComing: boolean) => onDraft((now) => ({ ...now, gifComing })), [onDraft])
 
   function closeGifs() {

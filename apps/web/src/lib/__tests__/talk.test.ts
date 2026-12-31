@@ -55,6 +55,10 @@ describe('what a notice says', () => {
     [{ kind: 'tagged', entry_title: null }, "Ana tagged you in an entry in Nora's Diary"],
     [{ kind: 'tagged', entry_title: null, diary_name: null }, 'Ana tagged you in an entry'],
     [{ kind: 'mentioned' }, "Ana mentioned you in 'Swings at Maple Park'"],
+    [{ kind: 'replied' }, "Ana replied to your comment on 'Swings at Maple Park'"],
+    [{ kind: 'reply' }, "Ana replied to a comment on 'Swings at Maple Park'"],
+    [{ kind: 'also_replied', entry_title: null, diary_name: null }, 'Ana also replied to a comment on an entry'],
+    [{ kind: 'comment_reactions', names: ['Ana', 'Leo'], reactions: ['laugh', 'love'] }, "Ana and Leo reacted ❤️ 😂 to your comment on 'Swings at Maple Park'"],
     [{ kind: 'also_commented', entry_title: ' ', diary_name: null }, 'Ana also commented on an entry'],
     [{ kind: 'also_commented' }, "Ana also commented on 'Swings at Maple Park'"],
     [{ entry_title: null }, "Ana commented on an entry in Nora's Diary"],
@@ -78,6 +82,8 @@ describe('what a notice says', () => {
 
   it('leads to the entry at its comments, or to the diary at its drafts (row 128)', () => {
     expect(noticeHref(notice({}))).toBe('/entries/e1#comments')
+    expect(noticeHref(notice({ kind: 'replied', comment_id: 'c1' }))).toBe('/entries/e1#comment-c1')
+    expect(noticeHref(notice({ kind: 'reactions', comment_id: null }))).toBe('/entries/e1#comments')
     expect(noticeHref(notice({ kind: 'drafts', entry_id: null }))).toBe('/diaries/d1/review')
     expect(noticeHref(notice({ kind: 'friend', entry_id: null, diary_id: null }))).toBe('/profile/friends')
     expect(noticeHref(notice({ kind: 'diary_shared', entry_id: null }))).toBe('/diaries/d1')

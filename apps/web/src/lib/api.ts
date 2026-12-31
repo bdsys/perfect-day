@@ -700,6 +700,9 @@ export interface TalkComment {
   created_at: string
   /** Your own, or you own the diary. */
   can_delete: boolean
+  /** The comment it answers (row 166). */
+  reply_to?: string | null
+  reactions?: Reaction[]
 }
 
 /** Somebody to pick with @ in a comment (row 151). */
@@ -741,8 +744,11 @@ export interface Talk {
   guests?: string[]
   reactions: Reaction[]
   /** Oldest first. */
+  /** In the order written. The replies of each of them are all there. */
   comments: TalkComment[]
   has_earlier: boolean
+  /** Send back to `talk.get` for the ones before these. */
+  earlier?: string | null
   /** What the browser shows KLIPY; null: no GIFs (row 149). */
   gif_key: string | null
   /** You may change who is tagged in the entry. */
@@ -854,10 +860,12 @@ export interface SpecialDayGroup {
 
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'mentioned' | 'reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend' | 'photos' | 'photos_sent' | 'photos_deleted' | 'wish_list' | 'party'
+  kind: 'comment' | 'also_commented' | 'replied' | 'reply' | 'also_replied' | 'mentioned' | 'reactions' | 'comment_reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend' | 'photos' | 'photos_sent' | 'photos_deleted' | 'wish_list' | 'party'
   /** Null when the line is about the diary, not one entry. */
   entry_id: string | null
   entry_title: string | null
+  /** The comment or reply it is about (row 166). */
+  comment_id?: string | null
   /** Null for a special day that more than one of your diaries has no entry for, and for an
    *  entry whose diary you aren't in. */
   diary_id: string | null
@@ -2025,7 +2033,7 @@ export const api = {
   },
 
   talk: {
-    /** `before`: the oldest comment already shown. */
+    /** `before`: `earlier` of what is already shown. */
     async get(entryId: string, before?: string): Promise<Talk> {
       return apiFetch(`/v1/entries/${entryId}/talk${before ? `?before=${encodeURIComponent(before)}` : ''}`)
     },
@@ -2046,9 +2054,16 @@ export const api = {
     async unreact(entryId: string): Promise<Reaction[]> {
       return apiFetch(`/v1/entries/${entryId}/reaction`, { method: 'DELETE' })
     },
-    async comment(entryId: string, body: string, picked: Mentionable[] = [], gifSlug?: string): Promise<TalkComment> {
+    async reactToComment(entryId: string, commentId: string, kind: ReactionKind): Promise<Reaction[]> {
+      return apiFetch(`/v1/entries/${entryId}/comments/${commentId}/reaction`, { method: 'PUT', body: JSON.stringify({ kind }) })
+    },
+    async unreactToComment(entryId: string, commentId: string): Promise<Reaction[]> {
+      return apiFetch(`/v1/entries/${entryId}/comments/${commentId}/reaction`, { method: 'DELETE' })
+    },
+    /** `replyTo`: the comment it goes under. */
+    async comment(entryId: string, body: string, picked: Mentionable[] = [], gifSlug?: string, replyTo?: string): Promise<TalkComment> {
       const mentions = picked.map(({ id, opens }) => ({ user_id: id, opens }))
-      return apiFetch(`/v1/entries/${entryId}/comments`, { method: 'POST', body: JSON.stringify({ body, mentions, gif_slug: gifSlug }) })
+      return apiFetch(`/v1/entries/${entryId}/comments`, { method: 'POST', body: JSON.stringify({ body, mentions, gif_slug: gifSlug, reply_to: replyTo }) })
     },
     async mentionable(entryId: string): Promise<Mentionable[]> {
       return apiFetch(`/v1/entries/${entryId}/mentionable`)

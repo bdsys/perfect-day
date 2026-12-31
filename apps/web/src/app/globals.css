@@ -1600,8 +1600,16 @@ section.phone-notices { margin-bottom: 1rem; }
 }
 
 .talk-comments li > div {
+  flex: 1;
   min-width: 0;
 }
+
+/* Replies (row 166), under their comment; a notice leads to one of either. */
+.talk-comments li ul { margin: 0.5rem 0 0; }
+.talk-comments li { scroll-margin-top: 4.5rem; }
+.talk-comments li form { margin-top: 0.5rem; }
+.talk-said > .talk-summary { padding-left: 0.7rem; }
+.talk-here > div > .talk-said > .talk-bubble { border-color: var(--accent); }
 
 .talk-comments li small {
   display: flex;
@@ -1624,6 +1632,7 @@ section.phone-notices { margin-bottom: 1rem; }
   line-height: 1.45;
   overflow-wrap: anywhere;
   padding: 0.4rem 0.7rem;
+  width: fit-content;
 }
 
 .talk-body {
