@@ -1,6 +1,6 @@
 # Replies to comments and reactions on them: implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Steps use checkbox (`- [ ]`) syntax.
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. Steps use checkbox (`- [x]`) syntax.
 
 **Goal:** people answer one comment and react to it, on the entry and in the Feed (row 166).
 
@@ -64,7 +64,7 @@ Files: `lib/talk.ts` (bell), `lib/privacyPage.ts` (moves `PRIVACY_VERSION`), `li
 - [x] Tests for the notices' words and links; the pages. Commit.
 
 ### Task 7: checks
-- [ ] `e2e/replies.spec.ts`: two people under one comment at 360 px, Feed and entry, by keyboard, axe.
-- [ ] Look at it in light and dark, 320 px and 1000 px.
-- [ ] One review of the whole branch; fixes with a failing test first.
-- [ ] GitHub's checks; `make test-all`; the dev stack check; Andrew's yes; release; two accounts on the live site, removed afterwards.
+- [x] `e2e/replies.spec.ts`: two people under one comment at 360 px, Feed and entry, by keyboard, axe.
+- [x] Look at it in light and dark, 320 px and 1000 px.
+- [x] One review of the whole branch; fixes with a failing test first.
+- [x] GitHub's checks; `make test-all`; the dev stack check; Andrew's yes; release; two accounts on the live site, removed afterwards.
