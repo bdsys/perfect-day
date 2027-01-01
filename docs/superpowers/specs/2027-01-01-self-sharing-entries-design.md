@@ -31,7 +31,11 @@ When an entry from this rule is ready
 ( ) Keep as draft           No notices. It waits until you look.
 (•) Ask me to share         You're told about the new draft. Nothing goes out without you.
 ( ) Share automatically     24 hours after a photo is added, unless you stop it.
+                            Nobody checks that the story is true.
+                            Read it when you add the photo.
 ```
+
+When somebody adds a photo to a draft of an automatic rule, the story shows right there, with the time it will be shared and "Keep as draft" (Andrew, 2027-01-01). Adding the photo is the OK, and it may be the only time anybody reads the story before the family does. It is shown, not asked: no extra step.
 
 On a draft whose clock runs, on the diary page, the review page and the entry:
 
@@ -126,7 +130,7 @@ Designed separately. This design needs only: **who**, the owner and editors, nev
 - **Less effort:** serves it. No review and no Publish button.
 - **The family sees it:** the point of it.
 - **Private:** the same people as Publish, never anyone outside the diary.
-- **True:** the cost. An entry can go out without anybody having read it. The word check finds names, not every mistake. Kept small by: off until the owner chooses it, a photo first, marked words hold it back, and 24 hours to stop it.
+- **True:** the cost. An entry can go out without anybody having read it. The word check finds names, not every mistake: "we fed the ducks" is never marked, and no marked words doesn't mean true. So the rule says it, and the story shows when the photo is added. Kept small by: off until the owner chooses it, a photo first, marked words hold it back, and 24 hours to stop it.
 - **Planted calendar text:** `design/THREATMODEL.md` accepts that an invitation from a stranger could steer a draft, because a person reviews it. That no longer holds for these entries. The same four limits apply; the threat model is updated in the same release.
 
 ## Promise to families
@@ -153,6 +157,7 @@ Corrected in the same release:
 - **The clock:** with a test clock, not sent at 23 h 59 min, sent after 24 h; an edit, a photo or a tag restarts it; the weather arriving doesn't.
 - **Stopping:** an entry kept as draft, unpublished, or changed in the same moment as the task runs is not shared.
 - **No batch:** old drafts stay when a rule is switched to automatic; after a practice restore nothing goes out by itself.
+- **The story when adding a photo:** shown from every way to add one (upload, Google Photos, a guest's photo, one sent by a friend), with the time and "Keep as draft".
 - **Viewers** see no trace of a draft, its time or its bell line.
 - **The pages:** tests for the new wording, and a search that no text still promises a review of every entry.
 - **Live:** one entry in a test diary with a second test account goes out after 24 hours, and the second account gets it once.
