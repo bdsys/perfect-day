@@ -80,6 +80,7 @@ Without this, almost nothing would share itself. It also helps every parent who 
 - **Cost:** an invented ordinary word in a title is no longer marked. The same word in small letters inside a sentence isn't marked today either: the check has always looked for names.
 - **Measure before the next step:** rerun it on the stored rule-made drafts, counts only, and report how many are still marked. If it is still most of them, stop and come back to Andrew.
 - Drafts already marked keep their marks until they are written again or edited.
+- **Measured 2027-01-01, before building:** the rule takes the 38 marked words to 7, and the 11 marked drafts to 5. The list is SCOWL's American one, release 2026.02.25. Names it has only as words ("River") are kept in a short list of our own. Plan: `docs/superpowers/plans/2027-01-01-word-check.md`.
 
 ## Goals, non-goals, anti-goals
 
