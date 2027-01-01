@@ -141,5 +141,24 @@ check "the status write still succeeds" test "${RC}" -eq 0
 check "and the status file is there" test "$(jq -r .result "${PD_LOG_DIR}/status/deploy-status.json")" = ok
 check "no leftover temp files" test -z "$(find "${PD_LOG_DIR}" -name '.perfect-day.prom.*')"
 
+echo "a rollback adds the commit it went back to (row 172)"
+setup
+status_dir_prepare
+status_write_json deploy-status.json '{"commit":"new","finished_at":"2026-12-23T21:36:09Z","result":"failed"}'
+status_mark_rollback old
+DEPLOY="${PD_LOG_DIR}/status/deploy-status.json"
+check "the commit" test "$(jq -r .rolled_back_to "${DEPLOY}")" = old
+check "the time, in UTC" bash -c 'jq -r .rolled_back_at "$1" | grep -qE "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"' _ "${DEPLOY}"
+check "the deploy's own result stays" test "$(jq -r '"\(.commit) \(.result)"' "${DEPLOY}")" = "new failed"
+check "still root-only" test "$(stat -c %a "${DEPLOY}")" = 600
+rm "${DEPLOY}"
+RC=0; status_mark_rollback old 2>/dev/null || RC=$?
+check "no file: never fails" test "${RC}" -eq 0
+check "no file: makes none" test ! -e "${DEPLOY}"
+echo '{' > "${DEPLOY}"
+RC=0; status_mark_rollback old 2>/dev/null || RC=$?
+check "a broken file: never fails" test "${RC}" -eq 0
+check "50-rollback.sh calls it once it is back up" bash -c 'grep -A3 "last-deployed-sha\"$" "$1" | grep -q "status_mark_rollback \"\${PREV_SHA}\""' _ "${HERE}/../50-rollback.sh"
+
 echo ""
 if [ "${FAILS}" -eq 0 ]; then echo "status: all passed"; else echo "status: ${FAILS} failed"; exit 1; fi

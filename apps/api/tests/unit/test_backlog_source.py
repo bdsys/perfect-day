@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import gzip
 import io
+import json
 import tarfile
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from structlog.testing import capture_logs
 
 from app.admin import backlog_source as src
-from app.admin.backlog_report import says_no_row
-from app.admin.status_store import BACKLOG, BACKLOG_PRS
+from app.admin.backlog_report import Deploy, MergedPr, says_no_row
+from app.admin.status_store import BACKLOG, BACKLOG_LIVE, BACKLOG_PRS
 
 NOW = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
 REPO = "bdsys/perfect-day"
@@ -254,3 +255,67 @@ def test_the_loop_goes_on_after_a_fault_and_stops_when_told(monkeypatch):
     thread.join(timeout=5)
     assert not thread.is_alive()
     assert rounds[0] == 3
+
+
+DEPLOY = {"commit": "abc", "finished_at": "2026-12-31T19:00:05Z", "result": "ok"}
+AT = datetime(2026, 12, 31, 19, 0, 5, tzinfo=UTC)
+BACK = {"rolled_back_to": "old", "rolled_back_at": "2026-12-31T19:30:00Z"}
+
+
+@pytest.mark.parametrize(
+    ("text", "deploy"),
+    [
+        (json.dumps(DEPLOY), Deploy("abc", AT)),
+        (json.dumps({**DEPLOY, "result": "failed"}), None),
+        (json.dumps({**DEPLOY, "commit": ""}), None),
+        (json.dumps({**DEPLOY, "finished_at": "soon"}), None),
+        (json.dumps({**DEPLOY, **BACK}), Deploy("old", AT.replace(minute=30, second=0))),
+        (
+            json.dumps({**DEPLOY, "result": "failed", **BACK}),
+            Deploy("old", AT.replace(minute=30, second=0)),
+        ),
+        (json.dumps({**DEPLOY, "rolled_back_to": "old"}), None),
+        ("{", None),
+        ("[]", None),
+        (None, None),
+    ],
+)
+def test_reads_the_deploy(tmp_path, text: str | None, deploy: Deploy | None):
+    if text is not None:
+        (tmp_path / "deploy-status.json").write_text(text)
+    assert src.read_deploy(tmp_path) == deploy
+
+
+def test_remembers_when_each_pull_request_went_live():
+    store: dict[str, dict] = {}
+    one = MergedPr(1, "a", AT - timedelta(hours=5), "s1")
+    two = MergedPr(2, "b", AT - timedelta(hours=1), "s2")
+
+    def update(prs, deploy) -> dict[int, datetime] | None:
+        src.update_live(prs, deploy, store.get(BACKLOG_LIVE), store.__setitem__)
+        return src.stored_live(store.get(BACKLOG_LIVE))
+
+    assert src.stored_live(None) is None
+    assert update([one], Deploy("s1", AT)) == {1: AT}
+    later = AT + timedelta(hours=2)
+    assert update([two, one], None) is None  # a failed deploy: can't tell, but not forgotten
+    assert update([two, one], Deploy("s2", later)) == {1: AT, 2: later}
+
+
+def test_live_memory_that_makes_no_sense_is_started_again():
+    store: dict[str, dict] = {}
+    one = MergedPr(1, "a", AT - timedelta(hours=5), "s1")
+    src.update_live([one], Deploy("s1", AT), {"at": {"x": 3}}, store.__setitem__)
+    assert src.stored_live(store[BACKLOG_LIVE]) == {1: AT}
+
+
+def test_pull_requests_read_back_as_they_were_stored():
+    merged = [
+        {"number": 1, "title": "A", "merged_at": "2026-12-31T19:30:00Z", "merge_commit_sha": "s1"}
+    ]
+    store: dict[str, dict] = {}
+    src.read_prs(client(lambda _r: httpx.Response(200, json=merged)), REPO, store.__setitem__, NOW)
+    when = datetime(2026, 12, 31, 19, 30, tzinfo=UTC)
+    assert src.stored_prs(store[BACKLOG_PRS]) == [MergedPr(1, "A", when, "s1")]
+    del store[BACKLOG_PRS]["prs"][0]["sha"]  # a copy from release 1
+    assert src.stored_prs(store[BACKLOG_PRS]) == [MergedPr(1, "A", when, "")]

@@ -45,6 +45,16 @@ status_write_json() {
     status_metrics_write
 }
 
+# status_mark_rollback <commit>: adds to deploy-status.json what a rollback went back to, so
+# that the Backlog page knows what is live (row 172). The deploy's own result stays as it
+# was. Never fails: a rollback must not stop over a note.
+status_mark_rollback() {
+    local file="${PD_STATUS_DIR}/deploy-status.json" json
+    json="$(jq --arg commit "$1" --arg at "$(date -u +%FT%TZ)" \
+        '. + {rolled_back_to: $commit, rolled_back_at: $at}' "${file}" 2>/dev/null)" || return 0
+    status_write_json deploy-status.json "${json}" || true
+}
+
 # The numbers Grafana alerts on (tracker row 134): backup and deploy results and times,
 # from the status files, as ${PD_METRICS_DIR}/perfect-day.prom. The collector runs
 # unprivileged and cannot open the status folder, so this one is world-readable (0755,

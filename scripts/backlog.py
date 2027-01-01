@@ -63,6 +63,7 @@ API = "https://api.github.com"
 TRIES = 5
 GIT_SECONDS = 60
 FLAGS_SHOWN = 20
+UNTOUCHED_SHOWN = 5
 BRIEF_SECONDS = 14  # the start-up step itself is stopped after 20
 PULLS_SECONDS = 3
 
@@ -436,6 +437,10 @@ def cmd_brief(repo: Path, _args: argparse.Namespace) -> None:
             print(f"  {name}: {_plain(flag.reason, 200)}")
         if len(report.flags) > FLAGS_SHOWN:
             print(f"  and {len(report.flags) - FLAGS_SHOWN} more: see the admin panel")
+    if report.untouched:
+        print(f"Not touched for 30 days ({len(report.untouched)}), the oldest:")
+        for item in report.untouched[:UNTOUCHED_SHOWN]:
+            print(f"  {item.id} {_plain(item.title)} [{item.state}, {item.updated:%Y-%m-%d}]")
     if prs is None:
         print("Merged pull requests couldn't be checked now; the admin panel checks them too.")
     print(

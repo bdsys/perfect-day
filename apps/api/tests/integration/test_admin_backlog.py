@@ -10,7 +10,7 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.admin.backlog_files import Item, render_item
-from app.admin.status_store import BACKLOG, BACKLOG_PRS, set_status
+from app.admin.status_store import BACKLOG, BACKLOG_LIVE, BACKLOG_PRS, set_status
 from app.models import AdminStatus
 from tests.integration.admin_helpers import admin_sign_in, make_admin
 
@@ -216,3 +216,37 @@ async def test_an_old_copy_of_the_pull_requests_says_so(admin_client, sync_engin
         db.commit()
     text = (await admin_client.get("/backlog")).text
     assert re.search(r'class="warning">Merged pull requests[^<]*never', text)
+
+
+async def test_what_went_live_and_what_was_forgotten(admin_client, sync_engine, repo_set):
+    await signed_in(admin_client, sync_engine)
+    now = datetime.now(UTC)
+    store(
+        sync_engine,
+        item("160", "building", updated=now - timedelta(hours=2)),
+        item("77", "ready", updated=now - timedelta(days=45)),
+        item("78", "waiting", updated=now - timedelta(days=31), waits_on="Andrew"),
+    )
+    text = (await admin_client.get("/backlog")).text  # release 1's copy: nothing remembered yet
+    assert "which pull requests are live" in text
+
+    merged = (now - timedelta(hours=3)).isoformat()
+    prs = [
+        {"number": 381, "title": "Headers (row 160)", "merged_at": merged, "sha": "s1"},
+        {"number": 382, "title": f"{SCRIPT} (no row)", "merged_at": merged, "sha": "s2"},
+    ]
+    live = {"known": True, "at": {"381": (now - timedelta(hours=1)).isoformat()}}
+    with Session(sync_engine) as db:
+        set_status(db, BACKLOG_PRS, {"fetched_at": now.isoformat(), "prs": prs}, now)
+        set_status(db, BACKLOG_LIVE, live, now)
+        db.commit()
+    text = (await admin_client.get("/backlog")).text
+    assert "which pull requests are live" not in text
+    assert "#381 went live after the last update" in text
+    old = re.search(r"<details><summary>Not touched for 30 days \(2\).*?</details>", text, re.S)
+    assert old and old[0].index("Title 77") < old[0].index("Title 78")
+    no_row = re.search(r"<details><summary>[^<]*no row[^<]*\(1\).*?</details>", text, re.S)
+    assert no_row and f'href="https://github.com/{REPO}/pull/382"' in no_row[0]
+    assert SCRIPT not in text
+    home = (await admin_client.get("/")).text
+    assert "1 needs attention" in home and "2 not touched for 30 days" in home

@@ -18,13 +18,22 @@ import threading
 import zlib
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
 import structlog
 
-from app.admin.backlog_report import PULLS_QUERY, MergedPr, merged_prs, rows_named
-from app.admin.status_store import BACKLOG, BACKLOG_PRS
+from app.admin.backlog_report import (
+    PULLS_QUERY,
+    Deploy,
+    MergedPr,
+    merged_prs,
+    rows_named,
+    went_live,
+)
+from app.admin.cards import read_status_file
+from app.admin.status_store import BACKLOG, BACKLOG_LIVE, BACKLOG_PRS
 
 __all__ = ["BadDownload", "MergedPr", "fetch_files", "fetch_prs", "rows_named", "run_forever"]
 
@@ -118,12 +127,78 @@ def read_prs(client: httpx.Client, repo: str, save: Save, now: datetime) -> bool
     def fetch() -> dict[str, Any]:
         return {
             "prs": [
-                {"number": p.number, "title": p.title, "merged_at": p.merged_at.isoformat()}
+                {
+                    "number": p.number,
+                    "title": p.title,
+                    "merged_at": p.merged_at.isoformat(),
+                    "sha": p.sha,
+                }
                 for p in fetch_prs(client, repo)
             ]
         }
 
     return _read(BACKLOG_PRS, fetch, save, now)
+
+
+def stored_prs(value: dict[str, Any]) -> list[MergedPr]:
+    return [
+        MergedPr(
+            int(p["number"]),
+            str(p["title"]),
+            datetime.fromisoformat(p["merged_at"]),
+            str(p.get("sha") or ""),
+        )
+        for p in value["prs"]
+    ]
+
+
+def read_deploy(directory: Path) -> Deploy | None:
+    """What runs on the live site, from deploy-status.json; None when it can't be told."""
+    status = read_status_file(directory, "deploy-status.json") or {}
+    if status.get("rolled_back_to"):
+        commit, at = status["rolled_back_to"], status.get("rolled_back_at")
+    elif status.get("result") == "ok" and status.get("commit"):
+        commit, at = status["commit"], status.get("finished_at")
+    else:
+        return None
+    try:
+        return Deploy(str(commit), datetime.fromisoformat(str(at)).astimezone(UTC))
+    except ValueError:
+        return None
+
+
+def _live_times(value: dict[str, Any] | None) -> dict[int, datetime]:
+    try:
+        return {int(n): datetime.fromisoformat(at) for n, at in (value or {})["at"].items()}
+    except KeyError, TypeError, ValueError, AttributeError:
+        return {}
+
+
+def stored_live(value: dict[str, Any] | None) -> dict[int, datetime] | None:
+    return _live_times(value) if value and value.get("known") else None
+
+
+def update_live(
+    prs: list[MergedPr], deploy: Deploy | None, before: dict[str, Any] | None, save: Save
+) -> None:
+    """Remembers when each pull request first went live. When that can't be told, what was
+    remembered stays for the next time."""
+    remembered = _live_times(before)
+    live = went_live(prs, deploy, remembered)
+    at = {str(n): t.isoformat() for n, t in (remembered if live is None else live).items()}
+    save(BACKLOG_LIVE, {"known": live is not None, "at": at})
+
+
+def _update_live_from_store(directory: Path) -> None:
+    from sqlalchemy.orm import Session
+
+    from app.admin.db import get_sync_engine
+    from app.admin.status_store import get_status
+
+    with Session(get_sync_engine()) as db:
+        prs, before = get_status(db, BACKLOG_PRS), get_status(db, BACKLOG_LIVE)
+    if prs is not None:
+        update_live(stored_prs(prs), read_deploy(directory), before, _save)
 
 
 def _save(key: str, value: dict[str, Any]) -> None:
@@ -140,11 +215,13 @@ def _save(key: str, value: dict[str, Any]) -> None:
 def _round(number: int) -> None:
     from app.admin.config import get_admin_settings
 
-    repo = get_admin_settings().admin_backlog_repo
+    settings = get_admin_settings()
+    repo = settings.admin_backlog_repo
     with httpx.Client(timeout=TIMEOUT) as client:
         read_files(client, repo, _save, datetime.now(UTC))
         if number % PRS_EVERY_ROUNDS == 0:
             read_prs(client, repo, _save, datetime.now(UTC))
+    _update_live_from_store(settings.admin_status_dir)
 
 
 def run_forever(stop: threading.Event) -> None:

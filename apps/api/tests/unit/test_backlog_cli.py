@@ -11,6 +11,7 @@ import http.server
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -465,6 +466,21 @@ def test_brief_says_when_pull_requests_were_not_checked(mod, monkeypatch, repo, 
     out = capsys.readouterr().out
     assert "Merged pull requests couldn't be checked" in out
     assert "160" in out  # the rest is still shown
+
+
+def test_brief_shows_the_five_oldest_untouched(repo, origin, tmp_path):
+    other = clone(origin, tmp_path / "other")
+    git(other, "checkout", "-q", "backlog")
+    for n in range(1, 8):
+        text = ITEM_160.replace("due: 2020-01-01", "due:")
+        text = re.sub(r"updated: .*", f"updated: 2020-01-0{n}T00:00:00Z", text)
+        (other / f"items/{n}.md").write_text(text.replace("title: ", f"title: Old{n} ", 1))
+    git(other, "add", ".")
+    git(other, "commit", "-qm", "by hand")
+    git(other, "push", "-q")
+    out = run(repo, "brief").stdout
+    section = out[out.index("Not touched for 30 days") :]
+    assert [n for n in range(1, 8) if f"Old{n} " in section] == [1, 2, 3, 4, 5]
 
 
 def test_text_from_the_public_branch_stays_on_its_line(repo, origin, tmp_path):

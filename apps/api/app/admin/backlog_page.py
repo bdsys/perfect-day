@@ -17,10 +17,11 @@ from sqlalchemy.orm import Session
 
 from app.admin.backlog_files import ANDREW, CLOSED, ID_RE, BadItem, parse_item
 from app.admin.backlog_report import MergedPr, Report, build_report
+from app.admin.backlog_source import stored_live, stored_prs
 from app.admin.config import get_admin_settings
 from app.admin.db import get_sync_session
 from app.admin.guards import Admin, page, require_admin
-from app.admin.status_store import BACKLOG, BACKLOG_PRS, get_status
+from app.admin.status_store import BACKLOG, BACKLOG_LIVE, BACKLOG_PRS, get_status
 
 log = structlog.get_logger()
 router = APIRouter()
@@ -51,11 +52,7 @@ def _stored_prs(db: Session) -> tuple[list[MergedPr], datetime | None]:
     value = get_status(db, BACKLOG_PRS)
     if value is None:
         return [], None
-    prs = [
-        MergedPr(int(p["number"]), str(p["title"]), datetime.fromisoformat(p["merged_at"]))
-        for p in value["prs"]
-    ]
-    return prs, datetime.fromisoformat(value["fetched_at"]).astimezone(UTC)
+    return stored_prs(value), datetime.fromisoformat(value["fetched_at"]).astimezone(UTC)
 
 
 def _read(db: Session, now: datetime) -> tuple[dict[str, str], Report, dict[str, str]]:
@@ -63,14 +60,15 @@ def _read(db: Session, now: datetime) -> tuple[dict[str, str], Report, dict[str,
     must not break a page, least of all the home page."""
     files: dict[str, str] = {}
     prs: list[MergedPr] = []
-    fetched_at = prs_fetched_at = None
+    fetched_at = prs_fetched_at = live = None
     try:
         files, fetched_at = _stored(db)
         prs, prs_fetched_at = _stored_prs(db)
+        live = stored_live(get_status(db, BACKLOG_LIVE))
     except Exception as e:
         log.warning("admin_backlog_copy_unreadable", error=type(e).__name__)
         db.rollback()
-    report = build_report(files, prs, fetched_at, now, prs_fetched_at=prs_fetched_at)
+    report = build_report(files, prs, fetched_at, now, prs_fetched_at=prs_fetched_at, live=live)
     ages = {
         "age": ago(fetched_at, now) if fetched_at else "never",
         "prs_age": ago(prs_fetched_at, now) if prs_fetched_at else "never",
@@ -104,6 +102,7 @@ def backlog_page(
         **ages,
         "has_page": {i for i in _ids(files) if ID_RE.match(i)},
         "closed": CLOSED,
+        "repo_url": f"https://github.com/{get_admin_settings().admin_backlog_repo}",
         "andrew": ANDREW,
     }
     return page(request, "backlog.html", ctx, admin)

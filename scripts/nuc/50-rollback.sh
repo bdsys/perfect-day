@@ -158,6 +158,7 @@ until curl -sf --max-time 5 "${HEALTH_URL}" > /dev/null 2>&1; do
     echo "  Waiting... ${ELAPSED}s"
 done
 echo "${PREV_SHA}" > "${DEPLOY_DIR}/last-deployed-sha"
+status_mark_rollback "${PREV_SHA}"
 # /readyz answers 200 even with photo storage down, so ask about storage itself.
 if ! readyz_storage_ok "${HEALTH_URL}"; then
     echo "WARNING: rolled back, but photo storage is not ok (see the line above)." >&2

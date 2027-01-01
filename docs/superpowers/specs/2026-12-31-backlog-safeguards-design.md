@@ -31,7 +31,7 @@ A new GitHub check, **Row in title**, required before anything merges into `main
 An item is flagged "#381 went live after the last update" when all of these hold:
 - its state is idea, ready, design, building or waiting
 - a live pull request names it, in the title or in the item's `prs`
-- the deploy is later than the item's last update
+- that pull request first went live after the item's last update. The panel remembers when each one did; comparing with the newest deploy alone would flag old work again at every deploy (found while planning)
 
 Any update clears it, so a row with several steps isn't flagged for ever. If the running commit isn't in GitHub's list (the last 100), the page says that this can't be checked. The start-up step can't see the NUC, so this flag is on the page only.
 
