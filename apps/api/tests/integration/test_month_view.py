@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, datetime
 
 from httpx import AsyncClient
 
@@ -116,9 +116,9 @@ class TestMonth:
 
     async def test_an_empty_diary_opens_on_this_month(self, client):
         owner, diary = await make_shared_diary(client, "m5@example.com")
-        before = date.today()
+        before = datetime.now(UTC)  # the diary's time zone, not this computer's
         got = await month(client, owner, diary)
-        assert got["month"] in {f"{d:%Y-%m}" for d in (before, date.today())}
+        assert got["month"] in {f"{d:%Y-%m}" for d in (before, datetime.now(UTC))}
         assert got["entries"] == got["months"] == []
         assert got["first_month"] is got["last_month"] is None
 

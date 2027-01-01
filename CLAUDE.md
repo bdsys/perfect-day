@@ -20,7 +20,7 @@ python3 scripts/backlog.py move 164 --after 160   # the order is Andrew's: ask b
 ```
 
 * Update the item when its state changes, after every merge and after every deploy. States: idea, ready, design, building, waiting (with `waits_on=Andrew` or another item), live (deployed, a check is left), done, dropped. Only Andrew drops an item.
-* Name the item in every pull request title, like "(row 160)": the page flags an open item whose pull request was merged after its last update.
+* Name the item in every pull request title, like "(row 160)" or "(rows 156 to 158)", or write "(no row)": the GitHub check "Row in title" fails otherwise (row 172). The page flags an item whose pull request was merged, or went live, after its last update, and one left ready, design, waiting or live for 30 days; it lists the pull requests that said "(no row)".
 * **The branch is public.** No personal details, addresses or secrets; the command refuses only the obvious ones.
 * "Row N" and "tracker row N" anywhere in this repository mean item N. `POC_PHASE2_TODO.md` and `docs/BACKLOG.md` are archives: don't update them.
 

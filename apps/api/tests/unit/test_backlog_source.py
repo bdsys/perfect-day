@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import gzip
 import io
+import json
 import tarfile
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from structlog.testing import capture_logs
 
 from app.admin import backlog_source as src
-from app.admin.status_store import BACKLOG, BACKLOG_PRS
+from app.admin.backlog_report import Deploy, MergedPr, says_no_row
+from app.admin.status_store import BACKLOG, BACKLOG_LIVE, BACKLOG_PRS
 
 NOW = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
 REPO = "bdsys/perfect-day"
@@ -115,10 +117,43 @@ def test_unpack_refuses(data: bytes):
         ("borrow 12 ideas", set()),
         ("Follow-up to #343", set()),
         ("Rows that share themselves", set()),
+        ("Three releases (rows 156 to 158)", {"156", "157", "158"}),
+        ("Rows 156-158 are live", {"156", "157", "158"}),
+        ("Rows 101–103, 110 and 89", {"101", "102", "103", "110", "89"}),
+        ("Viewer (rows 171/172)", {"171", "172"}),
+        ("Google (rows 35 & 129)", {"35", "129"}),
+        ("Protections (row #160)", {"160"}),
+        ("Protections (rows #160, #161)", {"160", "161"}),
+        ("ROW 160: headers", {"160"}),
+        ("Lint (row 63, 2 fixes)", {"63"}),
+        ("Headers (row 160) and 3 more fixes", {"160"}),
+        ("Headers (row 160, 161)", {"160", "161"}),
+        ("Headers, row 160 and 161", {"160", "161"}),
+        ("Headers (row 171-172)", {"171", "172"}),
+        ("Headers (rows 160 + 161)", {"160", "161"}),
+        ("Headers (rows 156 through 158)", {"156", "157", "158"}),
+        ("row 160 and 3 more fixes", {"160"}),
+        ("Rows 9 to 2000", {"9", "2000"}),
+        ("Rows 158 to 156", {"156", "158"}),
+        ("Ideas (rows AI-3, P-5 and 25.4)", {"AI-3", "P-5", "25.4"}),
+        ("Borrows 12 ideas", set()),
     ],
 )
 def test_rows_named(title: str, rows: set[str]):
     assert src.rows_named(title) == rows
+
+
+@pytest.mark.parametrize(
+    ("title", "said"),
+    [
+        ("Fix a typo (no row)", True),
+        ("Fix a typo (No Row)", True),
+        ("There is no row for this", False),
+        ("Reactions (row 166)", False),
+    ],
+)
+def test_says_no_row(title: str, said: bool):
+    assert says_no_row(title) is said
 
 
 def client(handler) -> httpx.Client:
@@ -162,11 +197,12 @@ def test_only_merged_pull_requests():
             "base": "main",
             "sort": "updated",
             "direction": "desc",
+            "page": "1",
             "per_page": "100",
         }
         return httpx.Response(200, json=pulls)
 
-    assert src.fetch_prs(client(handler), REPO) == [
+    assert src.fetch_prs(client(handler), REPO, NOW) == [
         src.MergedPr(381, "A (row 161)", datetime(2026, 12, 31, 19, 30, tzinfo=UTC))
     ]
 
@@ -225,3 +261,145 @@ def test_the_loop_goes_on_after_a_fault_and_stops_when_told(monkeypatch):
     thread.join(timeout=5)
     assert not thread.is_alive()
     assert rounds[0] == 3
+
+
+DEPLOY = {"commit": "abc", "finished_at": "2026-12-31T19:00:05Z", "result": "ok"}
+AT = datetime(2026, 12, 31, 19, 0, 5, tzinfo=UTC)
+BACK = {"rolled_back_to": "old", "rolled_back_at": "2026-12-31T19:30:00Z"}
+
+
+@pytest.mark.parametrize(
+    ("text", "deploy"),
+    [
+        (json.dumps(DEPLOY), Deploy("abc", AT)),
+        (json.dumps({**DEPLOY, "result": "failed"}), None),
+        (json.dumps({**DEPLOY, "commit": ""}), None),
+        (json.dumps({**DEPLOY, "finished_at": "soon"}), None),
+        (json.dumps({**DEPLOY, **BACK}), Deploy("old", AT.replace(minute=30, second=0))),
+        (
+            json.dumps({**DEPLOY, "result": "failed", **BACK}),
+            Deploy("old", AT.replace(minute=30, second=0)),
+        ),
+        (json.dumps({**DEPLOY, "rolled_back_to": "old"}), None),
+        ("{", None),
+        ("[]", None),
+        (None, None),
+    ],
+)
+def test_reads_the_deploy(tmp_path, text: str | None, deploy: Deploy | None):
+    if text is not None:
+        (tmp_path / "deploy-status.json").write_text(text)
+    assert src.read_deploy(tmp_path) == deploy
+
+
+def test_remembers_when_each_pull_request_went_live():
+    store: dict[str, dict] = {}
+    one = MergedPr(1, "a", AT - timedelta(hours=5), "s1")
+    two = MergedPr(2, "b", AT - timedelta(hours=1), "s2")
+
+    def update(prs, deploy) -> dict[int, datetime] | None:
+        src.update_live(prs, deploy, store.get(BACKLOG_LIVE), store.__setitem__)
+        return src.stored_live(store.get(BACKLOG_LIVE))
+
+    assert src.stored_live(None) is None
+    assert update([one], Deploy("s1", AT)) == {1: AT}
+    later = AT + timedelta(hours=2)
+    assert update([two, one], None) is None  # a failed deploy: can't tell, but not forgotten
+    assert update([two, one], Deploy("s2", later)) == {1: AT, 2: later}
+
+
+def test_live_memory_that_makes_no_sense_is_started_again():
+    store: dict[str, dict] = {}
+    one = MergedPr(1, "a", AT - timedelta(hours=5), "s1")
+    src.update_live([one], Deploy("s1", AT), {"at": {"x": 3}}, store.__setitem__)
+    assert src.stored_live(store[BACKLOG_LIVE]) == {1: AT}
+
+
+def test_pull_requests_read_back_as_they_were_stored():
+    merged = [
+        {"number": 1, "title": "A", "merged_at": "2026-12-31T19:30:00Z", "merge_commit_sha": "s1"}
+    ]
+    store: dict[str, dict] = {}
+    src.read_prs(client(lambda _r: httpx.Response(200, json=merged)), REPO, store.__setitem__, NOW)
+    when = datetime(2026, 12, 31, 19, 30, tzinfo=UTC)
+    assert src.stored_prs(store[BACKLOG_PRS]) == [MergedPr(1, "A", when, "s1")]
+    del store[BACKLOG_PRS]["prs"][0]["sha"]  # a copy from release 1
+    assert src.stored_prs(store[BACKLOG_PRS]) == [MergedPr(1, "A", when, "")]
+
+
+def github(pulls: list[dict], asked: list[int]):
+    """GitHub's list: 100 a page, the last touched first."""
+    newest = sorted(pulls, key=lambda p: p["updated_at"], reverse=True)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params.get("page", "1"))
+        asked.append(page)
+        return httpx.Response(200, json=newest[(page - 1) * 100 : page * 100])
+
+    return client(handler)
+
+
+def pull(number: int, merged: datetime, touched: datetime | None = None) -> dict:
+    return {
+        "number": number,
+        "title": f"T{number}",
+        "merged_at": merged.isoformat(),
+        "updated_at": (touched or merged).isoformat(),
+        "merge_commit_sha": f"s{number}",
+    }
+
+
+def test_keeps_every_pull_request_merged_in_the_last_90_days():
+    """GitHub lists the last touched, not the last merged: a tidy-up of old branches once
+    pushed 15 of the 20 newest out of the first hundred."""
+    hour, day = timedelta(hours=1), timedelta(days=1)
+    pulls = [pull(n, NOW - hour * (400 - n)) for n in range(150, 400)]
+    pulls += [pull(n, NOW - day * 120, NOW - hour) for n in range(1, 121)]  # old, touched now
+    store: dict[str, dict] = {}
+    asked: list[int] = []
+
+    def read(now: datetime) -> set[int]:
+        source = github(pulls, asked)
+        assert src.read_prs(source, REPO, store.__setitem__, now, store.get(BACKLOG_PRS))
+        return {p.number for p in src.stored_prs(store[BACKLOG_PRS])}
+
+    assert read(NOW) == set(range(150, 400))
+    assert asked == [1, 2, 3, 4]
+    # Later only what was touched since the last read is asked for, and nothing is lost.
+    asked.clear()
+    pulls.append(pull(400, NOW + hour * 2))
+    assert read(NOW + hour * 3) == set(range(150, 401))
+    assert asked == [1, 2]
+    # A new title replaces the old one.
+    pulls[-1] = {**pulls[-1], "title": "New", "updated_at": (NOW + hour * 4).isoformat()}
+    read(NOW + hour * 5)
+    assert [p.title for p in src.stored_prs(store[BACKLOG_PRS]) if p.number == 400] == ["New"]
+    # After 90 days they go, but the newest hundred always stay.
+    assert read(NOW + day * 200) == set(range(301, 401))
+
+
+def test_a_copy_from_release_1_is_read_again_in_full():
+    asked: list[int] = []
+    pulls = [pull(n, NOW - timedelta(hours=n)) for n in range(1, 151)]
+    old = {"number": 1, "title": "T1", "merged_at": NOW.isoformat()}
+    before = {"fetched_at": NOW.isoformat(), "prs": [old]}
+    store: dict[str, dict] = {}
+    assert src.read_prs(github(pulls, asked), REPO, store.__setitem__, NOW, before)
+    assert asked == [1, 2]
+    assert len(store[BACKLOG_PRS]["prs"]) == 150
+
+
+def test_a_fault_on_a_later_page_keeps_the_last_copy():
+    """Half a list with a new time on it would hide the other half for good."""
+    pulls = [pull(n, NOW - timedelta(hours=n)) for n in range(1, 151)]
+    asked: list[int] = []
+    good = github(pulls, asked)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("page") == "2":
+            return httpx.Response(500)
+        return good.get(request.url)
+
+    store: dict[str, dict] = {}
+    assert not src.read_prs(client(handler), REPO, store.__setitem__, NOW)
+    assert store == {}

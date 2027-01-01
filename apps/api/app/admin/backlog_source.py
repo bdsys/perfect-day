@@ -17,14 +17,23 @@ import tarfile
 import threading
 import zlib
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
 import structlog
 
-from app.admin.backlog_report import PULLS_QUERY, MergedPr, merged_prs, rows_named
-from app.admin.status_store import BACKLOG, BACKLOG_PRS
+from app.admin.backlog_report import (
+    PULLS_QUERY,
+    Deploy,
+    MergedPr,
+    merged_prs,
+    rows_named,
+    went_live,
+)
+from app.admin.cards import read_status_file
+from app.admin.status_store import BACKLOG, BACKLOG_LIVE, BACKLOG_PRS
 
 __all__ = ["BadDownload", "MergedPr", "fetch_files", "fetch_prs", "rows_named", "run_forever"]
 
@@ -41,6 +50,10 @@ MAX_FILES = 1000
 # GitHub's archive puts everything in one folder named after the repository and branch.
 _WANTED = re.compile(r"[\w.-]+/(items/[^/]+\.md|order\.md|README\.md)")
 
+KEEP_PRS = timedelta(days=90)
+KEEP_AT_LEAST = 100
+OVERLAP = timedelta(hours=1)  # between two reads, for what moved while one was running
+MAX_PAGES = 15
 Save = Callable[[str, dict[str, Any]], None]
 
 
@@ -90,13 +103,20 @@ def fetch_files(client: httpx.Client, repo: str) -> dict[str, str]:
     return unpack(bytes(archive))
 
 
-def fetch_prs(client: httpx.Client, repo: str) -> list[MergedPr]:
-    response = client.get(
-        f"https://api.github.com/repos/{repo}/pulls",
-        params=PULLS_QUERY,
-    )
-    response.raise_for_status()
-    return merged_prs(response.json())
+def fetch_prs(client: httpx.Client, repo: str, since: datetime) -> list[MergedPr]:
+    """The merged pull requests touched since then, which includes all merged since then."""
+    found: list[MergedPr] = []
+    for page in range(1, MAX_PAGES + 1):
+        response = client.get(
+            f"https://api.github.com/repos/{repo}/pulls", params={**PULLS_QUERY, "page": str(page)}
+        )
+        response.raise_for_status()
+        pulls = response.json()
+        found += merged_prs(pulls)
+        full = len(pulls) == int(PULLS_QUERY["per_page"])
+        if not full or datetime.fromisoformat(pulls[-1]["updated_at"]) < since:
+            break
+    return found
 
 
 def _read(what: str, fetch: Callable[[], dict[str, Any]], save: Save, now: datetime) -> bool:
@@ -114,16 +134,105 @@ def read_files(client: httpx.Client, repo: str, save: Save, now: datetime) -> bo
     return _read(BACKLOG, lambda: {"files": fetch_files(client, repo)}, save, now)
 
 
-def read_prs(client: httpx.Client, repo: str, save: Save, now: datetime) -> bool:
+def read_prs(
+    client: httpx.Client,
+    repo: str,
+    save: Save,
+    now: datetime,
+    before: dict[str, Any] | None = None,
+) -> bool:
+    """Adds what changed on GitHub to the copy. Its list is sorted by the last touch, so one
+    page of it can miss any number of new ones."""
+
     def fetch() -> dict[str, Any]:
+        oldest = now - KEEP_PRS
+        known: dict[int, MergedPr] = {}
+        since = oldest
+        if before and before.get("complete"):  # release 1 kept one page
+            known = {p.number: p for p in stored_prs(before)}
+            since = datetime.fromisoformat(before["fetched_at"]) - OVERLAP
+        known |= {p.number: p for p in fetch_prs(client, repo, since)}
+        newest = sorted(known.values(), key=lambda p: p.merged_at, reverse=True)
+        keep = [p for i, p in enumerate(newest) if i < KEEP_AT_LEAST or p.merged_at >= oldest]
         return {
+            "complete": True,
             "prs": [
-                {"number": p.number, "title": p.title, "merged_at": p.merged_at.isoformat()}
-                for p in fetch_prs(client, repo)
-            ]
+                {
+                    "number": p.number,
+                    "title": p.title,
+                    "merged_at": p.merged_at.isoformat(),
+                    "sha": p.sha,
+                }
+                for p in keep
+            ],
         }
 
     return _read(BACKLOG_PRS, fetch, save, now)
+
+
+def stored_prs(value: dict[str, Any]) -> list[MergedPr]:
+    return [
+        MergedPr(
+            int(p["number"]),
+            str(p["title"]),
+            datetime.fromisoformat(p["merged_at"]),
+            str(p.get("sha") or ""),
+        )
+        for p in value["prs"]
+    ]
+
+
+def read_deploy(directory: Path) -> Deploy | None:
+    """What runs on the live site, from deploy-status.json; None when it can't be told."""
+    status = read_status_file(directory, "deploy-status.json") or {}
+    if status.get("rolled_back_to"):
+        commit, at = status["rolled_back_to"], status.get("rolled_back_at")
+    elif status.get("result") == "ok" and status.get("commit"):
+        commit, at = status["commit"], status.get("finished_at")
+    else:
+        return None
+    try:
+        return Deploy(str(commit), datetime.fromisoformat(str(at)).astimezone(UTC))
+    except ValueError:
+        return None
+
+
+def _live_times(value: dict[str, Any] | None) -> dict[int, datetime]:
+    try:
+        return {int(n): datetime.fromisoformat(at) for n, at in (value or {})["at"].items()}
+    except KeyError, TypeError, ValueError, AttributeError:
+        return {}
+
+
+def stored_live(value: dict[str, Any] | None) -> dict[int, datetime] | None:
+    return _live_times(value) if value and value.get("known") else None
+
+
+def update_live(
+    prs: list[MergedPr], deploy: Deploy | None, before: dict[str, Any] | None, save: Save
+) -> None:
+    """Remembers when each pull request first went live. When that can't be told, what was
+    remembered stays for the next time."""
+    remembered = _live_times(before)
+    live = went_live(prs, deploy, remembered)
+    at = {str(n): t.isoformat() for n, t in (remembered if live is None else live).items()}
+    save(BACKLOG_LIVE, {"known": live is not None, "at": at})
+
+
+def _load(key: str) -> dict[str, Any] | None:
+    from sqlalchemy.orm import Session
+
+    from app.admin.db import get_sync_engine
+    from app.admin.status_store import get_status
+
+    with Session(get_sync_engine()) as db:
+        return get_status(db, key)
+
+
+def _update_live_from_store(directory: Path) -> None:
+    prs = _load(BACKLOG_PRS)
+    if prs is not None:
+        update_live(stored_prs(prs), read_deploy(directory), _load(BACKLOG_LIVE), _save)
 
 
 def _save(key: str, value: dict[str, Any]) -> None:
@@ -140,11 +249,13 @@ def _save(key: str, value: dict[str, Any]) -> None:
 def _round(number: int) -> None:
     from app.admin.config import get_admin_settings
 
-    repo = get_admin_settings().admin_backlog_repo
+    settings = get_admin_settings()
+    repo = settings.admin_backlog_repo
     with httpx.Client(timeout=TIMEOUT) as client:
         read_files(client, repo, _save, datetime.now(UTC))
         if number % PRS_EVERY_ROUNDS == 0:
-            read_prs(client, repo, _save, datetime.now(UTC))
+            read_prs(client, repo, _save, datetime.now(UTC), _load(BACKLOG_PRS))
+    _update_live_from_store(settings.admin_status_dir)
 
 
 def run_forever(stop: threading.Event) -> None:

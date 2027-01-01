@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from app.admin.backlog_files import Item, render_item
-from app.admin.backlog_report import MergedPr, build_report
+from app.admin.backlog_report import Deploy, MergedPr, build_report, merged_prs, went_live
 
 NOW = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
 FRESH = NOW - timedelta(minutes=3)
@@ -139,7 +139,7 @@ def test_order_rest_and_counts():
         "idea": ["AI-3"],
         "done": ["5"],
     }
-    assert r.counts == {"building": 1, "waiting": 0, "flags": 0}
+    assert r.counts == {"building": 1, "waiting": 0, "flags": 0, "untouched": 0}
 
 
 def test_rest_is_sorted_by_number():
@@ -160,7 +160,7 @@ def test_stale_after_an_hour(minutes: int, stale: bool):
 def test_no_copy_yet():
     r = build_report({}, [], None, NOW)
     assert (r.fetched_at, r.flags, r.ordered, r.rest) == (None, [], [], {})
-    assert r.counts == {"building": 0, "waiting": 0, "flags": 0}
+    assert r.counts == {"building": 0, "waiting": 0, "flags": 0, "untouched": 0}
 
 
 @pytest.mark.parametrize(
@@ -169,3 +169,119 @@ def test_no_copy_yet():
 def test_an_old_copy_of_the_pull_requests_is_stale_too(age: timedelta | None, stale: bool):
     r = build_report({}, [], FRESH, NOW, prs_fetched_at=NOW - age if age is not None else None)
     assert (r.stale, r.prs_stale) == (False, stale)
+
+
+HOUR = timedelta(hours=1)
+DEPLOYED = NOW - HOUR
+
+
+def pr(number: int, title: str, hours_ago: float, sha: str = "") -> MergedPr:
+    return MergedPr(number, title, NOW - HOUR * hours_ago, sha or f"sha{number}")
+
+
+def test_what_went_live_and_when():
+    prs = [pr(3, "c", 1.5), pr(2, "b", 5), pr(1, "a", 90)]
+    # The first time: only the deployed one surely went live in this deploy.
+    first = went_live(prs, Deploy("sha2", DEPLOYED), {})
+    assert first == {2: DEPLOYED, 1: prs[2].merged_at}
+    # The next deploy adds to it and changes nothing that was live already.
+    second = went_live(prs, Deploy("sha3", NOW), first)
+    assert second == {**first, 3: NOW}
+    # A rollback takes it away; the deploy after that gives it a new time.
+    assert went_live(prs, Deploy("sha2", NOW), second) == first
+    later = NOW + HOUR
+    assert went_live(prs, Deploy("sha3", later), first)[3] == later
+
+
+def test_an_old_pull_request_that_comes_back_into_the_list_is_not_new():
+    """GitHub lists the 100 updated last, so a comment brings an old one back."""
+    old, known = pr(1, "a", 900), pr(2, "b", 5)
+    live = went_live([known, old], Deploy("sha2", NOW), {2: DEPLOYED})
+    assert live == {2: DEPLOYED, 1: old.merged_at}
+
+
+def test_what_is_live_cannot_always_be_told():
+    prs = [pr(1, "a", 5)]
+    assert went_live(prs, None, {1: NOW}) is None  # the last deploy failed, or no file
+    assert went_live(prs, Deploy("other", NOW), {1: NOW}) is None  # not in GitHub's list
+    assert went_live([], Deploy("", NOW), {}) is None
+    assert went_live([MergedPr(1, "a", NOW)], Deploy("", NOW), {}) is None  # a release 1 copy
+
+
+@pytest.mark.parametrize("state", ["idea", "ready", "design", "building", "waiting"])
+def test_flags_what_went_live_unrecorded(state: str):
+    """Updated at the merge, but not after the deploy."""
+    i = item("1", state, updated=DEPLOYED - timedelta(seconds=1))
+    r = build_report(files(i), [pr(381, "A (row 1)", 5)], FRESH, NOW, live={381: DEPLOYED})
+    assert flagged(r) == {"1": "pull request #381 went live after the last update"}
+    assert r.live_known
+
+
+@pytest.mark.parametrize("state", ["live", "done", "dropped"])
+def test_items_that_say_so_are_not_flagged(state: str):
+    i = item("1", state, updated=DEPLOYED - timedelta(seconds=1))
+    r = build_report(files(i), [pr(381, "A (row 1)", 5)], FRESH, NOW, live={381: DEPLOYED})
+    assert flagged(r) == {}
+
+
+def test_an_update_after_the_deploy_clears_it_for_good():
+    i = item("1", "building", updated=DEPLOYED + timedelta(seconds=1))
+    r = build_report(files(i), [pr(381, "A (row 1)", 5)], FRESH, NOW, live={381: DEPLOYED})
+    assert flagged(r) == {}
+
+
+def test_the_items_own_list_counts_as_naming_it():
+    i = item("1", "building", prs=(381,), updated=DEPLOYED - timedelta(seconds=1))
+    r = build_report(files(i), [pr(381, "No number", 5)], FRESH, NOW, live={381: DEPLOYED})
+    assert "#381" in flagged(r)["1"]
+
+
+def test_merged_and_live_is_one_reason():
+    i = item("1", "building", updated=NOW - HOUR * 9)
+    prs = [pr(381, "A (row 1)", 5)]
+    r = build_report(files(i), prs, FRESH, NOW, live={381: DEPLOYED})
+    assert [f.reason for f in r.flags] == ["pull request #381 went live after the last update"]
+    r = build_report(files(i), prs, FRESH, NOW, live=None)  # can't tell: the old rule holds
+    assert [f.reason for f in r.flags] == ["pull request #381 was merged after the last update"]
+    assert not r.live_known
+
+
+def test_untouched_for_thirty_days():
+    month, second = timedelta(days=30), timedelta(seconds=1)
+    old = NOW - month
+    r = report(
+        item("1", "ready", updated=old),
+        item("2", "ready", updated=old + second),
+        item("3", "design", updated=old - month),
+        item("4", "waiting", waits_on="Andrew", updated=old),
+        item("5", "live", updated=old),
+        item("6", "idea", updated=old),
+        item("7", "done", updated=old),
+        item("8", "dropped", updated=old),
+        item("9", "ready", updated=old, due=date(2026, 12, 31)),
+        item("10", "ready", updated=old, due=date(2026, 12, 30)),
+    )
+    assert [i.id for i in r.untouched] == ["3", "1", "4", "5", "10"]  # oldest first
+    assert r.counts["untouched"] == 5
+    assert set(flagged(r)) == {"9", "10"}  # their dates, not their age
+    assert r.counts["flags"] == 2
+
+
+def test_lists_pull_requests_that_say_no_row():
+    day = 24
+    prs = [
+        pr(1, "Typo (no row)", 29 * day),
+        pr(2, "Typo (no row)", 31 * day),
+        pr(3, "Typo (No row)", 1),
+        pr(4, "Names one (row 1) (no row)", 1),
+        pr(5, "Says nothing", 1),
+    ]
+    assert [p.number for p in report(prs=prs).no_row] == [3, 1]
+
+
+def test_reads_the_commit_of_each_pull_request():
+    answer = [
+        {"number": 1, "title": "A", "merged_at": "2026-12-31T19:30:00Z", "merge_commit_sha": "abc"},
+        {"number": 2, "title": "B", "merged_at": "2026-12-31T19:30:00Z", "merge_commit_sha": None},
+    ]
+    assert [p.sha for p in merged_prs(answer)] == ["abc", ""]
