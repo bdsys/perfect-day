@@ -65,3 +65,16 @@ describe('next.config redirects (row 126)', () => {
     ])
   })
 })
+
+describe('next.config browser protections (row 160)', () => {
+  it('covers every address: no framing by any site, no guessing of file types', async () => {
+    const rules: Array<{ source: string; headers: Array<{ key: string; value: string }> }> = await config.headers()
+    const rule = rules.find((r) => r.source === '/:path*')
+    expect(rule).toBeDefined()
+    expect(Object.fromEntries(rule!.headers.map((h) => [h.key, h.value]))).toEqual({
+      'X-Frame-Options': 'DENY',
+      'Content-Security-Policy': "frame-ancestors 'none'",
+      'X-Content-Type-Options': 'nosniff',
+    })
+  })
+})

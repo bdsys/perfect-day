@@ -95,6 +95,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
     log = structlog.get_logger()
     log.error("unhandled_exception", exc=exc, path=redact_path(request.url.path))
+    from app.middleware.browser_headers import BROWSER_HEADERS
     from app.middleware.public_headers import PUBLIC_HEADERS, is_public_path
 
     response = error_response(
@@ -103,6 +104,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
     )
     # ServerErrorMiddleware sits outside user middleware, so add them here too.
+    response.headers.update(BROWSER_HEADERS)
     if is_public_path(request.url.path):
         response.headers.update(PUBLIC_HEADERS)
     return response
