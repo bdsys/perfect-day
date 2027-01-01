@@ -127,6 +127,11 @@ def test_unpack_refuses(data: bytes):
         ("ROW 160: headers", {"160"}),
         ("Lint (row 63, 2 fixes)", {"63"}),
         ("Headers (row 160) and 3 more fixes", {"160"}),
+        ("Headers (row 160, 161)", {"160", "161"}),
+        ("Headers, row 160 and 161", {"160", "161"}),
+        ("Headers (row 171-172)", {"171", "172"}),
+        ("Headers (rows 160 + 161)", {"160", "161"}),
+        ("Headers (rows 156 through 158)", {"156", "157", "158"}),
         ("row 160 and 3 more fixes", {"160"}),
         ("Rows 9 to 2000", {"9", "2000"}),
         ("Rows 158 to 156", {"156", "158"}),
@@ -192,11 +197,12 @@ def test_only_merged_pull_requests():
             "base": "main",
             "sort": "updated",
             "direction": "desc",
+            "page": "1",
             "per_page": "100",
         }
         return httpx.Response(200, json=pulls)
 
-    assert src.fetch_prs(client(handler), REPO) == [
+    assert src.fetch_prs(client(handler), REPO, NOW) == [
         src.MergedPr(381, "A (row 161)", datetime(2026, 12, 31, 19, 30, tzinfo=UTC))
     ]
 
@@ -319,3 +325,81 @@ def test_pull_requests_read_back_as_they_were_stored():
     assert src.stored_prs(store[BACKLOG_PRS]) == [MergedPr(1, "A", when, "s1")]
     del store[BACKLOG_PRS]["prs"][0]["sha"]  # a copy from release 1
     assert src.stored_prs(store[BACKLOG_PRS]) == [MergedPr(1, "A", when, "")]
+
+
+def github(pulls: list[dict], asked: list[int]):
+    """GitHub's list: 100 a page, the last touched first."""
+    newest = sorted(pulls, key=lambda p: p["updated_at"], reverse=True)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params.get("page", "1"))
+        asked.append(page)
+        return httpx.Response(200, json=newest[(page - 1) * 100 : page * 100])
+
+    return client(handler)
+
+
+def pull(number: int, merged: datetime, touched: datetime | None = None) -> dict:
+    return {
+        "number": number,
+        "title": f"T{number}",
+        "merged_at": merged.isoformat(),
+        "updated_at": (touched or merged).isoformat(),
+        "merge_commit_sha": f"s{number}",
+    }
+
+
+def test_keeps_every_pull_request_merged_in_the_last_90_days():
+    """GitHub lists the last touched, not the last merged: a tidy-up of old branches once
+    pushed 15 of the 20 newest out of the first hundred."""
+    hour, day = timedelta(hours=1), timedelta(days=1)
+    pulls = [pull(n, NOW - hour * (400 - n)) for n in range(150, 400)]
+    pulls += [pull(n, NOW - day * 120, NOW - hour) for n in range(1, 121)]  # old, touched now
+    store: dict[str, dict] = {}
+    asked: list[int] = []
+
+    def read(now: datetime) -> set[int]:
+        source = github(pulls, asked)
+        assert src.read_prs(source, REPO, store.__setitem__, now, store.get(BACKLOG_PRS))
+        return {p.number for p in src.stored_prs(store[BACKLOG_PRS])}
+
+    assert read(NOW) == set(range(150, 400))
+    assert asked == [1, 2, 3, 4]
+    # Later only what was touched since the last read is asked for, and nothing is lost.
+    asked.clear()
+    pulls.append(pull(400, NOW + hour * 2))
+    assert read(NOW + hour * 3) == set(range(150, 401))
+    assert asked == [1, 2]
+    # A new title replaces the old one.
+    pulls[-1] = {**pulls[-1], "title": "New", "updated_at": (NOW + hour * 4).isoformat()}
+    read(NOW + hour * 5)
+    assert [p.title for p in src.stored_prs(store[BACKLOG_PRS]) if p.number == 400] == ["New"]
+    # After 90 days they go, but the newest hundred always stay.
+    assert read(NOW + day * 200) == set(range(301, 401))
+
+
+def test_a_copy_from_release_1_is_read_again_in_full():
+    asked: list[int] = []
+    pulls = [pull(n, NOW - timedelta(hours=n)) for n in range(1, 151)]
+    old = {"number": 1, "title": "T1", "merged_at": NOW.isoformat()}
+    before = {"fetched_at": NOW.isoformat(), "prs": [old]}
+    store: dict[str, dict] = {}
+    assert src.read_prs(github(pulls, asked), REPO, store.__setitem__, NOW, before)
+    assert asked == [1, 2]
+    assert len(store[BACKLOG_PRS]["prs"]) == 150
+
+
+def test_a_fault_on_a_later_page_keeps_the_last_copy():
+    """Half a list with a new time on it would hide the other half for good."""
+    pulls = [pull(n, NOW - timedelta(hours=n)) for n in range(1, 151)]
+    asked: list[int] = []
+    good = github(pulls, asked)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("page") == "2":
+            return httpx.Response(500)
+        return good.get(request.url)
+
+    store: dict[str, dict] = {}
+    assert not src.read_prs(client(handler), REPO, store.__setitem__, NOW)
+    assert store == {}

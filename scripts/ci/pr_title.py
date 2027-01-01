@@ -52,15 +52,19 @@ def known_rows() -> set[str]:
 
 
 def main() -> int:
+    found: str | None
     title, author = os.environ.get("PR_TITLE", ""), os.environ.get("PR_AUTHOR", "")
     try:
         found = problem(title, author, set() if author == ROBOT else known_rows())
-    except UNREADABLE:
+    except UNREADABLE as e:
+        said = str(getattr(e, "stderr", None) or e)
+        print("git said:", " ".join(said.split()))
         found = "The backlog branch couldn't be read from GitHub. Run this check again."
     if found:
         print(f"::error title=Row in title::{found}")
         return 1
-    print("The title is fine.")
+    rows = ", ".join(sorted(rows_named(title), key=sort_key))
+    print(f"The title is fine. Rows: {rows or 'none'}.")
     return 0
 
 

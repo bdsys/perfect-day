@@ -19,7 +19,9 @@ LLM_GATEWAY_CHECK = "llm_gateway_check"  # {"checked_at", "ok", "reason"}
 LAST_RESTORE = "last_restore"
 # Row 171, written by app/admin/backlog_source.py; the last good copies from GitHub.
 BACKLOG = "backlog_copy"  # {"fetched_at", "files": {path: text}}
-BACKLOG_PRS = "backlog_prs"  # {"fetched_at", "prs": [{"number", "title", "merged_at", "sha"}]}
+BACKLOG_PRS = (
+    "backlog_prs"  # {"fetched_at", "complete", "prs": [{"number", "title", "merged_at", "sha"}]}
+)
 # Row 172: when each of those first ran on the live site; "known" is false after a failed deploy.
 BACKLOG_LIVE = "backlog_live"  # {"known", "at": {number: time}}
 DELETIONS_HELD = "deletions_held"  # {"items": [...]}: diaries whose new owner isn't here

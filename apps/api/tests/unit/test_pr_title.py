@@ -117,6 +117,13 @@ def test_fails_when_the_backlog_cannot_be_read(checkout, tmp_path):
     r = check(tmp_path, "Safeguards (row 172)")
     assert r.returncode == 1
     assert "Run this check again" in r.stdout
+    assert "nowhere" in r.stdout  # and what git said, or a lasting fault can't be found
+    assert sum(line.startswith("::") for line in r.stdout.splitlines()) == 1
+
+
+def test_says_which_rows_it_read(checkout):
+    """So that a title read differently than it was meant shows in the log."""
+    assert "35, 129" in check(checkout, "Production project (rows 129, 35)").stdout
 
 
 def test_a_title_cannot_give_github_commands(checkout):

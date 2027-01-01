@@ -17,7 +17,7 @@
 {% else %}<p class="muted">Nothing.</p>{% endif %}
 
 <h2>Need attention</h2>
-{% if not report.live_known %}<p class="muted">Can't tell which pull requests are live: the last deploy failed, or its commit isn't among the last 100 on GitHub.</p>{% endif %}
+{% if not report.live_known %}<p class="muted">Can't tell which pull requests are live: the last deploy failed, its record can't be read, or its commit isn't among the merged pull requests read so far.</p>{% endif %}
 {% if report.flags %}
 <ul class="backlog-list">{% for f in report.flags %}<li>{{ name(f.item_id, f.title) }} <span class="warning">{{ f.reason }}</span></li>{% endfor %}</ul>
 {% else %}<p class="muted">Nothing.</p>{% endif %}

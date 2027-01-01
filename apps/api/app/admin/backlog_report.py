@@ -21,11 +21,13 @@ GOES_STALE = frozenset({"ready", "design", "waiting", "live"})
 RECENT = 10
 
 _ID = r"(?:[A-Z]{1,2}-)?\d{1,4}(?:\.\d{1,2})?(?![\w.]*\d)"
-_BETWEEN = r"\s*(?:,\s*and\b|,|/|&|\band\b|-|–|\bto\b)\s*"
-# Only "rows" starts a list: in "(row 63, 2 fixes)" the 2 isn't a row.
+_BETWEEN = r"\s*(?:,\s*and\b|,|/|&|\+|\band\b|-|–|\bto\b|\bthrough\b)\s*"
+# After "row" a list counts only when it ends there, like "(row 160, 161)": in
+# "(row 63, 2 fixes)" the 2 isn't a row.
 _ROW = re.compile(rf"\b(?i:row)\s+#?({_ID})")
 _ROWS = re.compile(rf"\b(?i:rows)\s+(#?{_ID}(?:{_BETWEEN}#?{_ID})*)")
-_RANGE = re.compile(r"(?<![\w.-])(\d+)\s*(?:-|–|to\b)\s*#?(\d+)(?![\w.])")
+_ROW_LIST = re.compile(rf"\b(?i:row)\s+(#?{_ID}(?:{_BETWEEN}#?{_ID})+)(?=\s*(?:\)|$))")
+_RANGE = re.compile(r"(?<![\w.-])(\d+)\s*(?:-|–|to\b|through\b)\s*#?(\d+)(?![\w.])")
 LONGEST_RANGE = 50  # "rows 9 to 2000" is a slip: only its two ends count
 
 
@@ -113,7 +115,7 @@ class Report:
 def rows_named(title: str) -> set[str]:
     """The items a pull request's title names: "(row 166)", "rows 35, 129", "rows 156 to 158"."""
     named = set(_ROW.findall(title))
-    for m in _ROWS.finditer(title):
+    for m in [*_ROWS.finditer(title), *_ROW_LIST.finditer(title)]:
         named |= set(re.findall(_ID, m[1]))
         for first, last in ((int(r[1]), int(r[2])) for r in _RANGE.finditer(m[1])):
             if first < last <= first + LONGEST_RANGE:

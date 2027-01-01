@@ -682,7 +682,8 @@ change an item, use `scripts/backlog.py` (`CLAUDE.md` § Backlog).
 What makes a skipped update show (row 172):
 - **Went live:** the panel compares the commit in `deploy-status.json` with the merged pull
   requests, and remembers when each first went live. "Can't tell which pull requests are live"
-  means the last deploy failed, or its commit isn't among the last 100 on GitHub.
+  means the last deploy failed, its record can't be read, or its commit isn't in the
+  panel's list: every pull request merged in the last 90 days.
 - **Not touched for 30 days:** items left ready, design, waiting or live, in one folded line.
 - **Pull requests with no row:** those that said "(no row)" in the last 30 days.
 - **The GitHub check "Row in title"** (`.github/workflows/pr-title.yml`) fails a pull request

@@ -33,7 +33,7 @@ An item is flagged "#381 went live after the last update" when all of these hold
 - a live pull request names it, in the title or in the item's `prs`
 - that pull request first went live after the item's last update. The panel remembers when each one did; comparing with the newest deploy alone would flag old work again at every deploy (found while planning)
 
-Any update clears it, so a row with several steps isn't flagged for ever. If the running commit isn't in GitHub's list (the last 100), the page says that this can't be checked. The start-up step can't see the NUC, so this flag is on the page only.
+Any update clears it, so a row with several steps isn't flagged for ever. The panel keeps its own list of every pull request merged in the last 90 days: GitHub's list shows the last 100 *touched*, and a tidy-up of old branches pushed 15 of the 20 newest out of it (found in review). If the running commit isn't in that list, the page says that this can't be checked. The start-up step can't see the NUC, so this flag is on the page only.
 
 ## 3. Nothing sits forgotten
 
