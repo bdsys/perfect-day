@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "api"))
 
 from app.admin.backlog_report import rows_named, says_no_row, sort_key  # noqa: E402
 
+# A name, because our formatter writes `except A, B:`, which GitHub's Python 3.12 can't read.
+UNREADABLE = (subprocess.SubprocessError, OSError)
 ROBOT = "dependabot[bot]"  # row 58 covers its updates; no person can have this name
 
 
@@ -53,7 +55,7 @@ def main() -> int:
     title, author = os.environ.get("PR_TITLE", ""), os.environ.get("PR_AUTHOR", "")
     try:
         found = problem(title, author, set() if author == ROBOT else known_rows())
-    except subprocess.SubprocessError, OSError:
+    except UNREADABLE:
         found = "The backlog branch couldn't be read from GitHub. Run this check again."
     if found:
         print(f"::error title=Row in title::{found}")

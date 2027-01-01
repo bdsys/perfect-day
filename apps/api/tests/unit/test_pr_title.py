@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import os
 import subprocess
 import sys
@@ -124,6 +125,19 @@ def test_a_title_cannot_give_github_commands(checkout):
     assert r.returncode == 1
     lines = r.stdout.splitlines()
     assert [line for line in lines if line.startswith("::")] == lines[:1]
+
+
+def test_every_file_it_loads_is_python_3_12():
+    """GitHub's Python. Our formatter writes 3.14: it drops the brackets in `except (A, B):`."""
+    api = ROOT / "apps" / "api" / "app"
+    for path in (
+        SCRIPT,
+        api / "__init__.py",
+        api / "admin" / "__init__.py",
+        api / "admin" / "backlog_report.py",
+        api / "admin" / "backlog_files.py",
+    ):
+        ast.parse(path.read_text(encoding="utf-8"), str(path), feature_version=(3, 12))
 
 
 def test_workflow():

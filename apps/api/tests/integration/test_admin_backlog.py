@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -9,8 +10,9 @@ import pytest
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.admin import backlog_source
 from app.admin.backlog_files import Item, render_item
-from app.admin.status_store import BACKLOG, BACKLOG_LIVE, BACKLOG_PRS, set_status
+from app.admin.status_store import BACKLOG, BACKLOG_LIVE, BACKLOG_PRS, get_status, set_status
 from app.models import AdminStatus
 from tests.integration.admin_helpers import admin_sign_in, make_admin
 
@@ -250,3 +252,18 @@ async def test_what_went_live_and_what_was_forgotten(admin_client, sync_engine, 
     assert SCRIPT not in text
     home = (await admin_client.get("/")).text
     assert "1 needs attention" in home and "2 not touched for 30 days" in home
+
+
+async def test_the_panel_remembers_what_went_live(sync_engine, tmp_path, monkeypatch):
+    """From the stored list and deploy-status.json to the stored memory, in the real database."""
+    monkeypatch.setattr("app.admin.db.get_sync_engine", lambda: sync_engine)
+    now = datetime.now(UTC).replace(microsecond=0)
+    prs = [{"number": 7, "title": "A", "merged_at": now.isoformat(), "sha": "s7"}]
+    with Session(sync_engine) as db:
+        set_status(db, BACKLOG_PRS, {"fetched_at": now.isoformat(), "prs": prs}, now)
+        db.commit()
+    deploy = {"commit": "s7", "finished_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "result": "ok"}
+    (tmp_path / "deploy-status.json").write_text(json.dumps(deploy))
+    backlog_source._update_live_from_store(tmp_path)
+    with Session(sync_engine) as db:
+        assert get_status(db, BACKLOG_LIVE) == {"known": True, "at": {"7": now.isoformat()}}

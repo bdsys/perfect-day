@@ -679,6 +679,16 @@ every 15, without a key; the repository's name is `ADMIN_BACKLOG_REPO` in
 GitHub" turns amber after an hour: look for `admin_backlog_unreadable` on the Logs page. To
 change an item, use `scripts/backlog.py` (`CLAUDE.md` § Backlog).
 
+What makes a skipped update show (row 172):
+- **Went live:** the panel compares the commit in `deploy-status.json` with the merged pull
+  requests, and remembers when each first went live. "Can't tell which pull requests are live"
+  means the last deploy failed, or its commit isn't among the last 100 on GitHub.
+- **Not touched for 30 days:** items left ready, design, waiting or live, in one folded line.
+- **Pull requests with no row:** those that said "(no row)" in the last 30 days.
+- **The GitHub check "Row in title"** (`.github/workflows/pr-title.yml`) fails a pull request
+  that names no row. If it breaks and blocks every merge, take it off the required checks:
+  GitHub, Settings, Rules, the rule for `main`.
+
 **Mailbox (row 111):** families' messages from "Contact the developers" (`/mailbox`, in
 the menu; the home page says "N new messages" while any are open). Each shows the
 account, when it was sent, the text and the callback email: click it to reply from
@@ -734,7 +744,7 @@ a blank):
 **The status folder:** `/var/log/perfect-day/status/` (root only, 0700) holds
 `backup-status.json` (nightly backup, with `nas_nights` and `dumps`),
 `deletions-status.json` (the hourly list of deletions, row 67), `drill-status.json` (`drill.sh`)
-and `deploy-status.json` (`40-update.sh`). It is mounted read-only into `admin` only.
+and `deploy-status.json` (`40-update.sh`; `50-rollback.sh` adds what it went back to). It is mounted read-only into `admin` only.
 `40-update.sh` creates it and moves the older `backup-status.json` in, leaving a symlink.
 
 **Certificate date:** `ORIGIN_CERT_NOT_AFTER` in `app.env`; update it at renewal
