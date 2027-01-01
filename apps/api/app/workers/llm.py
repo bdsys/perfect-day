@@ -20,6 +20,7 @@ from app.core.redact import safe_error_text, scrubbing_on
 from app.services.ai_meter import AiMeter
 from app.services.entry_access import is_finished
 from app.services.llm_gateway import DRAFT_SECONDS, note_gateway_failure, provider_chain
+from app.services.ordinary_words import is_ordinary
 from app.services.private_events import is_private, is_unread
 from app.services.private_links import strip_for_ai, strip_private_links
 from app.services.temperature import TemperatureUnit, enrichment_line, enrichment_source_text
@@ -385,28 +386,36 @@ _SENTENCE_STARTERS = frozenset({
 })
 
 
+# What stands before the first word of a sentence: the start of the text or a line, or the end
+# of another sentence; then perhaps a bullet and an opening quote.
+_SENTENCE_START = re.compile(r"(?:^|\n|[.!?][\"'”’)]*)\s*(?:[-•*]\s+)?[\"'“‘(]?$")
+_REST_OF_CONTRACTION = re.compile(r"['’][a-z]+")
+
+
 def _unsupported_words(output: dict, source_text: str, known_words: str = "") -> list[str]:
     """Capitalised words in the reply's body and title that no source supports.
 
     A word is supported when its lowercase form is in the lowercased source text
     plus *known_words* (such as the child's name), matched as a whole word, or it is a weekday or month.
-    A common sentence opener ("After", "Then") is not flagged at a sentence start.
+    In a title and at a sentence start a capital says nothing by itself, so a common opener
+    ("After", "Then") or an ordinary word ("Lunch", "Didn't") is not flagged there. A name, a
+    person, a number or a word we don't know is (services/ordinary_words.py).
     """
     body = output.get("body_markdown") or ""
     title = output.get("title") or ""
     haystack = (source_text + " " + known_words).lower()
     flagged: list[str] = []
-    for text in (body, title):
+    for text, is_title in ((body, False), (title, True)):
         for m in re.finditer(r"\b[A-Z][a-z]{2,}\b", text):
             t = m.group(0)
             if t in _CALENDAR_WORDS or re.search(
                 rf"(?<!\w){re.escape(t.lower())}(?!\w)", haystack
             ):
                 continue
-            before = text[: m.start()].rstrip(" \t")
-            at_start = not before or before[-1] in ".!?\n" or text[: m.start()].endswith("\n")
-            if t in _SENTENCE_STARTERS and at_start:
-                continue
+            if is_title or _SENTENCE_START.search(text[: m.start()]):
+                rest = _REST_OF_CONTRACTION.match(text, m.end())
+                if t in _SENTENCE_STARTERS or is_ordinary(t + (rest.group() if rest else "")):
+                    continue
             flagged.append(t)
     return flagged
 

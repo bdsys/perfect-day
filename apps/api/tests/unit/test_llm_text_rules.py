@@ -27,10 +27,10 @@ def _event(payload: dict) -> MagicMock:
 
 
 def _flagged(
-    body: str, source: dict | None = None, known_words: str = ""
+    body: str, source: dict | None = None, known_words: str = "", title: str = ""
 ) -> list[str]:
     events = [_event(source or {"summary": "Park"})]
-    out = {"title": "", "title_facts_used": [], "body_markdown": body, "facts_used": [1]}
+    out = {"title": title, "title_facts_used": [], "body_markdown": body, "facts_used": [1]}
     ok, _, flagged = validate_citation(out, events, known_words=known_words)
     assert ok
     return flagged
@@ -46,6 +46,56 @@ def test_sentence_starter_not_flagged():
 
 def test_invented_name_at_sentence_start_flagged():
     assert _flagged("Grandma visited.", {"summary": "visit"}) == ["Grandma"]
+
+
+# Row 169: a capital in a title or at a sentence start says nothing about an ordinary word.
+
+
+def test_ordinary_words_in_a_title_not_flagged():
+    assert _flagged("", title="Splashing Morning Adventure") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Lunch came next.",
+        "They swam. Lunch came next.",
+        "They swam.\nLunch came next.",
+        "“Lunch came next.”",
+        'They swam. "Lunch came next."',
+        "- Lunch came next.\n- Swimming came first.",
+        "Didn't stop.",
+        "Didn’t stop.",
+    ],
+)
+def test_an_ordinary_word_at_a_sentence_start_not_flagged(body: str):
+    assert _flagged(body) == []
+
+
+@pytest.mark.parametrize(
+    ("title", "word"),
+    [
+        ("Lunch With Priya", "Priya"),
+        ("Morning With River", "River"),
+        ("Lunch With Grandma", "Grandma"),
+        ("Two Slides", "Two"),
+    ],
+)
+def test_names_people_and_numbers_in_a_title_flagged(title: str, word: str):
+    assert _flagged("", title=title) == [word]
+
+
+def test_a_capital_inside_a_sentence_flagged():
+    assert _flagged("They saw the Museum.") == ["Museum"]
+
+
+def test_the_same_word_at_a_start_and_inside_a_sentence_flagged_once():
+    assert _flagged("Museum day. They saw the Museum.") == ["Museum"]
+
+
+@pytest.mark.parametrize("body", ["They saw the “Museum” there.", "They went - Museum and all."])
+def test_a_quote_or_dash_inside_a_sentence_is_not_a_start(body: str):
+    assert _flagged(body) == ["Museum"]
 
 
 def test_case_insensitive_match():
@@ -202,8 +252,8 @@ def test_attendee_email_does_not_support_a_name():
 def test_json_key_does_not_support_a_word():
     # "location" is a key in the payload but not in the event line the model saw.
     src = {"summary": "Park", "location": ""}
-    assert _flagged("Location was great.", src) == ["Location"]
-    assert _flagged("Summary was great.", {"summary": "Park"}) == ["Summary"]
+    assert _flagged("They liked the Location.", src) == ["Location"]
+    assert _flagged("They liked the Summary.", {"summary": "Park"}) == ["Summary"]
 
 
 def test_invented_count_at_sentence_start_flagged():
