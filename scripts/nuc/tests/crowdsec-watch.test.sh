@@ -41,10 +41,12 @@ PORT="$(docker port "${NET}-edge" 80/tcp | head -1 | sed 's/.*://')"
 API=perfectday-api.andrewlass.com
 ask() { curl -s -o /dev/null -w '%{http_code}' --max-time 15 -H "Host: ${API}" -H 'User-Agent: Mozilla/5.0' -H 'Accept: */*' -H 'CF-Connecting-IP: 203.0.113.7' "$@"; }
 lines() { docker logs "${CS}" 2>/dev/null | grep '"pd":"firewall"' || true; }
-up=no
-for _ in $(seq 1 90); do
+# It downloads its rules first, which took over 90 s on GitHub once. A stopped one won't start.
+up=no; deadline=$((SECONDS + 300))
+while [ "${SECONDS}" -lt "${deadline}" ]; do
     ask "http://127.0.0.1:${PORT}/.env" >/dev/null || true
     [ -n "$(lines)" ] && { up=yes; break; }
+    [ "$(docker inspect -f '{{.State.Running}}' "${CS}" 2>/dev/null)" = true ] || break
     sleep 1
 done
 check "CrowdSec starts with our settings and records a match" yes "${up}"
