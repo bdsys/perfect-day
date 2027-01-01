@@ -10,6 +10,7 @@ import io
 import uuid
 import zipfile
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from botocore.exceptions import EndpointConnectionError
@@ -61,10 +62,13 @@ async def _upload(client, who, n: int, **exif) -> tuple[list[str], list[bytes]]:
 
 async def test_the_files_as_they_were_uploaded(client, f):  # noqa: F811
     ids, files = await _upload(client, f.owner, 2, taken="2026:12:14 20:30:05", offset="-08:00")
+    # The family's own date, which for some hours isn't the one in UTC (or even its year).
+    days = {datetime.now(ZoneInfo(LA)).date()}
     r = await _file(client, (await _ticket(client, f.owner, ids)).json()["ticket"])
-    today = datetime.now(UTC).date()
-    assert r.headers["content-disposition"].startswith('attachment; filename="Perfect Day photos ')
-    assert str(today.year) in r.headers["content-disposition"]
+    days.add(datetime.now(ZoneInfo(LA)).date())
+    assert r.headers["content-disposition"] in {
+        f'attachment; filename="Perfect Day photos {day}.zip"' for day in days
+    }
     assert r.headers["cache-control"] == "private, no-store"
     z = zipfile.ZipFile(io.BytesIO(r.content))
     # Named by when they were taken, here; two of the same second stay two.
@@ -84,9 +88,7 @@ async def test_a_changed_date_is_in_the_name_not_in_the_file(client, db_session,
         headers=auth(f.owner),
     )
     assert r.status_code == 204, r.text
-    await db_session.execute(
-        update(Photo).where(Photo.id == uuid.UUID(none)).values(taken_at=None)
-    )
+    await db_session.execute(update(Photo).where(Photo.id == uuid.UUID(none)).values(taken_at=None))
     await db_session.commit()
     z = await _zip(client, f.owner, [none, pid])
     assert z.namelist() == ["1900-06-03 08.00.00.jpg", "No date.jpg"]
@@ -210,9 +212,7 @@ async def test_signed_out_everywhere_ends_a_ticket(client, db_session, f):  # no
     ids, _ = await _upload(client, f.owner, 1)
     ticket = (await _ticket(client, f.owner, ids)).json()["ticket"]
     await db_session.execute(
-        update(User)
-        .where(User.id == f.owner.id)
-        .values(session_version=User.session_version + 1)
+        update(User).where(User.id == f.owner.id).values(session_version=User.session_version + 1)
     )
     await db_session.commit()
     assert _why(await _file(client, ticket)) == "410 download_expired"
