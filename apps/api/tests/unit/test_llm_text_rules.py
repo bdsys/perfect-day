@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
@@ -91,6 +92,22 @@ def test_a_capital_inside_a_sentence_flagged():
 
 def test_the_same_word_at_a_start_and_inside_a_sentence_flagged_once():
     assert _flagged("Museum day. They saw the Museum.") == ["Museum"]
+
+
+@pytest.mark.parametrize("lead", ["Mr.", "Mrs.", "Ms.", "Dr.", "St.", "J."])
+def test_a_surname_that_is_a_word_flagged(lead: str):
+    assert "Draper" in _flagged(f"They met {lead} Draper there.")
+    assert "Draper" in _flagged("", title=f"Lunch With {lead} Draper")
+
+
+def test_a_common_opener_after_a_letter_and_a_full_stop_not_flagged():
+    assert _flagged("They took trail B. Then they swam.") == []
+
+
+def test_thousands_of_empty_lines_are_quick():
+    started = time.perf_counter()
+    assert _flagged("\n" * 20_000 + "they saw the Museum.") == ["Museum"]
+    assert time.perf_counter() - started < 1  # milliseconds; it took 8 seconds once
 
 
 @pytest.mark.parametrize("body", ["They saw the “Museum” there.", "They went - Museum and all."])

@@ -387,8 +387,13 @@ _SENTENCE_STARTERS = frozenset({
 
 
 # What stands before the first word of a sentence: the start of the text or a line, or the end
-# of another sentence; then perhaps a bullet and an opening quote.
-_SENTENCE_START = re.compile(r"(?:^|\n|[.!?][\"'”’)]*)\s*(?:[-•*]\s+)?[\"'“‘(]?$")
+# of another sentence; then perhaps a bullet and an opening quote. The spaces leave out the line
+# break: with it, a long run of empty lines takes seconds.
+_SENTENCE_START = re.compile(
+    r"(?:^|\n|[.!?][\"'”’)]*)[^\S\n]*(?:[-•*][^\S\n]+)?[\"'“‘(]?$"
+)
+# "Mr. Draper", "J. Draper": what follows is a name, though it follows a full stop.
+_BEFORE_A_NAME = re.compile(r"\b(?:Mrs?|Ms|Dr|St|Prof|[A-HJ-Z])\.[^\S\n]*$")
 _REST_OF_CONTRACTION = re.compile(r"['’][a-z]+")
 
 
@@ -412,9 +417,13 @@ def _unsupported_words(output: dict, source_text: str, known_words: str = "") ->
                 rf"(?<!\w){re.escape(t.lower())}(?!\w)", haystack
             ):
                 continue
-            if is_title or _SENTENCE_START.search(text[: m.start()]):
+            before = text[: m.start()]
+            if is_title or _SENTENCE_START.search(before):
                 rest = _REST_OF_CONTRACTION.match(text, m.end())
-                if t in _SENTENCE_STARTERS or is_ordinary(t + (rest.group() if rest else "")):
+                if t in _SENTENCE_STARTERS or (
+                    is_ordinary(t + (rest.group() if rest else ""))
+                    and not _BEFORE_A_NAME.search(before)
+                ):
                     continue
             flagged.append(t)
     return flagged
