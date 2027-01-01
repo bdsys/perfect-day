@@ -18,7 +18,12 @@ STALE_AFTER = timedelta(hours=1)
 RECENT = 10
 
 _ID = r"(?:[A-Z]{1,2}-)?\d{1,4}(?:\.\d{1,2})?(?![\w.]*\d)"
-_ROWS = re.compile(rf"\b[Rr]ows?\s+({_ID}(?:(?:\s*,\s*and\s+|\s*,\s*|\s+and\s+){_ID})*)")
+_BETWEEN = r"\s*(?:,\s*and\b|,|/|&|\band\b|-|–|\bto\b)\s*"
+# Only "rows" starts a list: in "(row 63, 2 fixes)" the 2 isn't a row.
+_ROW = re.compile(rf"\b(?i:row)\s+#?({_ID})")
+_ROWS = re.compile(rf"\b(?i:rows)\s+(#?{_ID}(?:{_BETWEEN}#?{_ID})*)")
+_RANGE = re.compile(r"(?<![\w.-])(\d+)\s*(?:-|–|to\b)\s*#?(\d+)(?![\w.])")
+LONGEST_RANGE = 50  # "rows 9 to 2000" is a slip: only its two ends count
 
 
 @dataclass(frozen=True)
@@ -69,8 +74,18 @@ class Report:
 
 
 def rows_named(title: str) -> set[str]:
-    """The items a pull request's title names: "(row 166)", "rows 35, 129"."""
-    return {i for m in _ROWS.finditer(title) for i in re.findall(_ID, m[1])}
+    """The items a pull request's title names: "(row 166)", "rows 35, 129", "rows 156 to 158"."""
+    named = set(_ROW.findall(title))
+    for m in _ROWS.finditer(title):
+        named |= set(re.findall(_ID, m[1]))
+        for first, last in ((int(r[1]), int(r[2])) for r in _RANGE.finditer(m[1])):
+            if first < last <= first + LONGEST_RANGE:
+                named |= {str(n) for n in range(first, last + 1)}
+    return named
+
+
+def says_no_row(title: str) -> bool:
+    return "(no row)" in title.lower()
 
 
 def sort_key(item_id: str) -> tuple[str, int, int]:

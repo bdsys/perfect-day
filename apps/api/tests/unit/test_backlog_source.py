@@ -13,6 +13,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from app.admin import backlog_source as src
+from app.admin.backlog_report import says_no_row
 from app.admin.status_store import BACKLOG, BACKLOG_PRS
 
 NOW = datetime(2026, 12, 31, 20, 0, tzinfo=UTC)
@@ -115,10 +116,38 @@ def test_unpack_refuses(data: bytes):
         ("borrow 12 ideas", set()),
         ("Follow-up to #343", set()),
         ("Rows that share themselves", set()),
+        ("Three releases (rows 156 to 158)", {"156", "157", "158"}),
+        ("Rows 156-158 are live", {"156", "157", "158"}),
+        ("Rows 101–103, 110 and 89", {"101", "102", "103", "110", "89"}),
+        ("Viewer (rows 171/172)", {"171", "172"}),
+        ("Google (rows 35 & 129)", {"35", "129"}),
+        ("Protections (row #160)", {"160"}),
+        ("Protections (rows #160, #161)", {"160", "161"}),
+        ("ROW 160: headers", {"160"}),
+        ("Lint (row 63, 2 fixes)", {"63"}),
+        ("Headers (row 160) and 3 more fixes", {"160"}),
+        ("row 160 and 3 more fixes", {"160"}),
+        ("Rows 9 to 2000", {"9", "2000"}),
+        ("Rows 158 to 156", {"156", "158"}),
+        ("Ideas (rows AI-3, P-5 and 25.4)", {"AI-3", "P-5", "25.4"}),
+        ("Borrows 12 ideas", set()),
     ],
 )
 def test_rows_named(title: str, rows: set[str]):
     assert src.rows_named(title) == rows
+
+
+@pytest.mark.parametrize(
+    ("title", "said"),
+    [
+        ("Fix a typo (no row)", True),
+        ("Fix a typo (No Row)", True),
+        ("There is no row for this", False),
+        ("Reactions (row 166)", False),
+    ],
+)
+def test_says_no_row(title: str, said: bool):
+    assert says_no_row(title) is said
 
 
 def client(handler) -> httpx.Client:
