@@ -36,7 +36,7 @@ On the 11 waiting drafts, this rule takes 38 marked words to 7, and 11 marked dr
 ### Task 1: The list of ordinary words
 
 **Files:**
-- Create: `scripts/build_ordinary_words.py`, `apps/api/app/data/ordinary_words.txt` (made by it), `apps/api/app/services/ordinary_words.py`
+- Create: `scripts/build_ordinary_words.py`, `apps/api/app/services/ordinary_words.txt` (made by it), `apps/api/app/services/ordinary_words.py`
 - Test: `apps/api/tests/unit/test_ordinary_words.py`
 
 **Interfaces:**
