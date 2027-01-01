@@ -1,6 +1,6 @@
 # Entries that share themselves, set per rule (row 169)
 
-Status: **waiting for Andrew's approval. Nothing is built.**
+Status: **approved by Andrew, 2027-01-01. Nothing is built yet.**
 
 "Andrew" marks what he decided. "Call" marks what Claude filled in; he can change any of them.
 
