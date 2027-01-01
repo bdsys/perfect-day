@@ -1,6 +1,6 @@
 # Backlog, release 2: updates that can't be skipped unseen (row 172)
 
-**Status:** waiting for Andrew's approval. Nothing is built.
+**Status:** approved by Andrew, 2026-12-31. Not built yet. The push, the full local run, the merge, the deploy and making the check required each wait for his yes.
 
 **Why:** Andrew wants every Claude agent to keep the backlog current (2026-12-31). Release 1 (row 171) relies on written instructions and a reminder at session start. The page flags an item whose pull request was merged after its last update, but only if the title names the row. Of the 299 pull requests merged since 2026-11-17, not counting automatic ones, 94 named none. Andrew approved the three parts below the same day.
 
@@ -26,7 +26,7 @@ A new GitHub check, **Row in title**, required before anything merges into `main
 
 ## 2. A deploy flags what it put live
 
-`40-update.sh` and `50-rollback.sh` write the running commit and the time to `deploy-status.json`, in the folder the panel already reads. GitHub's list of merged pull requests, which the panel already fetches, says which one made that commit; that one and every earlier one are live.
+`40-update.sh` already writes the running commit, the time and the result to `deploy-status.json`, which the panel reads. `50-rollback.sh` will add the commit it went back to. After a failed deploy the page says it can't tell what is live. GitHub's list of merged pull requests, which the panel already fetches, says which one made that commit; that one and every earlier one are live.
 
 An item is flagged "#381 went live after the last update" when all of these hold:
 - its state is idea, ready, design, building or waiting
