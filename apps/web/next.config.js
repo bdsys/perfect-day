@@ -17,7 +17,16 @@ const nextConfig = {
       { key: 'Referrer-Policy', value: 'no-referrer' },
       { key: 'Cache-Control', value: 'no-store' },
     ]
+    // Row 160, every address: no other site may show it inside its own page (the same rule
+    // twice, for browsers that know frame-ancestors and older ones), and nobody guesses its
+    // file type. The API says the same: apps/api/app/middleware/browser_headers.py.
+    const everywhere = [
+      { key: 'X-Frame-Options', value: 'DENY' },
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+    ]
     return [
+      { source: '/:path*', headers: everywhere },
       { source: '/p/:path*', headers: privateLink },
       { source: '/s/:path*', headers: privateLink },
       // Row 81: invitation links carry a secret.

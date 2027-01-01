@@ -475,6 +475,17 @@ Design: `docs/superpowers/specs/2026-12-30-data-export-design.md`. What is in it
 
 **Connecting Google (Calendar, Photos):** the callback is a plain GET from Google, so it has its own protection: an HMAC-signed `state` with a single-use nonce (Redis, 10 minutes), a `__Host-` cookie that ties the flow to the browser that started it, and PKCE with S256 (row 129, live 2026-12-23), so a stolen authorization code is useless without the verifier kept on our server. Steps: [`05-google-oauth-integrations.md`](05-google-oauth-integrations.md) § Calendar/Photos grant flow.
 
+## Browser protections (row 160)
+
+Every answer of the web app (`next.config.js`) and the API (`app/middleware/browser_headers.py`) carries:
+
+- `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`: no site, ours included, may show our pages inside its own. A party, wish list or shared photos page needs no sign-in, so the `SameSite=Strict` cookie does not protect it from that.
+- `X-Content-Type-Options: nosniff`: browsers use the file type we send and don't guess.
+
+The one exception: a redirect from `next.config.js` (`/shared`) carries none. Browsers apply the rules to the page it leads to.
+
+The admin panel has its own set (`app/admin/netlock.py`). Not done: limiting which scripts can run (step 2 of row 160, report-only first) and `Strict-Transport-Security`, which needs its own decision because it is slow to undo.
+
 ## Object store access controls (Garage)
 
 - Dedicated app service account. No public buckets.
