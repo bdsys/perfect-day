@@ -1,0 +1,31 @@
+name: Pull request title
+
+# Every pull request names its backlog rows, or says "(no row)" (tracker row 172). In a
+# workflow of its own, so that correcting a title doesn't run all of CI again.
+# `main` requires this check by its name, "Row in title": don't rename the job, and don't add
+# `paths` or an `if`, because a check that never reports blocks every merge.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-title-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: Row in title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      # The title is whatever somebody typed: only ever in the environment, never in `run`.
+      - name: Does the title name its row?
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: python3 scripts/ci/pr_title.py
