@@ -241,7 +241,7 @@ class TestWordCheckWithParentsText:
             parsed, events=events, mode="hybrid", body_seed="A day at the park"
         )
 
-        assert flagged == ["Lunch", "Nandos"]
+        assert flagged == ["Nandos"]  # "Lunch" is an ordinary word in a title (row 169)
 
     def test_polish_flags_a_word_not_in_the_parents_text(self):
         parsed = {"title": "", "body_markdown": "Park day with Sam at the Zoo."}
