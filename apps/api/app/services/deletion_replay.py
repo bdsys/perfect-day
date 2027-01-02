@@ -40,7 +40,7 @@ from app.models import (
     RefreshToken,
     User,
 )
-from app.services import erasing, taken_back
+from app.services import erasing, self_share, taken_back
 from app.services.deletion_records import (
     RECORD_FIELDS,
     REPLAYING,
@@ -203,6 +203,7 @@ async def apply(db: AsyncSession, plan: Plan, *, night: str | None, now: datetim
     if plan.after_restore:
         await _grace(db, plan, now)
         await _sign_everyone_out(db, now)
+        await self_share.stop_all(db, now)
     await _add_records(db, plan)
     await _write_status(db, plan, held, night, now)
     await db.flush()

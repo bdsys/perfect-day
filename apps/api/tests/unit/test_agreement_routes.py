@@ -172,6 +172,8 @@ PUT /v1/entries/{entry_id}/audience
 POST /v1/entries/{entry_id}/suggestion/accept
 DELETE /v1/entries/{entry_id}/suggestion
 POST /v1/entries/{entry_id}/unpublish
+POST /v1/entries/{entry_id}/self-share/stop
+GET /v1/self-shares
 DELETE /v1/entries/{entry_id}
 POST /v1/entries/{entry_id}/restore
 POST /v1/entries/{entry_id}/regenerate

@@ -13,7 +13,8 @@ Who hears what: a diary's owner about every comment and reaction on its entries 
 it; someone who commented (in the diary or tagged in the entry) about later comments on that
 entry, but about a reply (row 166) only if it is under their comment or they wrote under that
 comment before; a comment's writer about reactions to it; owners and editors about drafts new
-to them, one line per diary, and about a special day, one line for all their diaries (a child's
+to them, one line per diary, about a draft that will share itself and one that did (row 169),
+one line for each, and about a special day, one line for all their diaries (a child's
 birthday: for that child's diary), never a viewer; nobody about themselves.
 """
 
@@ -28,6 +29,7 @@ from sqlalchemy import (
     ColumnElement,
     Select,
     and_,
+    case,
     distinct,
     exists,
     func,
@@ -49,6 +51,7 @@ from app.models import (
     EntryComment,
     EntryPhoto,
     EntryReaction,
+    EntrySelfShare,
     EntryTag,
     FriendLink,
     Photo,
@@ -93,6 +96,8 @@ class NoticeOut(BaseModel):
         "comment_reactions",  # to your comment
         "drafts",
         "special_day",
+        "self_share",  # a draft that will share itself
+        "self_shared",  # and one that did
         "friend",  # they accepted your link
         "diary_shared",  # they put you in their diary
         "tagged",  # in an entry
@@ -111,6 +116,8 @@ class NoticeOut(BaseModel):
     diary_id: uuid.UUID | None
     diary_name: str | None
     drafts: int = 0  # how many are new, for "drafts"
+    shares_at: datetime | None = None  # for "self_share"
+    people: int = 0  # with how many, for "self_share" and "self_shared"
     photos: int = 0  # how many, for "photos", "photos_sent" and "photos_deleted"
     entries: int = 0  # on how many of the diary's entries they were, for "photos_deleted"
     # For "photos_deleted": they can still edit the diary, so that restoring the photos also
@@ -303,6 +310,42 @@ def _drafts(user: User, since: datetime) -> Select:
     """One row per diary with drafts new to *user*, the newest of them after *since*."""
     stmt = new_drafts(user.id, may_edit_diary(user.id))
     return stmt.having(stmt.selected_columns["at"] > since)
+
+
+def _self_shares(user: User, since: datetime) -> Select:
+    """The drafts that will share themselves, dated when that was first known, and those that
+    did, in the diaries *user* may edit. A change moves `shares_at`, not the date."""
+    people = (
+        select(func.count())
+        .where(DiaryPermission.diary_id == Diary.id)
+        .correlate(Diary)
+        .scalar_subquery()
+    )
+    clock = EntrySelfShare
+    at = case((clock.shares_at.is_not(None), clock.started_at), else_=clock.shared_at)
+    return (
+        select(
+            at.label("at"),
+            clock.shares_at,
+            func.coalesce(clock.shared_with, people).label("people"),
+            Entry,
+            Diary,
+        )
+        .select_from(clock)
+        .join(Entry, Entry.id == clock.entry_id)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .where(
+            may_edit_diary(user.id),
+            seen_by_member(user.id),  # their drafts
+            Entry.deleted_at.is_(None),
+            Diary.deleted_at.is_(None),
+            or_(
+                and_(Entry.status == "draft", clock.shares_at.is_not(None)),
+                and_(Entry.status != "draft", clock.shared_at.is_not(None)),
+            ),
+            at > since,
+        )
+    )
 
 
 def _about_a_friend(
@@ -626,6 +669,24 @@ async def notices(
                     is_new=is_new(row.at),
                 )
             )
+        for at, shares_at, people, entry, diary in (
+            await db.execute(_self_shares(user, since))
+        ).all():
+            lines.append(
+                NoticeOut(
+                    kind="self_share" if shares_at else "self_shared",
+                    entry_id=entry.id,
+                    entry_title=entry.title,
+                    diary_id=diary.id,
+                    diary_name=diary.name,
+                    shares_at=shares_at,
+                    people=people,
+                    names=[],
+                    reactions=[],
+                    at=at,
+                    is_new=is_new(at),
+                )
+            )
         for special in await for_bell(db, user.id, days_now):
             only = special.diaries[0] if len(special.diaries) == 1 else None
             lines.append(
@@ -700,6 +761,9 @@ async def new_notices(db: AsyncSession, user: User, now: datetime, days_now: dat
     if user.notify_diary:
         stmt = select(func.count()).select_from(_drafts(user, since).subquery())
         total += await db.scalar(stmt) or 0
+        mine = _self_shares(user, since)
+        only_at = mine.with_only_columns(mine.selected_columns["at"])
+        total += await db.scalar(select(func.count()).select_from(only_at.subquery())) or 0
         total += sum(day.since > since for day in await for_bell(db, user.id, days_now))
     return total
 

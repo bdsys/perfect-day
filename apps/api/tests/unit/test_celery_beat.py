@@ -45,6 +45,15 @@ def test_entry_notices_run_every_two_minutes_and_never_pile_up():
     assert "app.workers.push_tasks" in celery_app.conf.include
 
 
+def test_entries_that_share_themselves_are_looked_at_every_five_minutes():
+    from app.workers.celery_app import celery_app
+
+    entry = celery_app.conf.beat_schedule["share-entries"]
+    assert entry["task"] == "app.workers.beat_tasks.share_entries"
+    assert entry["schedule"] == 300
+    assert entry["options"]["expires"] < 300
+
+
 def test_erase_deleted_runs_nightly_before_the_backup():
     from celery.schedules import crontab
 

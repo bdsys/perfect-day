@@ -175,6 +175,30 @@ async def _release_lost_ai_drafts() -> int:
     return released
 
 
+@celery_app.task(name="app.workers.beat_tasks.share_entries")
+def share_entries() -> None:
+    run_sync(_share_entries())
+
+
+async def _share_entries() -> None:
+    """Row 169: the drafts that share themselves. Each in a session of its own, so one that
+    fails leaves the others alone; it is looked at again in 5 minutes."""
+    from app.services import self_share
+    from app.workers.utils import db_session
+
+    async with db_session() as db:
+        due = await self_share.looks_due(db)
+    for entry_id in due:
+        try:
+            async with db_session() as db:
+                did = await self_share.look_at(db, entry_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("self_share_failed", entry_id=str(entry_id), error=type(exc).__name__)
+            continue
+        if did is not None:
+            log.info("self_share", entry_id=str(entry_id), did=did)
+
+
 @celery_app.task(name="app.workers.beat_tasks.retry_ai_catch_up")
 def retry_ai_catch_up() -> None:
     run_sync(_retry_ai_catch_up())

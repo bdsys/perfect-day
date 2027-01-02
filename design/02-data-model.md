@@ -469,7 +469,7 @@ An AI draft queued or being written; drives "Writing…".
 - `name` text NOT NULL
 - `enabled` boolean NOT NULL DEFAULT true
 - `condition` jsonb NOT NULL  *(an AND/OR tree; a leaf has `field`, `op` and `value`, and `op` is `contains`, `contains_word`, `equals` or `not_contains`)*
-- `options` jsonb NOT NULL  *(`recurring`: `per_instance | per_series`; `multi_day`: `per_day | spanning`)*
+- `options` jsonb NOT NULL  *(`recurring`: `per_instance | per_series`; `multi_day`: `per_day | spanning`; `sharing`: `draft | ask | auto`, none is `ask`; for `auto`, `sharing_since`: when it became that. The API shows `sharing` as a field of its own)*
 - `last_applied_at` timestamptz NULL
 - `source` varchar(20) NOT NULL DEFAULT `'user'`  *(where the rule came from: `user | auto_name | auto_learned | ai`. CHECK `ck_auto_creation_rules_source`. Only the server sets `auto_name` and `auto_learned`; a client may send `user` or `ai` when it creates a rule, and can't change it later.)*
 - `conditions_edited_at` timestamptz NULL  *(set when the owner saves a condition that differs from the stored one. It stops the name rule from following the diary's name. Never cleared.)*
@@ -495,6 +495,14 @@ Migration `0029_name_rule_past_picks` added `past_until` and `past_picks`. A nam
 Which rules made an entry.
 - `entry_id` UUID FK → entries, `rule_id` UUID FK → auto_creation_rules, both ON DELETE CASCADE; together the PK
 - `matched_at` timestamptz NOT NULL
+
+### `entry_self_shares`
+*(migration 0089, row 169)* The clock of a draft that will share itself, and whether somebody stopped it. Written only by `services/self_share.py`. No row: nothing has happened yet.
+- `entry_id` UUID PK, FK → entries ON DELETE CASCADE
+- `version` text NULL, `shares_at` timestamptz NULL *(the running clock, for the draft as `version` says it was; any change starts a full 24 hours again)*
+- `started_at` timestamptz NULL *(when it first started; a change keeps it)*
+- `stopped_at` timestamptz NULL, `stopped_by_user_id` UUID FK → users ON DELETE SET NULL *(for good: "Keep as draft", unpublished, or a restore from a backup)*
+- `shared_at` timestamptz NULL, `shared_with` int NULL *(when it shared itself, and with how many people)*
 
 ### `rule_series_claims`
 For a `per_series` rule: the one entry a repeating event got.

@@ -32,7 +32,7 @@ NOT_FOR_VIEWERS = {
         # The calendar events, and what says the entry came from one.
         "events", "rule_matches", "creation_source", "created_by",
         # The AI's part: an entry reads as the owner's own.
-        "body_source", "flagged_tokens", "last_generation", "suggestion", "ai_status",
+        "body_source", "flagged_tokens", "last_generation", "suggestion", "ai_status", "self_share",
         "plan",
         # What a draft on screen says, for those who may publish it.
         "review_version",

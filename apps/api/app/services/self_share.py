@@ -17,19 +17,41 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Select,
+    and_,
+    cast,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+)
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AutoCreationRule, Diary, DiaryPermission, Entry, EntrySelfShare, User
+from app.models import (
+    AutoCreationRule,
+    Diary,
+    DiaryPermission,
+    Entry,
+    EntryPhoto,
+    EntryRuleMatch,
+    EntrySelfShare,
+    User,
+)
 from app.services.ai_draft_jobs import ai_statuses
-from app.services.draft_review import review_version
+from app.services.draft_review import ENTRY_LOADS, finish_draft, review_version
+from app.services.entry_access import PUBLISHED
 from app.services.private_events import is_private, is_unread
 from app.services.read_only import read_only_diary_ids
-from app.services.sharing import effective_role
+from app.services.sharing import effective_role, may_edit_diary
 from app.services.tags import people_in
 
 Sharing = Literal["draft", "ask", "auto"]
@@ -160,3 +182,173 @@ async def states(
             people=len(members),
         )
     return found
+
+
+class RunningOut(BaseModel):
+    """A draft that is about to share itself."""
+
+    entry_id: uuid.UUID
+    title: str | None
+    diary_id: uuid.UUID
+    diary_name: str
+    shares_at: datetime | None  # None: a photo was added within the last minutes
+    people: int
+
+
+async def running(db: AsyncSession, user_id: uuid.UUID) -> list[RunningOut]:
+    """Every draft that is about to share itself in the diaries the person may edit, the
+    soonest first."""
+    ids = await looks_due(db, may_edit_diary(user_id))
+    if not ids:
+        return []
+    rows = await db.execute(
+        select(Entry, Diary)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .options(*ENTRY_LOADS)
+        .where(Entry.id.in_(ids), Entry.deleted_at.is_(None), Diary.deleted_at.is_(None))
+    )
+    by_diary: dict[uuid.UUID, tuple[Diary, list[Entry]]] = {}
+    for entry, diary in rows.all():
+        by_diary.setdefault(diary.id, (diary, []))[1].append(entry)
+    found = []
+    for diary, entries in by_diary.values():
+        now_is = await states(db, diary, entries)
+        found += [
+            RunningOut(
+                entry_id=e.id,
+                title=e.title,
+                diary_id=diary.id,
+                diary_name=diary.name,
+                shares_at=now_is[e.id].shares_at,
+                people=now_is[e.id].people,
+            )
+            for e in entries
+            if now_is[e.id].state == "scheduled"
+        ]
+    far = datetime.max.replace(tzinfo=UTC)
+    return sorted(found, key=lambda r: (r.shares_at or far, r.entry_id))
+
+
+# ---------------------------------------------------------------------------
+# The clock. Only the task starts, clears or finishes one; people can only stop it.
+# ---------------------------------------------------------------------------
+
+
+async def looks_due(db: AsyncSession, *which: ColumnElement[bool]) -> list[uuid.UUID]:
+    """The drafts `look_at` may have something to do for: a cheap first look. Those with a
+    running clock, also in the trash, and those an automatic rule made that have a photo.
+    *which*: about Diary, to look at some diaries only."""
+    made_since = exists().where(
+        EntryRuleMatch.entry_id == Entry.id,
+        AutoCreationRule.id == EntryRuleMatch.rule_id,
+        AutoCreationRule.enabled,
+        AutoCreationRule.options["sharing"].astext == AUTO,
+        cast(AutoCreationRule.options["sharing_since"].astext, DateTime(timezone=True))
+        < Entry.created_at,
+    )
+    rows = await db.scalars(
+        select(Entry.id)
+        .join(Diary, Diary.id == Entry.diary_id)
+        .outerjoin(EntrySelfShare, EntrySelfShare.entry_id == Entry.id)
+        .where(
+            *which,
+            Entry.status == "draft",
+            EntrySelfShare.stopped_at.is_(None),
+            or_(
+                EntrySelfShare.shares_at.is_not(None),
+                and_(
+                    Entry.deleted_at.is_(None),
+                    Diary.deleted_at.is_(None),
+                    made_since,
+                    exists().where(EntryPhoto.entry_id == Entry.id),
+                ),
+            ),
+        )
+        .order_by(EntrySelfShare.shares_at, Entry.id)
+    )
+    return list(rows)
+
+
+async def look_at(
+    db: AsyncSession, entry_id: uuid.UUID, now: datetime | None = None
+) -> Literal["started", "cleared", "shared"] | None:
+    """Start, clear or finish one draft's clock. The caller commits. What it did, or None."""
+    # Whoever edits, stops, publishes or deletes it holds this row too: they come first, and
+    # are seen below, or they find the entry shared.
+    await db.execute(select(Entry.id).where(Entry.id == entry_id).with_for_update(key_share=True))
+    # Likewise an owner saving one of its rules.
+    await db.execute(
+        select(AutoCreationRule.id)
+        .join(EntryRuleMatch, EntryRuleMatch.rule_id == AutoCreationRule.id)
+        .where(EntryRuleMatch.entry_id == entry_id)
+        .order_by(AutoCreationRule.id)
+        .with_for_update(read=True, of=AutoCreationRule)
+    )
+    now = now or datetime.now(UTC)
+    entry = await db.scalar(
+        select(Entry)
+        .options(*ENTRY_LOADS)
+        .where(Entry.id == entry_id)
+        .execution_options(populate_existing=True)
+    )
+    if entry is None or entry.status != "draft":
+        return None
+    diary = await db.get_one(Diary, entry.diary_id, populate_existing=True)
+    clock = await db.get(EntrySelfShare, entry_id, populate_existing=True)
+    state = SelfShareOut()
+    if entry.deleted_at is None and diary.deleted_at is None:
+        state = (await states(db, diary, [entry]))[entry_id]
+
+    if state.state != "scheduled":
+        if clock is None or clock.shares_at is None:
+            return None
+        clock.version = clock.shares_at = clock.started_at = None
+        return "cleared"
+    if clock is None:
+        clock = EntrySelfShare(entry_id=entry_id)
+        db.add(clock)
+    if state.shares_at is None:
+        # The first time, or it changed: always a full 24 hours from here.
+        clock.started_at = clock.started_at or now
+        clock.version, clock.shares_at = review_version(entry), now + WAIT
+        return "started"
+    if state.shares_at > now:
+        return None
+    finish_draft(entry, PUBLISHED, None, now)
+    clock.shares_at = None
+    clock.shared_at, clock.shared_with = now, state.people
+    return "shared"
+
+
+async def stop(db: AsyncSession, entry_id: uuid.UUID, by: uuid.UUID, now: datetime) -> None:
+    """The entry never shares itself, whatever happens to it. The caller holds its row."""
+    await _stopped(db, select(literal(entry_id), literal(now), literal(by)))
+
+
+async def stop_all(db: AsyncSession, now: datetime) -> None:
+    """After a restore from a backup: "Keep as draft" pressed since that night is lost, so
+    every draft a rule made asks instead, whether its clock was running or not."""
+    await _stopped(
+        db,
+        select(Entry.id, literal(now), literal(None)).where(
+            Entry.status == "draft", Entry.creation_source == "rule"
+        ),
+    )
+
+
+async def _stopped(db: AsyncSession, rows: Select) -> None:
+    add = insert(EntrySelfShare).from_select(["entry_id", "stopped_at", "stopped_by_user_id"], rows)
+    await db.execute(
+        add.on_conflict_do_update(
+            index_elements=[EntrySelfShare.entry_id],
+            set_={
+                "stopped_at": func.coalesce(EntrySelfShare.stopped_at, add.excluded.stopped_at),
+                "stopped_by_user_id": func.coalesce(
+                    EntrySelfShare.stopped_by_user_id, add.excluded.stopped_by_user_id
+                ),
+                "version": None,
+                "shares_at": None,
+                "started_at": None,
+            },
+        )
+    )
