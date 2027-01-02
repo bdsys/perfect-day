@@ -1,12 +1,9 @@
 'use client'
 
-import dynamic from 'next/dynamic'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Smile } from 'lucide-react'
+import { EmojiPanel } from '@/components/EmojiPanel'
 import { insertText } from '@/lib/insertText'
-
-// Most people never open it, so its code comes when somebody does.
-const EmojiList = dynamic(() => import('@/components/EmojiList'), { ssr: false })
 
 /** A button that puts an emoji where the cursor is in `box` (row 168), and the list it opens, for
  *  the caller to place. Not shown where a finger is the only pointer: see .emoji-button. */
@@ -31,13 +28,14 @@ export function useEmojiButton(
     return () => el.removeEventListener('focus', entered)
   }, [box])
 
-  // Once the text with the emoji in it is on screen.
+  // Once the text with the emoji in it is on screen. A pick always closes the list, and may leave
+  // the text as it was: the same emoji over itself.
   useLayoutEffect(() => {
     if (goTo.current === null) return
     box.current?.focus()
     box.current?.setSelectionRange(goTo.current, goTo.current)
     goTo.current = null
-  }, [box, value])
+  }, [box, value, open])
 
   function pick(emoji: string) {
     const el = box.current
@@ -66,7 +64,7 @@ export function useEmojiButton(
       </button>
     ),
     list: open && (
-      <EmojiList
+      <EmojiPanel
         onPick={pick}
         onClose={() => {
           setOpen(false)

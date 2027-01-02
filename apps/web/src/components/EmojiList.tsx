@@ -1,51 +1,37 @@
 'use client'
 
-import { useCallback, useState } from 'react'
 import { defaultEmojiDataResolver, EmojiPicker, type EmojiDataResolver } from 'frimousse'
 
-interface Props {
+export interface EmojiListProps {
   onPick: (emoji: string) => void
-  onClose: () => void
+  /** The emoji didn't come. The package itself would say "Loading…" for ever. */
+  onFail: () => void
 }
 
-/** Search the emoji and pick one (row 168). The list is our own copy, in public/emoji: left to
- *  itself the package asks another company for it. */
-export default function EmojiList({ onPick, onClose }: Props) {
-  const [failed, setFailed] = useState(false)
-  // The package keeps saying "Loading" when the list doesn't come.
-  const load = useCallback<EmojiDataResolver>(async (locale, options) => {
+/** Search the emoji and pick one (row 168). They are our own copy, in public/emoji: left to itself
+ *  the package asks another company for them. */
+export default function EmojiList({ onPick, onFail }: EmojiListProps) {
+  const load: EmojiDataResolver = async (locale, options) => {
     try {
       return await defaultEmojiDataResolver(locale, options)
     } catch (e) {
-      if (!options.signal?.aborted) setFailed(true)
+      if (!options.signal?.aborted) onFail() // aborted: closed before they came
       throw e
     }
-  }, [])
+  }
 
   return (
-    <div
-      className="emoji-list"
-      role="group"
-      aria-label="Add an emoji"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose()
-      }}
-    >
-      {failed ? (
-        <p className="error-message" role="alert">Emoji could not be loaded. Try again.</p>
-      ) : (
-        <EmojiPicker.Root emojibaseUrl="/emoji" resolveEmojiData={load} onEmojiSelect={({ emoji }) => onPick(emoji)}>
-          <div className="emoji-search">
-            <EmojiPicker.Search aria-label="Search emoji" placeholder="Search emoji" autoFocus />
-            <EmojiPicker.SkinToneSelector className="btn btn-secondary" />
-          </div>
-          <EmojiPicker.Viewport className="emoji-view">
-            <EmojiPicker.Loading>Loading…</EmojiPicker.Loading>
-            <EmojiPicker.Empty>No emoji found.</EmojiPicker.Empty>
-            <EmojiPicker.List />
-          </EmojiPicker.Viewport>
-        </EmojiPicker.Root>
-      )}
-    </div>
+    <EmojiPicker.Root emojibaseUrl="/emoji" resolveEmojiData={load} onEmojiSelect={({ emoji }) => onPick(emoji)}>
+      <div className="emoji-search">
+        {/* "text", as our other search boxes, for their looks. */}
+        <EmojiPicker.Search type="text" aria-label="Search emoji" placeholder="Search emoji" autoFocus />
+        <EmojiPicker.SkinToneSelector className="btn btn-secondary" />
+      </div>
+      <EmojiPicker.Viewport className="emoji-view">
+        <EmojiPicker.Loading>Loading…</EmojiPicker.Loading>
+        <EmojiPicker.Empty>No emoji found.</EmojiPicker.Empty>
+        <EmojiPicker.List />
+      </EmojiPicker.Viewport>
+    </EmojiPicker.Root>
   )
 }

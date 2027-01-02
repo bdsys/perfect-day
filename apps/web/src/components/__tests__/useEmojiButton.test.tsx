@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import { useEmojiButton } from '@/components/useEmojiButton'
 
-// The real list draws only what fits on screen, and jsdom has no sizes: e2e/emoji.spec.ts uses it.
+// The real list draws only what fits on screen, and jsdom has no sizes; its CommonJS build, the one
+// Jest takes, is broken as well (0.4.0). e2e/emoji.spec.ts uses the real one.
 const mockLoad = jest.fn()
 jest.mock('frimousse', () => jest.requireActual('../__mocks__/frimousse').fakeFrimousse((...a: unknown[]) => mockLoad(...a)))
 
@@ -71,7 +72,7 @@ it('a second emoji goes after the first', async () => {
 it('Escape closes the list and goes back to the button', async () => {
   render(<Form />)
   await open()
-  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' })
+  fireEvent.keyDown(screen.getByPlaceholderText('Search emoji'), { key: 'Escape' })
   expect(screen.queryByRole('group', { name: 'Add an emoji' })).toBeNull()
   expect(button()).toHaveFocus()
 })
@@ -82,13 +83,37 @@ it('reads the list from our own site only', async () => {
   expect(mockLoad).toHaveBeenCalledWith('en', expect.objectContaining({ emojibaseUrl: '/emoji' }))
 })
 
-it('says so when the list cannot be loaded, and loads it again when opened again', async () => {
+it('says so when the list cannot be loaded, and Try again loads it', async () => {
+  mockLoad.mockRejectedValueOnce(new Error('offline'))
+  jest.spyOn(console, 'error').mockImplementation(() => {})
+  render(<Form first="Typed" />)
+  await open()
+  expect(screen.getByRole('alert')).toHaveTextContent('Emoji could not be loaded.')
+  const again = screen.getByRole('button', { name: 'Try again' })
+  expect(again).toHaveFocus() // the search box that had it is gone
+  await act(async () => { fireEvent.click(again) })
+  expect(screen.queryByRole('alert')).toBeNull()
+  pick()
+  expect(title()).toHaveValue('Typed🎉')
+})
+
+it('Escape closes it after a failure too', async () => {
   mockLoad.mockRejectedValueOnce(new Error('offline'))
   render(<Form />)
   await open()
-  expect(screen.getByRole('alert')).toHaveTextContent('Emoji could not be loaded. Try again.')
-  await open() // closes
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Try again' }), { key: 'Escape' })
+  expect(screen.queryByRole('group', { name: 'Add an emoji' })).toBeNull()
+  expect(button()).toHaveFocus()
+})
+
+it('picking the emoji that is selected already leaves the cursor after it, once', async () => {
+  render(<Form first="Hi 🎉 you" />)
+  putCursor(3, 5)
   await open()
-  expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.getByRole('button', { name: '🎉' })).toBeInTheDocument()
+  pick()
+  expect(title()).toHaveFocus()
+  expect(title().selectionStart).toBe(5)
+  act(() => title().setSelectionRange(9, 9))
+  fireEvent.change(title(), { target: { value: 'Hi 🎉 you!' } })
+  expect(title().selectionStart).toBe(10)
 })

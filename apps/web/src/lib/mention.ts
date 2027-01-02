@@ -32,7 +32,8 @@ export function matching<T extends { name: string }>(people: T[], query: string)
   })
 }
 
-const WORD = /[\p{L}\p{M}\p{N}]/u
+// Not the two marks that end an emoji like ❤️ or 1️⃣: one right before a name leaves it a name.
+const WORD = /(?![\uFE0F\u20E3])[\p{L}\p{M}\p{N}]/u
 
 /** Where these names are written in a text, as whole words: no Kate in "Katelyn". The longest name
  *  wins, so "Kate Jones" is no "Kate". */

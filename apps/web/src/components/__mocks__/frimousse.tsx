@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useEffectEvent, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 
 type Load = (locale: string, options: object) => Promise<unknown>
 interface RootProps {
@@ -14,11 +14,12 @@ export function fakeFrimousse(load: Load) {
   const Pass = ({ children }: { children?: ReactNode }) => <>{children}</>
   function Root({ children, emojibaseUrl, onEmojiSelect, resolveEmojiData }: RootProps) {
     const [ready, setReady] = useState(false)
+    const load = useEffectEvent(resolveEmojiData)
     useEffect(() => {
       const stop = new AbortController()
-      resolveEmojiData('en', { emojibaseUrl, signal: stop.signal }).then(() => setReady(true), () => {})
+      load('en', { emojibaseUrl, signal: stop.signal }).then(() => setReady(true), () => {})
       return () => stop.abort()
-    }, [emojibaseUrl, resolveEmojiData])
+    }, [emojibaseUrl])
     return <Picked.Provider value={{ ready, pick: () => onEmojiSelect({ emoji: '🎉', label: 'Party popper' }) }}>{children}</Picked.Provider>
   }
   function List() {

@@ -37,13 +37,14 @@ async function openEntry(page: Page, { email, entryId }: { email: string; entryI
 }
 
 test('an emoji goes where the cursor is, in a comment and in a title', async ({ page, baseURL }) => {
+  await openEntry(page, await setup())
+  // From here on: the sign-in page may load Google's button.
   const elsewhere: string[] = []
   const ours = [new URL(baseURL!).host, new URL(API).host]
   page.on('request', (r) => {
     const url = new URL(r.url())
     if (url.protocol.startsWith('http') && !ours.includes(url.host)) elsewhere.push(r.url())
   })
-  await openEntry(page, await setup())
 
   // With the mouse, between two words.
   const comment = page.getByRole('textbox', { name: 'Write a comment' })
@@ -67,13 +68,29 @@ test('an emoji goes where the cursor is, in a comment and in a title', async ({ 
   await page.keyboard.type('lion')
   await expect(page.locator('[frimousse-emoji][data-active]')).toHaveText('🦁')
   await page.keyboard.press('Enter')
-  await expect(page.getByLabel('Title')).toHaveValue('Zoo day🦁')
+  await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Zoo day🦁')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Zoo day🦁' })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Zoo day🦁' })).toBeVisible()
 
   expect(elsewhere).toEqual([])
+})
+
+test('offline: the page and what was typed stay, and Try again works once back', async ({ page, context }) => {
+  await openEntry(page, await setup())
+  const comment = page.getByRole('textbox', { name: 'Write a comment' })
+  await comment.fill('Half a comment')
+  await page.waitForLoadState('networkidle')
+  await context.setOffline(true)
+  await page.getByRole('button', { name: 'Add an emoji', exact: true }).click()
+  await expect(page.getByText('Emoji could not be loaded.')).toBeVisible()
+  await expect(comment).toHaveValue('Half a comment')
+  await context.setOffline(false)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await page.getByPlaceholder('Search emoji').fill('lion')
+  await page.locator('[frimousse-emoji]', { hasText: '🦁' }).click()
+  await expect(comment).toHaveValue('Half a comment🦁')
 })
 
 test('on a phone there is no emoji button', async ({ browser }) => {

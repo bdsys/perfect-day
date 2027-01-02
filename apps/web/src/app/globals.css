@@ -1663,9 +1663,9 @@ section.phone-notices { margin-bottom: 1rem; }
 }
 
 /* The emoji button and its list (row 168). A phone's keyboard has emoji, so where a finger is the
-   only pointer there is no button. */
+   only pointer there is no button. A tablet with a mouse has one. */
 .emoji-button { align-items: center; display: inline-flex; }
-@media (hover: none) and (pointer: coarse) {
+@media (pointer: coarse) and (not (any-pointer: fine)) {
   .emoji-button { display: none; }
 }
 .emoji-field-top { align-items: center; display: flex; justify-content: space-between; margin-bottom: 0.25rem; }

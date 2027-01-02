@@ -21,7 +21,7 @@ A button with a smiling face, by the box for a comment or a reply (before GIF), 
 | On phones | No button where the only pointer is a finger | Their keyboard has emoji, and the comment row is narrow |
 | After a pick | The list closes | As the GIF list does |
 | Keyboard and screen readers | Arrow keys and Enter in the list; the button says "Add an emoji" and whether it is open | The package does the list |
-| The list can't be loaded | "Emoji could not be loaded. Try again." | Never an endless "Loading…" |
+| The list or its code can't be loaded | "Emoji could not be loaded." with a Try again button; the page and what was typed stay | Never an endless "Loading…", and never a lost text |
 
 ## Approaches
 
