@@ -267,4 +267,42 @@ test.describe('Guest photos', () => {
     await guestCtx.close()
     await ctx.dispose()
   })
+
+  test("(e) a lost answer: the photo isn't stored twice (row 163)", async ({ browser, page }) => {
+    const sender = 'Uncle Lee'
+    const { ctx, owner } = await setupOwner('cut')
+    const linkPath = await publishInvitation(ctx, owner, `Garden party ${Date.now()}`)
+    const { guestCtx, guest } = await guestPage(browser, linkPath)
+
+    // The API stores the first upload, but its answer never reaches the guest's page.
+    let posts = 0
+    let firstStatus = 0
+    await guest.route(/\/v1\/public\/[^/]+\/photos$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      posts += 1
+      if (posts > 1) return route.fallback()
+      // The body is given again: the browser doesn't show Playwright the bytes of a picked file.
+      const answer = await route.fetch({ postData: fs.readFileSync(SAMPLE_FIXTURE) })
+      firstStatus = answer.status()
+      await route.abort('connectionreset')
+    })
+
+    await expect(guest.getByRole('heading', { name: 'Add your photos' })).toBeVisible({ timeout: 10_000 })
+    await guest.getByLabel('Your name for these photos').fill(sender)
+    await guest.locator('input[type=file]').setInputFiles(SAMPLE_FIXTURE)
+    await expect(guest.getByText('Connection lost. Sending photo 1 of 1 again…')).toBeVisible({ timeout: 30_000 })
+    await waitForReady(guest, 1)
+    await expect(guest.getByRole('alert').filter({ hasText: /./ })).toHaveCount(0)
+    expect(firstStatus).toBe(201)
+    expect(posts).toBe(2) // the photo, then the question whether it arrived
+
+    await signIn(page, owner.email)
+    await page.goto('/photo-inbox')
+    await expect(page.getByRole('article').filter({ hasText: sender })).toHaveCount(1, { timeout: 30_000 })
+    const r = await ctx.get(`${API}/v1/diaries/${owner.diaryId}/guest-photos`, { headers: owner.headers })
+    expect(((await r.json()) as { photos: GuestPhotoRow[] }).photos).toHaveLength(1)
+
+    await guestCtx.close()
+    await ctx.dispose()
+  })
 })
