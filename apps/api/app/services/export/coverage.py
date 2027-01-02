@@ -283,6 +283,7 @@ OUT: dict[str, str] = {
             "email_outbox",
             "entry_edit_diffs",
             "entry_rule_matches",
+            "entry_self_shares",
             "erased_happenings",
             "llm_generations",
             "log_rules",

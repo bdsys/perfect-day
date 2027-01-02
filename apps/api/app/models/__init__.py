@@ -106,9 +106,7 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     hard_delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Row 142: deleted in the admin panel, so its owner can't undo it.
-    deleted_by_admin: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false"
-    )
+    deleted_by_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     temperature_unit: Mapped[str] = mapped_column(CHAR(1), nullable=False, server_default="F")
     theme: Mapped[str] = mapped_column(String(6), nullable=False, server_default="system")
     avatar_icon: Mapped[str | None] = mapped_column(Text)
@@ -1401,6 +1399,40 @@ class EntryPhoto(Base):
     photo: Mapped[Photo] = relationship(back_populates="entry_photos")
 
     __table_args__ = (Index("ix_entry_photos_photo_id", "photo_id"),)
+
+
+class EntrySelfShare(Base):
+    """Row 169: the clock of a draft that will share itself, and whether somebody stopped it.
+    Only services/self_share.py writes it. No row: nothing has happened yet.
+
+    The clock runs while `shares_at` is set, for the draft as `version` says it was (a
+    `draft_review.review_version`). `stopped_at` is for good: "Keep as draft", an entry
+    unpublished, or a restore from a backup."""
+
+    __tablename__ = "entry_self_shares"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[str | None] = mapped_column(Text)
+    shares_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the clock first started; a change starts the 24 hours again, not this.
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    stopped_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # How many people it was shared with then.
+    shared_with: Mapped[int | None] = mapped_column(Integer)
+
+    __table_args__ = (
+        Index(
+            "ix_entry_self_shares_running",
+            "shares_at",
+            postgresql_where=text("shares_at IS NOT NULL"),
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

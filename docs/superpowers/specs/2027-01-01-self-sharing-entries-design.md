@@ -1,6 +1,6 @@
 # Entries that share themselves, set per rule (row 169)
 
-Status: **approved by Andrew, 2027-01-01. Nothing is built yet.**
+Status: **approved by Andrew, 2027-01-01.** Step 1 is live; step 2 is being built.
 
 "Andrew" marks what he decided. "Call" marks what Claude filled in; he can change any of them.
 
@@ -46,6 +46,15 @@ Shares with 2 people tomorrow at 4:10 PM
 ```
 
 On a draft of an automatic rule that isn't going out, one line says why: "Add a photo and this shares itself 24 hours later", or "Has words to check, so it waits for you".
+
+**Very clear and obvious** (Andrew, 2027-01-01, because there is no phone notice yet): while a clock runs, a banner stands at the top of the diary list, the diary's page on every tab, and the Feed, for the owner and editors, until the entry goes out or is stopped:
+
+```
+'Zoo with Grandma' will be shared with 2 people tomorrow at 4:10 PM.
+[ Read it ]  [ Keep as draft ]
+```
+
+The draft's own badge says "Shares itself tomorrow at 4:10 PM" in a colour of its own, instead of "Draft".
 
 In the bell: "'Zoo with Grandma' will be shared tomorrow at 4:10 PM", and afterwards "'Zoo with Grandma' was shared with 2 people".
 

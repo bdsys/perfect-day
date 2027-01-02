@@ -68,6 +68,7 @@
 
 **Files:** `app/routers/v1/entries.py` and `draft_review.py` (`EntryOut.self_share` on the list, the single GET and the drafts to review; `GET /entries/{id}/self-share`), `app/services/new_drafts.py` ("keep as draft" is left out), `app/services/bell.py` (kinds `self_share` and `self_shared`, fields `shares_at`, `people`; behind `notify_diary`), the two privacy guards' lists.
 
+- [ ] `GET /v1/self-shares`: every running clock in the diaries the person may edit, soonest first (entry id and title, diary id and name, `shares_at`, `people`). Empty for a viewer.
 - [ ] Tests first: the field for owner and editor, absent for a viewer and a tagged friend; "keep as draft" is in neither the bell nor "Draft (3)"; the two bell lines for owner and editor, never a viewer, gone when stopped; an edit changes the time on the line without making it new again; the bell's count matches its lines.
 - [ ] Fail, build, pass, commit.
 
@@ -77,6 +78,7 @@
 
 - [ ] Rule form: the three choices, with the spec's exact words, "Ask me to share" chosen.
 - [ ] Line on a draft: "Shares with 2 people tomorrow at 4:10 PM" with "Keep as draft"; "in about 24 hours" until the clock's time is known; otherwise the reason in one sentence. "Share now" on the diary page; on the review and entry pages the Publish button is that button.
+- [ ] The banner (`SharingSoon.tsx`) at the top of the diary list, the diary's page on every tab, and the Feed: one line per entry with its time, "Read it" and "Keep as draft"; more than three fold into "and 2 more". The draft's badge says "Shares itself …" in its own colour, in light and dark (Andrew, 2027-01-01: "very clear and obvious").
 - [ ] After adding a photo in the library or the photo inbox, the story, the time and "Keep as draft" show right there. On the entry page the line sits under "Add photos", above the story.
 - [ ] Jest, lint and types pass. Commit.
 
