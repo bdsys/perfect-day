@@ -1,4 +1,4 @@
-import { insertName, matching, mentionAt } from '../mention'
+import { insertName, matching, mentionAt, namesIn } from '../mention'
 
 /** "|" is the cursor. */
 function at(marked: string) {
@@ -43,4 +43,12 @@ it('matches the start of any part of a name, whatever the capitals and accents',
   expect(names('rene')).toEqual(['René'])
   expect(names('ate')).toEqual([])
   expect(names('kate went')).toEqual([])
+})
+
+it.each(['❤️Kate', 'Kate❤️', '1️⃣Kate', '🎉Kate🎉'])('an emoji beside a name leaves it a name: %s', (text) => {
+  expect(namesIn(text, ['Kate'])).toHaveLength(1)
+})
+
+it('a letter with an accent of its own still makes another word', () => {
+  expect(namesIn('Kate\u0301', ['Kate'])).toHaveLength(0)
 })

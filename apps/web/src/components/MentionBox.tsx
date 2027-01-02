@@ -1,6 +1,6 @@
 'use client'
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent, type TextareaHTMLAttributes } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject, type SyntheticEvent, type TextareaHTMLAttributes } from 'react'
 import { insertName, matching, mentionAt } from '@/lib/mention'
 
 interface Pickable {
@@ -18,12 +18,15 @@ interface Props<T extends Pickable> extends Omit<TextareaHTMLAttributes<HTMLText
   value: string
   onChange: (text: string) => void
   onPick: (person: T) => void
+  /** For a caller that also writes at the cursor: the emoji button. */
+  boxRef?: RefObject<HTMLTextAreaElement | null>
 }
 
 /** A text box where "@ka" offers people (rows 148 and 151). Picking one writes their name. Enter in
  *  the text never picks: a tag opens the entry to somebody, so it takes a deliberate choice. */
-export function MentionBox<T extends Pickable>({ label, people, value, onChange, onPick, ...rest }: Props<T>) {
-  const box = useRef<HTMLTextAreaElement>(null)
+export function MentionBox<T extends Pickable>({ label, people, value, onChange, onPick, boxRef, ...rest }: Props<T>) {
+  const ownRef = useRef<HTMLTextAreaElement>(null)
+  const box = boxRef ?? ownRef
   const list = useRef<HTMLDivElement>(null)
   const [caret, setCaret] = useState(0)
   const [offered, setOffered] = useState<T[]>([])
@@ -40,7 +43,7 @@ export function MentionBox<T extends Pickable>({ label, people, value, onChange,
     box.current?.focus()
     box.current?.setSelectionRange(goTo.current, goTo.current)
     goTo.current = null
-  }, [value])
+  }, [box, value])
 
   function moved(e: SyntheticEvent<HTMLTextAreaElement>) {
     const { value: text, selectionStart } = e.currentTarget

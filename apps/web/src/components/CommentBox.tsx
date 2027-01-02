@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { GifPicker } from '@/components/GifPicker'
 import { MentionBox } from '@/components/MentionBox'
+import { useEmojiButton } from '@/components/useEmojiButton'
 import type { Mentionable } from '@/lib/api'
 import type { Gif } from '@/lib/klipy'
 import { picksIn } from '@/lib/mention'
@@ -58,6 +59,10 @@ export function CommentBox({ draft, onDraft: change, box, people, gifKey, busy, 
   const onDraft = useCallback((to: (now: Draft) => Draft) => change(box, to), [change, box])
   const onPicking = useCallback((gifComing: boolean) => onDraft((now) => ({ ...now, gifComing })), [onDraft])
 
+  const write = (next: string) => onDraft((now) => ({ ...now, text: next, picks: picksIn(next, now.picks) }))
+  const textBox = useRef<HTMLTextAreaElement>(null)
+  const emoji = useEmojiButton(textBox, text, write, { onOpen: () => setFindingGif(false) }) // one list at a time
+
   function closeGifs() {
     setFindingGif(false)
     gifButton.current?.focus()
@@ -65,6 +70,7 @@ export function CommentBox({ draft, onDraft: change, box, people, gifKey, busy, 
 
   return (
     <>
+      {emoji.list}
       {findingGif && gifKey && (
         <GifPicker
           gifKey={gifKey}
@@ -102,15 +108,20 @@ export function CommentBox({ draft, onDraft: change, box, people, gifKey, busy, 
           maxLength={MAX_CHARS}
           autoFocus={autoFocus}
           value={text}
-          onChange={(next) => onDraft((now) => ({ ...now, text: next, picks: picksIn(next, now.picks) }))}
+          onChange={write}
+          boxRef={textBox}
         />
+        {emoji.button}
         {gifKey && (
           <button
             ref={gifButton}
             type="button"
             className="btn btn-secondary"
             aria-expanded={findingGif}
-            onClick={() => setFindingGif(!findingGif)}
+            onClick={() => {
+              emoji.close()
+              setFindingGif(!findingGif)
+            }}
           >
             GIF
           </button>

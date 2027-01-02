@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:e2e": "playwright test",
-    "icons": "node scripts/make-apple-icon.mjs"
+    "icons": "node scripts/make-apple-icon.mjs",
+    "emoji": "node scripts/update-emoji.mjs"
   },
   "dependencies": {
     "@opentelemetry/api": "1.9.1",
@@ -18,6 +19,7 @@
     "@opentelemetry/resources": "2.12.2",
     "@opentelemetry/sdk-trace-base": "2.12.2",
     "@vercel/otel": "2.3.0",
+    "frimousse": "0.4.0",
     "lucide-react": "^1.94.0",
     "next": "16.5.3",
     "react": "^19.3.1",
