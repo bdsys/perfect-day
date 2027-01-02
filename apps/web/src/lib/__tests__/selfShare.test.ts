@@ -10,6 +10,7 @@ it.each([
   [at(15, 0, 0), 'tomorrow at 12:00 AM'],
   [at(14, 16, 10), 'in the next few minutes'], // the task looks every five minutes
   [at(14, 15, 0), 'in the next few minutes'],
+  [at(16, 0, 30), 'on Wednesday at 12:30 AM'], // the night the clocks go forward
   [null, 'in about 24 hours'], // the clock starts within minutes
 ])('%s is said as "%s"', (when, said) => {
   // Newer browsers put a narrow space before PM.
@@ -32,7 +33,7 @@ it('is about to share itself only while nothing holds it back', () => {
 })
 
 it('says why a draft waits, for every reason the API has', () => {
-  const reasons = ['kept', 'older', 'read_only', 'private', 'event_gone', 'nobody', 'tagged', 'writing', 'no_story', 'words', 'suggestion', 'no_photo'] as const
+  const reasons = ['kept', 'older', 'read_only', 'private', 'event_gone', 'nobody', 'before_people', 'tagged', 'writing', 'no_story', 'words', 'suggestion', 'no_photo'] as const
   for (const reason of reasons) expect(waitingText(state({ reason }))).toMatch(/\.$/)
   expect(waitingText(state({ reason: 'no_photo' }))).toBe('Add a photo and this shares itself 24 hours later.')
   expect(waitingText(state({ reason: 'words' }))).toBe('This has words to check, so it waits for you.')

@@ -1213,3 +1213,37 @@ describe('a draft that shares itself (row 169)', () => {
     expect(screen.getByText('Tigers.')).toBeInTheDocument()
   })
 })
+
+describe('a draft that shares itself, later (row 169)', () => {
+  const draft = {
+    id: 'e1', entry_date: '2026-05-16', entry_end_date: null, title: 'Zoo', status: 'draft', review_version: 'v1',
+    body_markdown: 'Lions.', events: [], photos: [],
+    self_share: { state: 'waiting', reason: 'no_photo', shares_at: null, people: 2 },
+  }
+  const back = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+
+  it('back on the page, each draft says what is true now', async () => {
+    ;(api.entries.list as jest.Mock).mockResolvedValue([draft])
+    render(<DiaryDetailPage />)
+    expect(await screen.findByText(/^Add a photo/)).toBeInTheDocument()
+    ;(api.entries.list as jest.Mock).mockResolvedValue([{ ...draft, self_share: { ...draft.self_share, state: 'scheduled', reason: null } }])
+    await back()
+    expect(screen.getByText('Shares itself in about 24 hours')).toBeInTheDocument()
+    ;(api.entries.list as jest.Mock).mockResolvedValue([{ ...draft, status: 'published', self_share: null }])
+    await back()
+    expect(screen.queryByText(/^Shares itself/)).toBeNull()
+    expect(screen.getByText('published')).toBeInTheDocument()
+  })
+
+  it('pressed too late, its card says so', async () => {
+    const scheduled = { ...draft, self_share: { ...draft.self_share, state: 'scheduled', reason: null } }
+    ;(api.entries.list as jest.Mock).mockResolvedValue([scheduled])
+    ;(api.entries.keepAsDraft as jest.Mock).mockRejectedValue(new ApiError(409, 'already_shared', 'already_shared'))
+    ;(api.entries.get as jest.Mock).mockResolvedValue({ ...draft, status: 'published', self_share: null })
+    render(<DiaryDetailPage />)
+    const button = await screen.findByRole('button', { name: 'Keep as draft' })
+    await act(async () => { fireEvent.click(button) })
+    expect(await screen.findByText('published')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Too late: it was shared a moment ago. You can still unpublish it.')
+  })
+})

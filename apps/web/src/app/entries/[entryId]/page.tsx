@@ -206,7 +206,7 @@ function EntryDetailPageInner() {
     api.entries.get(entry.id)
       .then((e) => {
         const who = (people: Person[]) => people.map((p) => p.id).join()
-        if (e.status !== entry.status || e.can_edit !== entry.can_edit || who(e.tags ?? []) !== who(tags) || e.self_share?.shares_at !== entry.self_share?.shares_at) setEntry(e)
+        if (e.status !== entry.status || e.can_edit !== entry.can_edit || who(e.tags ?? []) !== who(tags) || JSON.stringify(e.self_share ?? null) !== JSON.stringify(entry.self_share ?? null)) setEntry(e)
       })
       .catch((e: unknown) => {
         if (!(e instanceof ApiError) || e.status !== 404) return
@@ -477,12 +477,23 @@ function EntryDetailPageInner() {
   const unsure = entry?.can_edit && entry.status === 'draft' && entry.self_share === null ? entry.review_version : undefined
   useEffect(() => {
     if (unsure === undefined) return
-    api.entries.get(entryId).then(
-      ({ self_share }) => {
-        if (self_share) setEntry((cur) => (cur?.status === 'draft' ? { ...cur, self_share } : cur))
-      },
-      () => {},
-    )
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let left = false
+    const ask = () =>
+      api.entries.get(entryId).then(
+        ({ self_share }) => {
+          if (self_share && !left) setEntry((cur) => (cur?.status === 'draft' ? { ...cur, self_share } : cur))
+        },
+        (e: unknown) => {
+          // Until it is known, the page would say "draft" of one that is about to go out.
+          if (!left && !(e instanceof ApiError && e.status < 500)) timer = setTimeout(ask, 5_000)
+        },
+      )
+    void ask()
+    return () => {
+      left = true
+      clearTimeout(timer)
+    }
   }, [unsure, entryId])
 
   // Tapped in the bell, about the entry that is open. What someone is typing stays.
@@ -560,7 +571,7 @@ function EntryDetailPageInner() {
           <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>{formatDateRange(entry.entry_date, entry.entry_end_date)}{entry.child_age && ` · ${entry.child_age}`}</span>
           <WeatherBadge enrichments={entry.enrichments ?? []} unit={unit} />
         </div>
-        {entry.can_edit && entry.status === 'draft' && !editing && (
+        {entry.can_edit && !editing && (
           <SelfShareLine entry={entry} onKept={(self_share) => setEntry({ ...entry, self_share })} onGone={refreshAfterImport} />
         )}
         {!editing && <EntryPlace entry={entry} onUpdated={setEntry} readOnly={readOnly} />}

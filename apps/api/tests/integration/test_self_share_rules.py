@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from app.models import (
     DiaryPermission,
@@ -18,7 +18,7 @@ from app.models import (
 )
 from app.services.ai_draft_jobs import add_job
 from app.services.self_share import with_sharing
-from tests.fixtures.factories import make_diary, make_user
+from tests.fixtures.factories import make_diary, make_event, make_user
 from tests.integration.self_share_helpers import (
     add_photo,
     make_rule,
@@ -67,12 +67,32 @@ async def _unread(db, zoo):
     row.payload = {k: v for k, v in row.payload.items() if k != "visibility"}
 
 
+async def _private_copy(db, zoo):
+    """The same happening in the other parent's calendar; it isn't put on the entry."""
+    row = await db.scalar(select(Event).where(Event.entry_id == zoo.entry.id))
+    await make_event(
+        db,
+        diary_id=zoo.diary.id,
+        occurred_at=row.occurred_at,
+        payload={**row.payload, "visibility": "private"},
+    )
+
+
 async def _event_gone(db, zoo):
     await db.execute(delete(Event).where(Event.entry_id == zoo.entry.id))
 
 
 async def _nobody(db, zoo):
     await db.execute(delete(DiaryPermission).where(DiaryPermission.diary_id == zoo.diary.id))
+
+
+async def _before_people(db, zoo):
+    """Everybody in the diary joined after the photo."""
+    await db.execute(
+        update(DiaryPermission)
+        .where(DiaryPermission.diary_id == zoo.diary.id)
+        .values(created_at=datetime.now(UTC) + timedelta(minutes=1))
+    )
 
 
 async def _tagged(db, zoo):
@@ -113,8 +133,10 @@ async def _no_photo(db, zoo):
         (_leaving, "read_only"),
         (_private, "private"),
         (_unread, "private"),
+        (_private_copy, "private"),
         (_event_gone, "event_gone"),
         (_nobody, "nobody"),
+        (_before_people, "before_people"),
         (_tagged, "tagged"),
         (_writing, "writing"),
         (_no_text, "no_story"),

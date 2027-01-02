@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { api, type Entry } from '@/lib/api'
-import { selfShareChanged, sharesItself } from '@/lib/selfShare'
+import { selfShareChanged, sharesItself, TOO_LATE } from '@/lib/selfShare'
 import { SelfShareLine } from './SelfShareLine'
 
 /**
@@ -15,6 +15,7 @@ import { SelfShareLine } from './SelfShareLine'
 export function AddedToDraft({ entryId, onDone }: { entryId: string; onDone?: () => void }) {
   const [entry, setEntry] = useState<Entry | null>(null)
   const [kept, setKept] = useState(false)
+  const [late, setLate] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -27,25 +28,33 @@ export function AddedToDraft({ entryId, onDone }: { entryId: string; onDone?: ()
     void Promise.resolve().then(load).then(() => selfShareChanged(entryId))
   }, [load, entryId])
 
-  if (!entry || !(kept || sharesItself(entry.self_share))) return null
+  if (!entry || !(kept || late || sharesItself(entry.self_share))) return null
   const title = entry.title?.trim() || 'Your entry'
   return (
     <section className="sharing-soon" aria-label={title}>
       <h2>{title}</h2>
-      {kept ? (
+      {late ? (
+        <>
+          <p className="error-message" role="alert">{TOO_LATE}</p>
+          <Link href={`/entries/${entryId}`} className="btn btn-primary">Open it</Link>{' '}
+        </>
+      ) : kept ? (
         <p role="status">It stays a draft. <Link href={`/entries/${entryId}`}>Open it</Link></p>
       ) : (
         <>
           <p>Nobody checks that the story is true, so read it now.</p>
-          <div className="self-share-story">{entry.body_markdown}</div>
           <SelfShareLine
             entry={entry}
             onKept={(self_share) => {
               setEntry({ ...entry, self_share })
               setKept(true)
             }}
-            onGone={() => void load()}
+            onGone={(tooLate) => {
+              setLate(tooLate)
+              void load()
+            }}
           />
+          <div className="self-share-story">{entry.body_markdown}</div>
           <Link href={`/entries/${entryId}`} className="btn btn-secondary">Change it</Link>{' '}
         </>
       )}

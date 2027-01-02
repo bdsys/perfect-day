@@ -15,6 +15,7 @@ The design: docs/superpowers/specs/2027-01-01-self-sharing-entries-design.md.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -32,6 +33,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    update,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,6 +55,7 @@ from app.services.private_events import is_private, is_unread
 from app.services.read_only import read_only_diary_ids
 from app.services.sharing import effective_role, may_edit_diary
 from app.services.tags import people_in
+from app.workers.twins import are_twins, held_back_copies
 
 Sharing = Literal["draft", "ask", "auto"]
 KEEP: Sharing = "draft"
@@ -60,6 +63,9 @@ ASK: Sharing = "ask"
 AUTO: Sharing = "auto"
 
 WAIT = timedelta(hours=24)
+# This long after its time it isn't shared any more but gets a new day: the server was off, or
+# an older release ran, and nobody could see the banner or stop it.
+TOO_LATE = timedelta(hours=1)
 
 # Why a draft of an automatic rule isn't going out. In the order they are looked at:
 # "no_photo" is last, so the page asks for a photo only when a photo is all that is missing.
@@ -70,6 +76,7 @@ Reason = Literal[
     "private",  # one of its events is marked private in Google, or may be
     "event_gone",  # the event it was written from was moved or removed
     "nobody",  # nobody is in the diary to share with
+    "before_people",  # its photos are from before anybody else was in the diary
     "tagged",  # publishing would open it to somebody outside the diary
     "writing",  # the AI is on it
     "no_story",  # no text, or only the plain list of events
@@ -130,7 +137,7 @@ async def states(
     owner = await db.get_one(User, diary.owner_user_id, populate_existing=True)
     members = (
         await db.execute(
-            select(DiaryPermission.user_id, DiaryPermission.role).where(
+            select(DiaryPermission.user_id, DiaryPermission.role, DiaryPermission.created_at).where(
                 DiaryPermission.diary_id == diary.id
             )
         )
@@ -139,7 +146,10 @@ async def states(
     may_edit = {owner.id} | {
         m.user_id for m in members if effective_role(m.role, owner.subscription_tier) == "editor"
     }
+    first_joined = min((m.created_at for m in members), default=None)
     writing = await ai_statuses(db, ids)
+    # Also a copy of the event in the other parent's calendar, which is not on the entry.
+    private = await held_back_copies(db, [event for e in drafts for event in e.events])
     paused = owner.deleted_at is not None or diary.id in await read_only_diary_ids(
         db, owner.id, owner.subscription_tier
     )
@@ -149,14 +159,30 @@ async def states(
         since = [
             datetime.fromisoformat(m.rule.options["sharing_since"]) for m in entry.rule_matches
         ]
-        shown = [p for p in entry.entry_photos if p.photo is not None and not p.photo.deleted_at]
+        photos = [
+            p
+            for p in entry.entry_photos
+            if p.photo is not None and not p.photo.deleted_at and p.added_by_user_id in may_edit
+        ]
         looked_at: list[tuple[Reason, bool]] = [
             ("kept", clock is not None and clock.stopped_at is not None),
             ("older", entry.created_at <= max(since)),
             ("read_only", paused),
-            ("private", any(is_private(e.payload) or is_unread(e) for e in entry.events)),
+            (
+                "private",
+                any(is_private(e.payload) or is_unread(e) for e in entry.events)
+                or any(are_twins(copy, e) for copy in private for e in entry.events),
+            ),
             ("event_gone", not entry.events and entry.body_source == "llm"),
             ("nobody", not members),
+            (
+                "before_people",
+                # Months of drafts must not all go out the day after the first one joins.
+                bool(photos)
+                and not any(
+                    p.added_at and first_joined and p.added_at > first_joined for p in photos
+                ),
+            ),
             ("tagged", any(person.id not in inside for person in people_in(entry))),
             ("writing", entry.id in writing),
             (
@@ -165,7 +191,7 @@ async def states(
             ),
             ("words", bool(entry.flagged_tokens)),
             ("suggestion", entry.suggested_body_markdown is not None),
-            ("no_photo", not any(p.added_by_user_id in may_edit for p in shown)),
+            ("no_photo", not photos),
         ]
         return next((reason for reason, holds in looked_at if holds), None)
 
@@ -175,13 +201,19 @@ async def states(
             found[entry.id] = SelfShareOut(state="waiting", reason=reason, people=len(members))
             continue
         clock = clocks.get(entry.id)
-        runs = clock is not None and clock.version == review_version(entry)
+        runs = clock is not None and clock.version == _version(entry)
         found[entry.id] = SelfShareOut(
             state="scheduled",
             shares_at=clock.shares_at if clock is not None and runs else None,
             people=len(members),
         )
     return found
+
+
+def _version(entry: Entry) -> str:
+    """What the clock runs for: the draft as it reads, and the events it is about."""
+    events = hashlib.sha256(" ".join(sorted(str(e.id) for e in entry.events)).encode())
+    return f"{review_version(entry)}:{events.hexdigest()[:16]}"
 
 
 class RunningOut(BaseModel):
@@ -310,14 +342,27 @@ async def look_at(
     if state.shares_at is None:
         # The first time, or it changed: always a full 24 hours from here.
         clock.started_at = clock.started_at or now
-        clock.version, clock.shares_at = review_version(entry), now + WAIT
+        clock.version, clock.shares_at = _version(entry), now + WAIT
         return "started"
     if state.shares_at > now:
         return None
+    if now - state.shares_at > TOO_LATE:
+        clock.started_at, clock.shares_at = now, now + WAIT
+        return "started"
     finish_draft(entry, PUBLISHED, None, now)
     clock.shares_at = None
     clock.shared_at, clock.shared_with = now, state.people
     return "shared"
+
+
+async def forget(db: AsyncSession, entry_id: uuid.UUID) -> None:
+    """A person published it, or took it out of the trash: no clock is left that could run
+    out later. The caller holds the entry's row."""
+    await db.execute(
+        update(EntrySelfShare)
+        .where(EntrySelfShare.entry_id == entry_id)
+        .values(version=None, shares_at=None, started_at=None)
+    )
 
 
 async def stop(db: AsyncSession, entry_id: uuid.UUID, by: uuid.UUID, now: datetime) -> None:
@@ -327,13 +372,17 @@ async def stop(db: AsyncSession, entry_id: uuid.UUID, by: uuid.UUID, now: dateti
 
 async def stop_all(db: AsyncSession, now: datetime) -> None:
     """After a restore from a backup: "Keep as draft" pressed since that night is lost, so
-    every draft a rule made asks instead, whether its clock was running or not."""
+    every draft a rule made asks instead, whether its clock was running or not. So does every
+    automatic rule, which may have been turned off since."""
     await _stopped(
         db,
         select(Entry.id, literal(now), literal(None)).where(
             Entry.status == "draft", Entry.creation_source == "rule"
         ),
     )
+    automatic = select(AutoCreationRule).where(AutoCreationRule.options["sharing"].astext == AUTO)
+    for rule in await db.scalars(automatic):
+        rule.options = with_sharing(rule.options, ASK, now)
 
 
 async def _stopped(db: AsyncSession, rows: Select) -> None:

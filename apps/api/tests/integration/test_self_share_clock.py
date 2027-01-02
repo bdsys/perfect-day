@@ -250,6 +250,15 @@ async def test_the_task_shares_what_is_due_and_one_failure_stops_no_other(
     assert await _status(db, other) == "published"
 
 
+async def test_after_a_restore_automatic_rules_ask(db_session, zoo):
+    """One may have been turned off since the night of the backup."""
+    await self_share.stop_all(db_session, T0)
+    await db_session.commit()
+    await db_session.refresh(zoo.rule)
+    assert zoo.rule.sharing == "ask"
+    assert "sharing_since" not in zoo.rule.options
+
+
 async def test_after_a_restore_nothing_goes_out_by_itself(db_session, zoo):
     await _look(zoo, T0)
     waiting = await ready_draft(db_session, zoo.diary, zoo.rule, None)
@@ -259,11 +268,13 @@ async def test_after_a_restore_nothing_goes_out_by_itself(db_session, zoo):
     await add_photo(db_session, waiting, zoo.sam)
     async with worker_session() as db:
         assert await looks_due(db) == []
+    # Its rule asks now, until somebody makes it automatic again.
     made_after = await ready_draft(db_session, zoo.diary, zoo.rule, zoo.sam)
-    assert await _look(zoo, T0, made_after) == "started"
+    assert await _look(zoo, T0, made_after) is None
 
 
-async def test_it_waits_for_somebody_to_share_with(client, db_session):
+async def test_a_photo_from_before_anybody_was_there_starts_nothing(client, db_session):
+    """Months of drafts must not all go out the day after Grandma joins."""
     from tests.fixtures.factories import make_diary, make_user
     from tests.integration.self_share_helpers import make_rule
 
@@ -274,4 +285,44 @@ async def test_it_waits_for_somebody_to_share_with(client, db_session):
         assert await look_at(db, entry.id, T0) is None
     await share(db_session, diary, await make_user(db_session))
     async with worker_session() as db:
+        assert await look_at(db, entry.id, T0) is None
+    await add_photo(db_session, entry, sam)
+    async with worker_session() as db:
         assert await look_at(db, entry.id, T0) == "started"
+
+
+async def test_much_too_late_it_gets_a_new_day(db_session, zoo):
+    """The server was off when the time came: nobody could see the banner or stop it."""
+    await _look(zoo, T0)
+    late = T0 + 3 * DAY
+    assert await _look(zoo, late) == "started"
+    clock = await _clock(db_session, zoo.entry)
+    assert (clock.shares_at, clock.started_at) == (late + DAY, late)
+    assert await _status(db_session, zoo.entry) == "draft"
+    assert await _look(zoo, late + DAY + 30 * MINUTE) == "shared"
+
+
+async def test_published_by_a_person_its_clock_is_gone(client, db_session, zoo):
+    await _look(zoo, T0)
+    r = await client.post(f"/v1/entries/{zoo.entry.id}/publish", headers=auth(zoo.sam))
+    assert r.status_code == 200
+    clock = await _clock(db_session, zoo.entry)
+    assert (clock.shares_at, clock.started_at, clock.stopped_at) == (None, None, None)
+
+
+async def test_trashed_and_back_between_two_looks_it_has_24_hours_again(client, db_session, zoo):
+    await _look(zoo, T0)
+    url = f"/v1/entries/{zoo.entry.id}"
+    assert (await client.delete(url, headers=auth(zoo.sam))).status_code == 204
+    assert (await client.post(f"{url}/restore", headers=auth(zoo.sam))).status_code == 200
+    assert await _look(zoo, T0 + DAY) == "started"
+
+
+async def test_another_event_starts_it_again(db_session, zoo):
+    """One of its events was cancelled, or joined it: the story may be about something else."""
+    from tests.fixtures.factories import make_event
+
+    await _look(zoo, T0)
+    await make_event(db_session, entry=zoo.entry)
+    await db_session.commit()
+    assert await _look(zoo, T0 + DAY) == "started"

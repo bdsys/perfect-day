@@ -1079,7 +1079,7 @@ export type Audience = 'everyone' | 'us'
 
 /** Why a draft of an automatic rule isn't going out by itself. */
 export type WaitingReason =
-  | 'kept' | 'older' | 'read_only' | 'private' | 'event_gone' | 'nobody'
+  | 'kept' | 'older' | 'read_only' | 'private' | 'event_gone' | 'nobody' | 'before_people'
   | 'tagged' | 'writing' | 'no_story' | 'words' | 'suggestion' | 'no_photo'
 
 /** Whether a draft will share itself (row 169). "off": no rule shares it automatically. */

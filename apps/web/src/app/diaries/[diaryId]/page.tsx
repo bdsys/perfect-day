@@ -75,7 +75,8 @@ function EntryCard({ entry, news, aiStalled, showStatus }: { entry: Entry; news?
   )
 }
 
-/** Under a draft's card: that it shares itself, or what it waits for (row 169). */
+/** Under a card: that the draft shares itself, or what it waits for (row 169). It stays when
+ * the draft went out, to say that "Keep as draft" came too late. */
 function DraftSharing({ entry, onEntry, reload }: { entry: Entry; onEntry: (now: Entry) => void; reload: (id: string) => Promise<void> }) {
   const [error, setError] = useState('')
   async function shareNow() {
@@ -223,7 +224,13 @@ export default function DiaryDetailPage() {
   useOnReturn(() => {
     if (!user || entries.length === 0) return
     firstPage().then(
-      (page) => setEntries((shown) => stillThere(shown, page, page.length === ENTRIES_PAGE_SIZE)),
+      (page) => {
+        // A draft may share itself now, or have gone out (row 169).
+        const fresh = new Map(page.map((e) => [e.id, e]))
+        setEntries((shown) =>
+          stillThere(shown, page, page.length === ENTRIES_PAGE_SIZE)
+            .map((e) => (e.status === 'draft' ? fresh.get(e.id) ?? e : e)))
+      },
       () => {},
     )
   })
@@ -1023,7 +1030,7 @@ export default function DiaryDetailPage() {
           entries.map((e) => (
             <div key={e.id}>
               <EntryCard entry={e} news={news.byEntry[e.id]} aiStalled={aiFailures >= MAX_POLL_FAILURES} showStatus={!isViewer} />
-              {e.status === 'draft' && <DraftSharing entry={e} onEntry={putEntry} reload={reloadEntry} />}
+              {!isViewer && <DraftSharing entry={e} onEntry={putEntry} reload={reloadEntry} />}
             </div>
           ))
         )}

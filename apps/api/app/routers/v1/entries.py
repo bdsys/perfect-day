@@ -881,7 +881,9 @@ async def publish_entry(
     # original LLM body is not stored separately, so there is nothing to diff.
     status_now = JUST_US if body is not None and body.audience == "us" else PUBLISHED
     finish_draft(entry, status_now, user.id, datetime.now(tz=UTC))
-    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
+    await self_share.forget(db, entry_id)
+    return out
 
 
 @router.put("/entries/{entry_id}/audience", response_model=EntryOut)
@@ -1057,7 +1059,9 @@ async def restore_entry(
     if still_there.scalar_one_or_none() is None:
         raise HTTPException(status_code=404, detail="not_found")
     entry.deleted_at = None
-    return _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
+    await self_share.forget(db, entry_id)
+    return out
 
 
 @router.post("/entries/{entry_id}/regenerate", response_model=EntryOut)

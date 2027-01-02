@@ -35,7 +35,11 @@ function EditRulePageInner() {
     setSaving(true)
     setError('')
     try {
-      await api.rules.patch(rule.id, { name, condition, options, sharing })
+      await api.rules.patch(rule.id, {
+        name, condition, options,
+        // Only when it was changed here: it may have been turned off elsewhere since.
+        ...(sharing !== rule.sharing && { sharing }),
+      })
       router.push(`/diaries/${rule.diary_id}/rules`)
     } catch (e: unknown) {
       setError(limitMessage(e) ?? (e instanceof Error ? e.message : 'Failed to save rule'))

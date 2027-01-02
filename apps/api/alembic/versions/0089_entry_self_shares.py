@@ -2,6 +2,8 @@
 
 entry_self_shares holds a draft's clock and whether somebody stopped it. Additive: the release
 before doesn't read it, so rolling the app back needs no downgrade; nothing shares itself then.
+Once this release is back, a clock that ran out meanwhile gets a new 24 hours (TOO_LATE in
+services/self_share.py), also on an entry that was unpublished on the old release.
 
 Revision ID: 0089
 Revises: 0088

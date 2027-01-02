@@ -330,3 +330,24 @@ it('says when a draft shares itself, and Keep as draft leaves it there to read (
   expect(card('a').getByText('Story a')).toBeInTheDocument()
   expect(card('a').getByText('This stays a draft until you publish it.')).toBeInTheDocument()
 })
+
+it('back on the page, each card says what is true now, and its text stays (row 169)', async () => {
+  const waits = { state: 'waiting' as const, reason: 'no_photo' as const, shares_at: null, people: 1 }
+  const soon = { ...waits, state: 'scheduled' as const, reason: null }
+  await open([draft('a', { self_share: waits }), draft('b', { self_share: soon })])
+  e.waitingDrafts.mockResolvedValue(page([draft('a', { self_share: soon })]))
+  e.get.mockResolvedValue(draft('b', { status: 'published', self_share: null }))
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(card('a').getByText('Shares itself with 1 person in about 24 hours')).toBeInTheDocument()
+  expect(card('a').getByText('Story a')).toBeInTheDocument()
+  expect(card('b').getByText(/^Published:/)).toBeInTheDocument()
+})
+
+it('pressed too late, the card says so (row 169)', async () => {
+  await open([draft('a', { self_share: { state: 'scheduled', reason: null, shares_at: null, people: 1 } })])
+  e.keepAsDraft.mockRejectedValue(new ApiError(409, 'already_shared', 'already_shared'))
+  e.get.mockResolvedValue(draft('a', { status: 'published', self_share: null }))
+  await press('a', 'Keep as draft')
+  expect(card('a').getByRole('alert')).toHaveTextContent('Too late: it was shared a moment ago.')
+  expect(card('a').getByRole('link', { name: 'View' })).toBeInTheDocument()
+})

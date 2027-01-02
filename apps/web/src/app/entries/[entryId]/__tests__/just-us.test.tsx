@@ -191,3 +191,40 @@ describe('a draft that shares itself (row 169)', () => {
     expect(screen.queryByText(/^Shares itself/)).toBeNull()
   })
 })
+
+describe('a draft that shares itself, later (row 169)', () => {
+  const waits = { state: 'waiting' as const, reason: 'no_photo' as const, shares_at: null, people: 2 }
+  const soon = { ...waits, state: 'scheduled' as const, reason: null }
+
+  it('back on the page after a co-parent added a photo, it says that it goes out', async () => {
+    await show(entry('draft', { self_share: waits }))
+    entries.get.mockResolvedValue(entry('draft', { self_share: soon }))
+    await comeBack()
+    expect(screen.getByText('Shares itself in about 24 hours')).toBeInTheDocument()
+  })
+
+  it('pressed too late, it says so', async () => {
+    await show(entry('draft', { self_share: soon }))
+    entries.keepAsDraft.mockRejectedValue(new ApiError(409, 'already_shared', 'already_shared'))
+    entries.get.mockResolvedValue(entry('published'))
+    await click(button('Keep as draft'))
+    expect(screen.getByText('published')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Too late: it was shared a moment ago.')
+  })
+
+  it('asks again when it could not find out after a change', async () => {
+    await show(entry('draft', { self_share: soon }))
+    jest.useFakeTimers()
+    try {
+      await click(button('Edit'))
+      entries.patch.mockResolvedValue(entry('draft', { review_version: 'v2', self_share: null }))
+      entries.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(entry('draft', { review_version: 'v2', self_share: soon }))
+      await click(button('Save'))
+      expect(screen.queryByText(/^Shares itself/)).toBeNull()
+      await act(async () => { jest.advanceTimersByTime(5_000) })
+      expect(screen.getByText('Shares itself in about 24 hours')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})

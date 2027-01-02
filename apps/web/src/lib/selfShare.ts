@@ -6,13 +6,19 @@ export function whenShared(sharesAt: string | null, now: Date): string {
   if (!sharesAt) return 'in about 24 hours'
   const at = new Date(sharesAt)
   if (at <= now) return 'in the next few minutes'
-  const day = at.toDateString() === now.toDateString() ? 'today' : 'tomorrow' // never further away
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  const day =
+    at.toDateString() === now.toDateString() ? 'today'
+    : at.toDateString() === next.toDateString() ? 'tomorrow'
+    : `on ${at.toLocaleDateString('en-US', { weekday: 'long' })}` // the night the clocks go forward
   return `${day} at ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
 }
 
 export const withPeople = (n: number): string => `with ${n} ${n === 1 ? 'person' : 'people'}`
 
 export const sharesItself = (s: SelfShare | null | undefined): s is SelfShare => s?.state === 'scheduled'
+
+export const TOO_LATE = 'Too late: it was shared a moment ago. You can still unpublish it.'
 
 const WAITS: Record<WaitingReason, string> = {
   kept: 'This stays a draft until you publish it.',
@@ -21,6 +27,7 @@ const WAITS: Record<WaitingReason, string> = {
   private: 'Its event is private in Google Calendar, or may be, so it waits for you.',
   event_gone: 'Its event was moved or removed, so it waits for you.',
   nobody: 'Nobody is in this diary yet, so there is nobody to share it with.',
+  before_people: 'Its photos are from before anyone else was in this diary, so it waits for you.',
   tagged: 'Somebody who isn’t in this diary is tagged, so it waits for you.',
   writing: 'The AI is still writing this.',
   no_story: 'This has no story yet, so it waits for you.',

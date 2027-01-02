@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AddedToDraft } from '../AddedToDraft'
 import { SelfShareLine } from '../SelfShareLine'
 import { SharingSoon } from '../SharingSoon'
+import { StatusBadge } from '../StatusBadge'
 import { api, ApiError, type Entry, type RunningShare, type SelfShare } from '@/lib/api'
 import { onSelfShareChange } from '@/lib/selfShare'
 
@@ -139,7 +140,64 @@ describe('the banner', () => {
   })
 })
 
+describe('pressed too late (row 169)', () => {
+  beforeEach(() => keep.mockRejectedValue(new ApiError(409, 'already_shared', 'already_shared')))
+
+  it('the banner says so, also once it has nothing else to show, until it is closed', async () => {
+    render(<SharingSoon />)
+    const button = await screen.findByRole('button', { name: 'Keep as draft' })
+    list.mockResolvedValue({ entries: [] })
+    await act(async () => { fireEvent.click(button) })
+    expect(screen.getByRole('alert')).toHaveTextContent("Too late: 'Zoo with Grandma' was shared a moment ago. You can still unpublish it.")
+    expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/entries/e1')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+
+  it('so does the box after adding a photo', async () => {
+    get.mockResolvedValueOnce(entry()).mockResolvedValue(entry({ status: 'published', self_share: null }))
+    render(<AddedToDraft entryId="e1" />)
+    const button = await screen.findByRole('button', { name: 'Keep as draft' })
+    await act(async () => { fireEvent.click(button) })
+    expect(screen.getByRole('alert')).toHaveTextContent('Too late: it was shared a moment ago.')
+    expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/entries/e1')
+  })
+})
+
+describe('a page left open', () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 11, 14, 16, 15) }))
+  afterEach(() => jest.useRealTimers())
+  const shares_at = new Date(2026, 11, 15, 16, 10).toISOString()
+
+  it('says "today" the next day, when its tab is opened again', () => {
+    render(
+      <>
+        <SelfShareLine entry={entry({ self_share: { ...SOON, shares_at } })} onKept={jest.fn()} onGone={jest.fn()} />
+        <StatusBadge entry={entry({ self_share: { ...SOON, shares_at } })} />
+      </>,
+    )
+    expect(screen.getAllByText(/tomorrow at 4:10/)).toHaveLength(2)
+    jest.setSystemTime(new Date(2026, 11, 15, 9, 0))
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(screen.getAllByText(/today at 4:10/)).toHaveLength(2)
+  })
+
+  it('and by itself, when it was never left', () => {
+    render(<StatusBadge entry={entry({ self_share: { ...SOON, shares_at } })} />)
+    jest.setSystemTime(new Date(2026, 11, 15, 9, 0))
+    act(() => { jest.advanceTimersByTime(60_000) })
+    expect(screen.getByText(/today at 4:10/)).toBeInTheDocument()
+  })
+})
+
 describe('after a photo was added somewhere else', () => {
+  it('has the time and the button above the story, which can be long', async () => {
+    get.mockResolvedValue(entry())
+    render(<AddedToDraft entryId="e1" />)
+    const button = await screen.findByRole('button', { name: 'Keep as draft' })
+    expect(button.compareDocumentPosition(screen.getByText('We saw the lions.'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it('shows the story, the time and Keep as draft', async () => {
     get.mockResolvedValue(entry())
     render(<AddedToDraft entryId="e1" onDone={jest.fn()} />)
