@@ -1662,6 +1662,49 @@ section.phone-notices { margin-bottom: 1rem; }
   padding: 0.5rem 0.65rem;
 }
 
+/* The emoji button and its list (row 168). A phone's keyboard has emoji, so where a finger is the
+   only pointer there is no button. */
+.emoji-button { align-items: center; display: inline-flex; }
+@media (hover: none) and (pointer: coarse) {
+  .emoji-button { display: none; }
+}
+.emoji-field-top { align-items: center; display: flex; justify-content: space-between; margin-bottom: 0.25rem; }
+.emoji-field-top .form-label { margin: 0; }
+.emoji-field-top .emoji-button { padding: 0.25rem 0.5rem; }
+
+.emoji-list {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 0.75rem;
+  max-width: 24rem;
+  padding: 0.75rem;
+  scroll-margin: 5rem 0 1rem; /* clear of the header bar */
+}
+.emoji-search { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+.emoji-search input { flex: 1; font-size: 1rem; margin: 0; min-width: 0; }
+.emoji-view { height: 16rem; position: relative; }
+.emoji-list [frimousse-category-header] {
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  padding: 0.35rem 0.25rem;
+}
+.emoji-list [frimousse-emoji] {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  flex: 1;
+  font-size: 1.35rem;
+  height: 2.1rem;
+  justify-content: center;
+  padding: 0;
+}
+.emoji-list [frimousse-emoji][data-active] { background: var(--bg); outline: 2px solid var(--accent); outline-offset: -2px; }
+.emoji-list [frimousse-loading], .emoji-list [frimousse-empty] { color: var(--text-muted); }
+
 /* GIFs in comments (row 149). */
 .gif-picker {
   border: 1px solid var(--border);

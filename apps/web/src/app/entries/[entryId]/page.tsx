@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react'
+import { Suspense, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import AppHeader from '@/components/AppHeader'
 import { EntryTalk } from '@/components/EntryTalk'
 import { PeoplePictures } from '@/components/PersonAvatar'
@@ -30,6 +30,7 @@ import { EntryPlace } from '@/components/EntryPlace'
 import { EntryTags } from '@/components/EntryTags'
 import { WhoCanSee } from '@/components/WhoCanSee'
 import { MentionBox } from '@/components/MentionBox'
+import { EmojiField } from '@/components/EmojiField'
 import { NamedText } from '@/components/NamedText'
 import { GooglePhotosPick } from '@/components/GooglePhotosPick'
 import { PhotoImportNotice } from '@/components/PhotoImportNotice'
@@ -586,30 +587,34 @@ function EntryDetailPageInner() {
                 onChange={(e) => setEditEntryEndDate(e.target.value)}
               />
             </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="entry-title">Title</label>
-              <input
-                id="entry-title"
-                type="text"
-                value={editTitle}
-                onChange={(e) => setEditTitle(e.target.value)}
-                placeholder="(no title)"
-              />
-            </div>
-            <div className="form-field">
-              <label className="form-label" htmlFor="entry-body">Body</label>
-              <MentionBox
-                id="entry-body"
-                label="Tag a friend"
-                people={askFriends}
-                value={editBody}
-                onChange={setEditBody}
-                onPick={(p) => setPicked((all) => (all.some((x) => x.id === p.id) || tags.some((x) => x.id === p.id) ? all : [...all, p]))}
-                rows={20}
-                style={{ width: '100%', fontFamily: 'inherit', fontSize: '0.9rem', resize: 'vertical' }}
-                placeholder="Entry body (Markdown)"
-              />
-            </div>
+            <EmojiField id="entry-title" name="Title" value={editTitle} onChange={setEditTitle} button="Add an emoji to the title">
+              {(box: RefObject<HTMLInputElement | null>) => (
+                <input
+                  ref={box}
+                  id="entry-title"
+                  type="text"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  placeholder="(no title)"
+                />
+              )}
+            </EmojiField>
+            <EmojiField id="entry-body" name="Body" value={editBody} onChange={setEditBody} button="Add an emoji to the text">
+              {(box: RefObject<HTMLTextAreaElement | null>) => (
+                <MentionBox
+                  boxRef={box}
+                  id="entry-body"
+                  label="Tag a friend"
+                  people={askFriends}
+                  value={editBody}
+                  onChange={setEditBody}
+                  onPick={(p) => setPicked((all) => (all.some((x) => x.id === p.id) || tags.some((x) => x.id === p.id) ? all : [...all, p]))}
+                  rows={20}
+                  style={{ width: '100%', fontFamily: 'inherit', fontSize: '0.9rem', resize: 'vertical' }}
+                  placeholder="Entry body (Markdown)"
+                />
+              )}
+            </EmojiField>
             {picked.length > 0 && (
               <div className="entry-tags" style={{ marginBottom: '0.75rem' }}>
                 <p role="status">{listNames(picked.map((p) => p.name))} will be tagged when you save.</p>
