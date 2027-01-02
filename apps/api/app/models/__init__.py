@@ -1021,11 +1021,15 @@ class GuestPhoto(TimestampMixin, Base):
     # Decodes started. A decode that kills its worker (out of memory) never reports, so
     # the sweep gives up on a stuck row after MAX_DECODE_ATTEMPTS instead of retrying.
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    # Row 163: the random id the guest's page made for this pick, so a photo sent again after
+    # a cut-off is stored once. NULL for photos from before, or sent without one.
+    upload_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
     __table_args__ = (
         CheckConstraint(
             "status IN ('processing','ready','failed','added')", name="ck_guest_photos_status"
         ),
+        Index("uq_guest_photos_sender_upload", "sender_id", "upload_id", unique=True),
         Index("ix_guest_photos_diary_id_status", "diary_id", "status"),
         Index("ix_guest_photos_sender_id", "sender_id"),
     )

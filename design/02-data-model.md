@@ -536,7 +536,7 @@ A party's invitation page, the answers to it, and the parent's questions to gues
 ### `guest_photo_senders`, `guest_photos`
 Who sent photos through a party or photo-request link, and the photos, waiting for the parent to add or delete them.
 - `guest_photo_senders`: `diary_id`, `party_id` NULL, `photo_request_id` NULL, `source_kind` *(`party | photo_request`; still says so once the party is deleted)*, `name` text, `secret_hash` text UNIQUE
-- `guest_photos`: `diary_id`, `sender_id`, `status` *(`processing | ready | failed | added`)*, `upload_s3_key`, `s3_key`, `thumbnail_s3_key` text NULL, `dek_ciphertext` bytea *(encrypted like `photos`)*, `bytes` bigint NULL, `taken_at` NULL, `photo_id` NULL and `added_at` NULL *(once added)*, `attempts` int *(decodes started; given up after 3)*
+- `guest_photos`: `diary_id`, `sender_id`, `status` *(`processing | ready | failed | added`)*, `upload_s3_key`, `s3_key`, `thumbnail_s3_key` text NULL, `dek_ciphertext` bytea *(encrypted like `photos`)*, `bytes` bigint NULL, `taken_at` NULL, `photo_id` NULL and `added_at` NULL *(once added)*, `attempts` int *(decodes started; given up after 3)*, `upload_id` UUID NULL *(row 163, migration 0088: the random id the guest's page made for the picked photo; UNIQUE with `sender_id`, so one sent again after a cut-off is stored once)*
 
 ### `photo_shares`, `photo_share_items`, `received_photos`
 Photos sent from an entry to one other parent (row 72). The link works for a week and for one claim; the photos are copied to whoever claims it. Sent to a friend by name (row 147), a share is claimed from the start and has no `public_links` row.

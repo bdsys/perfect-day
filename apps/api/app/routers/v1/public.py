@@ -201,7 +201,7 @@ class PublicSenderCreated(BaseModel):
 
 class PublicGuestPhotoCreated(BaseModel):
     id: uuid.UUID
-    status: Literal["processing"]
+    status: str  # "processing", or what has become of a photo that was sent before
 
 
 class PublicGuestPhotoOut(BaseModel):
@@ -572,6 +572,7 @@ async def public_photo_upload(
     token: str,
     _slot: None = Depends(upload_slot),
     x_photo_secret: str | None = Header(default=None),
+    x_upload_id: uuid.UUID | None = Header(default=None),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PublicGuestPhotoCreated:
     """Store a photo sent as the raw request body, for the worker to re-encode.
@@ -585,10 +586,17 @@ async def public_photo_upload(
     2. the transaction ends, so no database connection idles in one during the read;
     3. the body, in memory only up to MAX_BYTES (413) and within
        GUEST_BODY_READ_SECONDS (408 `body_timeout`);
-    4. its type, sniffed from the bytes (415);
-    5. the link and sender again (either may have gone during the read), then the
-       store, under the diary lock and the caps.
+    4. the link and sender again (either may have gone during the read);
+    5. X-Upload-Id: a photo this sender has sent with it before is the answer;
+    6. its type, sniffed from the bytes (415);
+    7. the store, under the diary lock and the caps.
     All of it holds one of GUEST_UPLOAD_SLOTS.
+
+    X-Upload-Id is a random id the page makes per picked photo and repeats when it sends
+    that photo again, because it can lose the answer to a request that worked (row 163). A
+    repeat is answered with the first photo, also when the sender, the link or the diary is
+    full. With an empty body it asks whether the photo arrived: the photo if it is stored,
+    else the 415 any empty body gets.
     """
     from app.workers import guest_photos as worker
 
@@ -601,13 +609,19 @@ async def public_photo_upload(
             data = await read_capped_bytearray(request)
     except TimeoutError:
         raise HTTPException(status_code=408, detail="body_timeout") from None
-    if detect_mime(bytes(data[:32])) not in ALLOWED_MIME:
-        raise HTTPException(status_code=415, detail="unsupported_mime")
 
     target, diary = await _live_target(db, token, uploading=True)
     sender = await guest.own_sender(db, **_link_ids(target), secret=x_photo_secret)
-    gp = await guest.store_upload(db, diary, sender, data)
+    if x_upload_id is not None:
+        before = await guest.photo_of_upload(db, sender.id, x_upload_id)
+        if before is not None:
+            return PublicGuestPhotoCreated(id=before.id, status=before.status)
+    if detect_mime(bytes(data[:32])) not in ALLOWED_MIME:
+        raise HTTPException(status_code=415, detail="unsupported_mime")
+    gp, is_new = await guest.store_upload(db, diary, sender, data, x_upload_id)
     del data
+    if not is_new:  # another copy got there first: its photo is not ours to queue or discard
+        return PublicGuestPhotoCreated(id=gp.id, status=gp.status)
     try:
         await db.commit()
     except BaseException:

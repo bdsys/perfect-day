@@ -105,11 +105,14 @@ async def _sender(client, token, name="Gran", expect=201):
     return r.json().get("secret") if expect == 201 else r
 
 
-async def _upload(client, token, secret, body=None, expect=201):
+async def _upload(client, token, secret, body=None, expect=201, upload_id=None):
+    headers = {"X-Photo-Secret": secret, "Content-Type": "application/octet-stream"}
+    if upload_id is not None:
+        headers["X-Upload-Id"] = str(upload_id)
     r = await client.post(
         f"/v1/public/{token}/photos",
         content=_jpeg() if body is None else body,
-        headers={"X-Photo-Secret": secret, "Content-Type": "application/octet-stream"},
+        headers=headers,
     )
     assert r.status_code == expect, r.text
     return r
@@ -615,6 +618,123 @@ async def test_concurrent_last_slot(client, monkeypatch, objects):
     assert _err(loser) == "sender_full"
     assert len(await _rows(GuestPhoto)) == 20
     assert len(objects(did)) == 20
+
+
+# ---------------------------------------------------------------------------
+# Sent again after a cut-off (row 163)
+# ---------------------------------------------------------------------------
+
+
+async def test_same_upload_id_twice_stores_one_photo(client, objects, queued):
+    _, did, token = await _live_request(client, "gp-again@example.com")
+    secret = await _sender(client, token)
+    uid = uuid.uuid4()
+    first = (await _upload(client, token, secret, upload_id=uid)).json()
+    stored = objects(did)
+    assert len(stored) == 1
+    again = (await _upload(client, token, secret, upload_id=uid)).json()
+    assert again == first
+    assert [str(r.id) for r in await _rows(GuestPhoto)] == [first["id"]]
+    assert objects(did) == stored
+    assert queued == [uuid.UUID(first["id"])]
+    # Once the worker has prepared it, the answer is still that photo, as it is now.
+    await _process(first["id"])
+    later = (await _upload(client, token, secret, upload_id=uid)).json()
+    assert later == {"id": first["id"], "status": "ready"}
+    assert len(await _rows(GuestPhoto)) == 1
+
+
+async def test_empty_body_asks_whether_the_photo_arrived(client, objects, queued):
+    _, did, token = await _live_request(client, "gp-ask@example.com")
+    secret = await _sender(client, token)
+    uid = uuid.uuid4()
+    r = await _upload(client, token, secret, body=b"", upload_id=uid, expect=415)
+    assert _err(r) == "unsupported_mime"
+    assert objects(did) == [] and await _rows(GuestPhoto) == [] and queued == []
+    first = (await _upload(client, token, secret, upload_id=uid)).json()
+    asked = (await _upload(client, token, secret, body=b"", upload_id=uid)).json()
+    assert asked == first
+    assert len(await _rows(GuestPhoto)) == 1
+    assert len(objects(did)) == 1
+    assert queued == [uuid.UUID(first["id"])]
+
+
+@pytest.mark.parametrize(
+    ("cap", "error"),
+    [
+        ("MAX_PER_SENDER", "sender_full"),
+        ("MAX_PER_LINK", "link_full"),
+        ("MAX_PENDING_PER_DIARY", "diary_full"),
+    ],
+)
+async def test_a_repeat_is_not_refused_when_full(client, objects, monkeypatch, cap, error):
+    """The photo took its place the first time, be it the very last one."""
+    monkeypatch.setattr(f"app.services.guest_photos.{cap}", 2)
+    _, did, token = await _live_request(client, f"gp-again-{error}@example.com")
+    secret = await _sender(client, token)
+    await _upload(client, token, secret, upload_id=uuid.uuid4())
+    uid = uuid.uuid4()
+    last = (await _upload(client, token, secret, upload_id=uid)).json()
+    assert (await _upload(client, token, secret, upload_id=uid)).json() == last
+    r = await _upload(client, token, secret, upload_id=uuid.uuid4(), expect=409)
+    assert _err(r) == error
+    assert len(await _rows(GuestPhoto)) == 2
+    assert len(objects(did)) == 2
+
+
+async def test_two_copies_at_once_store_one_photo(client, monkeypatch, objects, queued):
+    """Both copies have stored their object before either takes the diary lock, and only
+    one place is left: the second must find the first, not a full page."""
+    import app.services.guest_photos as svc
+
+    monkeypatch.setattr(svc, "MAX_PER_SENDER", 1)
+    _, did, token = await _live_request(client, "gp-again-race@example.com")
+    secret = await _sender(client, token)
+    barrier = threading.Barrier(2, timeout=20)
+    real_put = svc.put_object_bytes
+
+    def put_together(key, body, *a, **k):
+        real_put(key, body, *a, **k)
+        barrier.wait()
+
+    monkeypatch.setattr(svc, "put_object_bytes", put_together)
+    uid = uuid.uuid4()
+    r1, r2 = await asyncio.gather(
+        _upload(client, token, secret, upload_id=uid),
+        _upload(client, token, secret, upload_id=uid),
+    )
+    assert r1.json() == r2.json()
+    gid = r1.json()["id"]
+    assert [str(r.id) for r in await _rows(GuestPhoto)] == [gid]
+    assert objects(did) == [f"guest/{did}/{gid}_upload.enc"]
+    assert queued == [uuid.UUID(gid)]
+
+
+async def test_upload_id_is_only_the_senders_own(client, objects):
+    owner, did, token = await _live_request(client, "gp-again-own@example.com")
+    _, _, other = await _live_request(client, "", owner=owner, did=did)
+    uid = uuid.uuid4()
+    gran = await _sender(client, token)
+    grandad = await _sender(client, token, name="Grandad")
+    elsewhere = await _sender(client, other)
+    first = (await _upload(client, token, gran, upload_id=uid)).json()["id"]
+    # Asking with somebody else's id finds nothing, on this link or another.
+    await _upload(client, token, grandad, body=b"", upload_id=uid, expect=415)
+    await _upload(client, other, elsewhere, body=b"", upload_id=uid, expect=415)
+    second = (await _upload(client, token, grandad, upload_id=uid)).json()["id"]
+    third = (await _upload(client, other, elsewhere, upload_id=uid)).json()["id"]
+    assert len({first, second, third}) == 3
+    assert len(objects(did)) == 3
+
+
+async def test_malformed_upload_id_422_and_none_stores_each_time(client, objects, queued):
+    _, did, token = await _live_request(client, "gp-again-bad@example.com")
+    secret = await _sender(client, token)
+    await _upload(client, token, secret, upload_id="not-an-id", expect=422)
+    assert objects(did) == [] and queued == []
+    a = (await _upload(client, token, secret)).json()["id"]
+    b = (await _upload(client, token, secret)).json()["id"]
+    assert a != b and len(await _rows(GuestPhoto)) == 2
 
 
 # ---------------------------------------------------------------------------
