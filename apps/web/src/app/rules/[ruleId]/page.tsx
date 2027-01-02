@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import AppHeader from '@/components/AppHeader'
 import { useParams, useRouter } from 'next/navigation'
-import { api, type Rule, type RuleCondition, type RuleOptions } from '@/lib/api'
+import { api, type Rule, type RuleCondition, type RuleOptions, type RuleSharing } from '@/lib/api'
 import { limitMessage } from '@/lib/plan'
 import { useAuth } from '@/lib/auth-context'
 import { RuleForm } from '@/components/RuleForm'
@@ -30,12 +30,12 @@ function EditRulePageInner() {
       .finally(() => setLoading(false))
   }, [user, ruleId])
 
-  async function handleSave(name: string, condition: RuleCondition, options: RuleOptions) {
+  async function handleSave(name: string, condition: RuleCondition, options: RuleOptions, sharing: RuleSharing) {
     if (!rule) return
     setSaving(true)
     setError('')
     try {
-      await api.rules.patch(rule.id, { name, condition, options })
+      await api.rules.patch(rule.id, { name, condition, options, sharing })
       router.push(`/diaries/${rule.diary_id}/rules`)
     } catch (e: unknown) {
       setError(limitMessage(e) ?? (e instanceof Error ? e.message : 'Failed to save rule'))
@@ -58,6 +58,7 @@ function EditRulePageInner() {
           initialName={rule.name}
           initialCondition={rule.condition}
           initialOptions={rule.options}
+          initialSharing={rule.sharing}
           saving={saving}
           onSave={handleSave}
         />

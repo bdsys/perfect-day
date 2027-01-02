@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import AppHeader from '@/components/AppHeader'
 import { useParams, useRouter } from 'next/navigation'
-import { api, type RuleCondition, type RuleOptions } from '@/lib/api'
+import { api, type RuleCondition, type RuleOptions, type RuleSharing } from '@/lib/api'
 import { limitMessage } from '@/lib/plan'
 import { useAuth } from '@/lib/auth-context'
 import { RuleForm } from '@/components/RuleForm'
@@ -24,11 +24,11 @@ export default function NewRulePage() {
 
   if (!user) return null
 
-  async function handleSave(name: string, condition: RuleCondition, options: RuleOptions) {
+  async function handleSave(name: string, condition: RuleCondition, options: RuleOptions, sharing: RuleSharing) {
     setSaving(true)
     setError('')
     try {
-      await api.rules.create(diaryId, { name, condition, options })
+      await api.rules.create(diaryId, { name, condition, options, sharing })
       router.push(`/diaries/${diaryId}/rules`)
     } catch (e: unknown) {
       setError(limitMessage(e) ?? (e instanceof Error ? e.message : 'Failed to save rule'))

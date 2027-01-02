@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import AppHeader from '@/components/AppHeader'
+import { AddedToDraft } from '@/components/AddedToDraft'
 import GuestPhotoCard from '@/components/GuestPhotoCard'
 import SentPhotoCard, { type DiaryChoice } from '@/components/SentPhotoCard'
 import { api, type PhotoInbox } from '@/lib/api'
@@ -42,6 +43,8 @@ function Inbox({ only }: { only?: string }) {
   // Where a photo another parent sent can go; null until known.
   const [diaries, setDiaries] = useState<DiaryChoice[] | null>(null)
   const [error, setError] = useState('')
+  // The entry a photo was just added to: it may share itself now (row 169).
+  const [addedTo, setAddedTo] = useState<string | null>(null)
 
   const signedIn = !!user
   useEffect(() => {
@@ -108,14 +111,15 @@ function Inbox({ only }: { only?: string }) {
             <Link href="/plans" className="plan-upgrade">Upgrade now</Link>
           </div>
         ))}
+        {addedTo && <AddedToDraft key={addedTo} entryId={addedTo} onDone={() => setAddedTo(null)} />}
         {inbox && photos.length === 0 && (
           <p>{only ? 'No photos are waiting.' : 'No photos are waiting. Photos from guests and other parents show up here.'}</p>
         )}
         {processing > 0 && <p>{`${processing} more ${processing === 1 ? 'is' : 'are'} getting ready.`}</p>}
         {photos.slice(0, shown).map((p) => p.kind === 'guest' ? (
-          <GuestPhotoCard key={p.id} photo={p} diary={diaryById.get(p.diary_id)} onGone={onGone} />
+          <GuestPhotoCard key={p.id} photo={p} diary={diaryById.get(p.diary_id)} onGone={onGone} onAdded={setAddedTo} />
         ) : (
-          <SentPhotoCard key={p.id} photo={p} diaries={diaries} onGone={onGone} />
+          <SentPhotoCard key={p.id} photo={p} diaries={diaries} onGone={onGone} onAdded={setAddedTo} />
         ))}
         {photos.length > shown && (
           <button type="button" className="btn btn-secondary" onClick={() => setShown((n) => n + PAGE)}>

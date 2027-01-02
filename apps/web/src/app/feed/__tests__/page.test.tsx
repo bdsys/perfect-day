@@ -19,6 +19,7 @@ jest.mock('@/lib/api', () => ({
   api: {
     feed: { list: jest.fn(), newest: jest.fn(), seen: jest.fn() },
     onThisDay: { feed: jest.fn() },
+    selfShares: { list: jest.fn() },
   },
 }))
 
@@ -45,6 +46,7 @@ beforeEach(() => {
   mockFeed = { summary: summary(0), refresh: jest.fn().mockResolvedValue(null) }
   list.mockReset().mockResolvedValue(page(['e2', 'e1'], { new_entry_ids: ['e2'] }))
   seen.mockReset().mockResolvedValue(undefined)
+  ;(api.selfShares.list as jest.Mock).mockReset().mockResolvedValue({ entries: [] })
   onThisDay.mockReset().mockResolvedValue({ kind: 'years', memories: [] })
 })
 
@@ -221,4 +223,12 @@ it('back on the page, an entry that is private now is gone, and nothing else mov
   await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
   expect(cards()).toEqual(['e2 New'])
   expect(seen).toHaveBeenCalledTimes(1)
+})
+
+it('has the banner of your own entry that is about to be shared (row 169)', async () => {
+  ;(api.selfShares.list as jest.Mock).mockResolvedValue({
+    entries: [{ entry_id: 'e7', title: 'Zoo', diary_id: 'd1', diary_name: 'Nora', shares_at: null, people: 2 }],
+  })
+  render(<FeedPage />)
+  expect(await screen.findByRole('region', { name: 'About to be shared' })).toHaveTextContent("'Zoo' in Nora will be shared")
 })

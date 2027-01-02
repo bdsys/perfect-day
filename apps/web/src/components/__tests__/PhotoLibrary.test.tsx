@@ -14,7 +14,7 @@ jest.mock('../PhotoThumbnail', () => ({
 }))
 jest.mock('../../lib/api', () => ({
   ...jest.requireActual('../../lib/api'),
-  api: { photoLibrary: { deleteAll: jest.fn(), places: jest.fn() }, photos: { attachToEntry: jest.fn() }, entries: { create: jest.fn() } },
+  api: { photoLibrary: { deleteAll: jest.fn(), places: jest.fn() }, photos: { attachToEntry: jest.fn() }, entries: { create: jest.fn(), get: jest.fn() } },
 }))
 const deleteAll = api.photoLibrary.deleteAll as jest.Mock
 
@@ -55,6 +55,7 @@ async function finger(id: string, ms: number, { dx = 0, dy = 0, type = 'touch' }
 beforeEach(() => {
   jest.resetAllMocks()
   deleteAll.mockResolvedValue(undefined)
+  ;(api.entries.get as jest.Mock).mockResolvedValue({ id: 'e1', status: 'published' })
 })
 
 describe('by day', () => {
@@ -397,4 +398,22 @@ describe('deleting', () => {
     expect(screen.getByText('You can delete 200 at a time. Untick 1 to go on.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Delete 20/ })).toBeNull()
   })
+})
+
+it('shows the story of an entry that shares itself now that it has photos (row 169)', async () => {
+  ;(api.photoLibrary.places as jest.Mock).mockResolvedValue({ entries: [], diaries: [{ id: 'd1', name: 'Nora' }] })
+  ;(api.entries.create as jest.Mock).mockResolvedValue({ id: 'new' })
+  ;(api.photos.attachToEntry as jest.Mock).mockResolvedValue({})
+  ;(api.entries.get as jest.Mock).mockResolvedValue({
+    id: 'new', title: 'Zoo', status: 'draft', body_markdown: 'Lions.',
+    self_share: { state: 'scheduled', reason: null, shares_at: null, people: 2 },
+  })
+  show()
+  await press('Select')
+  await tap('a')
+  await press('Add to entry')
+  await press('New entry on December 14')
+  expect(screen.getByRole('region', { name: 'Zoo' })).toHaveTextContent('Lions.')
+  await press('Close')
+  expect(screen.queryByRole('region', { name: 'Zoo' })).toBeNull()
 })

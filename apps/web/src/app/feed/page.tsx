@@ -8,6 +8,7 @@ import { FeedCard } from '@/components/FeedCard'
 import { OnThisDayCard, useOnThisDay } from '@/components/OnThisDayCard'
 import { PeoplePictures } from '@/components/PersonAvatar'
 import { LastLookedNote } from '@/components/LastLookedNote'
+import { SharingSoon } from '@/components/SharingSoon'
 import { PhoneNoticesInvite } from '@/components/PhoneNotices'
 import { api, type FeedEntry, type FeedPage as FeedPageOut, type FeedSummary } from '@/lib/api'
 import { stillThere } from '@/lib/entryAudience'
@@ -156,6 +157,7 @@ export default function FeedPage() {
       <AppHeader />
       <main className="container feed">
         <h1 className="visually-hidden">Feed</h1>
+        <SharingSoon />
         {waiting > 0 && (
           <div className="feed-newer">
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => whileBusy(showNewer)}>

@@ -9,6 +9,7 @@ import { googleStatusMessage } from '@/lib/googleStatus'
 import AppHeader from '@/components/AppHeader'
 import ConfirmEmailReminder from '@/components/ConfirmEmailReminder'
 import GuestPhotosBanner from '@/components/GuestPhotosBanner'
+import { SharingSoon } from '@/components/SharingSoon'
 import { PeoplePictures, PersonAvatar } from '@/components/PersonAvatar'
 import PlanBadge from '@/components/PlanBadge'
 import LimitNote from '@/components/LimitNote'
@@ -142,6 +143,7 @@ export default function DiariesPage() {
       <AppHeader />
       <div className="container" style={{ paddingTop: '1.5rem' }}>
         <ConfirmEmailReminder />
+        <SharingSoon />
         {error && <p className="error-message" style={{ marginBottom: '1rem' }}>{error}</p>}
         <Suspense>
           <GoogleStatusBanner />

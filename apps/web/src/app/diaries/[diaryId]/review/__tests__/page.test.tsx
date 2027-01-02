@@ -12,7 +12,7 @@ jest.mock('@/lib/api', () => ({
   api: {
     entries: {
       waitingDrafts: jest.fn(), markDraftsSeen: jest.fn(), publish: jest.fn(), discardDraft: jest.fn(),
-      restore: jest.fn(), get: jest.fn(), aiStatus: jest.fn(), acceptSuggestion: jest.fn(), dismissSuggestion: jest.fn(),
+      restore: jest.fn(), keepAsDraft: jest.fn(), get: jest.fn(), aiStatus: jest.fn(), acceptSuggestion: jest.fn(), dismissSuggestion: jest.fn(),
     },
     photos: { get: jest.fn() },
   },
@@ -318,4 +318,15 @@ describe('while the AI writes', () => {
     await tick()
     expect(card('a').getByText(/no longer here/)).toBeInTheDocument()
   })
+})
+
+it('says when a draft shares itself, and Keep as draft leaves it there to read (row 169)', async () => {
+  const self_share = { state: 'scheduled' as const, reason: null, shares_at: null, people: 1 }
+  await open([draft('a', { self_share })])
+  expect(card('a').getByText('Shares itself with 1 person in about 24 hours')).toBeInTheDocument()
+  expect(card('a').queryByRole('button', { name: 'Share now' })).toBeNull() // Publish does that here
+  e.keepAsDraft.mockResolvedValue({ ...self_share, state: 'waiting', reason: 'kept' })
+  await press('a', 'Keep as draft')
+  expect(card('a').getByText('Story a')).toBeInTheDocument()
+  expect(card('a').getByText('This stays a draft until you publish it.')).toBeInTheDocument()
 })

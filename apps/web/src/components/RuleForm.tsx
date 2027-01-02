@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, type RuleCondition, type RuleConditionLeaf, type RuleOptions, type RulePreview } from '@/lib/api'
+import { api, type RuleCondition, type RuleConditionLeaf, type RuleOptions, type RulePreview, type RuleSharing } from '@/lib/api'
 
 // Generates a simple unique ID for tree node keys
 function nodeId() {
@@ -149,21 +149,33 @@ function ConditionNode({
   )
 }
 
+const SHARING: { value: RuleSharing; label: string; help: string }[] = [
+  { value: 'draft', label: 'Keep as draft', help: 'No notices. It waits until you look.' },
+  { value: 'ask', label: 'Ask me to share', help: 'You’re told about the new draft. Nothing goes out without you.' },
+  {
+    value: 'auto',
+    label: 'Share automatically',
+    help: '24 hours after a photo is added, unless you stop it. Nobody checks that the story is true. Read it when you add the photo.',
+  },
+]
+
 interface RuleFormProps {
   diaryId: string
   initialName?: string
   initialCondition?: RuleCondition
   initialOptions?: RuleOptions
+  initialSharing?: RuleSharing
   saving: boolean
-  onSave: (name: string, condition: RuleCondition, options: RuleOptions) => void
+  onSave: (name: string, condition: RuleCondition, options: RuleOptions, sharing: RuleSharing) => void
 }
 
-export function RuleForm({ diaryId, initialName = '', initialCondition, initialOptions, saving, onSave }: RuleFormProps) {
+export function RuleForm({ diaryId, initialName = '', initialCondition, initialOptions, initialSharing = 'ask', saving, onSave }: RuleFormProps) {
   const [name, setName] = useState(initialName)
   const [tree, setTree] = useState<TreeNode>(() =>
     initialCondition ? fromCondition(initialCondition) : defaultGroup()
   )
   const [options, setOptions] = useState<RuleOptions>(initialOptions ?? { recurring: 'per_instance', multi_day: 'per_day' })
+  const [sharing, setSharing] = useState<RuleSharing>(initialSharing)
   const [preview, setPreview] = useState<RulePreview | null>(null)
   const [previewing, setPreviewing] = useState(false)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -197,7 +209,7 @@ export function RuleForm({ diaryId, initialName = '', initialCondition, initialO
 
   function handleSave() {
     if (!name.trim()) return
-    onSave(name.trim(), condition, options)
+    onSave(name.trim(), condition, options, sharing)
   }
 
   return (
@@ -248,6 +260,19 @@ export function RuleForm({ diaryId, initialName = '', initialCondition, initialO
           </select>
         </div>
       </div>
+
+      <fieldset className="rule-sharing">
+        <legend className="form-label">When an entry from this rule is ready</legend>
+        {SHARING.map(({ value, label, help }) => (
+          <label key={value}>
+            <input type="radio" name="rule-sharing" checked={sharing === value} onChange={() => setSharing(value)} />
+            <span>
+              <strong>{label}</strong>{' '}
+              <small>{help}</small>
+            </span>
+          </label>
+        ))}
+      </fieldset>
 
       {/* Live preview pane */}
       <div className="card" style={{ marginBottom: '1.5rem', background: 'var(--bg)', minHeight: 60 }}>

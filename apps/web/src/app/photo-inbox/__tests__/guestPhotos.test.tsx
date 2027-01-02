@@ -8,7 +8,7 @@ jest.mock('@/lib/api', () => {
     ...actual,
     api: {
       diaries: { list: jest.fn() },
-      entries: { list: jest.fn() },
+      entries: { list: jest.fn(), get: jest.fn() },
       photoInbox: { list: jest.fn() },
       guestPhotos: { image: jest.fn(), add: jest.fn(), remove: jest.fn() },
     },
@@ -41,6 +41,7 @@ beforeEach(() => {
   waiting([GP])
   ;(api.diaries.list as jest.Mock).mockResolvedValue([])
   ;(api.guestPhotos.image as jest.Mock).mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }))
+  ;(api.entries.get as jest.Mock).mockResolvedValue({ ...ENTRY, status: 'published' })
   ;(api.entries.list as jest.Mock).mockResolvedValue([ENTRY, { id: 'e2', title: null, entry_date: '2026-03-14' }])
 })
 
@@ -179,4 +180,20 @@ describe('Photo inbox: photos from guests', () => {
     expect(screen.getByRole('link', { name: 'Show all photos' })).toBeInTheDocument()
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
+})
+
+it('shows the story of an entry that shares itself now that it has a photo (row 169)', async () => {
+  ;(api.guestPhotos.add as jest.Mock).mockResolvedValue({ entry_id: 'e1', photo_id: 'p1' })
+  ;(api.entries.get as jest.Mock).mockResolvedValue({
+    ...ENTRY, status: 'draft', body_markdown: 'We swam.',
+    self_share: { state: 'scheduled', reason: null, shares_at: null, people: 2 },
+  })
+  render(<PhotoInboxPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Add to diary' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Pool day' }))
+  const box = await screen.findByRole('region', { name: 'Pool day' })
+  expect(box).toHaveTextContent('We swam.')
+  expect(box).toHaveTextContent('Shares itself with 2 people in about 24 hours')
+  fireEvent.click(within(box).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('region', { name: 'Pool day' })).toBeNull()
 })
