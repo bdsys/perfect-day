@@ -1786,7 +1786,9 @@ class AutoCreationRule(TimestampMixin, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     # condition: AND/OR tree — see docs/superpowers/plans for JSON shape
     condition: Mapped[dict] = mapped_column(JSONB, nullable=False)
-    # options keys: recurring ('per_instance'|'per_series'), multi_day ('per_day'|'spanning')
+    # options keys: recurring ('per_instance'|'per_series'), multi_day ('per_day'|'spanning'),
+    # sharing ('draft'|'ask'|'auto'; none = 'ask') and, for 'auto', sharing_since: when it
+    # became that (services/self_share.py)
     options: Mapped[dict] = mapped_column(JSONB, nullable=False)
     last_applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # where the rule came from: 'user', 'auto_name', 'auto_learned' or 'ai'
@@ -1801,9 +1803,15 @@ class AutoCreationRule(TimestampMixin, Base):
     past_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     past_picks: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
 
+    SHARING_KEYS = ("sharing", "sharing_since")
+
     @property
     def conditions_edited(self) -> bool:
         return self.conditions_edited_at is not None
+
+    @property
+    def sharing(self) -> str:
+        return self.options.get("sharing", "ask")
 
     diary: Mapped[Diary] = relationship(back_populates="auto_creation_rules")
     rule_matches: Mapped[list[EntryRuleMatch]] = relationship(

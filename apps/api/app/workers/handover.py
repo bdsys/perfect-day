@@ -40,6 +40,7 @@ from app.models import (
 from app.services.deletion_records import GOES_WITH_IT
 from app.services.diary_slugs import unique_slug
 from app.services.friends import make_friends
+from app.services.self_share import ASK, AUTO, with_sharing
 from app.services.sharing import lock_diary_sharing
 from app.workers.utils import db_session
 
@@ -185,6 +186,15 @@ async def give_diary(db: AsyncSession, diary: Diary, recipient_id: uuid.UUID) ->
         .where(AutoCreationRule.diary_id == diary.id, AutoCreationRule.source == "auto_name")
         .values(past_until=None, past_picks=None)
     )
+    # Nor did they choose that entries share themselves (row 169).
+    automatic = await db.scalars(
+        select(AutoCreationRule).where(
+            AutoCreationRule.diary_id == diary.id,
+            AutoCreationRule.options["sharing"].astext == AUTO,
+        )
+    )
+    for rule in automatic.all():
+        rule.options = with_sharing(rule.options, ASK, datetime.now(tz=UTC))
     await db.execute(
         update(ScanJob)
         .where(ScanJob.diary_id == diary.id)
