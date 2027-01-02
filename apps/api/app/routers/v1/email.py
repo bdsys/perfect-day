@@ -210,29 +210,34 @@ async def unsubscribe(
     request: Request,
     u: str = Query(""),
     t: str = Query(""),
+    k: str = Query(""),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> dict[str, bool]:
-    """Turn the weekly round-up off, no sign-in: the mail app's one-click button (RFC 8058,
+    """Turn one kind of email off, no sign-in (*k*: "share", or none for the round-up): the mail app's one-click button (RFC 8058,
     body `List-Unsubscribe=One-Click`, ignored) or the email's link. The same answer
     whether it was on or already off; Profile turns it back on."""
     try:
         user_id = uuid.UUID(u)
     except ValueError:
         raise _error(status.HTTP_400_BAD_REQUEST, "token_invalid") from None
-    if not check_unsubscribe(user_id, t):
+    if k not in ("", "share") or not check_unsubscribe(user_id, t):
         raise _error(status.HTTP_400_BAD_REQUEST, "token_invalid")
     user = await db.get(User, user_id)
-    if user is not None:
+    if user is not None and k == "share":
+        user.notify_self_share = False
+    elif user is not None:
         user.notify_roundup = False
     return {"unsubscribed": True}
 
 
 @unsubscribe_router.get("/unsubscribe")
 @auth_limiter.limit(_AUTH_RATE_LIMIT)
-async def unsubscribe_page(request: Request, u: str = "", t: str = "") -> RedirectResponse:
+async def unsubscribe_page(
+    request: Request, u: str = "", t: str = "", k: str = ""
+) -> RedirectResponse:
     """The List-Unsubscribe URL opened in a browser: changes nothing (a link scanner's GET
-    must not turn the round-up off) and sends the person to the page that asks first.
+    must not turn anything off) and sends the person to the page that asks first.
     The access log redacts this query too (app.core.redact)."""
     web = get_settings().web_base_url.rstrip("/")
-    query = urlencode({"u": u, "t": t})
+    query = urlencode({"u": u, "t": t, **({"k": k} if k else {})})
     return RedirectResponse(f"{web}/unsubscribe?{query}", status_code=status.HTTP_303_SEE_OTHER)

@@ -183,7 +183,10 @@ def share_entries() -> None:
 async def _share_entries() -> None:
     """Row 169: the drafts that share themselves. Each in a session of its own, so one that
     fails leaves the others alone; it is looked at again in 5 minutes."""
+    from datetime import UTC, datetime
+
     from app.services import self_share
+    from app.services.email.share_notice import queue_notices
     from app.workers.utils import db_session
 
     async with db_session() as db:
@@ -197,6 +200,10 @@ async def _share_entries() -> None:
             continue
         if did is not None:
             log.info("self_share", entry_id=str(entry_id), did=did)
+    async with db_session() as db:
+        queued = await queue_notices(db, datetime.now(UTC))
+    if queued:
+        log.info("self_share_emails", queued=queued)
 
 
 @celery_app.task(name="app.workers.beat_tasks.retry_ai_catch_up")

@@ -71,6 +71,7 @@ NO_NEED: dict[str, set[str]] = {
         "services/photo_shares.py ensure_photo_share_allowed",
         "services/self_share.py looks_due",  # the background job too
         "services/self_share.py running",
+        "services/email/share_notice.py queue_notices",  # through running
         "services/special_days.py _covered",
         "services/special_days.py entry_for",
     },

@@ -52,6 +52,7 @@ users ──┬──< social_identities
 - `notify_comments`, `notify_reactions` boolean NOT NULL DEFAULT true  *(row 122, migration 0045: whether the bell and the Diaries page tell this person about comments, and about reactions)*
 - `notify_diary` boolean NOT NULL DEFAULT true  *(row 128, migration 0052: "Diary notifications", whether the bell tells this person about new drafts)*
 - `bell_seen_at` timestamptz NULL  *(row 122: when they last opened the bell. It only moves forward.)*
+- `notify_self_share` boolean NOT NULL DEFAULT true  *(row 169, migration 0089: the email before an entry shares itself)*
 - `notify_roundup` boolean NOT NULL DEFAULT true  *(row 127, migration 0047: the weekly round-up email; off from Profile or one click in the email)*
 - `roundup_sent_at` timestamptz NULL  *(row 127: when the last round-up was queued; the next waits at least 6 days)*
 - `session_version` integer NOT NULL DEFAULT 0  *(PR #221, migration 0048: stamped into access tokens as `sv` and checked on every request; a password reset, a Google takeover of an unconfirmed account and logout-all raise it, ending every access token at once)*
@@ -501,6 +502,7 @@ Which rules made an entry.
 - `entry_id` UUID PK, FK → entries ON DELETE CASCADE
 - `version` text NULL, `shares_at` timestamptz NULL *(the running clock, for the draft as `version` says it was; any change starts a full 24 hours again)*
 - `started_at` timestamptz NULL *(when it first started; a change keeps it)*
+- `emailed_at` timestamptz NULL *(when its owner and editors got the email about it; a change keeps it)*
 - `stopped_at` timestamptz NULL, `stopped_by_user_id` UUID FK → users ON DELETE SET NULL *(for good: "Keep as draft", unpublished, or a restore from a backup)*
 - `shared_at` timestamptz NULL, `shared_with` int NULL *(when it shared itself, and with how many people)*
 
@@ -601,7 +603,7 @@ Photos sent from an entry to one other parent (row 72). The link works for a wee
 - `id` UUID PK  *(also Resend's `Idempotency-Key`)*
 - `user_id` UUID FK → users ON DELETE CASCADE
 - `to_address` text NOT NULL
-- `kind` text NOT NULL  *(`confirm_email | password_reset | weekly_roundup | account_restore` (the last: migration 0051), check `ck_email_outbox_kind`)*
+- `kind` text NOT NULL  *(`confirm_email | password_reset | weekly_roundup | account_restore | data_downloaded | self_share` (the last three: migrations 0051, 0086, 0089), check `ck_email_outbox_kind`)*
 - `subject` text NOT NULL
 - `text_body`, `html_body` text NULL  *(cleared once a confirm, reset or restore email is sent or fails; other bodies after 7 days)*
 - `headers` jsonb NOT NULL DEFAULT `'{}'`  *(the round-up's `List-Unsubscribe` pair)*

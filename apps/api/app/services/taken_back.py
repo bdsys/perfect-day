@@ -393,6 +393,12 @@ KINDS: dict[str, Kind] = {
     "roundup": _values(
         "weekly emails off", User, User.notify_roundup.is_(True), notify_roundup=False
     ),
+    "self_share_email": _values(
+        "emails before an entry shares itself off",
+        User,
+        User.notify_self_share.is_(True),
+        notify_self_share=False,
+    ),
     "birth_date": _values(
         "birth dates removed", Diary, Diary.birth_date.is_not(None), birth_date=None
     ),

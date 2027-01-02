@@ -98,7 +98,7 @@ export const AI_SECTIONS: AiSection[] = [
   {
     question: 'Who sends our email?',
     answer: [
-      'Resend sends our emails, and Amazon SES delivers some of them for Resend. They receive your email address, the subject, a link, counts and the display name of the person who keeps a diary you follow. Never diary names, entries or photos. Resend keeps each email for 30 days, in the US. You can turn the weekly round-up off in Profile or from any round-up. Confirm and reset emails are sent only when you ask for them. If you delete your account, we email you the date it will be gone and a link to undo it, and again the day before, if your address is confirmed.',
+      'Resend sends our emails, and Amazon SES delivers some of them for Resend. They receive your email address, the subject, a link, counts and the display name of the person who keeps a diary you follow. Never diary names, entries or photos. Resend keeps each email for 30 days, in the US. You can turn the weekly round-up off in Profile or from any round-up. If a rule shares entries automatically, we email the people who can edit the diary when an entry’s 24 hours start: how many entries, how many people will see them and when, never which. You can turn that off in Profile or from that email. Confirm and reset emails are sent only when you ask for them. If you delete your account, we email you the date it will be gone and a link to undo it, and again the day before, if your address is confirmed.',
     ],
   },
   {

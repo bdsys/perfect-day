@@ -169,6 +169,7 @@ async def one_of_everything(db: AsyncSession) -> dict[str, uuid.UUID]:
         "main_calendar": diary.id,
         "scanning": diary.id,
         "roundup": ana.id,
+        "self_share_email": ana.id,
         "birth_date": diary.id,
         "home_place": diary.id,
         "comment": comment.id,
@@ -211,6 +212,7 @@ async def take_back(db: AsyncSession, things: dict[str, uuid.UUID]) -> None:
         .values(
             password_hash="another",  # noqa: S106
             notify_roundup=False,
+            notify_self_share=False,
             avatar_s3_key=None,
             avatar_dek_ciphertext=None,
             avatar_icon="cat",

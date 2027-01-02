@@ -157,6 +157,34 @@ def google_only(sign_in_link: str) -> Rendered:
     )
 
 
+def share_notice(
+    entries: int, people: int, when: str, open_link: str, unsubscribe_link: str
+) -> Rendered:
+    """Row 169: entries that share themselves, before they do. *when*: the first of them."""
+    if entries == 1:
+        subject, button = "An entry is about to be shared", "Read it"
+        with_whom = "1 person" if people == 1 else f"{people} people"
+        paras = [
+            f"An entry will be shared with {with_whom} on {when}, unless you stop it.",
+            "Nobody checks that the story is true, so read it first.",
+        ]
+    else:
+        subject, button = f"{entries} entries are about to be shared", "Read them"
+        paras = [
+            f"{entries} entries will be shared, the first on {when}, unless you stop them.",
+            "Nobody checks that the stories are true, so read them first.",
+        ]
+    text = (
+        "\n\n".join(paras) + f"\n\n{button}: {open_link}\n\n"
+        f"{FOOTER}\nTurn off the emails before an entry shares itself: {unsubscribe_link}\n"
+    )
+    u = escape(unsubscribe_link, quote=True)
+    extra = (
+        f' <a href="{u}" style="color:#777">Turn off</a> the emails before an entry shares itself.'
+    )
+    return Rendered(subject, text, _page(paras, _link(open_link, button), extra))
+
+
 def weekly_roundup(lines: list[RoundupLine], open_link: str, unsubscribe_link: str) -> Rendered:
     intro = "Here is what's new this week."
     body_lines = "\n".join(ln.text for ln in lines)

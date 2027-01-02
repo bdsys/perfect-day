@@ -126,6 +126,10 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     notify_diary: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     # Row 127: the weekly round-up email, and when one was last queued for this person.
     notify_roundup: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    # Row 169: an email when an entry's 24 hours start.
+    notify_self_share: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true"
+    )
     # Row 158: whether GIFs in comments load by themselves. KLIPY then sees their address.
     show_gifs: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     roundup_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -1423,6 +1427,9 @@ class EntrySelfShare(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
     shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When its owner and editors got the email that it will be shared. A change that starts
+    # the 24 hours again sends no other.
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # How many people it was shared with then.
     shared_with: Mapped[int | None] = mapped_column(Integer)
 
@@ -2308,7 +2315,7 @@ class EmailOutbox(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('confirm_email','password_reset','weekly_roundup','account_restore',"
-            "'data_downloaded')",
+            "'data_downloaded','self_share')",
             name="ck_email_outbox_kind",
         ),
         CheckConstraint(

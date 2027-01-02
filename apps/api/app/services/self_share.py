@@ -334,7 +334,7 @@ async def look_at(
     if state.state != "scheduled":
         if clock is None or clock.shares_at is None:
             return None
-        clock.version = clock.shares_at = clock.started_at = None
+        clock.version = clock.shares_at = clock.started_at = clock.emailed_at = None
         return "cleared"
     if clock is None:
         clock = EntrySelfShare(entry_id=entry_id)
@@ -347,7 +347,7 @@ async def look_at(
     if state.shares_at > now:
         return None
     if now - state.shares_at > TOO_LATE:
-        clock.started_at, clock.shares_at = now, now + WAIT
+        clock.started_at, clock.shares_at, clock.emailed_at = now, now + WAIT, None
         return "started"
     finish_draft(entry, PUBLISHED, None, now)
     clock.shares_at = None
@@ -361,7 +361,7 @@ async def forget(db: AsyncSession, entry_id: uuid.UUID) -> None:
     await db.execute(
         update(EntrySelfShare)
         .where(EntrySelfShare.entry_id == entry_id)
-        .values(version=None, shares_at=None, started_at=None)
+        .values(version=None, shares_at=None, started_at=None, emailed_at=None)
     )
 
 
@@ -398,6 +398,7 @@ async def _stopped(db: AsyncSession, rows: Select) -> None:
                 "version": None,
                 "shares_at": None,
                 "started_at": None,
+                "emailed_at": None,
             },
         )
     )

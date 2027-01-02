@@ -3,7 +3,8 @@ sends them. `enqueue` never commits, so a rolled-back request sends nothing.
 
 Status: pending, then sent or failed; a round-up whose person turned it off or asked to
 delete their account before it went, or a restore link whose account was restored or is
-past its deadline, is `skipped` (never sent, not counted as sent).
+past its deadline, or a notice of entries that no longer share
+themselves, is `skipped` (never sent, not counted as sent).
 
 `last_error` keeps a SendError code only, never body text. Each send is counted in
 `email_daily_sends`, which outlives the rows, so the daily cap still counts mail to an
@@ -38,6 +39,7 @@ log = structlog.get_logger()
 ROUNDUP = "weekly_roundup"
 RESTORE = "account_restore"
 DATA_DOWNLOADED = "data_downloaded"
+SELF_SHARE = "self_share"
 # Their bodies hold a single-use link that acts on an account: cleared once sent (R8, R13).
 LINK_KINDS = frozenset({"confirm_email", "password_reset", RESTORE})
 BODY_KEEP = timedelta(days=7)
@@ -194,6 +196,13 @@ async def _roundup_still_wanted(db: AsyncSession, user_id: uuid.UUID, now: datet
 async def _still_wanted(db: AsyncSession, row: EmailOutbox, now: datetime) -> bool:
     if row.kind == ROUNDUP:
         return await _roundup_still_wanted(db, row.user_id, now)
+    if row.kind == SELF_SHARE:
+        from app.services.email.share_notice import wants_it
+        from app.services.self_share import running
+
+        user = await db.get(User, row.user_id, populate_existing=True)
+        # Late, they may all be stopped, or shared.
+        return user is not None and wants_it(user, now) and bool(await running(db, user.id))
     if row.kind == RESTORE:
         user = await db.get(User, row.user_id, populate_existing=True)
         return user is not None and deletion_state(user, now) == "pending"

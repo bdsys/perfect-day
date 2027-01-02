@@ -27,6 +27,7 @@ IN: dict[str, set[str]] = {
         "notify_reactions",
         "notify_diary",
         "notify_roundup",
+        "notify_self_share",
         "show_gifs",
     },
     "developer_messages": {"body", "created_at"},

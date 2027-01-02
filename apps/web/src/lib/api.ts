@@ -340,6 +340,8 @@ export interface UserProfile {
   notify_diary: boolean
   // Row 127: the weekly round-up email, and the zone its Saturday 09:00 is read in.
   notify_roundup: boolean
+  /** Row 169: the email before an entry shares itself. */
+  notify_self_share?: boolean
   time_zone: string | null
   // Row 158: GIFs in comments load by themselves. Missing from a server older than this page.
   show_gifs?: boolean
@@ -1575,6 +1577,7 @@ export const api = {
       notify_reactions?: boolean
       notify_diary?: boolean
       notify_roundup?: boolean
+      notify_self_share?: boolean
       time_zone?: string
       show_gifs?: boolean
     }): Promise<UserProfile> {
@@ -1655,10 +1658,10 @@ export const api = {
     async resetPassword(token: string, password: string): Promise<TokenPair> {
       return apiFetch('/v1/auth/password/reset', { method: 'POST', body: JSON.stringify({ token, password }) }, false)
     },
-    /** The round-up's unsubscribe link; no sign-in. */
-    async unsubscribeRoundup(userId: string, token: string): Promise<void> {
+    /** An email's unsubscribe link; no sign-in. Without *kind*, the round-up's. */
+    async unsubscribeRoundup(userId: string, token: string, kind?: 'share'): Promise<void> {
       await apiFetch(
-        `/v1/email/unsubscribe?u=${encodeURIComponent(userId)}&t=${encodeURIComponent(token)}`,
+        `/v1/email/unsubscribe?u=${encodeURIComponent(userId)}&t=${encodeURIComponent(token)}${kind ? `&k=${kind}` : ''}`,
         { method: 'POST' },
         false,
       )
