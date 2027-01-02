@@ -435,14 +435,37 @@ async def _check_caps(db: AsyncSession, diary: Diary, sender: GuestPhotoSender) 
             raise HTTPException(status_code=409, detail="diary_full")
 
 
+async def photo_of_upload(
+    db: AsyncSession, sender_id: uuid.UUID, upload_id: uuid.UUID
+) -> GuestPhoto | None:
+    """The photo an earlier copy of this upload stored, if any. Only this sender's: somebody
+    else's id finds nothing."""
+    return (
+        await db.execute(
+            select(GuestPhoto).where(
+                GuestPhoto.sender_id == sender_id, GuestPhoto.upload_id == upload_id
+            )
+        )
+    ).scalar_one_or_none()
+
+
 async def store_upload(
-    db: AsyncSession, diary: Diary, sender: GuestPhotoSender, data: bytes | bytearray
-) -> GuestPhoto:
+    db: AsyncSession,
+    diary: Diary,
+    sender: GuestPhotoSender,
+    data: bytes | bytearray,
+    upload_id: uuid.UUID | None = None,
+) -> tuple[GuestPhoto, bool]:
     """Encrypt and store the upload, then take a place under the caps. Does not commit.
+    Returns the photo, and whether it is new.
 
     The object is stored before the diary row is locked (a slow store would otherwise
     hold the lock), and deleted again if the caps refuse or anything else fails. The
     caller has checked the type, the size and the link; the worker re-encodes later.
+
+    Another copy with the same *upload_id* may have been stored since the caller looked. Under
+    the lock that is certain, so the second copy then gives its object up and answers with the
+    first photo. This comes before the caps: that photo has its place, maybe the last one.
     """
     gp_id = uuid.uuid4()
     dek = generate_dek()
@@ -456,21 +479,26 @@ async def store_upload(
     try:
         # Two uploads must not both take the last place: count under the diary's lock.
         await db.execute(select(Diary.id).where(Diary.id == diary.id).with_for_update())
-        await _check_caps(db, diary, sender)
-        gp = GuestPhoto(
-            id=gp_id,
-            diary_id=diary.id,
-            sender_id=sender.id,
-            status="processing",
-            upload_s3_key=key,
-            dek_ciphertext=wrap_dek(dek, diary.id),
-        )
-        db.add(gp)
-        await db.flush()
+        before = await photo_of_upload(db, sender.id, upload_id) if upload_id else None
+        if before is None:
+            await _check_caps(db, diary, sender)
+            gp = GuestPhoto(
+                id=gp_id,
+                diary_id=diary.id,
+                sender_id=sender.id,
+                status="processing",
+                upload_s3_key=key,
+                dek_ciphertext=wrap_dek(dek, diary.id),
+                upload_id=upload_id,
+            )
+            db.add(gp)
+            await db.flush()
+            return gp, True
     except BaseException:
         await loop.run_in_executor(None, _delete_quietly, key)
         raise
-    return gp
+    await loop.run_in_executor(None, _delete_quietly, key)
+    return before, False
 
 
 async def discard_upload(gp: GuestPhoto) -> None:

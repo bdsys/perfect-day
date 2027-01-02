@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { RETRY_PAUSES_MS, RETURN_PAUSE_MS, UPLOAD_INTERRUPTED } from '@/lib/photoUploadQueue'
 import GuestPhotoUpload from '../GuestPhotoUpload'
 
 function res(status: number, body: unknown = {}, headers: Record<string, string> = {}) {
@@ -425,5 +426,282 @@ describe('GuestPhotoUpload polling', () => {
     await advance(3000)
     expect(thumbs()).toHaveLength(2)
     expect(screen.getByRole('img')).toHaveAttribute('src', 'blob:1')
+  })
+})
+
+describe('GuestPhotoUpload sends a cut-off photo again', () => {
+  const NOT_THERE = () => err(415, 'unsupported_mime') // the answer to "did it arrive?"
+  const dropped = () => {
+    throw new TypeError('Failed to fetch')
+  }
+  const stored = () => res(201, { id: 'g', status: 'processing' })
+  const headersOf = (c: Call) => c.init.headers as Record<string, string>
+  const idOf = (c: Call) => headersOf(c)['X-Upload-Id']
+  /** What was sent, in order: a file's name, or "ask" for the request without a photo. */
+  const sent = () => uploads().map((c) => ((c.init.body as Blob).size === 0 ? 'ask' : (c.init.body as File).name))
+
+  /** Answers uploads and asks; each takes the file's name. */
+  function server(onUpload: (name: string) => unknown, onAsk: () => unknown = NOT_THERE) {
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit = {}) => {
+      if (init.method !== 'POST') return res(200, { name: 'Dana', photos: [] })
+      const body = init.body as File
+      return body.size === 0 ? onAsk() : onUpload(body.name)
+    })
+  }
+
+  let online = true
+  let visible = true
+  const goes = {
+    offline() { online = false; window.dispatchEvent(new Event('offline')) },
+    online() { online = true; window.dispatchEvent(new Event('online')) },
+    hidden() { visible = false; document.dispatchEvent(new Event('visibilitychange')) },
+    visible() { visible = true; document.dispatchEvent(new Event('visibilitychange')) },
+  }
+  const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)))
+  const ALL_PAUSES = RETRY_PAUSES_MS.reduce((a, b) => a + b, 0)
+
+  async function start(count: number) {
+    const page = render(<GuestPhotoUpload token="tok" sharedBy="Sam" open />)
+    await wait(0)
+    pick(files(count))
+    await wait(0)
+    return page
+  }
+  const stillSending = () => screen.queryByText(/Sending/) !== null
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    localStorage.setItem('pd-photo-senders', JSON.stringify({ tok: 'sec' }))
+    online = true
+    visible = true
+    Object.defineProperty(navigator, 'onLine', { get: () => online, configurable: true })
+    Object.defineProperty(document, 'visibilityState', { get: () => (visible ? 'visible' : 'hidden'), configurable: true })
+  })
+  afterEach(() => {
+    // Back to jsdom's own, which sit on the prototypes.
+    delete (navigator as { onLine?: boolean }).onLine
+    delete (document as { visibilityState?: string }).visibilityState
+  })
+
+  it('asks whether it arrived, then sends it, with one id per picked photo', async () => {
+    let tries = 0
+    server(() => (++tries === 1 ? dropped() : stored()))
+    await start(2)
+    expect(sent()).toEqual(['p0.jpg'])
+    await wait(RETRY_PAUSES_MS[0] - 1)
+    expect(sent()).toEqual(['p0.jpg'])
+    await wait(1)
+    expect(sent()).toEqual(['p0.jpg', 'ask', 'p0.jpg', 'p1.jpg'])
+    const ids = uploads().map(idOf)
+    expect(ids[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(ids.slice(0, 3)).toEqual([ids[0], ids[0], ids[0]])
+    expect(ids[3]).not.toBe(ids[0])
+    for (const c of uploads()) expect(headersOf(c)['X-Photo-Secret']).toBe('sec')
+    expect(stillSending()).toBe(false)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('does not send it again when only the answer was lost', async () => {
+    server(dropped, stored)
+    await start(1)
+    await wait(RETRY_PAUSES_MS[0])
+    expect(sent()).toEqual(['p0.jpg', 'ask'])
+    expect(stillSending()).toBe(false)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('offline: sends nothing until the network is back, and no try is used up', async () => {
+    server(dropped, dropped)
+    await start(1)
+    // Several times within one photo.
+    for (let i = 0; i < RETRY_PAUSES_MS.length + 2; i++) {
+      goes.offline()
+      const before = sent().length
+      await wait(60 * 60_000)
+      expect(sent()).toHaveLength(before)
+      goes.online()
+      await wait(RETURN_PAUSE_MS - 1)
+      expect(sent()).toHaveLength(before)
+      await wait(1)
+      expect(sent()).toHaveLength(before + 1)
+    }
+    expect(stillSending()).toBe(true)
+    // All five tries are still there.
+    const before = sent().length
+    await wait(ALL_PAUSES)
+    expect(sent()).toHaveLength(before + RETRY_PAUSES_MS.length)
+    expect(screen.getByRole('alert')).toHaveTextContent(UPLOAD_INTERRUPTED)
+  })
+
+  it('cut off while offline: waits for the network, not for a pause', async () => {
+    server(() => (online ? stored() : dropped()))
+    online = false
+    await start(1)
+    await wait(60 * 60_000)
+    expect(sent()).toEqual(['p0.jpg'])
+    goes.online()
+    await wait(RETURN_PAUSE_MS)
+    expect(sent()).toEqual(['p0.jpg', 'ask', 'p0.jpg'])
+    expect(stillSending()).toBe(false)
+  })
+
+  it('not on screen: waits until it is, and for the network too', async () => {
+    let tries = 0
+    server(() => (++tries === 1 ? dropped() : stored()))
+    await start(1)
+    goes.hidden()
+    await wait(60 * 60_000)
+    goes.offline()
+    goes.visible()
+    await wait(60 * 60_000)
+    expect(sent()).toEqual(['p0.jpg'])
+    goes.online()
+    await wait(RETURN_PAUSE_MS)
+    expect(sent()).toEqual(['p0.jpg', 'ask', 'p0.jpg'])
+    expect(stillSending()).toBe(false)
+  })
+
+  it('gives up after five tries, and then gives each photo left one try', async () => {
+    server(dropped, dropped)
+    await start(3)
+    await wait(ALL_PAUSES - 1)
+    expect(sent()).toEqual(['p0.jpg', 'ask', 'ask', 'ask', 'ask'])
+    await wait(1)
+    expect(sent()).toEqual(['p0.jpg', 'ask', 'ask', 'ask', 'ask', 'ask', 'p1.jpg', 'p2.jpg'])
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual(
+      ['p0.jpg', 'p1.jpg', 'p2.jpg'].map((name) => `${name}: ${UPLOAD_INTERRUPTED}`),
+    )
+    expect(stillSending()).toBe(false)
+  })
+
+  it('a photo that gets through gives the five tries back', async () => {
+    let down = true
+    server((name) => (down || name === 'p2.jpg' ? dropped() : stored()), () => (down ? dropped() : NOT_THERE()))
+    await start(3)
+    await wait(ALL_PAUSES - RETRY_PAUSES_MS[4]) // four tries gone
+    down = false
+    await wait(RETRY_PAUSES_MS[4]) // the fifth gets through, and so does p1
+    const before = sent().length
+    expect(sent().slice(-3)).toEqual(['p0.jpg', 'p1.jpg', 'p2.jpg'])
+    await wait(ALL_PAUSES)
+    expect(sent().slice(before)).toEqual(Array(5).fill(['ask', 'p2.jpg']).flat())
+    expect(screen.getByRole('alert')).toHaveTextContent(`p2.jpg: ${UPLOAD_INTERRUPTED}`)
+  })
+
+  it.each([
+    ['a 503 that is not "busy"', () => err(503, 'unavailable')],
+    ['a 502 with no body of ours', () => ({ ...res(502), json: async () => { throw new SyntaxError('html') } })],
+    ['the server\'s own time limit', () => err(408, 'body_timeout')],
+  ])('%s is a cut-off', async (_n, answer) => {
+    let tries = 0
+    server(() => (++tries === 1 ? answer() : stored()))
+    await start(1)
+    await wait(RETRY_PAUSES_MS[0])
+    expect(sent()).toEqual(['p0.jpg', 'ask', 'p0.jpg'])
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [415, 'unsupported_mime', "That file isn't a photo we can use."],
+    [413, 'size_exceeds_limit', 'That photo is over 50 MB.'],
+  ])('a %s is a refusal: the photo is not sent again', async (status, code, copy) => {
+    server(() => err(status, code))
+    await start(1)
+    await wait(60 * 60_000)
+    expect(sent()).toEqual(['p0.jpg'])
+    expect(screen.getByText(copy)).toBeInTheDocument()
+  })
+
+  it('the link closed meanwhile: says so and stops the pick', async () => {
+    server(dropped, () => err(409, 'photos_closed'))
+    await start(3)
+    await wait(60 * 60_000)
+    expect(sent()).toEqual(['p0.jpg', 'ask'])
+    expect(screen.getByRole('alert')).toHaveTextContent("p0.jpg: Photos can't be added here any more.")
+  })
+
+  it('"busy" when asking waits as for a photo, then asks again', async () => {
+    let asks = 0
+    server(dropped, () => (++asks === 1 ? err(503, 'busy', { 'Retry-After': '5' }) : stored()))
+    await start(1)
+    await wait(RETRY_PAUSES_MS[0])
+    expect(sent()).toEqual(['p0.jpg', 'ask'])
+    await wait(5000)
+    expect(sent()).toEqual(['p0.jpg', 'ask', 'ask'])
+    expect(stillSending()).toBe(false)
+  })
+
+  it('a request that hangs is given up after 310 seconds', async () => {
+    let tries = 0
+    fetchMock.mockImplementation((_url: string, init: RequestInit = {}) => {
+      if (init.method !== 'POST') return Promise.resolve(res(200, { name: 'Dana', photos: [] }))
+      if ((init.body as Blob).size === 0) return Promise.resolve(NOT_THERE())
+      if (++tries > 1) return Promise.resolve(stored())
+      return new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      })
+    })
+    await start(1)
+    await wait(309_999)
+    expect(screen.getByText('Sending 1 of 1…')).toBeInTheDocument()
+    await wait(1)
+    expect(screen.getByText('Connection lost. Sending photo 1 of 1 again…')).toBeInTheDocument()
+    await wait(RETRY_PAUSES_MS[0])
+    expect(sent()).toEqual(['p0.jpg', 'ask', 'p0.jpg'])
+    expect(stillSending()).toBe(false)
+  })
+
+  it('says that it is waiting to send the photo again', async () => {
+    let tries = 0
+    server((name) => (name === 'p1.jpg' && ++tries === 1 ? dropped() : stored()))
+    await start(3)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Connection lost\. Sending photo 2 of 3 again…$/)
+    await wait(RETRY_PAUSES_MS[0])
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('asks before leaving while photos are being sent, and not after', async () => {
+    const leaving = () => {
+      const e = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    let tries = 0
+    server(() => (++tries === 1 ? dropped() : stored()))
+    render(<GuestPhotoUpload token="tok" sharedBy="Sam" open />)
+    await wait(0)
+    expect(leaving()).toBe(false)
+    pick(files(1))
+    await wait(0)
+    expect(leaving()).toBe(true)
+    await wait(RETRY_PAUSES_MS[0])
+    expect(stillSending()).toBe(false)
+    expect(leaving()).toBe(false)
+  })
+
+  it.each([
+    ['for a pause', () => {}],
+    ['for the network', () => goes.offline()],
+  ])('the page goes while it waits %s: nothing more is sent, no timer stays', async (_n, meanwhile) => {
+    server(dropped)
+    const { unmount } = await start(2)
+    meanwhile()
+    unmount()
+    expect(jest.getTimerCount()).toBe(0)
+    goes.online()
+    goes.hidden()
+    goes.visible()
+    expect(jest.getTimerCount()).toBe(0)
+    await wait(60 * 60_000)
+    expect(sent()).toEqual(['p0.jpg'])
+  })
+
+  it('the page goes while it waits for a busy server: nothing more is sent', async () => {
+    server(() => err(503, 'busy', { 'Retry-After': '5' }))
+    const { unmount } = await start(1)
+    unmount()
+    expect(jest.getTimerCount()).toBe(0)
+    await wait(60_000)
+    expect(sent()).toEqual(['p0.jpg'])
   })
 })

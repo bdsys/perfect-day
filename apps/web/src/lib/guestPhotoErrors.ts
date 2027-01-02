@@ -1,4 +1,5 @@
 import { ApiError } from '@/lib/api'
+import { UPLOAD_INTERRUPTED, isInterrupted } from '@/lib/photoUploadQueue'
 
 export const GENERIC = 'Something went wrong. Please try again.'
 export const BUSY_COPY = 'Too many photos are arriving right now. Please try again in a minute.'
@@ -20,6 +21,17 @@ export const GUEST_PHOTO_ERROR_COPY: Record<string, string> = {
 
 export function isGuestCode(e: unknown, code: string): boolean {
   return e instanceof ApiError && (e.code === code || e.message === code)
+}
+
+/** A photo that was cut off on its way, so it goes again. "busy" is a 503 as well, but there the
+ * server did answer. */
+export function isCutOff(e: unknown): boolean {
+  return isInterrupted(e) && !isGuestCode(e, 'busy')
+}
+
+/** The sentence for a photo that wasn't sent. */
+export function guestUploadErrorMessage(e: unknown): string {
+  return isCutOff(e) ? UPLOAD_INTERRUPTED : guestPhotoErrorMessage(e)
 }
 
 /** The sentence for `e`; the status decides 413, 415 and 429 even without a code. */

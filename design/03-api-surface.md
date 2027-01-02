@@ -178,6 +178,8 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | POST | `/v1/entries/{id}/photos` | Attach photos to an entry. `already_on_entry` says that the photo was there before. |
 | DELETE | `/v1/entries/{id}/photos/{photoId}` | Detach. |
 
+**A guest's photo** is sent to `POST /v1/public/{token}/photos` with `X-Photo-Secret`, the raw image bytes as its body, and answers 201 `{id, status}`. The guest's page also sends `X-Upload-Id`, a random UUID for each picked photo that it repeats when it sends the photo again (row 163). An id this sender has used before answers 201 with the first photo, and nothing is stored again, also when the sender, the link or the diary is full. With an empty body the id asks whether the photo arrived: that photo, or the 415 `unsupported_mime` of any empty body. 422 for an id that is not a UUID.
+
 The old `upload-url` and `finalize` endpoints and the browser-to-MinIO upload are gone (S-7). The API reads the body itself: auth runs first, a `Content-Length` over 50 MiB is refused up front, and the cap is also enforced while the body streams in. The image is held in memory only, never written to disk, and is encrypted (per-photo key) before it reaches MinIO. Object keys are non-guessable: `{user_id}/{uuid}.enc`. **Downloads always proxied through the API** — no MinIO signed URLs for reads.
 
 `kind`:

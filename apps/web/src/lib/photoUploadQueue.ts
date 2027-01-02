@@ -35,7 +35,7 @@ export const SCREEN_IDLE_MS = 300000
 // photo was not refused, the way there was broken. A deploy looks like this for a minute.
 const INTERRUPTED_STATUS = new Set([408, 502, 503, 504, 520, 521, 522, 523, 524])
 
-function isInterrupted(e: unknown): boolean {
+export function isInterrupted(e: unknown): boolean {
   if (e instanceof ApiError) return INTERRUPTED_STATUS.has(e.status)
   // fetch() rejects with a TypeError when the connection fails; the upload has its own words.
   return e instanceof TypeError || (e instanceof Error && e.message.startsWith('upload '))
@@ -109,7 +109,7 @@ type Job = {
 }
 
 /** crypto.randomUUID exists only on https and localhost; a phone on the dev machine has neither. */
-function newUploadId(): string {
+export function newUploadId(): string {
   const b = crypto.getRandomValues(new Uint8Array(16))
   b[6] = (b[6] & 0x0f) | 0x40
   b[8] = (b[8] & 0x3f) | 0x80
@@ -118,7 +118,8 @@ function newUploadId(): string {
 }
 
 const onScreen = () => document.visibilityState === 'visible'
-const canTry = () => navigator.onLine && onScreen()
+/** Whether sending has a chance: there is a network, and the phone lets a page on screen work. */
+export const canTry = () => navigator.onLine && onScreen()
 
 export function createPhotoUploadQueue() {
   let items: UploadItem[] = []
