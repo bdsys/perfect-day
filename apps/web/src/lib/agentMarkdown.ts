@@ -88,7 +88,8 @@ sharing it with a few chosen family members, privately, instead of on social med
 
 It reads the diary's Google Calendar and the day's weather, and an AI writes a short diary entry
 from those facts. You add the photos. Every entry starts as a draft: nothing is published until
-the parent publishes it.
+the parent publishes it, unless they set a rule to share its entries automatically, 24 hours after
+a photo is added.
 
 ## How it works
 

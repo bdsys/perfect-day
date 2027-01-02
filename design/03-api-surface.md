@@ -95,7 +95,7 @@ Built 2026-11-22 (item 19). People limits count members plus pending, unexpired 
 
 A viewer's diary, from both, has just the fields named in `services/viewer_diary.py` (Andrew, 2026-12-24): `id`, `name`, `role`, `owner_name`, `owner`, `new_entries`, `new_photos` and `deletion_notice`. `GET /v1/diaries/{id}/scan` tells a viewer only `{"can_scan": false}`, nothing about the owner's calendar connection. A new field on `DiaryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_diary.py` fails until someone decides.
 
-Viewers get published entries only, in a shorter form that has just the fields named in `services/viewer_entry.py` (Andrew, 2026-12-22): no `events`, `rule_matches`, `creation_source`, `created_by`, `body_source`, `flagged_tokens`, `last_generation`, `suggestion`, `ai_status` or `plan`, no coordinates, and of a photo only its `id`: no `taken_at` (Andrew, 2026-12-24), file type, size, source or upload time. The photos are already in the order they were taken. A new field on `EntryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_entry.py` fails until someone decides.
+Viewers get published entries only, in a shorter form that has just the fields named in `services/viewer_entry.py` (Andrew, 2026-12-22): no `events`, `rule_matches`, `creation_source`, `created_by`, `body_source`, `flagged_tokens`, `last_generation`, `suggestion`, `ai_status`, `self_share` or `plan`, no coordinates, and of a photo only its `id`: no `taken_at` (Andrew, 2026-12-24), file type, size, source or upload time. The photos are already in the order they were taken. A new field on `EntryOut` stays hidden from viewers until it is added there; `tests/unit/test_viewer_entry.py` fails until someone decides.
 
 ## Feed (row 121)
 
@@ -137,7 +137,9 @@ Names are display names, or "Someone"; never an email address. In a diary's entr
 | GET | `/v1/entries/{id}` | Full entry incl. events, photos, enrichments. `child_age` is text ("3 years, 2 months") or null; it is on every entry answer and on the Feed's entries. |
 | PATCH | `/v1/entries/{id}` | Edit title/body/dates, `location` (`{name, lat, lon}`, or `null` = automatic) and `tz_override` (IANA name or `null`). Editor or owner. A place, date or time zone change queues `refresh_entry_location` so weather follows. |
 | POST | `/v1/entries/{id}/publish` | Draft → published. |
-| POST | `/v1/entries/{id}/unpublish` | Back to draft. |
+| POST | `/v1/entries/{id}/unpublish` | Back to draft. One a rule made never shares itself after this. |
+| POST | `/v1/entries/{id}/self-share/stop` | "Keep as draft" (row 169): it never shares itself. Owner and editors. Returns `self_share`. 409 `already_shared` when it went out a moment before. |
+| GET | `/v1/self-shares` | Every draft about to share itself in the diaries the caller may edit, soonest first: `{entries: [{entry_id, title, diary_id, diary_name, shares_at, people}]}`. `shares_at` is null for the first minutes. Empty for a viewer. |
 | DELETE | `/v1/entries/{id}` | Soft delete; erased for good 30 days later. |
 | POST | `/v1/entries/{id}/restore` | Undo soft delete; 404 once erased. `GET /v1/diaries/{id}/entries/trash` gives each entry's `erases_at`. |
 | POST | `/v1/entries/{id}/regenerate` | Re-run LLM with current events. New `llm_generations` row. 409 `ai_agreement_required` (`details.yours`) until the diary's owner agrees to the AI (row 112). 60 an hour per account. |
@@ -231,7 +233,7 @@ Every rule endpoint is owner-only (403 for anyone else, `design/code-review-2026
 | GET | `/v1/diaries/{id}/rules/suggestions` | `{ready}`: whether the diary has 3 published entries made from calendar events. Sends nothing to the AI. |
 | POST | `/v1/diaries/{id}/rules/suggestions` | Ask the AI for rules: `{suggestions: [{name, condition, matched_count, examples}]}`, at most 5, none saved. Can take 60 seconds. 409 `not_enough_entries`, 409 `ai_agreement_required` (the owner has not agreed to the AI, row 112; nothing loaded or sent, no try used), 429 `suggestion_limit` (5 tries per owner per UTC day), 502 `suggestions_failed`. See [04-llm-integration.md](04-llm-integration.md) § Rule suggestions. |
 | GET | `/v1/rules/{id}` | One rule. |
-| PATCH | `/v1/rules/{id}` | Change `name`, `condition`, `options` or `enabled`. |
+| PATCH | `/v1/rules/{id}` | Change `name`, `condition`, `options`, `enabled` or `sharing`. |
 | DELETE | `/v1/rules/{id}` | Delete the rule. |
 | POST | `/v1/diaries/{id}/rules/preview` | Count the events of the last 90 days a condition would match. |
 | POST | `/v1/rules/{id}/apply` | Queue "apply to past N days" (`{days}`, 1 to 365; the plan sets how far back). |
@@ -240,7 +242,8 @@ Every rule endpoint is owner-only (403 for anyone else, `design/code-review-2026
 
 **"Always add ...?"** (`services/always_rule.py`) is asked only when the entry was made by a manual pick (`creation_source = 'calendar_pick'`), has exactly one event, the event has a title, no rule that is on matches it, no rule that is off is the very rule a Yes would make (title equals that title, ignoring capitals, spacing and a one-condition group: `same_as`), and the diary is not read-only. Any other rule that is off, such as a name rule switched off, does not stop the question (Andrew, 2026-12-03, row 80). Yes makes an enabled rule: title equals that title, named "Events called <title>", `source` `auto_learned`, `per_instance` and `per_day`. It works from now on. A repeated Yes returns the same rule while it is on. If the title is not the one that would be asked about now (renamed, or covered by a rule), the answer is 409 `not_offered`. "No" sends nothing.
 
-A rule carries two more fields:
+A rule carries three more fields:
+- `sharing`: `draft`, `ask` (the default) or `auto` (row 169, [06-scan-worker.md](06-scan-worker.md) § Entries that share themselves). Set with POST and PATCH; never shown inside `options`.
 - `source`: `user`, `auto_name`, `auto_learned` or `ai`. The rules page labels `auto_name` and `auto_learned` "Auto-created" and `ai` "AI-suggested". The label stays after an edit.
 - `conditions_edited`: true once the owner has saved a changed condition. The settings page shows what the name rule looks for only while the diary has an enabled `auto_name` rule with this false.
 

@@ -22,7 +22,7 @@ it('says what Perfect Day is, in the approved words', () => {
   ]) {
     expect(screen.getByText(words)).toBeInTheDocument()
   }
-  expect(screen.getByText(/Nothing is published until you do\./)).toBeInTheDocument()
+  expect(screen.getByText(/Nothing is published until you do, unless you set a rule to share automatically\./)).toBeInTheDocument()
 })
 
 it('offers an account and signing in, and links to the privacy and AI pages', () => {

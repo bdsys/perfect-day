@@ -30,7 +30,7 @@ python3 scripts/backlog.py move 164 --after 160   # the order is Andrew's: ask b
 
 **Changes to families' data:** no change waits until Andrew has told people about it (Andrew, 2026-12-24: "Remove that told them rule. We're in active development I can't hold to that rule. Maybe we can try again later when we've launched."). What stays ([`design/08-security-privacy.md`](design/08-security-privacy.md) § Our promise to families): every design says whether it changes how families' data is handled; the public `/ai` and `/privacy` pages are corrected in the same release as the change; and anything new that sends families' data to a third party ships with a way to turn it off, beyond what families agreed to at sign-up.
 
-**Perfect Day** is an automated diary app that synthesizes data from Google Calendar, Google Photos, weather, and Spotify into warm, narrative diary entries using an LLM. Entries are always saved as drafts for human review before publishing. The LLM must only use facts present in source data — never infer or fabricate emotional states or details.
+**Perfect Day** is an automated diary app that synthesizes data from Google Calendar, Google Photos, weather, and Spotify into warm, narrative diary entries using an LLM. Entries are always saved as drafts. A person publishes them, unless the owner set the rule that made the entry to share automatically, 24 hours after a photo is added (row 169, off by default). The LLM must only use facts present in source data — never infer or fabricate emotional states or details.
 
 Primary use case: a parent's diary of their child's life.
 
@@ -75,7 +75,7 @@ Key entities (full schema: `design/02-data-model.md`):
 **LLM integration:**
 - Backend calls LLM; result is always stored as a `draft` Entry
 - Prompt must include only facts from source data — no emotional inference
-- Drafts surface in web/mobile UI for review before publish
+- Drafts surface in web/mobile UI for review before publish. Only a rule set to "Share automatically" publishes without that (`apps/api/app/services/self_share.py`, the one place that decides)
 
 **Scan worker:**
 - Background job per diary, configurable interval (default 1 hour)

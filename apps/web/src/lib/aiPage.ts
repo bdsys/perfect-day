@@ -9,7 +9,7 @@
  * apps/api/app/core/ai_agreement.py (a test checks).
  */
 
-export const AI_TERMS_VERSION = '2026-12-30'
+export const AI_TERMS_VERSION = '2027-01-01'
 
 export const AI_PAGE_TITLE = 'What we do with AI'
 
@@ -43,7 +43,7 @@ export const AI_SECTIONS: AiSection[] = [
     answer: [
       'It writes draft diary entries from your calendar events and the day’s weather. When an entry already has your own writing, it offers a new version beside your words and never replaces them.',
       'When you ask it to, it also suggests rules: which calendar events should become entries.',
-      'Every entry starts as a draft. Nothing is published until you publish it.',
+      'Every entry starts as a draft, and nobody else sees it until you publish it. If you set a rule to share automatically, its entries are published without you pressing Publish: 24 hours after you add a photo, unless you stop it. Rules ask you first until you change that.',
     ],
   },
   {
@@ -114,7 +114,7 @@ export const AI_SECTIONS: AiSection[] = [
     answer: [
       'It is told to use only the facts it is sent, and never to invent feelings, names or details.',
       'A checker looks for names and places in a draft that aren’t in those facts, and shows "Verify before publishing" with the words to check. It can’t catch everything, so read each draft.',
-      'You read every draft before anyone else can.',
+      'You can read every draft before anyone else can. If a rule shares automatically, you have 24 hours after adding a photo to do so. An entry with words to check waits for you, but nobody checks that the story is true, so read it when you add the photo.',
     ],
   },
   {

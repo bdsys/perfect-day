@@ -176,7 +176,7 @@ describe('email, before it ships (row 127)', () => {
   })
 
   it('the terms version is the release date', () => {
-    expect(AI_TERMS_VERSION).toBe('2026-12-30')
+    expect(AI_TERMS_VERSION).toBe('2027-01-01')
   })
 
   // Andrew, 2026-12-27: no promise to say it first; the pull requests are where changes are.
