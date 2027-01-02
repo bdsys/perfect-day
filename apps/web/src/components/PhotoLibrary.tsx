@@ -8,6 +8,7 @@ import { usePrinting } from '../lib/printing'
 import { useEscape } from '../lib/useEscape'
 import { usePhotoPress, type TileHandlers } from '../lib/usePhotoPress'
 import { useStable } from '../lib/useStable'
+import { AddedToDraft } from './AddedToDraft'
 import { AddLibraryPhotos, type AddedPhotos } from './AddLibraryPhotos'
 import { ChangeDate } from './ChangeDate'
 import { DeletePhotos } from './DeletePhotos'
@@ -94,8 +95,11 @@ export function PhotoLibrary({ photos, reload }: Props) {
   const [asking, setAsking] = useState<'delete' | 'add' | 'send' | 'date' | 'download' | null>(null)
   const [done, setSaid] = useState<ReactNode>(null)
   const [failed, setFailed] = useState(false)
+  // The entry they were just added to: it may share itself now (row 169).
+  const [addedTo, setAddedTo] = useState<string | null>(null)
   const setDone = (said: ReactNode) => {
     setSaid(said)
+    setAddedTo(null)
     setFailed(false)
   }
   // New entries that got no photo yet. Kept here, so that going back and trying again uses
@@ -200,6 +204,7 @@ export function PhotoLibrary({ photos, reload }: Props) {
           <p key={String(failed)} role={failed ? 'alert' : 'status'} className={failed ? 'error-message' : 'success-message'}>
             {done}
           </p>
+          {addedTo && <AddedToDraft key={addedTo} entryId={addedTo} />}
           <div className="photo-lib-actions">
             <button type="button" className="btn btn-secondary" onClick={() => setDone(null)}>
               Close
@@ -224,6 +229,7 @@ export function PhotoLibrary({ photos, reload }: Props) {
               onAdded={(to) => {
                 setMade(new Map())
                 void finished(added(to))
+                setAddedTo(to.entryId)
               }}
             />
           ) : asking === 'date' ? (

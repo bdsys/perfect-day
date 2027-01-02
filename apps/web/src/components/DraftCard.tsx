@@ -8,6 +8,8 @@ import { PlaceLine } from '@/components/EntryPlace'
 import LimitNote from '@/components/LimitNote'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
+import { SelfShareLine } from '@/components/SelfShareLine'
+import { TOO_LATE } from '@/lib/selfShare'
 import { SuggestionBox } from '@/components/SuggestionBox'
 import { WeatherBadge } from '@/components/WeatherBadge'
 import { WordsToCheck } from '@/components/WordsToCheck'
@@ -132,7 +134,7 @@ export function DraftCard({ item, audience, unit, plan, aiStalled, resting, onCh
   // Only the GET says who outside the diary is tagged (row 148). Without it, the version that was
   // on screen stays, so Publish asks whether anything changed.
   const reread = (saved: Entry) =>
-    api.entries.get(saved.id).catch(() => ({ ...saved, guests: entry.guests, review_version: entry.review_version }))
+    api.entries.get(saved.id).catch(() => ({ ...saved, guests: entry.guests, self_share: entry.self_share, review_version: entry.review_version }))
 
   const undo = () =>
     act(async () => {
@@ -188,6 +190,12 @@ export function DraftCard({ item, audience, unit, plan, aiStalled, resting, onCh
         <AiStatusBadge status={entry.ai_status} stalled={aiStalled} />
       </div>
       <h2 id={titleId} style={{ fontSize: '1.35rem', margin: '0.35rem 0 0.75rem', overflowWrap: 'anywhere' }}>{title}</h2>
+
+      <SelfShareLine
+        entry={entry}
+        onKept={(self_share) => onChange(entry.id, { entry: { ...entry, self_share } })}
+        onGone={(late) => void act(() => showLatest(null), 'Could not load it. Try again.').then(() => { if (late) setError(TOO_LATE) })}
+      />
 
       {note === 'changed' && (
         <p role="status" className="success-message" style={{ marginBottom: '1rem' }}>

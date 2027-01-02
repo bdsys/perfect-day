@@ -344,6 +344,68 @@ button:disabled {
   color: var(--draft-text);
 }
 
+.status-plain {
+  background: var(--neutral-bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.rule-sharing { border: 0; padding: 0; margin: 0 0 1.5rem; }
+.rule-sharing label { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.5rem 0; min-height: 44px; }
+.rule-sharing input { width: auto; margin-top: 0.25rem; }
+.rule-sharing strong, .rule-sharing small { display: block; }
+.rule-sharing small { color: var(--text-muted); font-size: 0.85rem; }
+
+/* Row 169: a draft that will share itself. Solid, so it is not taken for a plain draft. */
+.status-sharing {
+  background: var(--accent-fill);
+  border: 1px solid var(--accent-fill);
+  color: var(--on-fill);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.sharing-soon {
+  background: var(--info-bg);
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.sharing-soon h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
+.sharing-soon ul { list-style: none; margin: 0; padding: 0; }
+
+.sharing-soon li,
+.self-share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.35rem 0;
+}
+
+.sharing-soon li .error-message,
+.self-share + .error-message { flex-basis: 100%; }
+
+.self-share { margin-bottom: 0.5rem; }
+.self-share strong { color: var(--accent); }
+.self-share-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.self-share-buttons .btn { min-height: 44px; }
+.self-share-waits { color: var(--text-muted); font-size: 0.9rem; margin: 0 0 0.5rem; }
+
+.self-share-story {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  max-height: 50vh;
+  overflow-y: auto;
+  margin: 0.5rem 0;
+}
+
 .status-just_us {
   background: var(--neutral-bg);
   border: 1px solid var(--text-muted);

@@ -176,6 +176,12 @@ def create_celery() -> Celery:
                 "schedule": 120,
                 "options": {"expires": 110},
             },
+            # Row 169: drafts that share themselves, 24 hours after a photo was added.
+            "share-entries": {
+                "task": "app.workers.beat_tasks.share_entries",
+                "schedule": 300,
+                "options": {"expires": 290},
+            },
             "sweep-orphaned-photos": {
                 "task": "app.workers.beat_tasks.sweep_orphaned_photos",
                 "schedule": timedelta(hours=6),

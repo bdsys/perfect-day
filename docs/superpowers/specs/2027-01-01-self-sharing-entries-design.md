@@ -1,6 +1,6 @@
 # Entries that share themselves, set per rule (row 169)
 
-Status: **approved by Andrew, 2027-01-01. Nothing is built yet.**
+Status: **approved by Andrew, 2027-01-01.** Step 1 is live; step 2 is being built.
 
 "Andrew" marks what he decided. "Call" marks what Claude filled in; he can change any of them.
 
@@ -47,6 +47,15 @@ Shares with 2 people tomorrow at 4:10 PM
 
 On a draft of an automatic rule that isn't going out, one line says why: "Add a photo and this shares itself 24 hours later", or "Has words to check, so it waits for you".
 
+**Very clear and obvious** (Andrew, 2027-01-01, because there is no phone notice yet): while a clock runs, a banner stands at the top of the diary list, the diary's page on every tab, and the Feed, for the owner and editors, until the entry goes out or is stopped:
+
+```
+'Zoo with Grandma' will be shared with 2 people tomorrow at 4:10 PM.
+[ Read it ]  [ Keep as draft ]
+```
+
+The draft's own badge says "Shares itself tomorrow at 4:10 PM" in a colour of its own, instead of "Draft".
+
 In the bell: "'Zoo with Grandma' will be shared tomorrow at 4:10 PM", and afterwards "'Zoo with Grandma' was shared with 2 people".
 
 ## Rules of behaviour
@@ -71,6 +80,8 @@ In the bell: "'Zoo with Grandma' will be shared tomorrow at 4:10 PM", and afterw
 - Publishing it, "Just for us", or deleting it.
 - **Unpublishing** an entry, however it was published: it never shares itself again.
 
+**An email too** (Andrew, 2027-01-01: "Yeah ok sounds good"), for a parent who doesn't open the app in those 24 hours: one to each owner and editor, 15 minutes after the last change that started a clock, for all entries that started together. It says how many, when, and with how many people, never a title or a diary's name, because Resend keeps a copy. It can be turned off in Profile or from the email.
+
 **What sharing does.** The same as pressing Publish for everyone. Family hear of it as of any new entry: the Feed, and a phone notice outside their quiet hours.
 
 **Where the more careful setting wins:** keep as draft, then ask me, then automatic. "Ask me" is exactly what happens today. "Keep as draft" leaves the draft out of the bell and out of "Draft (3)".
@@ -89,7 +100,7 @@ Without this, almost nothing would share itself. It also helps every parent who 
 ## Goals, non-goals, anti-goals
 
 - **Goal:** the parent adds photos and does nothing else; the family sees the entry a day later.
-- **Not in this:** phone notices to the parent (below); adding photos automatically (row 150); sharing once a day; a waiting time people can choose; email about it.
+- **Not in this:** phone notices to the parent (below); adding photos automatically (row 150); sharing once a day; a waiting time people can choose.
 - **Would make it a failure:** an entry going out that the parent stopped; one going out early; old drafts going out in a batch after a release, a restore or a rule change; a viewer learning that a draft exists.
 
 ## Approaches

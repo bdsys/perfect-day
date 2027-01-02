@@ -16,6 +16,9 @@ const SOURCE_LABELS: Partial<Record<Rule['source'], string>> = {
   ai: 'AI-suggested',
 }
 
+// What happens to its entries (row 169); nothing for the usual "ask me".
+const SHARING_LABELS: Partial<Record<Rule['sharing'], string>> = { draft: 'Keeps drafts', auto: 'Shares automatically' }
+
 export default function RulesListPage() {
   const { diaryId } = useParams<{ diaryId: string }>()
   const { user, loading: authLoading } = useAuth()
@@ -184,6 +187,11 @@ export default function RulesListPage() {
                       }}>
                         {rule.enabled ? 'Active' : 'Disabled'}
                       </span>
+                      {SHARING_LABELS[rule.sharing] && (
+                        <span className={`status-badge ${rule.sharing === 'auto' && rule.enabled ? 'status-sharing' : 'status-plain'}`}>
+                          {SHARING_LABELS[rule.sharing]}
+                        </span>
+                      )}
                     </div>
                     {rule.last_applied_at && (
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>

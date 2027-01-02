@@ -20,7 +20,8 @@ jest.mock('@/lib/api', () => {
         listScanRuns: jest.fn(),
         triggerScan: jest.fn(),
       },
-      entries: { list: jest.fn(), get: jest.fn(), aiStatus: jest.fn(), draftSummary: jest.fn(), markDraftsSeen: jest.fn(), search: jest.fn() },
+      entries: { publish: jest.fn(), keepAsDraft: jest.fn(), list: jest.fn(), get: jest.fn(), aiStatus: jest.fn(), draftSummary: jest.fn(), markDraftsSeen: jest.fn(), search: jest.fn() },
+      selfShares: { list: jest.fn().mockResolvedValue({ entries: [] }) },
       sharing: { remove: jest.fn(), decline: jest.fn() },
       integrations: { list: jest.fn(), getGoogleAuthUrl: jest.fn() },
       wishLists: { comingUp: jest.fn() },
@@ -1163,5 +1164,86 @@ describe('Search', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show drafts' }))
     expect(await screen.findByText('No drafts waiting for review.')).toBeInTheDocument()
     expect(await box()).toHaveValue('')
+  })
+})
+
+describe('a draft that shares itself (row 169)', () => {
+  const soon = { state: 'scheduled', reason: null, shares_at: new Date(Date.now() + 24 * 3600_000).toISOString(), people: 2 }
+  const draft = {
+    id: 'e1', entry_date: '2026-05-16', entry_end_date: null, title: 'Zoo', status: 'draft', review_version: 'v1',
+    body_markdown: 'Lions.', events: [], photos: [{ id: 'p1' }], self_share: soon,
+  }
+  const running = { entry_id: 'e1', title: 'Zoo', diary_id: 'diary-1', diary_name: 'Emma diary', shares_at: soon.shares_at, people: 2 }
+
+  it('has a banner at the top also while only Published is shown', async () => {
+    ;(api.selfShares.list as jest.Mock).mockResolvedValueOnce({ entries: [running] })
+    render(<DiaryDetailPage />)
+    expect(await screen.findByRole('region', { name: 'About to be shared' })).toHaveTextContent(/'Zoo' will be shared with 2 people/)
+  })
+
+  it('says so on its badge instead of "draft", and can be shared at once', async () => {
+    ;(api.entries.list as jest.Mock).mockResolvedValue([draft])
+    ;(api.entries.publish as jest.Mock).mockResolvedValue({ ...draft, status: 'published', self_share: null })
+    render(<DiaryDetailPage />)
+    expect(await screen.findByText(/^Shares itself tomorrow at /)).toHaveClass('status-sharing')
+    expect(screen.queryByText('draft')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Share now' }))
+    await waitFor(() => expect(screen.queryByText(/^Shares itself/)).toBeNull())
+    expect(api.entries.publish).toHaveBeenCalledWith('e1', 'everyone', 'v1')
+  })
+
+  it('kept as a draft, it is a plain draft again', async () => {
+    ;(api.entries.list as jest.Mock).mockResolvedValue([draft])
+    const kept = { state: 'waiting', reason: 'kept', shares_at: null, people: 2 }
+    ;(api.entries.keepAsDraft as jest.Mock).mockResolvedValue(kept)
+    ;(api.entries.get as jest.Mock).mockResolvedValue({ ...draft, self_share: kept })
+    render(<DiaryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep as draft' }))
+    expect(await screen.findByText('draft')).toHaveClass('status-draft')
+    expect(screen.getByText('This stays a draft until you publish it.')).toBeInTheDocument()
+  })
+
+  it('changed meanwhile, it is not shared unread', async () => {
+    ;(api.entries.list as jest.Mock).mockResolvedValue([draft])
+    ;(api.entries.publish as jest.Mock).mockRejectedValue(new ApiError(409, 'draft_changed', 'draft_changed'))
+    ;(api.entries.get as jest.Mock).mockResolvedValue({ ...draft, body_markdown: 'Tigers.' })
+    render(<DiaryDetailPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Share now' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('It changed while this page was open, so it wasn’t shared. Read it first.')
+    expect(screen.getByText('Tigers.')).toBeInTheDocument()
+  })
+})
+
+describe('a draft that shares itself, later (row 169)', () => {
+  const draft = {
+    id: 'e1', entry_date: '2026-05-16', entry_end_date: null, title: 'Zoo', status: 'draft', review_version: 'v1',
+    body_markdown: 'Lions.', events: [], photos: [],
+    self_share: { state: 'waiting', reason: 'no_photo', shares_at: null, people: 2 },
+  }
+  const back = () => act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+
+  it('back on the page, each draft says what is true now', async () => {
+    ;(api.entries.list as jest.Mock).mockResolvedValue([draft])
+    render(<DiaryDetailPage />)
+    expect(await screen.findByText(/^Add a photo/)).toBeInTheDocument()
+    ;(api.entries.list as jest.Mock).mockResolvedValue([{ ...draft, self_share: { ...draft.self_share, state: 'scheduled', reason: null } }])
+    await back()
+    expect(screen.getByText('Shares itself in about 24 hours')).toBeInTheDocument()
+    ;(api.entries.list as jest.Mock).mockResolvedValue([{ ...draft, status: 'published', self_share: null }])
+    await back()
+    expect(screen.queryByText(/^Shares itself/)).toBeNull()
+    expect(screen.getByText('published')).toBeInTheDocument()
+  })
+
+  it('pressed too late, its card says so', async () => {
+    const scheduled = { ...draft, self_share: { ...draft.self_share, state: 'scheduled', reason: null } }
+    ;(api.entries.list as jest.Mock).mockResolvedValue([scheduled])
+    ;(api.entries.keepAsDraft as jest.Mock).mockRejectedValue(new ApiError(409, 'already_shared', 'already_shared'))
+    ;(api.entries.get as jest.Mock).mockResolvedValue({ ...draft, status: 'published', self_share: null })
+    render(<DiaryDetailPage />)
+    const button = await screen.findByRole('button', { name: 'Keep as draft' })
+    await act(async () => { fireEvent.click(button) })
+    expect(await screen.findByText('published')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Too late: it was shared a moment ago. You can still unpublish it.')
   })
 })

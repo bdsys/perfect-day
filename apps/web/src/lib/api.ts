@@ -340,6 +340,8 @@ export interface UserProfile {
   notify_diary: boolean
   // Row 127: the weekly round-up email, and the zone its Saturday 09:00 is read in.
   notify_roundup: boolean
+  /** Row 169: the email before an entry shares itself. */
+  notify_self_share?: boolean
   time_zone: string | null
   // Row 158: GIFs in comments load by themselves. Missing from a server older than this page.
   show_gifs?: boolean
@@ -860,7 +862,7 @@ export interface SpecialDayGroup {
 
 /** One line of the bell (row 122), and what the diary itself has for you (row 128). */
 export interface Notice {
-  kind: 'comment' | 'also_commented' | 'replied' | 'reply' | 'also_replied' | 'mentioned' | 'reactions' | 'comment_reactions' | 'drafts' | 'special_day' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend' | 'photos' | 'photos_sent' | 'photos_deleted' | 'wish_list' | 'party'
+  kind: 'comment' | 'also_commented' | 'replied' | 'reply' | 'also_replied' | 'mentioned' | 'reactions' | 'comment_reactions' | 'drafts' | 'special_day' | 'self_share' | 'self_shared' | 'friend' | 'diary_shared' | 'tagged' | 'tagged_friend' | 'photos' | 'photos_sent' | 'photos_deleted' | 'wish_list' | 'party'
   /** Null when the line is about the diary, not one entry. */
   entry_id: string | null
   entry_title: string | null
@@ -874,6 +876,9 @@ export interface Notice {
   drafts: number
   /** For "special_day". `is_today`: the line stays for the days after. */
   special_day?: { name: string; childs: boolean; date: string; is_today: boolean } | null
+  /** For "self_share"; and with how many, for that and "self_shared" (row 169). */
+  shares_at?: string | null
+  people?: number
   /** How many, for "photos", "photos_sent" and "photos_deleted". */
   photos?: number
   /** On how many of your entries they were, for "photos_deleted". */
@@ -1074,6 +1079,30 @@ export type EntryStatus = 'draft' | 'published' | 'just_us'
 /** Who a published entry is for: everyone in the diary, or its owner and editors. */
 export type Audience = 'everyone' | 'us'
 
+/** Why a draft of an automatic rule isn't going out by itself. */
+export type WaitingReason =
+  | 'kept' | 'older' | 'read_only' | 'private' | 'event_gone' | 'nobody' | 'before_people'
+  | 'tagged' | 'writing' | 'no_story' | 'words' | 'suggestion' | 'no_photo'
+
+/** Whether a draft will share itself (row 169). "off": no rule shares it automatically. */
+export interface SelfShare {
+  state: 'off' | 'waiting' | 'scheduled'
+  reason: WaitingReason | null
+  /** Null while scheduled: known within minutes. */
+  shares_at: string | null
+  people: number
+}
+
+/** A draft that is about to share itself. */
+export interface RunningShare {
+  entry_id: string
+  title: string | null
+  diary_id: string
+  diary_name: string
+  shares_at: string | null
+  people: number
+}
+
 export interface Entry {
   id: string
   diary_id: string
@@ -1115,6 +1144,8 @@ export interface Entry {
   talk?: TalkCounts | null
   /** Drafts only: what this copy of the draft says. Publish sends it back (see api.entries.publish). */
   review_version?: string | null
+  /** Drafts: whether it will share itself. Null in the answer to a change: ask again. */
+  self_share?: SelfShare | null
   /** Row 148: the friends tagged in it. */
   tags?: Person[] | null
   /** The names among them that aren't in the diary, for those who can edit. Also on waiting drafts. */
@@ -1268,6 +1299,9 @@ export interface RuleConditionGroup {
 
 export type RuleCondition = RuleConditionLeaf | RuleConditionGroup
 
+/** What happens to the entries a rule makes (row 169). */
+export type RuleSharing = 'draft' | 'ask' | 'auto'
+
 export interface RuleOptions {
   recurring?: 'per_instance' | 'per_series'
   multi_day?: 'per_day' | 'spanning'
@@ -1280,6 +1314,7 @@ export interface Rule {
   condition: RuleCondition
   options: RuleOptions
   enabled: boolean
+  sharing: RuleSharing
   /** Who made the rule; only the server sets the auto and AI kinds. */
   source: 'user' | 'auto_name' | 'auto_learned' | 'ai'
   conditions_edited: boolean
@@ -1293,6 +1328,7 @@ export interface RuleCreate {
   condition: RuleCondition
   options?: RuleOptions
   enabled?: boolean
+  sharing?: RuleSharing
   /** 'ai': an AI suggestion the owner added. Left out: the owner's own. */
   source?: 'user' | 'ai'
 }
@@ -1541,6 +1577,7 @@ export const api = {
       notify_reactions?: boolean
       notify_diary?: boolean
       notify_roundup?: boolean
+      notify_self_share?: boolean
       time_zone?: string
       show_gifs?: boolean
     }): Promise<UserProfile> {
@@ -1621,10 +1658,10 @@ export const api = {
     async resetPassword(token: string, password: string): Promise<TokenPair> {
       return apiFetch('/v1/auth/password/reset', { method: 'POST', body: JSON.stringify({ token, password }) }, false)
     },
-    /** The round-up's unsubscribe link; no sign-in. */
-    async unsubscribeRoundup(userId: string, token: string): Promise<void> {
+    /** An email's unsubscribe link; no sign-in. Without *kind*, the round-up's. */
+    async unsubscribeRoundup(userId: string, token: string, kind?: 'share'): Promise<void> {
       await apiFetch(
-        `/v1/email/unsubscribe?u=${encodeURIComponent(userId)}&t=${encodeURIComponent(token)}`,
+        `/v1/email/unsubscribe?u=${encodeURIComponent(userId)}&t=${encodeURIComponent(token)}${kind ? `&k=${kind}` : ''}`,
         { method: 'POST' },
         false,
       )
@@ -2022,6 +2059,13 @@ export const api = {
     },
   },
 
+  selfShares: {
+    /** Every draft that is about to share itself, in the diaries you can edit, soonest first. */
+    async list(): Promise<{ entries: RunningShare[] }> {
+      return apiFetch('/v1/self-shares')
+    },
+  },
+
   bell: {
     async list(): Promise<{ notices: Notice[]; as_of: string }> {
       return apiFetch('/v1/bell')
@@ -2290,6 +2334,10 @@ export const api = {
     },
     async unpublish(id: string): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}/unpublish`, { method: 'POST' })
+    },
+    /** It never shares itself. 409 `already_shared` when it went out a moment before. */
+    async keepAsDraft(id: string): Promise<SelfShare> {
+      return apiFetch(`/v1/entries/${id}/self-share/stop`, { method: 'POST' })
     },
     async regenerate(id: string): Promise<Entry> {
       return apiFetch(`/v1/entries/${id}/regenerate`, { method: 'POST' })

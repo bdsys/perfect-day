@@ -388,6 +388,8 @@ What it does, in order (row 67):
 **People who changed their password since that night** are named in the plan ("must choose a
 new one"). Neither their old nor their new password works after the restore. Tell them to use
 "Forgot password", or Google if they sign in with it.
+**Entries that share themselves (row 169):** the restore sets every rule on "Share automatically"
+back to "Ask me to share" and keeps the waiting drafts. Tell owners to choose it again if they want it.
 
 For the next 14 days everyone who was here sees, once per browser, that we went back to that
 night's copy.

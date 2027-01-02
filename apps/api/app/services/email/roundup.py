@@ -22,6 +22,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -332,13 +333,27 @@ def _unsubscribe_key() -> bytes:
 
 
 def unsubscribe_token(user_id: uuid.UUID) -> str:
-    """HMAC-SHA256 of the user id: lets a link turn the round-up off without signing in."""
+    """HMAC-SHA256 of the user id: lets a link turn one kind of email off without signing in."""
     digest = hmac.new(_unsubscribe_key(), user_id.bytes, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 def check_unsubscribe(user_id: uuid.UUID, token: str) -> bool:
     return hmac.compare_digest(unsubscribe_token(user_id).encode(), token.encode())
+
+
+def unsubscribe_links(
+    user_id: uuid.UUID, which: Literal["roundup", "share"]
+) -> tuple[str, dict[str, str]]:
+    """The page that turns one kind of email off, and the headers for the mail app's button."""
+    settings = get_settings()
+    values = {"u": str(user_id), "t": unsubscribe_token(user_id)}
+    query = urlencode(values if which == "roundup" else {**values, "k": which})
+    headers = {
+        "List-Unsubscribe": f"<{settings.api_base_url.rstrip('/')}/v1/email/unsubscribe?{query}>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    }
+    return f"{settings.web_base_url.rstrip('/')}/unsubscribe?{query}", headers
 
 
 # ---------------------------------------------------------------------------
@@ -351,16 +366,9 @@ def roundup_email(user_id: uuid.UUID, lines: list[RoundupLine]) -> tuple[Rendere
     person's id and token only: no diary ids."""
     if not lines:
         raise ValueError("a round-up needs at least one line")
-    settings = get_settings()
-    web = settings.web_base_url.rstrip("/")
-    api = settings.api_base_url.rstrip("/")
-    query = urlencode({"u": str(user_id), "t": unsubscribe_token(user_id)})
-    rendered = weekly_roundup(lines, f"{web}/", f"{web}/unsubscribe?{query}")
-    headers = {
-        "List-Unsubscribe": f"<{api}/v1/email/unsubscribe?{query}>",
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-    }
-    return rendered, headers
+    unsubscribe_link, headers = unsubscribe_links(user_id, "roundup")
+    web = get_settings().web_base_url.rstrip("/")
+    return weekly_roundup(lines, f"{web}/", unsubscribe_link), headers
 
 
 async def queue_roundup(db: AsyncSession, user_id: uuid.UUID, now: datetime) -> bool:

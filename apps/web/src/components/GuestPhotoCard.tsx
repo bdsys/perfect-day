@@ -12,12 +12,14 @@ interface Props {
   diary: InboxDiary | undefined
   /** The photo was added or deleted: take it off the page. */
   onGone: (id: string) => void
+  /** And it is on this entry now. */
+  onAdded: (entryId: string) => void
 }
 
 type EntryChoice = Pick<Entry, 'id' | 'title'>
 
 /** One photo from a guest, waiting for the parent to add it to an entry or delete it. */
-export default function GuestPhotoCard({ photo, diary, onGone }: Props) {
+export default function GuestPhotoCard({ photo, diary, onGone, onAdded }: Props) {
   const diaryId = photo.diary_id
   const { src, error: thumbError } = useGuestPhotoBlob(photo.id)
   const [adding, setAdding] = useState(false)
@@ -46,6 +48,9 @@ export default function GuestPhotoCard({ photo, diary, onGone }: Props) {
       setBusy(false)
     }
   }
+
+  const add = (put: () => Promise<{ entry_id: string }>) =>
+    run(async () => onAdded((await put()).entry_id))
 
   function remove() {
     if (!window.confirm("Delete this photo? It can't be brought back.")) return
@@ -87,12 +92,12 @@ export default function GuestPhotoCard({ photo, diary, onGone }: Props) {
               <>
                 {listed.map((en) => (
                   <button key={en.id} type="button" className="btn btn-secondary" disabled={busy}
-                    onClick={() => run(() => api.guestPhotos.add(photo.id, { entry_id: en.id }))}>
+                    onClick={() => add(() => api.guestPhotos.add(photo.id, { entry_id: en.id }))}>
                     {en.title || 'Untitled entry'}
                   </button>
                 ))}
                 <button type="button" className="btn btn-secondary" disabled={busy}
-                  onClick={() => run(() => api.guestPhotos.add(photo.id, { entry_date: day }))}>
+                  onClick={() => add(() => api.guestPhotos.add(photo.id, { entry_date: day }))}>
                   {`New entry on ${formatListDate(day)}`}
                 </button>
               </>

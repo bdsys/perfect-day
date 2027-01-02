@@ -28,10 +28,12 @@ interface Props {
   diaries: DiaryChoice[] | null
   /** The photo was added or deleted: take it off the page. */
   onGone: (id: string) => void
+  /** And it is on this entry now. */
+  onAdded: (entryId: string) => void
 }
 
 /** One photo another parent sent, waiting to be added to a diary or deleted. */
-export default function SentPhotoCard({ photo, diaries, onGone }: Props) {
+export default function SentPhotoCard({ photo, diaries, onGone, onAdded }: Props) {
   const [adding, setAdding] = useState(false)
   const [diaryId, setDiaryId] = useState('')
   const [day, setDay] = useState(dateInZone(photo.taken_at ?? new Date()))
@@ -62,6 +64,9 @@ export default function SentPhotoCard({ photo, diaries, onGone }: Props) {
       setBusy(false)
     }
   }
+
+  const add = (put: () => Promise<{ entry_id: string }>) =>
+    run(async () => onAdded((await put()).entry_id))
 
   function remove() {
     if (!window.confirm("Delete this photo? It can't be brought back.")) return
@@ -110,12 +115,12 @@ export default function SentPhotoCard({ photo, diaries, onGone }: Props) {
                   <>
                     {listed.map((en) => (
                       <button key={en.id} type="button" className="btn btn-secondary" disabled={busy}
-                        onClick={() => run(() => api.receivedPhotos.add(photo.id, { diary_id: chosen, entry_id: en.id }))}>
+                        onClick={() => add(() => api.receivedPhotos.add(photo.id, { diary_id: chosen, entry_id: en.id }))}>
                         {en.title || 'Untitled entry'}
                       </button>
                     ))}
                     <button type="button" className="btn btn-secondary" disabled={busy}
-                      onClick={() => run(() => api.receivedPhotos.add(photo.id, { diary_id: chosen, entry_date: day }))}>
+                      onClick={() => add(() => api.receivedPhotos.add(photo.id, { diary_id: chosen, entry_date: day }))}>
                       {`New entry on ${formatListDate(day)}`}
                     </button>
                   </>

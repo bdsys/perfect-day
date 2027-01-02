@@ -8,7 +8,7 @@ from typing import Literal
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +33,7 @@ from app.services.rule_suggestions import (
     load_input,
     suggest,
 )
+from app.services.self_share import ASK, Sharing, with_sharing
 from app.services.tier import ensure_backfill_allowed
 from app.workers.rules import tidy
 
@@ -64,6 +65,7 @@ class RuleCreate(InputModel):
     condition: dict  # validated as condition tree
     options: RuleOptions = Field(default_factory=RuleOptions)
     enabled: bool = True
+    sharing: Sharing = ASK
     # "ai": an AI suggestion the owner added. Only the server sets the auto kinds.
     source: Literal["user", "ai"] = "user"
 
@@ -73,6 +75,7 @@ class RulePatch(InputModel):
     condition: dict | None = None
     options: RuleOptions | None = None
     enabled: bool | None = None
+    sharing: Sharing | None = None
 
 
 class RuleOut(BaseModel):
@@ -82,6 +85,9 @@ class RuleOut(BaseModel):
     condition: dict
     options: dict
     enabled: bool
+    # What happens to the entries it makes (row 169). Never in `options`: a page opened before
+    # that release sends those back without it.
+    sharing: Sharing
     source: str  # "user" | "auto_name" | "auto_learned" | "ai"
     conditions_edited: bool  # the owner has changed the conditions
     last_applied_at: datetime | None
@@ -89,6 +95,11 @@ class RuleOut(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @field_validator("options")
+    @classmethod
+    def _without_sharing(cls, options: dict) -> dict:
+        return {k: v for k, v in options.items() if k not in AutoCreationRule.SHARING_KEYS}
 
 
 class PreviewBody(InputModel):
@@ -282,7 +293,7 @@ async def create_rule(
         diary_id=diary_id,
         name=body.name,
         condition=condition,
-        options=body.options.model_dump(),
+        options=with_sharing(body.options.model_dump(), body.sharing, datetime.now(tz=UTC)),
         enabled=body.enabled,
         source=body.source,
     )
@@ -377,7 +388,7 @@ async def patch_rule(
     # or another tab deleting the rule. FOR NO KEY UPDATE: does not wait on rows being
     # inserted that point at the rule.
     try:
-        await db.refresh(rule, ["condition"], with_for_update={"key_share": True})
+        await db.refresh(rule, ["condition", "options"], with_for_update={"key_share": True})
     except InvalidRequestError:  # deleted since it was loaded above
         raise HTTPException(status_code=404, detail="not_found") from None
     if body.name is not None:
@@ -389,7 +400,10 @@ async def patch_rule(
             rule.conditions_edited_at = datetime.now(tz=UTC)
         rule.condition = condition
     if body.options is not None:
-        rule.options = body.options.model_dump()
+        kept = {k: v for k, v in rule.options.items() if k in AutoCreationRule.SHARING_KEYS}
+        rule.options = body.options.model_dump() | kept
+    if body.sharing is not None:
+        rule.options = with_sharing(rule.options, body.sharing, datetime.now(tz=UTC))
     if body.enabled is not None:
         rule.enabled = body.enabled
 

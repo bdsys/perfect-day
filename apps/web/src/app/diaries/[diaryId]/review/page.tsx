@@ -11,6 +11,8 @@ import { useAuth } from '@/lib/auth-context'
 import { useFeedSummary } from '@/lib/feed-summary'
 import { readOnlyBanner } from '@/lib/plan'
 import { onShowDrafts } from '@/lib/talk'
+import { sharesItself } from '@/lib/selfShare'
+import { useOnReturn } from '@/lib/useOnReturn'
 import { usePolling } from '@/lib/usePolling'
 
 const AI_STATUS_POLL_MS = 3000
@@ -95,6 +97,26 @@ export default function ReviewDraftsPage() {
       if (id.startsWith('draft-')) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }))
     })
   }, [userId, look])
+
+  // Back on this page, maybe the next day: which of them share themselves now, and which have
+  // (row 169). The text someone is reading stays; Publish notices if it changed.
+  const lookAtSharing = useCallback(async () => {
+    const rules = latest.current.filter((i) => waiting(i) && i.entry.self_share && i.entry.self_share.state !== 'off')
+    if (rules.length === 0) return
+    const { entries } = await api.entries.waitingDrafts(diaryId)
+    const fresh = new Map(entries.map((e) => [e.id, e]))
+    const missing = rules.filter((i) => !fresh.has(i.entry.id) && sharesItself(i.entry.self_share))
+    for (const e of await Promise.all(missing.map((i) => api.entries.get(i.entry.id).catch(() => null)))) {
+      if (e) fresh.set(e.id, e)
+    }
+    update((current) => current.map((item) => {
+      const now = fresh.get(item.entry.id)
+      if (!now || !waiting(item)) return item
+      if (now.status !== 'draft') return { entry: now, state: 'published', note: null }
+      return { ...item, entry: { ...item.entry, self_share: now.self_share } }
+    }))
+  }, [diaryId, update])
+  useOnReturn(() => void lookAtSharing().catch(() => {}))
 
   // The bell, tapped while this page is open: bring in what is new.
   useEffect(() => onShowDrafts(diaryId, () => void look()), [diaryId, look])

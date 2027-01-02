@@ -59,6 +59,8 @@ class UserProfile(BaseModel):
     notify_diary: bool = True
     # Row 127: the weekly round-up, and the zone its Saturday 09:00 is read in (None until set).
     notify_roundup: bool = True
+    # Row 169: the email before an entry shares itself.
+    notify_self_share: bool = True
     time_zone: str | None = None
     # Row 158: whether GIFs in comments load by themselves.
     show_gifs: bool = True
@@ -138,6 +140,7 @@ def user_profile(
         notify_reactions=user.notify_reactions,
         notify_diary=user.notify_diary,
         notify_roundup=user.notify_roundup,
+        notify_self_share=user.notify_self_share,
         show_gifs=user.show_gifs,
         time_zone=time_zone,
         confirm_pending=confirm_pending,

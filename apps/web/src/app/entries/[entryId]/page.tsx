@@ -6,7 +6,6 @@ import { EntryTalk } from '@/components/EntryTalk'
 import { PeoplePictures } from '@/components/PersonAvatar'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { api, ApiError, type Audience, type Entry, type OwnerPlan, type Person, type TemperatureUnit } from '@/lib/api'
-import { STATUS_LABELS } from '@/lib/entryAudience'
 import { formatEventTime } from '@/lib/eventTime'
 import { PhotoThumbnail } from '@/components/PhotoThumbnail'
 import { PhotoLightbox } from '@/components/PhotoLightbox'
@@ -24,6 +23,8 @@ import { useOnReturn } from '@/lib/useOnReturn'
 import { formatDateRange } from '@/lib/date'
 import { isMonth, monthName } from '@/lib/month'
 import { WeatherBadge } from '@/components/WeatherBadge'
+import { SelfShareLine } from '@/components/SelfShareLine'
+import { StatusBadge } from '@/components/StatusBadge'
 import { WordsToCheck } from '@/components/WordsToCheck'
 import { SuggestionBox } from '@/components/SuggestionBox'
 import { EntryPlace } from '@/components/EntryPlace'
@@ -205,7 +206,7 @@ function EntryDetailPageInner() {
     api.entries.get(entry.id)
       .then((e) => {
         const who = (people: Person[]) => people.map((p) => p.id).join()
-        if (e.status !== entry.status || e.can_edit !== entry.can_edit || who(e.tags ?? []) !== who(tags)) setEntry(e)
+        if (e.status !== entry.status || e.can_edit !== entry.can_edit || who(e.tags ?? []) !== who(tags) || JSON.stringify(e.self_share ?? null) !== JSON.stringify(entry.self_share ?? null)) setEntry(e)
       })
       .catch((e: unknown) => {
         if (!(e instanceof ApiError) || e.status !== 404) return
@@ -472,6 +473,29 @@ function EntryDetailPageInner() {
     api.entries.get(entryId).then(setEntry).catch(() => {})
   }, [entryId])
 
+  // Row 169: only GET says whether a draft shares itself. After any change, ask again.
+  const unsure = entry?.can_edit && entry.status === 'draft' && entry.self_share === null ? entry.review_version : undefined
+  useEffect(() => {
+    if (unsure === undefined) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let left = false
+    const ask = () =>
+      api.entries.get(entryId).then(
+        ({ self_share }) => {
+          if (self_share && !left) setEntry((cur) => (cur?.status === 'draft' ? { ...cur, self_share } : cur))
+        },
+        (e: unknown) => {
+          // Until it is known, the page would say "draft" of one that is about to go out.
+          if (!left && !(e instanceof ApiError && e.status < 500)) timer = setTimeout(ask, 5_000)
+        },
+      )
+    void ask()
+    return () => {
+      left = true
+      clearTimeout(timer)
+    }
+  }, [unsure, entryId])
+
   // Tapped in the bell, about the entry that is open. What someone is typing stays.
   const showLatest = useEffectEvent(() => { if (!editing) refreshAfterImport() })
   useEffect(() => onShowEntry(entryId, () => showLatest()), [entryId])
@@ -543,10 +567,13 @@ function EntryDetailPageInner() {
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
-          {entry.can_edit && <span className={`status-badge status-${entry.status}`}>{STATUS_LABELS[entry.status]}</span>}
+          {entry.can_edit && <StatusBadge entry={entry} />}
           <span style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>{formatDateRange(entry.entry_date, entry.entry_end_date)}{entry.child_age && ` · ${entry.child_age}`}</span>
           <WeatherBadge enrichments={entry.enrichments ?? []} unit={unit} />
         </div>
+        {entry.can_edit && !editing && (
+          <SelfShareLine entry={entry} onKept={(self_share) => setEntry({ ...entry, self_share })} onGone={refreshAfterImport} />
+        )}
         {!editing && <EntryPlace entry={entry} onUpdated={setEntry} readOnly={readOnly} />}
         {/* Hidden while editing, not removed: photos may still be on their way. */}
         {entry.can_edit && (

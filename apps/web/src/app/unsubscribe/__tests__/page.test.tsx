@@ -3,15 +3,19 @@ import UnsubscribePage from '../page'
 import { ApiError } from '@/lib/api'
 
 jest.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams('u=user-1&t=sig'),
+  useSearchParams: () => new URLSearchParams(mockQuery),
 }))
+let mockQuery = 'u=user-1&t=sig'
 const mockUnsub = jest.fn()
 jest.mock('@/lib/api', () => {
   const actual = jest.requireActual('@/lib/api')
   return { ...actual, api: { auth: { unsubscribeRoundup: (...a: unknown[]) => mockUnsub(...a) } } }
 })
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockQuery = 'u=user-1&t=sig'
+})
 
 describe('UnsubscribePage', () => {
   it('makes no request just from being opened', () => {
@@ -27,7 +31,19 @@ describe('UnsubscribePage', () => {
     expect(
       await screen.findByText("You won't get the weekly round-up any more. You can turn it back on in Profile."),
     ).toBeInTheDocument()
-    expect(mockUnsub).toHaveBeenCalledWith('user-1', 'sig')
+    expect(mockUnsub).toHaveBeenCalledWith('user-1', 'sig', undefined)
+  })
+
+  it('from the email before an entry shares itself, turns only that one off (row 169)', async () => {
+    mockQuery += '&k=share'
+    mockUnsub.mockResolvedValue(undefined)
+    render(<UnsubscribePage />)
+    expect(screen.getByText('Stop the emails before an entry shares itself?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off these emails' }))
+    expect(
+      await screen.findByText("You won't get an email before an entry shares itself any more. You can turn it back on in Profile."),
+    ).toBeInTheDocument()
+    expect(mockUnsub).toHaveBeenCalledWith('user-1', 'sig', 'share')
   })
 
   it('a bad link says so and points to Profile', async () => {

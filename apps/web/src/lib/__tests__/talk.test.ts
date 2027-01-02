@@ -76,6 +76,9 @@ describe('what a notice says', () => {
     [{ kind: 'friend', names: ['Kate'], entry_id: null, entry_title: null, diary_id: null, diary_name: null }, 'You and Kate are friends now'],
     [{ kind: 'diary_shared', names: ['Sam'], entry_id: null, entry_title: null }, "Sam shared Nora's Diary with you"],
     [{ kind: 'drafts', drafts: 3, names: [], entry_id: null, entry_title: null }, "3 new drafts to look at in Nora's Diary"],
+    [{ kind: 'self_share', names: [], entry_title: 'Zoo', people: 2, shares_at: null }, "'Zoo' will be shared with 2 people in about 24 hours"],
+    [{ kind: 'self_share', names: [], entry_title: null, people: 1, shares_at: null }, "An entry in Nora's Diary will be shared with 1 person in about 24 hours"],
+    [{ kind: 'self_shared', names: [], entry_title: 'Zoo', people: 2 }, "'Zoo' was shared with 2 people"],
   ])('%j', (over, words) => {
     expect(noticeText(notice(over))).toBe(words)
   })
@@ -85,6 +88,8 @@ describe('what a notice says', () => {
     expect(noticeHref(notice({ kind: 'replied', comment_id: 'c1' }))).toBe('/entries/e1#comment-c1')
     expect(noticeHref(notice({ kind: 'reactions', comment_id: null }))).toBe('/entries/e1#comments')
     expect(noticeHref(notice({ kind: 'drafts', entry_id: null }))).toBe('/diaries/d1/review')
+    expect(noticeHref(notice({ kind: 'self_share' }))).toBe('/entries/e1')
+    expect(noticeHref(notice({ kind: 'self_shared' }))).toBe('/entries/e1')
     expect(noticeHref(notice({ kind: 'friend', entry_id: null, diary_id: null }))).toBe('/profile/friends')
     expect(noticeHref(notice({ kind: 'diary_shared', entry_id: null }))).toBe('/diaries/d1')
   })

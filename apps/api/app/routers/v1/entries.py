@@ -27,11 +27,16 @@ from app.models import (
     User,
 )
 from app.routers.v1.diaries import _get_diary_or_404
-from app.services import erasing
+from app.services import erasing, self_share
 from app.services.ai_draft_jobs import AiStatus, ai_statuses, diary_ai_statuses
 from app.services.ai_drafts import ai_draft_usage
 from app.services.child_age import entry_child_age
-from app.services.draft_review import review_version
+from app.services.draft_review import (
+    ENTRY_LOADS,
+    clear_suggestion,
+    finish_draft,
+    review_version,
+)
 from app.services.entry_access import (
     FINISHED,
     JUST_US,
@@ -48,6 +53,7 @@ from app.services.photo_order import photos_in_order
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
 from app.services.profile import PersonOut, member_out
 from app.services.read_only import ensure_diary_writable
+from app.services.self_share import RunningOut, SelfShareOut
 from app.services.tagged_entry import TaggedEntryOut, diary_of_tagged, guests, tagged_entry
 from app.services.tags import add_tags, people_in, remove_tag, taggable
 from app.services.talk import TalkCounts, talk_counts
@@ -238,6 +244,9 @@ class EntryOut(BaseModel):
     talk: TalkCounts | None = None
     # Drafts, for those who may publish them: what this copy says (see publish_entry).
     review_version: str | None = None
+    # Row 169: a draft only. Whether it will share itself, and when. Set by the list, GET
+    # /entries/{id} and the drafts to review; None everywhere else.
+    self_share: SelfShareOut | None = None
     # Row 148: the friends tagged in it.
     tags: list[PersonOut] | None = None
     # The names among them that aren't in the diary, for those who can edit it: GET
@@ -375,25 +384,6 @@ def _entry_out_from_orm(
 
 def _entry_text(entry: Entry) -> str:
     return f"{entry.title or ''}\n{entry.body_markdown or ''}"
-
-
-def _clear_suggestion(entry: Entry) -> None:
-    entry.suggested_title = None
-    entry.suggested_body_markdown = None
-    entry.suggested_flagged_tokens = None
-    entry.suggested_body_source = None
-    entry.suggested_at = None
-
-
-# Everything `_entry_out_from_orm` reads.
-ENTRY_LOADS = (
-    selectinload(Entry.events),
-    selectinload(Entry.rule_matches).selectinload(EntryRuleMatch.rule),
-    selectinload(Entry.llm_generations),
-    selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo),
-    selectinload(Entry.enrichments),
-    selectinload(Entry.tag_rows),
-)
 
 
 async def _get_entry_or_404(
@@ -593,14 +583,7 @@ async def list_entries(
 
     q = (
         select(Entry)
-        .options(
-            selectinload(Entry.events),
-            selectinload(Entry.rule_matches).selectinload(EntryRuleMatch.rule),
-            selectinload(Entry.llm_generations),
-            selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo),
-            selectinload(Entry.enrichments),
-            selectinload(Entry.tag_rows),
-        )
+        .options(*ENTRY_LOADS)
         .where(Entry.diary_id == diary_id, Entry.deleted_at.is_(None))
     )
 
@@ -632,17 +615,23 @@ async def list_entries(
 
     q = q.order_by(*ENTRY_TIMELINE_ORDER).limit(limit)
 
-    result = await db.execute(q)
+    entries = list((await db.execute(q)).scalars())
     outs = [
         _entry_out_from_orm(e, diary, can_edit=role != "viewer", exact_places=role is None)
-        for e in result.scalars()
+        for e in entries
     ]
     counts = await talk_counts(db, [o.id for o in outs if is_finished(o.status)])
     outs = [o.model_copy(update={"talk": counts.get(o.id)}) for o in outs]
     if role == "viewer":
         return [viewer_entry(o) for o in outs]
     statuses = await ai_statuses(db, [o.id for o in outs])
-    return [o.model_copy(update={"ai_status": statuses.get(o.id)}) for o in outs]
+    sharing = await self_share.states(db, diary, [e for e in entries if e.status == "draft"])
+    return [
+        o.model_copy(
+            update={"ai_status": statuses.get(o.id), "self_share": sharing.get(o.id)}
+        )
+        for o in outs
+    ]
 
 
 @router.post(
@@ -718,6 +707,8 @@ async def get_entry(
     out.guests = (await guests(db, [entry.id], diary, user))[entry.id]
     out.plan = await owner_plan_out(db, diary)
     out.ai_status = (await ai_statuses(db, [entry.id])).get(entry.id)
+    if entry.status == "draft":
+        out.self_share = (await self_share.states(db, diary, [entry]))[entry.id]
     return out
 
 
@@ -888,13 +879,11 @@ async def publish_entry(
 
     # entry_edit_diffs (design/04-llm-integration.md) is not captured yet: the
     # original LLM body is not stored separately, so there is nothing to diff.
-    entry.status = JUST_US if body is not None and body.audience == "us" else PUBLISHED
-    entry.published_at = datetime.now(tz=UTC)
-    entry.published_by_user_id = user.id
-    # Publishing is the parent's sign-off: warnings and any pending suggestion go.
-    entry.flagged_tokens = []
-    _clear_suggestion(entry)
-    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
+    status_now = JUST_US if body is not None and body.audience == "us" else PUBLISHED
+    finish_draft(entry, status_now, user.id, datetime.now(tz=UTC))
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
+    await self_share.forget(db, entry_id)
+    return out
 
 
 @router.put("/entries/{entry_id}/audience", response_model=EntryOut)
@@ -947,7 +936,7 @@ async def accept_suggestion(
     warnings += [w for w in still_present(old_warnings, _entry_text(entry)) if w not in warnings]
     # Accepting into a published entry is the parent's sign-off, as publishing is.
     entry.flagged_tokens = [] if published else warnings
-    _clear_suggestion(entry)
+    clear_suggestion(entry)
     return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
@@ -962,7 +951,7 @@ async def dismiss_suggestion(
     await ensure_diary_writable(db, diary)
     if entry.suggested_body_markdown is None:
         raise HTTPException(status_code=409, detail="no_suggestion")
-    _clear_suggestion(entry)
+    clear_suggestion(entry)
     return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
 
 
@@ -980,7 +969,41 @@ async def unpublish_entry(
         raise HTTPException(status_code=409, detail="just_us")
     entry.status = "draft"
     entry.published_at = None
-    return _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=True, exact_places=role is None)
+    if entry.creation_source == "rule":
+        # Taken back: it never shares itself after this (row 169).
+        await self_share.stop(db, entry.id, user.id, datetime.now(tz=UTC))
+    return out
+
+
+class SelfSharesOut(BaseModel):
+    entries: list[RunningOut]
+
+
+@router.get("/self-shares", response_model=SelfSharesOut)
+async def about_to_be_shared(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SelfSharesOut:
+    """Every draft that shares itself within a day, in the diaries the caller may edit (row
+    169): the banner at the top of their pages."""
+    return SelfSharesOut(entries=await self_share.running(db, user.id))
+
+
+@router.post("/entries/{entry_id}/self-share/stop", response_model=SelfShareOut)
+async def keep_as_draft(
+    entry_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> SelfShareOut:
+    """This draft never shares itself (row 169). 409 when it went out a moment before. Also in
+    a read-only diary: stopping changes nothing anybody can read."""
+    entry, diary, _ = await _get_entry_or_404(entry_id, user, db, require_editor=True)
+    await _lock_status(db, entry)
+    if is_finished(entry.status):
+        raise HTTPException(status_code=409, detail="already_shared")
+    await self_share.stop(db, entry_id, user.id, datetime.now(tz=UTC))
+    return (await self_share.states(db, diary, [entry]))[entry_id]
 
 
 @router.delete("/entries/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -1036,7 +1059,9 @@ async def restore_entry(
     if still_there.scalar_one_or_none() is None:
         raise HTTPException(status_code=404, detail="not_found")
     entry.deleted_at = None
-    return _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
+    out = _entry_out_from_orm(entry, diary, can_edit=role != "viewer", exact_places=role is None)
+    await self_share.forget(db, entry_id)
+    return out
 
 
 @router.post("/entries/{entry_id}/regenerate", response_model=EntryOut)

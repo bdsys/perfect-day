@@ -65,9 +65,13 @@ NO_NEED: dict[str, set[str]] = {
         "services/photo_limits.py attached_counts",
         "services/new_drafts.py _news_at",
         "services/new_drafts.py new_drafts",
+        "services/new_drafts.py _kept_by_a_rule",
         "services/photo_shares.py add_received",
         "services/photo_shares.py check_photos_on_entry",
         "services/photo_shares.py ensure_photo_share_allowed",
+        "services/self_share.py looks_due",  # the background job too
+        "services/self_share.py running",
+        "services/email/share_notice.py queue_notices",  # through running
         "services/special_days.py _covered",
         "services/special_days.py entry_for",
     },
@@ -139,6 +143,8 @@ NO_NEED: dict[str, set[str]] = {
         "services/entry_notices.py _untold",
         "services/entry_notices.py claim",
         "services/entry_notices.py people_with_news",
+        "services/self_share.py look_at",
+        "services/self_share.py stop_all",
         "services/taken_back.py _hide_entries",
         "services/taken_back.py _open_entries",
         "services/taken_back.py _states_here",

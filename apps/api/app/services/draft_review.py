@@ -1,15 +1,38 @@
-"""Reviewing a diary's waiting drafts: what a draft says now, and who would see it."""
+"""Reviewing a diary's waiting drafts: what a draft says now, who would see it, and how it
+stops being one."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import uuid
+from datetime import datetime
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
-from app.models import Diary, DiaryPermission, Entry, Invitation, User
+from app.models import (
+    Diary,
+    DiaryPermission,
+    Entry,
+    EntryPhoto,
+    EntryRuleMatch,
+    Invitation,
+    User,
+)
+
+# Everything `_entry_out_from_orm` (routers/v1/entries.py), `review_version` and
+# `self_share.states` read.
+ENTRY_LOADS = (
+    selectinload(Entry.events),
+    selectinload(Entry.rule_matches).selectinload(EntryRuleMatch.rule),
+    selectinload(Entry.llm_generations),
+    selectinload(Entry.entry_photos).selectinload(EntryPhoto.photo),
+    selectinload(Entry.enrichments),
+    selectinload(Entry.tag_rows),
+)
 
 
 def review_version(entry: Entry) -> str:
@@ -37,6 +60,25 @@ def review_version(entry: Entry) -> str:
         sorted(str(t.user_id) for t in entry.tag_rows),
     ]
     return hashlib.sha256(json.dumps(shown).encode()).hexdigest()
+
+
+def clear_suggestion(entry: Entry) -> None:
+    entry.suggested_title = None
+    entry.suggested_body_markdown = None
+    entry.suggested_flagged_tokens = None
+    entry.suggested_body_source = None
+    entry.suggested_at = None
+
+
+def finish_draft(entry: Entry, status: str, by: uuid.UUID | None, now: datetime) -> None:
+    """Make a draft an entry for everyone, or just for us. The caller holds the entry's row.
+    *by*: who pressed Publish; None when it shared itself (services/self_share.py)."""
+    entry.status = status
+    entry.published_at = now
+    entry.published_by_user_id = by
+    # Publishing is the parent's sign-off: warnings and any pending suggestion go.
+    entry.flagged_tokens = []
+    clear_suggestion(entry)
 
 
 class AudienceOut(BaseModel):

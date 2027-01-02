@@ -12,7 +12,7 @@ import { StatusPanel } from '@/components/StatusPanel'
 import { AiStatusBadge } from '@/components/AiStatusBadge'
 import { usePolling } from '@/lib/usePolling'
 import { formatDateRange } from '@/lib/date'
-import { STATUS_LABELS, stillThere } from '@/lib/entryAudience'
+import { stillThere } from '@/lib/entryAudience'
 import { useOnReturn } from '@/lib/useOnReturn'
 import { navigateTo } from '@/lib/navigate'
 import { countsLine } from '@/lib/talk'
@@ -25,6 +25,10 @@ import ComingUp from '@/components/ComingUp'
 import { OnThisDayCard, useOnThisDay } from '@/components/OnThisDayCard'
 import { SpecialDaysCard } from '@/components/SpecialDaysCard'
 import GuestPhotosBanner from '@/components/GuestPhotosBanner'
+import { SelfShareLine } from '@/components/SelfShareLine'
+import { SharingSoon } from '@/components/SharingSoon'
+import { StatusBadge } from '@/components/StatusBadge'
+import { onSelfShareChange, selfShareChanged } from '@/lib/selfShare'
 import { BACKFILL_LIMIT_NOTE, formatResetDate, limitMessage, readOnlyBanner } from '@/lib/plan'
 
 // Must match the API's default page size for GET /v1/diaries/{id}/entries.
@@ -50,7 +54,7 @@ function EntryCard({ entry, news, aiStalled, showStatus }: { entry: Entry; news?
           preview && <div className="entry-preview">{preview}{entry.body_markdown && entry.body_markdown.length > 120 ? '…' : ''}</div>
         )}
         <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-          {showStatus && <span className={`status-badge status-${entry.status}`}>{STATUS_LABELS[entry.status]}</span>}
+          {showStatus && <StatusBadge entry={entry} />}
           <AiStatusBadge status={entry.ai_status ?? null} stalled={aiStalled} />
           {entry.events && entry.events.length > 0 && (
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>• {entry.events.length} event{entry.events.length !== 1 ? 's' : ''}</span>
@@ -68,6 +72,37 @@ function EntryCard({ entry, news, aiStalled, showStatus }: { entry: Entry; news?
         </div>
       </div>
     </Link>
+  )
+}
+
+/** Under a card: that the draft shares itself, or what it waits for (row 169). It stays when
+ * the draft went out, to say that "Keep as draft" came too late. */
+function DraftSharing({ entry, onEntry, reload }: { entry: Entry; onEntry: (now: Entry) => void; reload: (id: string) => Promise<void> }) {
+  const [error, setError] = useState('')
+  async function shareNow() {
+    setError('')
+    try {
+      onEntry(await api.entries.publish(entry.id, 'everyone', entry.review_version))
+      selfShareChanged(entry.id)
+    } catch (e: unknown) {
+      if (e instanceof ApiError && e.code === 'draft_changed') {
+        await reload(entry.id)
+        setError('It changed while this page was open, so it wasn’t shared. Read it first.')
+        return
+      }
+      setError(limitMessage(e) ?? 'It was not shared. Try again.')
+    }
+  }
+  return (
+    <>
+      <SelfShareLine
+        entry={entry}
+        onKept={(self_share) => onEntry({ ...entry, self_share })}
+        onGone={() => void reload(entry.id)}
+        onShareNow={shareNow}
+      />
+      {error && <p className="error-message" role="alert">{error}</p>}
+    </>
   )
 }
 
@@ -189,10 +224,28 @@ export default function DiaryDetailPage() {
   useOnReturn(() => {
     if (!user || entries.length === 0) return
     firstPage().then(
-      (page) => setEntries((shown) => stillThere(shown, page, page.length === ENTRIES_PAGE_SIZE)),
+      (page) => {
+        // A draft may share itself now, or have gone out (row 169).
+        const fresh = new Map(page.map((e) => [e.id, e]))
+        setEntries((shown) =>
+          stillThere(shown, page, page.length === ENTRIES_PAGE_SIZE)
+            .map((e) => (e.status === 'draft' ? fresh.get(e.id) ?? e : e)))
+      },
       () => {},
     )
   })
+
+  const putEntry = useCallback((now: Entry) => {
+    setEntries((current) => current.map((e) => (e.id === now.id ? now : e)))
+  }, [])
+  const reloadEntry = useCallback(async (id: string) => {
+    if (!entriesRef.current.some((e) => e.id === id)) return
+    await api.entries.get(id).then(putEntry, (e: unknown) => {
+      if (e instanceof ApiError && e.status === 404) setEntries((current) => current.filter((x) => x.id !== id))
+    })
+  }, [putEntry])
+  // Kept as a draft in the banner above: its card says so too.
+  useEffect(() => onSelfShareChange((id) => void reloadEntry(id)), [reloadEntry])
 
   async function handleLoadMore() {
     const last = entries[entries.length - 1]
@@ -553,6 +606,7 @@ export default function DiaryDetailPage() {
             <Link href="/plans" className="plan-upgrade">Upgrade now</Link>
           </div>
         )}
+        {diary && !isViewer && <SharingSoon diaryId={diaryId} />}
         {diary?.guest_photos && <GuestPhotosBanner diaryId={diaryId} waiting={diary.guest_photos} />}
         {diary?.plan && diary.plan.ai_drafts_limit != null && (
           <div style={{ marginBottom: '0.75rem' }}>
@@ -973,7 +1027,12 @@ export default function DiaryDetailPage() {
             )}
           </div>
         ) : (
-          entries.map((e) => <EntryCard key={e.id} entry={e} news={news.byEntry[e.id]} aiStalled={aiFailures >= MAX_POLL_FAILURES} showStatus={!isViewer} />)
+          entries.map((e) => (
+            <div key={e.id}>
+              <EntryCard entry={e} news={news.byEntry[e.id]} aiStalled={aiFailures >= MAX_POLL_FAILURES} showStatus={!isViewer} />
+              {!isViewer && <DraftSharing entry={e} onEntry={putEntry} reload={reloadEntry} />}
+            </div>
+          ))
         )}
 
         {hasMoreEntries && (

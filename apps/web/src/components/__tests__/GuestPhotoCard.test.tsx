@@ -16,7 +16,7 @@ const GP = {
 describe('GuestPhotoCard', () => {
   it('shows a placeholder when the thumbnail fails, and disables Add on a read-only diary', async () => {
     ;(api.guestPhotos.image as jest.Mock).mockRejectedValue(new Error('x'))
-    render(<GuestPhotoCard photo={GP} diary={{ id: 'd', name: 'Emma', read_only: true, plan_name: 'Free' }} onGone={jest.fn()} />)
+    render(<GuestPhotoCard photo={GP} diary={{ id: 'd', name: 'Emma', read_only: true, plan_name: 'Free' }} onGone={jest.fn()} onAdded={jest.fn()} />)
     expect(await screen.findByText("Couldn't load this photo.")).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add to diary' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled()

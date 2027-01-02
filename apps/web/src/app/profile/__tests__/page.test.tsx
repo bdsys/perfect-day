@@ -785,3 +785,12 @@ it('leads to the special days (row 140)', async () => {
   const link = await screen.findByRole('link', { name: 'Choose the days to suggest an entry for' })
   expect(link).toHaveAttribute('href', '/profile/special-days')
 })
+
+it('has a switch for the email before an entry shares itself (row 169)', async () => {
+  mockUser = { ...mockUser, notify_self_share: true }
+  await renderPage()
+  const sw = screen.getByRole('switch', { name: 'Email before an entry shares itself' })
+  expect(sw).toBeChecked()
+  await act(async () => { fireEvent.click(sw) })
+  expect(a.auth.updateProfile.mock.calls).toEqual([[{ notify_self_share: false }]])
+})

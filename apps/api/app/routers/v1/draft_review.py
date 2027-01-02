@@ -15,6 +15,7 @@ from app.core.database import get_db
 from app.models import Entry, User
 from app.routers.v1.diaries import _get_diary_or_404
 from app.routers.v1.entries import ENTRY_LOADS, EntryOut, _entry_out_from_orm
+from app.services import self_share
 from app.services.ai_draft_jobs import ai_statuses
 from app.services.draft_review import AudienceOut, audience
 from app.services.plan_view import OwnerPlanOut, owner_plan_out
@@ -71,11 +72,16 @@ async def waiting_drafts(
     page = found[:limit]
     statuses = await ai_statuses(db, [e.id for e in page])
     tagged = await guests(db, [e.id for e in page], diary, user)
+    sharing = await self_share.states(db, diary, page)
     owner = await db.get(User, diary.owner_user_id)
     return WaitingDraftsOut(
         entries=[
             _entry_out_from_orm(e, diary, can_edit=True, exact_places=role is None).model_copy(
-                update={"ai_status": statuses.get(e.id), "guests": tagged[e.id]}
+                update={
+                    "ai_status": statuses.get(e.id),
+                    "guests": tagged[e.id],
+                    "self_share": sharing[e.id],
+                }
             )
             for e in page
         ],

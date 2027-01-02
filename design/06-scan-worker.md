@@ -11,6 +11,7 @@ Celery Beat (master scheduler)
   ├── every 5 min:  dispatch_due_scans()
   ├── every 6 hours: sweep_orphaned_photos()
   ├── every 1 hour:  process_hard_deletes()   (account/diary grace expirations)
+  ├── every 5 min:  share_entries()          (row 169: drafts that share themselves, § Entries that share themselves)
   ├── every 10 min:  retry_ai_catch_up()      (drafts skipped before the owner agreed to the AI)
   └── every 1 hour:  cleanup_expired_invites_and_magic_links()
 
@@ -225,8 +226,22 @@ Scans run on schedule regardless of quiet hours — data freshness matters. Only
 
 - Photos with no GPS still ingest and attach via timestamp-only matching.
 - The metadata-first filter keeps screenshots/selfies out via "rear camera OR has location" check. **This filter applies to Google Photos auto-ingest only.** User-uploaded photos (via `POST /v1/photos/upload-url` → `POST /v1/photos/{id}/finalize`) bypass the filter entirely — the user has explicitly chosen to upload them.
-- Photo-only entries (no calendar event) are still **drafts** requiring user review. No exception to the "always drafts first" rule.
+- Photo-only entries (no calendar event) are still **drafts** requiring user review. No exception to the "always drafts first" rule; § Entries that share themselves covers only entries a rule made.
 - Open-Meteo weather enrichment (per `enrichments` table): before fetching weather for an `entry_date`, the worker checks `enrichments` for an existing row with `kind='weather'` and `entry_id` matching the entry. If found, skip the Open-Meteo API call. This prevents redundant fetches during backfill and retries.
+
+## Entries that share themselves
+
+Row 169. The design and the reasons: `docs/superpowers/specs/2027-01-01-self-sharing-entries-design.md`.
+
+- **The setting is the rule's** (`options.sharing`): `draft` (kept, no notices), `ask` (the default) or `auto`. When several rules made one entry, the most careful counts; a rule that is off counts as `ask`. A new owner never chose `auto`: a handover turns it into `ask`.
+- **One function decides:** `self_share.states` says whether a draft is going out, or why it waits. The task and the pages use it. The bell reads the clock itself, so for up to 5 minutes after something changed it can still say that a draft will be shared.
+- **The clock** (`entry_self_shares`) runs 24 hours from when everything is right, for the draft as its `review_version` and its events say it was. `share_entries` looks every 5 minutes, holding the entry's row and its rules' rows: it starts a clock, starts it again after any change, clears it when something holds the entry back, and publishes through `finish_draft`, the code behind the Publish button, with no publisher. Never early, up to about 10 minutes late. More than an hour late (the server was off, or an older release ran) it isn't shared but gets a new 24 hours, because nobody could see the banner or stop it. Publishing and restoring from the trash end the clock.
+- **The email:** the same task then queues one for each owner and editor whose entries' clocks have run undisturbed for 15 minutes ([07-notifications.md](07-notifications.md) § Email).
+- **For good:** "Keep as draft", unpublishing, and a restore from a backup, which stops every draft a rule had made, because a "Keep as draft" pressed since that night is lost with it. The restore also turns every `auto` rule to `ask`, because one may have been turned off since.
+- **Private events** hold an entry back, also when only a copy in another parent's calendar is private (`twins.held_back_copies`).
+- **A photo from before anybody else was in the diary** starts nothing (`before_people`): months of drafts must not all go out the day after the first person joins. Another photo does.
+- **Only entries made after the rule became `auto`.** Turning it off and on starts that time afresh.
+- **Photos added without a person (row 150) must not start the clock** without a new decision by Andrew: adding the photo is the parent's OK.
 
 ## Failure modes
 

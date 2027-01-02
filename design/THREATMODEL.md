@@ -24,6 +24,8 @@ For each threat: actors, vectors, mitigations in place, residual risk, and re-ev
 
 **Residual risk:** a sufficiently adversarial event title could produce model-steered output that still passes the citation validator (e.g. event titled "My friend said: [injected sentence here]" where the injected sentence is the payload). The entry is saved as a **draft** — the human reviews it before publishing. For a personal/family diary this is an acceptable residual risk.
 
+**Without that review (row 169):** an entry of a rule the owner set to "Share automatically" can reach the people in the diary unread. Accepted, because: it is off until the owner chooses it, for one rule at a time; nothing goes out without a photo that the owner or an editor added; an unknown name or place (`flagged_tokens`) holds it back; the story is shown when the photo is added; and there are 24 hours, with a banner, to stop it. It reaches only who Publish would, never somebody tagged from outside the diary. An event marked private never goes out this way.
+
 **Re-evaluate trigger:** before enabling any non-family sharing, sharing features, or public API access where third parties can indirectly inject calendar content.
 
 ---

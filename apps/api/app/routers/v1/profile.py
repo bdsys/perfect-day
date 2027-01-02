@@ -60,6 +60,7 @@ class ProfilePatch(InputModel):
     notify_diary: bool | None = None
     # Row 127: the weekly round-up email, and the zone its Saturday 09:00 is read in (IANA name).
     notify_roundup: bool | None = None
+    notify_self_share: bool | None = None
     time_zone: str | None = None
     # Row 158: whether GIFs in comments load by themselves.
     show_gifs: bool | None = None
@@ -86,7 +87,12 @@ class ProfilePatch(InputModel):
         return v
 
     @field_validator(
-        "notify_comments", "notify_reactions", "notify_diary", "notify_roundup", mode="before"
+        "notify_comments",
+        "notify_reactions",
+        "notify_diary",
+        "notify_roundup",
+        "notify_self_share",
+        mode="before",
     )
     @classmethod
     def _notices_not_null(cls, v: object) -> object:
@@ -284,6 +290,8 @@ async def patch_me(
         user.notify_diary = body.notify_diary
     if body.notify_roundup is not None:
         user.notify_roundup = body.notify_roundup
+    if body.notify_self_share is not None:
+        user.notify_self_share = body.notify_self_share
     if body.show_gifs is not None:
         user.show_gifs = body.show_gifs
     if body.time_zone is not None:

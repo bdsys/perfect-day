@@ -1,3 +1,4 @@
+import { whenShared, withPeople } from './selfShare'
 import type { Notice, Reaction, ReactionKind, TalkCounts } from '@/lib/api'
 
 /** "Talk" is an entry's reactions and comments together (row 122). */
@@ -70,6 +71,13 @@ export function noticeText(n: Notice): string {
   if (n.kind === 'photos') return `${n.names[0]} sent you ${photos}`
   if (n.kind === 'wish_list') return `${n.names[0]} sent you a wish list: '${n.page_title}'`
   if (n.kind === 'party') return `${n.names[0]} sent you an invitation: '${n.page_title}'`
+  if (n.kind === 'self_share' || n.kind === 'self_shared') {
+    const what = n.entry_title?.trim() ? `'${n.entry_title.trim()}'` : `An entry in ${n.diary_name}`
+    const people = withPeople(n.people ?? 0)
+    return n.kind === 'self_shared'
+      ? `${what} was shared ${people}`
+      : `${what} will be shared ${people} ${whenShared(n.shares_at ?? null, new Date())}`
+  }
   const title = n.entry_title?.trim()
   const entry = title ? `'${title}'` : `an entry${n.diary_name ? ` in ${n.diary_name}` : ''}`
   if (n.kind === 'tagged') return `${n.names[0]} tagged you in ${entry}`
@@ -106,6 +114,7 @@ export function noticeHref(n: Notice): string {
   if (n.kind === 'photos') return '/photo-inbox'
   if (n.kind === 'wish_list' || n.kind === 'party') return n.page_path!
   if ((n.kind === 'photos_sent' || n.kind === 'photos_deleted') && !n.entry_id) return `/diaries/${n.diary_id}`
+  if (n.kind === 'self_share' || n.kind === 'self_shared') return `/entries/${n.entry_id}`
   if (n.kind === 'tagged' || n.kind === 'tagged_friend' || n.kind === 'photos_sent' || n.kind === 'photos_deleted') return `/entries/${n.entry_id}`
   if (n.kind === 'drafts') return `/diaries/${n.diary_id}/review`
   return `/entries/${n.entry_id}#${n.comment_id ? `comment-${n.comment_id}` : 'comments'}`

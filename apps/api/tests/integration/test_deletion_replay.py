@@ -26,6 +26,7 @@ from app.models import (
     DiaryPermission,
     Entry,
     EntryComment,
+    EntrySelfShare,
     ErasedHappening,
     Event,
     Invitation,
@@ -40,7 +41,9 @@ from app.services import deletion_replay as replay
 from app.services import erasing, taken_back
 from app.services.deletion_records import RECORD_FIELDS, read_snapshots, write_snapshot
 from app.workers.hard_delete import hard_delete_lock
+from tests.fixtures.factories import make_diary
 from tests.integration.photo_helpers import jpeg_with_exif, upload_photo
+from tests.integration.self_share_helpers import make_rule, ready_draft
 from tests.integration.sharing_helpers import accept, invite, register, set_name, set_tier
 from tests.integration.test_handover import _delete_account, _entry_with_photo, _new_diary
 
@@ -691,6 +694,25 @@ async def test_everyone_is_signed_out_and_can_sign_in(client, backup):
         assert await db.scalar(alive) == 0
     h = await sign_in(client, "ana")
     assert (await client.get("/v1/auth/me", headers=h)).status_code == 200
+
+
+@pytest.mark.parametrize("without_list", [False, True])
+async def test_drafts_that_would_share_themselves_ask_instead(client, backup, without_list):
+    """Row 169: "Keep as draft" pressed since that night is lost with it."""
+    await person(client, "ana")
+    async with session() as db:
+        ana = await db.scalar(select(User))
+        diary = await make_diary(db, ana)
+        await ready_draft(db, diary, await make_rule(db, diary), ana)
+    backup.night()
+    if without_list:
+        backup.load()
+        await backup.apply(without_list=True)
+    else:
+        await backup.restore()
+    async with session() as db:
+        kept = (await db.scalars(select(EntrySelfShare))).one()
+        assert (kept.stopped_at is not None, kept.stopped_by_user_id) == (True, None)
 
 
 # ---------------------------------------------------------------------------

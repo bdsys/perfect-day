@@ -214,3 +214,13 @@ describe('rules from the AI', () => {
     expect(api.rules.suggestionsReady).not.toHaveBeenCalled()
   })
 })
+
+it('says which rules share automatically or keep drafts (row 169)', async () => {
+  ;(api.rules.list as jest.Mock).mockResolvedValue(
+    (['ask', 'draft', 'auto'] as const).map((sharing) => ({ ...rule, id: sharing, name: `R-${sharing}`, sharing })),
+  )
+  render(<RulesListPage />)
+  await screen.findByText('R-ask')
+  expect(screen.getAllByText('Shares automatically')).toHaveLength(1)
+  expect(screen.getAllByText('Keeps drafts')).toHaveLength(1)
+})

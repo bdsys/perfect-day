@@ -12,6 +12,7 @@ jest.mock('@/lib/api', () => {
         create: jest.fn(),
       },
       auth: { myPlan: jest.fn() },
+      selfShares: { list: jest.fn().mockResolvedValue({ entries: [] }) },
     },
   }
 })
@@ -269,4 +270,12 @@ describe('DiariesPage: confirm your email (row 127, R23)', () => {
     await screen.findByRole('link', { name: /new diary/i })
     expect(screen.queryByText(/Confirm your email/)).not.toBeInTheDocument()
   })
+})
+
+it('has the banner of an entry that is about to be shared (row 169)', async () => {
+  ;(api.selfShares.list as jest.Mock).mockResolvedValueOnce({
+    entries: [{ entry_id: 'e7', title: 'Zoo', diary_id: 'd1', diary_name: 'Nora', shares_at: null, people: 2 }],
+  })
+  render(<DiariesPage />)
+  expect(await screen.findByRole('region', { name: 'About to be shared' })).toHaveTextContent("'Zoo' in Nora will be shared")
 })

@@ -88,6 +88,7 @@ class AccountX(BaseModel):
     notices_for_reactions: bool
     notices_from_the_diary: bool
     weekly_round_up: bool
+    email_before_an_entry_shares_itself: bool
     gifs_by_themselves: bool
     friends: list[str]
     special_days: list[SpecialDayX]
@@ -386,6 +387,7 @@ async def _account(db: AsyncSession, user: User) -> AccountX:
         notices_for_reactions=user.notify_reactions,
         notices_from_the_diary=user.notify_diary,
         weekly_round_up=user.notify_roundup,
+        email_before_an_entry_shares_itself=user.notify_self_share,
         gifs_by_themselves=user.show_gifs,
         friends=[_name(friend) for friend in await friends_of(db, user.id)],
         special_days=[

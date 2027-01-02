@@ -45,7 +45,7 @@ export function HomePage({ appUrl = '' }: { appUrl?: string }) {
           <ol className="home-steps">
             <li>Connect your Google Calendar. We read it and never change it.</li>
             <li>Choose which events belong in the diary. A draft is written once the event is over.</li>
-            <li>Read it, change what you like, add photos and publish. Nothing is published until you do.</li>
+            <li>Read it, change what you like, add photos and publish. Nothing is published until you do, unless you set a rule to share automatically.</li>
           </ol>
         </section>
 

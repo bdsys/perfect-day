@@ -18,7 +18,7 @@ jest.mock('@/lib/api', () => {
   return {
     ...actual,
     api: {
-      entries: { get: jest.fn(), publish: jest.fn(), setAudience: jest.fn(), unpublish: jest.fn(), whoCanSee: jest.fn() },
+      entries: { get: jest.fn(), publish: jest.fn(), setAudience: jest.fn(), unpublish: jest.fn(), patch: jest.fn(), keepAsDraft: jest.fn(), whoCanSee: jest.fn() },
       // A plain function, so resetAllMocks keeps it answering.
       diaries: { looked: () => Promise.resolve() },
     },
@@ -160,4 +160,71 @@ it('Unpublish on a page the other parent has overtaken shows what it is now', as
   await openList('just_us')
   expect(screen.getByText(/can’t go back to a draft/)).toBeInTheDocument()
   expect(button('Share with everyone')).toBeInTheDocument()
+})
+
+describe('a draft that shares itself (row 169)', () => {
+  const self_share = { state: 'scheduled' as const, reason: null, shares_at: null, people: 2 }
+
+  it('says so at the top, and can be kept', async () => {
+    await show(entry('draft', { self_share }))
+    expect(screen.getByText('Shares itself in about 24 hours')).toHaveClass('status-sharing')
+    expect(screen.getByText('Shares itself with 2 people in about 24 hours')).toBeInTheDocument()
+    entries.keepAsDraft.mockResolvedValue({ ...self_share, state: 'waiting', reason: 'kept' })
+    await click(button('Keep as draft'))
+    expect(screen.getByText('draft')).toHaveClass('status-draft')
+  })
+
+  it('after a change, whose answer does not say, it asks again', async () => {
+    await show(entry('draft', { self_share: { ...self_share, state: 'waiting', reason: 'words' } }))
+    await click(button('Edit'))
+    entries.patch.mockResolvedValue(entry('draft', { review_version: 'v2', self_share: null }))
+    entries.get.mockResolvedValue(entry('draft', { review_version: 'v2', self_share }))
+    await click(button('Save'))
+    expect(screen.getByText('Shares itself in about 24 hours')).toBeInTheDocument()
+  })
+
+  it('back on the page after it went out, it is an entry', async () => {
+    await show(entry('draft', { self_share }))
+    entries.get.mockResolvedValue(entry('published'))
+    await comeBack()
+    expect(screen.getByText('published')).toHaveClass('status-badge')
+    expect(screen.queryByText(/^Shares itself/)).toBeNull()
+  })
+})
+
+describe('a draft that shares itself, later (row 169)', () => {
+  const waits = { state: 'waiting' as const, reason: 'no_photo' as const, shares_at: null, people: 2 }
+  const soon = { ...waits, state: 'scheduled' as const, reason: null }
+
+  it('back on the page after a co-parent added a photo, it says that it goes out', async () => {
+    await show(entry('draft', { self_share: waits }))
+    entries.get.mockResolvedValue(entry('draft', { self_share: soon }))
+    await comeBack()
+    expect(screen.getByText('Shares itself in about 24 hours')).toBeInTheDocument()
+  })
+
+  it('pressed too late, it says so', async () => {
+    await show(entry('draft', { self_share: soon }))
+    entries.keepAsDraft.mockRejectedValue(new ApiError(409, 'already_shared', 'already_shared'))
+    entries.get.mockResolvedValue(entry('published'))
+    await click(button('Keep as draft'))
+    expect(screen.getByText('published')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Too late: it was shared a moment ago.')
+  })
+
+  it('asks again when it could not find out after a change', async () => {
+    await show(entry('draft', { self_share: soon }))
+    jest.useFakeTimers()
+    try {
+      await click(button('Edit'))
+      entries.patch.mockResolvedValue(entry('draft', { review_version: 'v2', self_share: null }))
+      entries.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(entry('draft', { review_version: 'v2', self_share: soon }))
+      await click(button('Save'))
+      expect(screen.queryByText(/^Shares itself/)).toBeNull()
+      await act(async () => { jest.advanceTimersByTime(5_000) })
+      expect(screen.getByText('Shares itself in about 24 hours')).toBeInTheDocument()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 })

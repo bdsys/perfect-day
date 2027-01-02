@@ -106,9 +106,7 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     hard_delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Row 142: deleted in the admin panel, so its owner can't undo it.
-    deleted_by_admin: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false"
-    )
+    deleted_by_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     temperature_unit: Mapped[str] = mapped_column(CHAR(1), nullable=False, server_default="F")
     theme: Mapped[str] = mapped_column(String(6), nullable=False, server_default="system")
     avatar_icon: Mapped[str | None] = mapped_column(Text)
@@ -128,6 +126,10 @@ class User(TimestampMixin, SoftDeleteMixin, Base):
     notify_diary: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     # Row 127: the weekly round-up email, and when one was last queued for this person.
     notify_roundup: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    # Row 169: an email when an entry's 24 hours start.
+    notify_self_share: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true"
+    )
     # Row 158: whether GIFs in comments load by themselves. KLIPY then sees their address.
     show_gifs: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     roundup_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -1403,6 +1405,43 @@ class EntryPhoto(Base):
     __table_args__ = (Index("ix_entry_photos_photo_id", "photo_id"),)
 
 
+class EntrySelfShare(Base):
+    """Row 169: the clock of a draft that will share itself, and whether somebody stopped it.
+    Only services/self_share.py writes it. No row: nothing has happened yet.
+
+    The clock runs while `shares_at` is set, for the draft as `version` says it was (a
+    `draft_review.review_version`). `stopped_at` is for good: "Keep as draft", an entry
+    unpublished, or a restore from a backup."""
+
+    __tablename__ = "entry_self_shares"
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("entries.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[str | None] = mapped_column(Text)
+    shares_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the clock first started; a change starts the 24 hours again, not this.
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    stopped_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    shared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When its owner and editors got the email that it will be shared. A change that starts
+    # the 24 hours again sends no other.
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # How many people it was shared with then.
+    shared_with: Mapped[int | None] = mapped_column(Integer)
+
+    __table_args__ = (
+        Index(
+            "ix_entry_self_shares_running",
+            "shares_at",
+            postgresql_where=text("shares_at IS NOT NULL"),
+        ),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Enrichments & LLM
 # ---------------------------------------------------------------------------
@@ -1786,7 +1825,9 @@ class AutoCreationRule(TimestampMixin, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
     # condition: AND/OR tree — see docs/superpowers/plans for JSON shape
     condition: Mapped[dict] = mapped_column(JSONB, nullable=False)
-    # options keys: recurring ('per_instance'|'per_series'), multi_day ('per_day'|'spanning')
+    # options keys: recurring ('per_instance'|'per_series'), multi_day ('per_day'|'spanning'),
+    # sharing ('draft'|'ask'|'auto'; none = 'ask') and, for 'auto', sharing_since: when it
+    # became that (services/self_share.py)
     options: Mapped[dict] = mapped_column(JSONB, nullable=False)
     last_applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # where the rule came from: 'user', 'auto_name', 'auto_learned' or 'ai'
@@ -1801,9 +1842,15 @@ class AutoCreationRule(TimestampMixin, Base):
     past_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     past_picks: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
 
+    SHARING_KEYS = ("sharing", "sharing_since")
+
     @property
     def conditions_edited(self) -> bool:
         return self.conditions_edited_at is not None
+
+    @property
+    def sharing(self) -> str:
+        return self.options.get("sharing", "ask")
 
     diary: Mapped[Diary] = relationship(back_populates="auto_creation_rules")
     rule_matches: Mapped[list[EntryRuleMatch]] = relationship(
@@ -2268,7 +2315,7 @@ class EmailOutbox(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('confirm_email','password_reset','weekly_roundup','account_restore',"
-            "'data_downloaded')",
+            "'data_downloaded','self_share')",
             name="ck_email_outbox_kind",
         ),
         CheckConstraint(

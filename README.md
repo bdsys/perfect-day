@@ -7,7 +7,7 @@
 [![Docker Build](https://img.shields.io/github/actions/workflow/status/bdsys/perfect-day/ci.yml?label=docker%20build&style=flat-square)](https://github.com/bdsys/perfect-day/actions/workflows/ci.yml)
 [![Security Scan](https://img.shields.io/github/actions/workflow/status/bdsys/perfect-day/ci.yml?label=security%20scan&style=flat-square)](https://github.com/bdsys/perfect-day/actions/workflows/ci.yml)
 
-> An automated diary app that synthesizes Google Calendar, Google Photos, weather, and Spotify into warm, narrative diary entries using Claude — always saved as drafts for human review before publishing.
+> An automated diary app that synthesizes Google Calendar, Google Photos, weather, and Spotify into warm, narrative diary entries using Claude — always saved as drafts, to read before publishing (or, for a rule you choose, shared 24 hours after you add a photo).
 
 ---
 
